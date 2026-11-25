@@ -169,6 +169,59 @@ class FilterToolbarTest extends TestCase
         $this->assertStringNotContainsString('expand=1', $html);
     }
 
+    private function segmentsMenu(FilterToolbar $toolbar, array $options)
+    {
+        $toolbar->addMenu('segid', 'Segments', 'bi-collection', $options, 'No segments yet',
+            array(array('label' => 'Manage Segments', 'url' => '/segments/?a=1&b=2')));
+    }
+
+    public function testAMenuSetsItsFilterAndKeepsTheOthers()
+    {
+        $toolbar = $this->toolbar();
+        $toolbar->addFilter('rid', 5, 0, 'A', 'Registrar');
+        $toolbar->addFilter('search_for', 'shop', '', '"shop"', 'Keyword Search');
+        $toolbar->addFilter('segid', 2, 0, 'Two', 'Segment');
+        $toolbar->carry('cff', 'abc');
+        $this->segmentsMenu($toolbar, array(2 => 'Two', 3 => 'Tom & <Co>'));
+
+        $html = $toolbar->toolbar();
+
+        // Another segment takes the active one's place, and the active one is ticked
+        $this->assertStringContainsString('<a class="dropdown-item" href="index.php?rid=5&amp;search_for=shop&amp;segid=3&amp;cff=abc"><bdi>Tom &amp; &lt;Co&gt;</bdi></a>', $html);
+        $this->assertStringContainsString('<a class="dropdown-item active" href="index.php?rid=5&amp;search_for=shop&amp;segid=2&amp;cff=abc" aria-current="true"><i class="bi bi-check-lg" aria-hidden="true"></i> <bdi>Two</bdi></a>', $html);
+        $this->assertSame(1, substr_count($html, 'aria-current'));
+        $this->assertStringNotContainsString('No segments yet', $html);
+        // The link under them, which is also where the button goes without JavaScript
+        $this->assertStringContainsString('<a class="dropdown-item" href="/segments/?a=1&amp;b=2">Manage Segments</a>', $html);
+        $this->assertStringContainsString('<a class="btn btn-outline-secondary dropdown-toggle" href="/segments/?a=1&amp;b=2" data-bs-toggle="dropdown"', $html);
+        // A menu isn't a filter, so it adds no chip and doesn't change the count
+        $this->assertSame(3, $toolbar->activeCount());
+    }
+
+    public function testAMenuWithoutOptionsShowsItsEmptyText()
+    {
+        $toolbar = $this->toolbar();
+        $this->segmentsMenu($toolbar, array());
+
+        $html = $toolbar->toolbar();
+
+        $this->assertStringContainsString('<span class="dropdown-item-text">No segments yet</span>', $html);
+        $this->assertStringNotContainsString('domainmod-filter-menu-options', $html);
+        $this->assertStringContainsString('>Manage Segments</a>', $html);
+    }
+
+    public function testAMenuWithNothingActiveTicksNothing()
+    {
+        $toolbar = $this->toolbar();
+        $this->segmentsMenu($toolbar, array(2 => 'Two'));
+
+        $html = $toolbar->toolbar();
+
+        $this->assertStringContainsString('<a class="dropdown-item" href="index.php?segid=2"><bdi>Two</bdi></a>', $html);
+        $this->assertStringNotContainsString('aria-current', $html);
+        $this->assertStringNotContainsString('dropdown-menu', $this->toolbar()->toolbar());
+    }
+
     // The custom field set's key (cff) goes on every address, and the filters' key (cfk) only on the state ones
     public function testCarriedKeysHaveNoChipAndNoCount()
     {

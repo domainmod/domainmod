@@ -2209,6 +2209,23 @@ html.domainmod-toasts-compact {
 .domainmod-filter-chip-text {
     overflow-wrap: anywhere;
 }
+/* A menu beside the Filters button: long lists scroll above its links, and long names wrap */
+.domainmod-filter-menu {
+    width: max-content;
+    max-width: min(24rem, calc(100vw - 2rem));
+}
+.domainmod-filter-menu-options {
+    max-height: min(20rem, 50vh);
+    overflow-y: auto;
+}
+.domainmod-filter-menu .dropdown-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+/* A link under a filter in the panel, close to the menu it belongs to */
+.domainmod-filter-link {
+    margin: -.75rem 0 1rem;
+}
 .domainmod-filter-panel {
     --bs-offcanvas-width: 420px;
 }

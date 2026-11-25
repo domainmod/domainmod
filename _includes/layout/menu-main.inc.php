@@ -91,14 +91,6 @@
             </a>
         </li>
         <li class="nav-item">
-            <a href="<?php echo $web_root; ?>/segments/" class="nav-link<?php if ($software_section == "segments") echo " active"; ?>" aria-label="<?php echo _('Segments'); ?>">
-                <i class="nav-icon bi bi-funnel-fill"></i>
-                <p>
-                    <?php echo _('Segments'); ?>
-                </p>
-            </a>
-        </li>
-        <li class="nav-item">
             <a href="<?php echo $web_root; ?>/reporting/" class="nav-link<?php if ($software_section == "reporting" && $slug != "reporting-domain-fees" && $slug != "reporting-ssl-fees" && $slug != "reporting-hosting-fees") echo " active"; ?>" aria-label="<?php echo _('Reporting'); ?>">
                 <i class="nav-icon bi bi-bar-chart-fill"></i>
                 <p>
@@ -114,13 +106,13 @@
                 </p>
             </a>
         </li>
-        <?php // The fee reports live in Reporting, but they're listed under Assets, so Assets is open and highlighted on
-        // those pages.
+        <?php // The fee reports live in Reporting, and Segments has its own folder, but they're listed under Assets, so Assets
+        // is open and highlighted on those pages.
         //
         // Assets, Settings, Maintenance, and Administration each have a landing page, so their name is a link to it, and
         // their arrow is a separate button that opens and closes the submenu without leaving the page (see
         // js/sidebar-menu.js).
-        $menu_assets_open = $software_section == "assets" || $slug == "reporting-domain-fees" || $slug == "reporting-ssl-fees" || $slug == "reporting-hosting-fees"; ?>
+        $menu_assets_open = $software_section == "assets" || $software_section == "segments" || $slug == "reporting-domain-fees" || $slug == "reporting-ssl-fees" || $slug == "reporting-hosting-fees"; ?>
         <li class="nav-item domainmod-menu-parent<?php if ($menu_assets_open) echo " menu-open"; ?>">
             <a href="<?php echo $web_root; ?>/assets/" class="nav-link<?php if ($menu_assets_open) echo " active"; ?>" aria-label="<?php echo _('Assets'); ?>">
                 <i class="nav-icon bi bi-boxes"></i>
@@ -175,6 +167,12 @@
                             <span aria-hidden="true"><?php echo _('Fees') ?></span>
                             <span class="visually-hidden"><?php echo _('Domain Fees') ?></span>
                         </p>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="<?php echo $web_root; ?>/segments/" class="nav-link<?php if ($software_section == "segments") echo " active"; ?>" aria-label="<?php echo _('Segments'); ?>">
+                        <i class="nav-icon bi"></i>
+                        <p><?php echo _('Segments') ?></p>
                     </a>
                 </li>
                 <?php if (DomainMOD\Hosting::isAvailable()) { ?>

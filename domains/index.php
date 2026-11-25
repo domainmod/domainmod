@@ -1213,6 +1213,23 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
     // The no-JavaScript page (expand=1) draws the form as a card under the toolbar instead of in the side panel
     $filter_expanded = ($expand === 1);
 
+    // The segments, for the toolbar's Segments menu and the panel's Segment menu
+    $result_segment = $pdo->query("
+        SELECT id, `name`
+        FROM segments
+        ORDER BY `name` ASC")->fetchAll();
+
+    // With no segments, the Segments menu offers to add one, which read-only users can't do
+    $segments_link = array('label' => _('Manage Segments'), 'url' => $web_root . '/segments/');
+    if (!$result_segment && ($_SESSION['s_read_only'] ?? '') != '1') {
+        $segments_menu_link = array('label' => _('Add Segment'), 'url' => $web_root . '/segments/add.php');
+    } else {
+        $segments_menu_link = $segments_link;
+    }
+    $filter_toolbar->addMenu('segid', _('Segments'), 'bi-collection',
+        array_map(array('DomainMOD\FilterToolbar', 'decode'), array_column($result_segment, 'name', 'id')),
+        _('No segments yet'), array($segments_menu_link));
+
     echo $filter_toolbar->toolbar($filter_expanded);
     echo $filter_toolbar->panelTop($filter_expanded);
 
@@ -1225,11 +1242,6 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
         <div><?php
                 // SEGMENT
-                $result_segment = $pdo->query("
-                SELECT id, `name`
-                FROM segments
-                ORDER BY `name` ASC")->fetchAll();
-
                 echo $form->showDropdownTop('segid', _('Segment'), '', '', '');
                 echo $form->showDropdownOption('', _('Segment Filter') . ' - ' . DomainMOD\Format::toUpper(_('Off')), 'null');
                 foreach ($result_segment as $row_segment) {
@@ -1238,7 +1250,9 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
                 }
                 echo $filter_toolbar->keepOption('segid', array_column($result_segment, 'id'));
-                echo $form->showDropdownBottom('');
+                echo $form->showDropdownBottom('<div class="domainmod-filter-link"><a href="'
+                    . htmlspecialchars($segments_link['url'], ENT_QUOTES, 'UTF-8') . '">'
+                    . htmlspecialchars($segments_link['label'], ENT_QUOTES, 'UTF-8') . '</a></div>');
 
 
                 // REGISTRAR

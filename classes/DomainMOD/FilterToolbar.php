@@ -42,6 +42,7 @@ class FilterToolbar
     private $carried = array();
     private $carried_state = array();
     private $together = array();
+    private $menus = array();
 
     // $panel_id is the panel's id (such as domain-filters), $base_url the list's address (filters are added as a query
     // string), and $reset_url the address that clears every filter
@@ -105,6 +106,19 @@ class FilterToolbar
     public function removeTogether($key, array $keys)
     {
         $this->together[$key] = $keys;
+    }
+
+    /*
+     * A menu button beside the Filters button that sets one filter at a time, such as the Domains list's Segments. $label
+     * is its text, $icon a Bootstrap Icons class, and $options the filter's values and their plain-text names (the active
+     * one is ticked), shown in a box that scrolls when there are many. Without any, $empty_text is shown in their place.
+     * $links are the links under them (each a 'label' and a 'url'), at least one, and the first is where the button goes
+     * without JavaScript, when the menu can't open.
+     */
+    public function addMenu($key, $label, $icon, array $options, $empty_text, array $links)
+    {
+        $this->menus[$key] = array('label' => (string) $label, 'icon' => (string) $icon, 'options' => $options,
+            'empty_text' => (string) $empty_text, 'links' => $links);
     }
 
     public function isActive($key)
@@ -211,6 +225,9 @@ class FilterToolbar
                 if ($count > 0) { ?> <span class="badge rounded-pill text-bg-danger"><span aria-hidden="true"><?php echo number_format($count); ?></span><span class="visually-hidden">(<?php echo $esc(sprintf(ngettext('%s active', '%s active', $count), number_format($count))); ?>)</span></span><?php
                 } ?></a><?php
             }
+            foreach ($this->menus as $key => $menu) { ?>
+            <?php echo $this->menuHtml($key, $menu, $esc);
+            }
             foreach ($this->filters as $key => $filter) { ?>
             <a class="btn btn-sm rounded-pill domainmod-filter-chip" href="<?php echo $esc($this->url(array($key))); ?>" aria-label="<?php echo $esc(sprintf(_('Remove filter: %s'), $filter['chip'])); ?>"><span class="domainmod-filter-chip-text"><?php echo $chip_html($filter); ?></span> <i class="bi bi-x-lg" aria-hidden="true"></i></a><?php
             }
@@ -218,6 +235,35 @@ class FilterToolbar
             <a class="domainmod-filter-clear" href="<?php echo $esc($this->reset_url); ?>"><?php echo $esc(_('Clear filters')); ?></a><?php
             } ?>
         </div><?php
+
+        return ob_get_clean();
+    }
+
+    // One menu (see addMenu()). Its button is a link, as the Filters button is (see toolbar()).
+    private function menuHtml($key, array $menu, $esc)
+    {
+        $active = $this->isActive($key) ? $this->filters[$key]['value'] : null;
+
+        ob_start(); ?>
+            <div class="dropdown">
+                <a class="btn btn-outline-secondary dropdown-toggle" href="<?php echo $esc($menu['links'][0]['url']); ?>" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi <?php echo $esc($menu['icon']); ?>" aria-hidden="true"></i> <?php echo $esc($menu['label']); ?></a>
+                <ul class="dropdown-menu domainmod-filter-menu"><?php
+                    if ($menu['options']) { ?>
+                    <li><ul class="list-unstyled mb-0 domainmod-filter-menu-options"><?php
+                        foreach ($menu['options'] as $value => $name) {
+                            $is_active = (string) $value === $active; ?>
+                        <li><a class="dropdown-item<?php if ($is_active) echo ' active'; ?>" href="<?php echo $esc($this->url(array(), array($key => $value))); ?>"<?php if ($is_active) echo ' aria-current="true"'; ?>><?php if ($is_active) { ?><i class="bi bi-check-lg" aria-hidden="true"></i> <?php } ?><bdi><?php echo $esc($name); ?></bdi></a></li><?php
+                        } ?>
+                    </ul></li><?php
+                    } else { ?>
+                    <li><span class="dropdown-item-text"><?php echo $esc($menu['empty_text']); ?></span></li><?php
+                    } ?>
+                    <li><hr class="dropdown-divider"></li><?php
+                    foreach ($menu['links'] as $link) { ?>
+                    <li><a class="dropdown-item" href="<?php echo $esc($link['url']); ?>"><?php echo $esc($link['label']); ?></a></li><?php
+                    } ?>
+                </ul>
+            </div><?php
 
         return ob_get_clean();
     }

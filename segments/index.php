@@ -226,7 +226,7 @@ $has_existing_segments = $pdo->query("
 
 if (!$has_existing_segments) {
 
-    echo $layout->emptyState('bi-funnel', _('No segments yet'), _('A segment is a saved list of domains you can filter the Domains list by.'));
+    echo $layout->emptyState('bi-collection', _('No segments yet'), _('A segment is a saved list of domains you can filter the Domains list by.'));
 
 } else { ?>
 

@@ -111,6 +111,8 @@ $counts = $pdo->query("
     UNION ALL
     SELECT 'fees', COUNT(*) FROM fees AS a
     UNION ALL
+    SELECT 'segments', COUNT(*) FROM segments AS a WHERE EXISTS (SELECT 1 FROM segment_data AS sd WHERE sd.segment_id = a.id)
+    UNION ALL
     SELECT 'ssl_fees', COUNT(*) FROM ssl_fees AS a
     UNION ALL
     SELECT 'ssl_cert_types', COUNT(*) FROM ssl_cert_types AS a" . $cert_used('type_id', 'a.id') . "
@@ -146,7 +148,8 @@ $total = function ($asset) use ($counts) {
     echo $layout->landingTile('/assets/dns.php', _('DNS Profiles'), _('The DNS servers your domains use'), 'bi-hdd-network', 'secondary', sprintf(ngettext('%s DNS profile', '%s DNS profiles', $total('dns')), number_format($total('dns'))));
     // Before the database update, Hosting Providers stays with the domain assets (domains still use it)
     if (!$hosting_available) echo $layout->landingTile('/assets/hosting.php', _('Hosting Providers'), _('Where your websites are hosted'), 'bi-server', 'secondary', sprintf(ngettext('%s hosting provider', '%s hosting providers', $total('hosting')), number_format($total('hosting'))));
-    echo $layout->landingTile('/reporting/domains/registrar-fees.php', _('Domain Fees'), _('What each registrar charges for each TLD'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('fees')), number_format($total('fees')))); ?>
+    echo $layout->landingTile('/reporting/domains/registrar-fees.php', _('Domain Fees'), _('What each registrar charges for each TLD'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('fees')), number_format($total('fees'))));
+    echo $layout->landingTile('/segments/', _('Segments'), _('Saved lists of domains you can filter by'), 'bi-collection', 'secondary', sprintf(ngettext('%s segment', '%s segments', $total('segments')), number_format($total('segments')))); ?>
 </div>
 
 <?php
