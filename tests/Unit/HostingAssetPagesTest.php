@@ -139,8 +139,9 @@ class HostingAssetPagesTest extends TestCase
         $this->assertStringContainsString("'hosting_warning' => \$this->hosting_fee_warning", $cleanup);
     }
 
-    // The Hosting Providers list counts each provider's accounts and its services that aren't Cancelled, and a provider
-    // with an account counts as in use, on the list and on the Assets page's tile
+    // The Hosting Providers list counts each provider's accounts and its services that aren't Cancelled, and after the
+    // database update only a provider with one of those services counts as in use (its accounts don't), on the list and
+    // on the Assets page's tile
     public function testTheProvidersListCountsAccountsAndServices()
     {
         $source = $this->source('assets/hosting.php');
@@ -149,11 +150,15 @@ class HostingAssetPagesTest extends TestCase
         $this->assertStringContainsString("<th><?php echo _('Accounts'); ?></th>", $source);
         $this->assertStringContainsString("<th><?php echo _('Services'); ?></th>", $source);
         $this->assertStringContainsString('hosting-accounts.php?whid=', $source);
-        $this->assertSame(2, substr_count($source, '$total_hosting_provider_accounts >= 1 || $total_hosting_services >= 1'));
+        $this->assertSame(2, substr_count($source, 'if ($total_domains >= 1 || $total_hosting_services >= 1'));
 
         $landing = $this->source('assets/index.php');
-        $this->assertStringContainsString('return " WHERE EXISTS (SELECT 1 FROM hosting_provider_accounts AS hpa WHERE hpa.hosting_id = $id)
-             OR EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.hosting_id = $id AND hs.active NOT IN (\'0\'))";', $landing);
+        $this->assertStringContainsString("    }\n    return \$hosting_used('hosting_id', \$id);\n};", $landing);
+        // $host_used takes $hosting_used, which has to be defined first
+        $this->assertStringContainsString('$host_used = function ($id) use ($show_all, $legacy_domain_column, $hosting_used) {', $landing);
+        $this->assertLessThan(strpos($landing, '$host_used = function'), strpos($landing, '$hosting_used = function'));
+        $this->assertStringContainsString('return $show_all ? \'\' : " WHERE EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.$column = $id AND hs.active NOT IN (\'0\'))";', $landing);
+        $this->assertStringNotContainsString('hosting_provider_accounts AS hpa WHERE hpa.hosting_id = $id', $landing);
     }
 
     /*

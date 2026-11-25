@@ -47,8 +47,9 @@ $result = $pdo->query("
 
 /*
  * Once the database has the hosting tables, each provider shows how many hosting accounts it has and how many hosting
- * services that aren't Cancelled use it, and counts as in use (for Show Inactive and the export's Status) when an
- * account or one of those services uses it. Domains don't name a provider any more (they choose a hosting service).
+ * services that aren't Cancelled use it, and counts as in use (for Show Inactive and the export's Status) when one of
+ * those services uses it. An account with none of them doesn't count, as on the registrar and SSL provider lists.
+ * Domains don't name a provider any more (they choose a hosting service).
  * Before the update, while they still do, each provider shows how many active domains use it instead, as plain text
  * (the Domains list no longer filters by provider), and counts as in use when any do.
  */
@@ -138,7 +139,7 @@ if ($export_data === 1) {
 
             }
 
-            if ($total_domains >= 1 || $total_hosting_provider_accounts >= 1 || $total_hosting_services >= 1) {
+            if ($total_domains >= 1 || $total_hosting_services >= 1) {
 
                 $status = _('Active');
 
@@ -237,7 +238,7 @@ if ($result) {
             $total_hosting_provider_accounts = $count_hosting_provider_accounts($row->id);
             $total_hosting_services = $count_hosting_services($row->id);
 
-            if ($total_domains >= 1 || $total_hosting_provider_accounts >= 1 || $total_hosting_services >= 1 || $_SESSION['s_display_inactive_assets'] == '1') {
+            if ($total_domains >= 1 || $total_hosting_services >= 1 || $_SESSION['s_display_inactive_assets'] == '1') {
 
                 $shown++; ?>
 

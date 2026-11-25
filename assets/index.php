@@ -59,21 +59,19 @@ $either_used = function ($column, $id) use ($show_all, $hosting_exists) {
                                 OR EXISTS (SELECT 1 FROM ssl_certs AS sc WHERE sc.$column = $id AND sc.active NOT IN ('0'))"
                               . $hosting_exists($column, $id);
 };
-// A hosting provider is in use when a hosting account or hosting services that aren't Cancelled use it. Before the
-// database update, while domains still name a provider, it's in use when active domains use it instead (see
-// assets/hosting.php).
+$hosting_used = function ($column, $id) use ($show_all) {
+    return $show_all ? '' : " WHERE EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.$column = $id AND hs.active NOT IN ('0'))";
+};
+// A hosting provider is in use when hosting services that aren't Cancelled use it. Before the database update, while
+// domains still name a provider, it's in use when active domains use it instead (see assets/hosting.php).
 $legacy_domain_column = DomainMOD\Hosting::legacyDomainColumn($pdo);
-$host_used = function ($id) use ($show_all, $legacy_domain_column) {
+$host_used = function ($id) use ($show_all, $legacy_domain_column, $hosting_used) {
     if ($show_all) return '';
     if ($legacy_domain_column) {
         return " WHERE EXISTS (SELECT 1 FROM domains AS d" // Legacy: domains.hosting_id before 4.27.0
             . " WHERE d.hosting_id = $id AND d.active NOT IN ('0', '10'))";
     }
-    return " WHERE EXISTS (SELECT 1 FROM hosting_provider_accounts AS hpa WHERE hpa.hosting_id = $id)
-             OR EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.hosting_id = $id AND hs.active NOT IN ('0'))";
-};
-$hosting_used = function ($column, $id) use ($show_all) {
-    return $show_all ? '' : " WHERE EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.$column = $id AND hs.active NOT IN ('0'))";
+    return $hosting_used('hosting_id', $id);
 };
 $hosting_counts = $hosting_available ? "
     UNION ALL
