@@ -19,7 +19,7 @@
  */
 
 /*
- * The list filter panel (DomainMOD\FilterToolbar's offcanvas, on the Domains and SSL lists) applies a filter as soon as
+ * The list filter panel (DomainMOD\FilterToolbar's offcanvas) applies a filter as soon as
  * it's changed, by submitting the panel's form, just as Apply Filters does. The page then draws every other menu from
  * the filters now active, and the panel opens again by itself, without its slide-in, scrolled to where it was, with
  * focus back on the control that was changed (found by its name), so a screen reader lands where it was.
@@ -35,10 +35,13 @@
  *   applies at once: picking Filled in or Empty clears the value (a date range through its picker), and entering a value
  *   (a whole range, for a date) sets the menu back to Any, so the last change always wins. A change counts as made when
  *   either of the pair differs from how the page loaded.
+ * - Clear Filters in the panel opens the panel again too, at its top, since whoever clears the filters there usually picks
+ *   new ones. The toolbar's own Clear Filters, outside the panel, leaves it closed.
  * The signal to open the panel again goes into sessionStorage for the next page load only (and only on the same list
  * within a minute), so it never reaches an address, a chip, the export, Clear all, the paging links, or a bookmark.
  * Without JavaScript, or on the no-JavaScript page (expand=1), the form works as before with Apply Filters.
- * Loaded by domains/index.php and ssl/index.php, after the date range picker.
+ * Loaded by the pages that draw the panel (Domains, SSL Certificates, Hosting, the Watch List, and the Change History),
+ * after the date range picker on those that have one.
  */
 (function () {
     'use strict';
@@ -50,6 +53,8 @@
 
     var storage_key = 'domainmod-filter-reopen';
     var submitting = false;
+    // Whether the last press was on Clear Filters, so a changed field it takes the focus from isn't applied first
+    var clearing = false;
 
     // Each control's value when the page loaded, so leaving one unchanged doesn't reload the page
     var controls = Array.prototype.slice.call(form.querySelectorAll('select[name], input[type="text"][name]'));
@@ -124,6 +129,21 @@
         }
     };
 
+    // Asks the next page load to open the panel again, with focus on the control with the given name, if any
+    var saveSignal = function (path, name, scroll) {
+        try {
+            window.sessionStorage.setItem(storage_key, JSON.stringify({
+                panel: panel.id,
+                path: path,
+                name: name,
+                scroll: scroll,
+                at: Date.now()
+            }));
+        } catch (error) {
+            // Without storage the filters still change, and the panel just doesn't open again
+        }
+    };
+
     var submitFrom = function (control) {
         if (submitting) return;
         // Set only briefly, against a change and a blur sending the form twice, so a submission stopped in the browser
@@ -133,17 +153,7 @@
             submitting = false;
         }, 3000);
         var body = panel.querySelector('.offcanvas-body');
-        try {
-            window.sessionStorage.setItem(storage_key, JSON.stringify({
-                panel: panel.id,
-                path: window.location.pathname,
-                name: control.name,
-                scroll: body ? body.scrollTop : 0,
-                at: Date.now()
-            }));
-        } catch (error) {
-            // Without storage the filter still applies, and the panel just doesn't open again
-        }
+        saveSignal(window.location.pathname, control.name, body ? body.scrollTop : 0);
         form.submit();
     };
 
@@ -152,6 +162,7 @@
     var applySoon = function (control) {
         if (submitting || !changed(control)) return;
         setTimeout(function () {
+            if (clearing) return;
             if (!panel.classList.contains('show') || panel.classList.contains('hiding')) return;
             var active = document.activeElement;
             if (active && active !== document.body && active !== control) {
@@ -220,6 +231,28 @@
             applySoon(control);
         });
     });
+
+    // The panel's Clear Filters link
+    var clear = panel.querySelector('.domainmod-filter-actions a[href]');
+    if (clear) {
+        // Whether a press or click follows the link in this tab, rather than opening it in another or opening its menu
+        var follows = function (event) {
+            return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+        };
+        // Some browsers (such as Safari) don't give a pressed link the focus, so applySoon() can't see it there. The next
+        // press or key ends it, before the change or blur that comes with it.
+        window.addEventListener('pointerdown', function (event) {
+            clearing = follows(event) && clear.contains(event.target);
+        }, true);
+        window.addEventListener('keydown', function () {
+            clearing = false;
+        }, true);
+        clear.addEventListener('click', function (event) {
+            if (!follows(event)) return;
+            // Its address can differ from this page's (such as index.php for the folder)
+            saveSignal(clear.pathname, '', 0);
+        });
+    }
 
     // A page brought back from the browser's back-forward cache can apply filters again straight away
     window.addEventListener('pageshow', function (event) {
