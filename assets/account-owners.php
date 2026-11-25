@@ -383,7 +383,7 @@ if ($result) {
 
 } else {
 
-    echo $layout->emptyState('bi-people', _('No owners yet'), _('Add the people or companies who own your accounts and domains.'));
+    echo $layout->emptyState('bi-people', _('No owners yet'), ($hosting_available ? _('Add the people or companies who own your accounts, domains, hosting services, and SSL certificates.') : _('Add the people or companies who own your accounts and domains.')));
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

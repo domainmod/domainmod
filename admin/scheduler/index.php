@@ -51,7 +51,7 @@ $pdo = $deeb->cnxx;
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $schedule->healthAlert('scheduler'); ?>
 <div class="domainmod-intro">
-<p><?php echo sprintf(_('The Task Scheduler allows you to run various system jobs at specified times, which helps keep your %s installation up-to-date and running smoothly, as well as notifies you of important information, such as emailing you to let you know about upcoming Domain & SSL Certificate expirations.'), SOFTWARE_TITLE); ?></p>
+<p><?php echo sprintf(_('The Task Scheduler runs various system jobs at specified times, which helps keep your %s installation up to date and running smoothly. It also notifies you of important information, such as emailing you about upcoming domain, hosting service, and SSL certificate renewals.'), SOFTWARE_TITLE); ?></p>
 <p><?php echo sprintf(_('In order to use the Task Scheduler you must set up a cron/scheduled job on your web server to execute the file %scron.php%s, which is located in the root folder of your %s installation.'), '<strong>', '</strong>', SOFTWARE_TITLE); ?>
 <?php
 $emphasized_text = _("every 10 minutes");

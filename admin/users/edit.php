@@ -421,7 +421,7 @@ if ($result) {
 }
 echo $form->showDropdownBottom('');
 
-echo $form->showSwitch(_('Subscribe to Domain & SSL Certificate expiration emails?'), '', 'new_expiration_emails', $new_expiration_emails, '', '<BR><BR>');
+echo $form->showSwitch(_('Subscribe to expiration emails for domains, hosting services, and SSL certificates?'), '', 'new_expiration_emails', $new_expiration_emails, '', '<BR><BR>');
 
 if ($new_username == 'admin' || $new_username == 'administrator') { ?>
 

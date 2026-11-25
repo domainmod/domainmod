@@ -316,7 +316,7 @@ if ($result) {
 
 } else {
 
-    echo $layout->emptyState('bi-tags', _('No categories yet'), _('Add categories to group your domains and certificates.'));
+    echo $layout->emptyState('bi-tags', _('No categories yet'), ($hosting_available ? _('Add categories to group your domains, hosting services, and SSL certificates.') : _('Add categories to group your domains and certificates.')));
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

@@ -325,7 +325,7 @@ if ($result) {
 
 } else {
 
-    echo $layout->emptyState('bi-diagram-3', _('No IP addresses yet'), _('Add the IP addresses your domains and certificates use.'));
+    echo $layout->emptyState('bi-diagram-3', _('No IP addresses yet'), ($hosting_available ? _('Add the IP addresses your domains, hosting services, and SSL certificates use.') : _('Add the IP addresses your domains and certificates use.')));
 
 }
 ?>

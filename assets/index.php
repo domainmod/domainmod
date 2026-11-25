@@ -138,7 +138,7 @@ $total = function ($asset) use ($counts) {
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 
 <?php echo $layout->calloutTop(); ?>
-<?php echo _('Assets are the building blocks of DomainMOD.'); ?>&nbsp;<?php echo _('Assets include things like the domain registrars and accounts that you use, the SSL certificate types that you own, your DNS Servers and IP Addresses, the categories you want to use for grouping similar domains, and so on.'); ?><BR>
+<?php echo _('Assets are the building blocks of DomainMOD.'); ?>&nbsp;<?php echo ($hosting_available ? _('Assets include things like the domain registrars and accounts that you use, your hosting providers, the SSL certificate types that you own, your DNS servers and IP addresses, the categories you want to use for grouping similar domains, hosting services, and SSL certificates, and so on.') : _('Assets include things like the domain registrars and accounts that you use, the SSL certificate types that you own, your DNS Servers and IP Addresses, the categories you want to use for grouping similar domains, and so on.')); ?><BR>
 <?php echo $layout->calloutBottom(); ?>
 
 <h2 class="h5 mt-4"><?php echo _('Domains'); ?></h2>
