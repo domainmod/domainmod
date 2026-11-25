@@ -27,6 +27,8 @@ use DomainMOD\DomainRefresh;
 use DomainMOD\DomainRefreshSchedule as S;
 use DomainMOD\Rdap;
 use DomainMOD\Scheduler;
+use DomainMOD\Tests\Support\Instance;
+use DomainMOD\Tests\Support\RecordingPdo;
 use DomainMOD\Whois;
 use PHPUnit\Framework\TestCase;
 
@@ -89,6 +91,110 @@ class DomainRefreshDueTest extends TestCase
     private function call($object, $method, ...$args)
     {
         return (new \ReflectionMethod($object, $method))->invoke($object, ...$args);
+    }
+
+    // A database for nextDue(): the task's table is there, $due are the candidates, and $pages are the pages of live
+    // domains with their status rows (or a Throwable their query throws)
+    private function nextDuePdo($pages, array $due = array())
+    {
+        return new RecordingPdo(array(
+            's.domain_id AS has_status' => $pages,
+            'INFORMATION_SCHEMA' => array(array(array('columns' => count(DomainRefresh::STATUS_COLUMNS)))),
+            'SELECT db_version' => array(array(array('db_version' => DomainRefresh::AVAILABLE_FROM))),
+            'SELECT d.id' => array($due)));
+    }
+
+    private function nextDueRow($id, array $values = array())
+    {
+        return $values + array('id' => $id, 'expiry_date' => '2030-01-01', 'has_status' => $id, 'next_due' => S::UNSET_TIME,
+            'hold_until' => S::UNSET_TIME, 'failures' => 0, 'last_success' => S::stamp(time() - 3600));
+    }
+
+    public function testNextDueIsTheEarliestCheckOnlyWhileNoDomainIsDue()
+    {
+        $later = time() + 7200;
+        $rows = array($this->nextDueRow(1, array('next_due' => S::stamp($later + 60))),
+            $this->nextDueRow(2, array('next_due' => S::stamp($later))),
+            // backing off: next_due, whatever its expiry date
+            $this->nextDueRow(3, array('next_due' => S::stamp($later + 30), 'failures' => 2, 'expiry_date' => '2026-01-01')));
+        try {
+            DomainRefresh::resetScheduleAvailable();
+            $this->assertSame($later, DomainRefresh::nextDue($this->nextDuePdo(array($rows, array()))));
+            // a check whose time came while the query ran is now, not in the past
+            DomainRefresh::resetScheduleAvailable();
+            $past = array(array($this->nextDueRow(1, array('next_due' => S::stamp(time() - 60)))), array());
+            $this->assertGreaterThanOrEqual(time(), DomainRefresh::nextDue($this->nextDuePdo($past)));
+            // no live domains
+            DomainRefresh::resetScheduleAvailable();
+            $this->assertNull(DomainRefresh::nextDue($this->nextDuePdo(array(array()))));
+            // a domain is due already, one added since the candidates were read (no status row), or a database that
+            // can't be read
+            DomainRefresh::resetScheduleAvailable();
+            $added = array(array($this->nextDueRow(1, array('next_due' => S::stamp($later))), $this->nextDueRow(2, array('has_status' => null))), array());
+            $this->assertFalse(DomainRefresh::nextDue($this->nextDuePdo($added)));
+            DomainRefresh::resetScheduleAvailable();
+            $this->assertFalse(DomainRefresh::nextDue($this->nextDuePdo(array($rows, array()), array(array('id' => 7)))));
+            DomainRefresh::resetScheduleAvailable();
+            $this->assertFalse(DomainRefresh::nextDue($this->nextDuePdo(new \PDOException('gone'))));
+        } finally {
+            DomainRefresh::resetScheduleAvailable();
+        }
+    }
+
+    public function testNextDueReadsEveryPage()
+    {
+        $later = time() + 7200;
+        $first = array();
+        for ($id = 1; $id <= DomainRefresh::NEXT_DUE_PAGE; $id++) {
+            $first[] = $this->nextDueRow($id, array('next_due' => S::stamp($later + 600)));
+        }
+        $pdo = $this->nextDuePdo(array($first, array($this->nextDueRow($id, array('next_due' => S::stamp($later)))), array()));
+        try {
+            DomainRefresh::resetScheduleAvailable();
+            $this->assertSame($later, DomainRefresh::nextDue($pdo));
+            $pages = $pdo->statementsWith('s.domain_id AS has_status');
+            $this->assertSame(array('0', (string) DomainRefresh::NEXT_DUE_PAGE), array_column(array_column($pages, 'params'), 'after'));
+        } finally {
+            DomainRefresh::resetScheduleAvailable();
+        }
+    }
+
+    public function testTheNothingDueMessageSaysWhenTheTaskNextChecksOrThatChecksAreOff()
+    {
+        $had_zone = array_key_exists('s_default_timezone', $_SESSION ?? array());
+        $zone = $_SESSION['s_default_timezone'] ?? null;
+        $_SESSION['s_default_timezone'] = 'America/New_York';
+        $schedule = Instance::withoutConstructor(Scheduler::class);
+        $task = function ($active, $expression = '*/10 * * * *', $timezone = 'UTC') {
+            return (object) array('active' => $active, 'expression' => $expression, 'timezone' => $timezone);
+        };
+        try {
+            // every 10 minutes: the run at or after the due time
+            $this->assertSame('No domains are due to be checked.<BR>Next check around <bdi dir="ltr">2026-01-15 07:30</bdi>.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 12:30:00 UTC'), $task('1'), $schedule));
+            $this->assertSame('No domains are due to be checked.<BR>Next check around <bdi dir="ltr">2026-01-15 07:40</bdi>.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 12:31:00 UTC'), $task('1'), $schedule));
+            // a daily schedule: the next day's run
+            $this->assertSame('No domains are due to be checked.<BR>Next check around <bdi dir="ltr">2026-01-15 21:00</bdi>.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 12:30:00 UTC'), $task('1', '0 2 * * *'), $schedule));
+            // a daily schedule in the task's own time zone: 02:00 New York time the next day
+            $this->assertSame('No domains are due to be checked.<BR>Next check around <bdi dir="ltr">2026-01-16 02:00</bdi>.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 17:00:00 UTC'), $task('1', '0 2 * * *', 'America/New_York'), $schedule));
+            // a schedule that can't be read: the due time
+            $this->assertSame('No domains are due to be checked.<BR>Next check around <bdi dir="ltr">2026-01-15 07:31</bdi>.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 12:31:00 UTC'), $task('1', 'not a schedule'), $schedule));
+            $this->assertSame('No domains are due to be checked.<BR>Automatic checks are off.<BR>',
+                DomainRefresh::nothingDueMessage(strtotime('2026-01-15 12:30:00 UTC'), $task('0'), $schedule));
+            $this->assertSame('No domains are due to be checked.<BR>Automatic checks are off.<BR>',
+                DomainRefresh::nothingDueMessage(null, $task('0'), $schedule));
+            $this->assertSame('No domains are due to be checked.<BR>', DomainRefresh::nothingDueMessage(null, $task('1'), $schedule));
+        } finally {
+            if ($had_zone) {
+                $_SESSION['s_default_timezone'] = $zone;
+            } else {
+                unset($_SESSION['s_default_timezone']);
+            }
+        }
     }
 
     private function newRunState()

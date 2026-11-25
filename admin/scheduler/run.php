@@ -250,9 +250,17 @@ if (DEMO_INSTALLATION == false) {
                 $log_message = sprintf('[%s]' . _('Refresh Domains'), DomainMOD\Format::toUpper(_('End')));
                 $log->notice($log_message, $refresh_summary);
 
-                $_SESSION['s_message_success'] .= _('Domains Refreshed') . '<BR>'
-                    . sprintf(ngettext('%s domain checked.', '%s domains checked.', $refresh_summary['checked']), number_format($refresh_summary['checked'])) . '<BR>'
-                    . sprintf(ngettext('%s domain changed.', '%s domains changed.', $refresh_summary['changed']), number_format($refresh_summary['changed'])) . '<BR>';
+                // When no domain was due, Run Now says so, then when the task will next check one, or that automatic
+                // checks are off (see DomainRefresh::nothingDueMessage())
+                $refresh_next_due = array_sum($refresh_summary) === 0 ? DomainMOD\DomainRefresh::nextDue($pdo) : false;
+                $refresh_task = $refresh_next_due !== false ? $schedule->getTask($id) : false;
+                if ($refresh_task) {
+                    $_SESSION['s_message_success'] .= DomainMOD\DomainRefresh::nothingDueMessage($refresh_next_due, $refresh_task, $schedule);
+                } else {
+                    $_SESSION['s_message_success'] .= _('Domains Refreshed') . '<BR>'
+                        . sprintf(ngettext('%s domain checked.', '%s domains checked.', $refresh_summary['checked']), number_format($refresh_summary['checked'])) . '<BR>'
+                        . sprintf(ngettext('%s domain changed.', '%s domains changed.', $refresh_summary['changed']), number_format($refresh_summary['changed'])) . '<BR>';
+                }
 
             } elseif ($result->slug == 'watch-list') {
 

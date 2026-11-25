@@ -1631,6 +1631,88 @@ class DomainRefresh
         return $ids;
     }
 
+    /*
+     * When the task will next have a domain due, for Run Now when nothing was: false while a domain is due already (one
+     * with no status row too, such as one added meanwhile), before the database update, or when the database can't be read
+     * as expected, null when no live domain will ever be due (there are none), and otherwise the time (a timestamp). It's
+     * DomainRefreshSchedule::nextCheck() over the domains candidates() reads, worked out NEXT_DUE_PAGE rows at a time, so
+     * a large portfolio isn't read into memory at once.
+     */
+    const NEXT_DUE_PAGE = 5000;
+
+    public static function nextDue(\PDO $pdo)
+    {
+        if (!self::scheduleAvailable($pdo)) return false;
+
+        try {
+
+            if (self::candidates($pdo, 1)) return false;
+
+            // The page's last id, kept as a string, since an unsigned id can be past a 32-bit PHP's integers
+            $next = null;
+            $after = '0';
+            $stmt = $pdo->prepare("
+                SELECT d.id, d.expiry_date, s.domain_id AS has_status, s.next_due, s.hold_until, s.failures, s.last_success
+                FROM domains AS d
+                JOIN registrar_accounts AS ra ON ra.id = d.account_id
+                JOIN registrars AS r ON r.id = ra.registrar_id
+                LEFT JOIN domain_refresh_status AS s ON s.domain_id = d.id
+                WHERE d.active NOT IN ('0', '10')
+                  AND d.id > :after
+                ORDER BY d.id
+                LIMIT " . self::NEXT_DUE_PAGE);
+
+            do {
+                $stmt->bindValue('after', $after, \PDO::PARAM_STR);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                $stmt->closeCursor();
+                foreach ($rows as $row) {
+                    if ($row['has_status'] === null) return false;
+                    $check = DomainRefreshSchedule::nextCheck($row, $row['expiry_date']);
+                    $next = $next === null ? $check : min($next, $check);
+                    $after = (string) $row['id'];
+                }
+            } while (count($rows) === self::NEXT_DUE_PAGE);
+
+        } catch (\Throwable $e) {
+
+            return false;
+
+        }
+
+        return $next === null ? null : max(time(), (int) $next);
+    }
+
+    /*
+     * Run Now's message when no domain was due: that none was, then, while the task is on, when its first run after the
+     * next domain is due will be ($next_due, a timestamp from nextDue(), worked out with $task's schedule and shown in the
+     * viewer's time zone), or that automatic checks are off. $task is the task's scheduler row (active, expression, and
+     * timezone). With no live domains ($next_due null) and the task on, it's the first line alone.
+     */
+    public static function nothingDueMessage($next_due, $task, Scheduler $schedule)
+    {
+        $esc = function ($text) {
+            return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
+        };
+
+        $message = $esc(_('No domains are due to be checked.')) . '<BR>';
+        if ((string) $task->active !== '1') {
+            $message .= $esc(_('Automatic checks are off.')) . '<BR>';
+        } elseif ($next_due !== null) {
+            // The task's first run at or after that time, or the time itself if the schedule can't be read
+            try {
+                $next_run = $schedule->getNextRun($task->expression, $task->timezone ?? 'UTC', (int) $next_due - 1);
+            } catch (\Throwable $e) {
+                $next_run = DomainRefreshSchedule::stamp($next_due);
+            }
+            $next = (new Layout())->ltr((new Time())->toUserTimezone($next_run, 'Y-m-d H:i'));
+            $message .= sprintf($esc(_('Next check around %s.')), $next) . '<BR>';
+        }
+
+        return $message;
+    }
+
     // The domain's status row as column => value, or null when it has none
     public function readStatus($domain_id)
     {
