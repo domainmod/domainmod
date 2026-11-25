@@ -146,7 +146,7 @@ class TwoFactor
                 u.`read_only`, u.two_factor_secret AS secret, u.two_factor_last_step AS last_step,
                 u.two_factor_failures AS failures, u.two_factor_locked_until AS locked_until,
                 u.two_factor_stamp AS stamp, u.two_factor_codes_confirmed AS codes_confirmed,
-                u.two_factor_enabled_time AS enabled_time, s.two_factor_required AS required
+                u.two_factor_enabled_time AS enabled_time, s.two_factor_required AS required, s.full_url
             FROM users AS u, settings AS s
             WHERE u.id = :user_id
               AND u.active = '1'");
@@ -1016,17 +1016,27 @@ class TwoFactor
         return (defined('WEB_ROOT') && WEB_ROOT !== '') ? WEB_ROOT . '/' : '/';
     }
 
-    // Whether this request came over HTTPS, as the web server says, never on $force_https alone
-    public static function isHttps()
+    /*
+     * Whether this request came over HTTPS. The web server's HTTPS flag counts on its own. Behind a proxy that handles
+     * HTTPS and passes requests on over plain HTTP, the X-Forwarded-Proto header counts instead, but only when the Full
+     * DomainMOD URL setting ($full_url) is an https address, so a faked header changes nothing on an installation that
+     * only uses HTTP. The proxy has to replace any value it's sent, since anyone can send that header. $force_https
+     * doesn't count.
+     */
+    public static function isHttps($full_url)
     {
         $https = strtolower((string) ($_SERVER['HTTPS'] ?? ''));
-        return $https !== '' && $https !== 'off';
+        if ($https !== '' && $https !== 'off') return true;
+
+        // When proxies list several values, every one has to be https, so a faked first value can't hide a proxy's http
+        $values = array_unique(array_map('trim', explode(',', strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')))));
+        return $values === array('https') && preg_match('#^https://[^/]#i', (string) $full_url) === 1;
     }
 
-    // Whether "Remember This Device" can be offered on this request
-    public static function canRememberDevices()
+    // Whether "Remember This Device" can be offered on this request, given the Full DomainMOD URL setting
+    public static function canRememberDevices($full_url)
     {
-        return self::isHttps() && !(defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true);
+        return self::isHttps($full_url) && !(defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true);
     }
 
     public function deviceTokenHash($token)
@@ -1040,9 +1050,9 @@ class TwoFactor
      * check left it. Returns array('token' => ...), with false for the token if nothing could be saved (including a
      * database error, such as a deadlock), so the sign-in still finishes, without the cookie.
      */
-    public function rememberDevice($context, $now)
+    public function rememberDevice($context, $now, $full_url)
     {
-        if (!self::canRememberDevices()) return array('token' => false);
+        if (!self::canRememberDevices($full_url)) return array('token' => false);
 
         try {
 

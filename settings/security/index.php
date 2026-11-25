@@ -686,6 +686,14 @@ if (!$two_factor_available) {
             array('label' => _('Recovery Codes Left'), 'value' => (string) $codes_left, 'ltr' => true),
             array('label' => _('Remembered Devices'), 'value' => (string) $devices, 'ltr' => true))) . '</div>';
 
+        // Why the code step doesn't offer to remember this device
+        if (!DomainMOD\TwoFactor::canRememberDevices($state['full_url'])) {
+
+            echo '<p class="domainmod-span-all">' . sprintf(_("Devices can't be remembered, because %s doesn't see this connection as HTTPS."), SOFTWARE_TITLE) . ' '
+                . sprintf(_('If you use HTTPS through a proxy, an administrator needs to check that the proxy sets the X-Forwarded-Proto header itself, replacing any value it is sent, and that the Full %s URL in System Settings is an https address.'), SOFTWARE_TITLE) . '</p>';
+
+        }
+
     } else {
 
         echo '<p class="domainmod-span-all">' . _('Your recovery codes need to be replaced with a new set before you continue.') . '</p>';

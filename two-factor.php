@@ -84,7 +84,7 @@ if (!$state || !$two_factor->isOn($state) || !hash_equals((string) $state['passw
 $secret_readable = $two_factor->decodeSecret($state['secret'], $state['id']) !== false;
 $use_recovery = !$secret_readable || ($_GET['recovery'] ?? '') === '1' || ($_POST['recovery'] ?? '') === '1';
 $locked = $two_factor->isLocked($state, $now);
-$can_remember = DomainMOD\TwoFactor::canRememberDevices();
+$can_remember = DomainMOD\TwoFactor::canRememberDevices($state['full_url']);
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
@@ -139,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
                 $token = false;
                 if ($remember) {
                     $context['secret'] = $checked['change']['secret'];
-                    $token = $two_factor->rememberDevice($context, $now)['token'];
+                    $token = $two_factor->rememberDevice($context, $now, $state['full_url'])['token'];
                 }
                 if (is_string($token)) {
                     setcookie(DomainMOD\TwoFactor::deviceCookieName(), $token, array(

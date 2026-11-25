@@ -27,6 +27,8 @@ use DomainMOD\Tests\Support\FakeWriteDatabase;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Time;
 use DomainMOD\TwoFactor;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 // Two-factor sign-in's session rules: the stamp, unfinished sign-in steps, remembered devices, and permissions
@@ -37,13 +39,13 @@ class TwoFactorSessionTest extends TestCase
     protected function setUp(): void
     {
         $_SESSION = array();
-        unset($_SERVER['HTTPS']);
+        unset($_SERVER['HTTPS'], $_SERVER['HTTP_X_FORWARDED_PROTO']);
     }
 
     protected function tearDown(): void
     {
         $_SESSION = array();
-        unset($_SERVER['HTTPS']);
+        unset($_SERVER['HTTPS'], $_SERVER['HTTP_X_FORWARDED_PROTO']);
     }
 
     protected function twoFactor($db = null)
@@ -163,7 +165,7 @@ class TwoFactorSessionTest extends TestCase
         $_SERVER['HTTPS'] = 'on';
         $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)));
 
-        $saved = $this->twoFactor($db)->rememberDevice($this->context(), self::NOW);
+        $saved = $this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'http://dm.test');
 
         $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/D', $saved['token']);
         $insert = $db->executedWith('INSERT INTO user_remembered_devices')[0];
@@ -182,7 +184,7 @@ class TwoFactorSessionTest extends TestCase
         $_SERVER['HTTPS'] = 'on';
         $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => false));
 
-        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW)['token']);
+        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'http://dm.test')['token']);
         $this->assertSame(array(), $db->executedWith('INSERT'));
 
         // Such as a deadlock: the sign-in still finishes, without the cookie
@@ -191,21 +193,91 @@ class TwoFactorSessionTest extends TestCase
         $two_factor = $this->getMockBuilder(TwoFactor::class)->disableOriginalConstructor()->onlyMethods(array('logEvent'))->getMock();
         $two_factor->pdo = $db;
         $two_factor->time = new Time();
-        $this->assertFalse($two_factor->rememberDevice($this->context(), self::NOW)['token']);
+        $this->assertFalse($two_factor->rememberDevice($this->context(), self::NOW, 'http://dm.test')['token']);
         $this->assertSame(array('BEGIN', 'ROLLBACK'), $db->transactions());
     }
 
-    public function testNoDeviceIsRememberedOverPlainHttpOrOnTheDemo()
+    public function testNoDeviceIsRememberedOverPlainHttp()
     {
-        $db = new FakeWriteDatabase();
+        $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)));
 
-        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW)['token']);
+        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'http://dm.test')['token']);
         $_SERVER['HTTPS'] = 'off';
-        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW)['token']);
+        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'http://dm.test')['token']);
+        $this->assertSame(array(), $db->transactions());
         $this->assertSame(array(), $db->executedWith('INSERT'));
-        $this->assertFalse(TwoFactor::canRememberDevices());
+        $this->assertFalse(TwoFactor::canRememberDevices('http://dm.test'));
         $_SERVER['HTTPS'] = 'on';
-        $this->assertTrue(TwoFactor::canRememberDevices());
+        $this->assertTrue(TwoFactor::canRememberDevices('http://dm.test'));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testTheDemoRemembersNoDeviceOverHttps()
+    {
+        define('DEMO_INSTALLATION', true);
+        $_SERVER['HTTPS'] = 'on';
+        $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)));
+
+        $this->assertFalse(TwoFactor::canRememberDevices('https://dm.test'));
+        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'https://dm.test')['token']);
+        $this->assertSame(array(), $db->transactions());
+        $this->assertSame(array(), $db->executedWith('INSERT'));
+    }
+
+    // Behind a proxy that handles HTTPS, the request itself is plain HTTP
+    public function testAProxysHttpsCountsOnlyWithAnHttpsUrlSetting()
+    {
+        $_SERVER['HTTP_X_FORWARDED_PROTO'] = 'https';
+        $this->assertTrue(TwoFactor::canRememberDevices('https://dm.test'));
+        $this->assertTrue(TwoFactor::canRememberDevices('HTTPS://dm.test/domainmod'));
+        // A header anyone can send changes nothing on an installation that only uses HTTP
+        foreach (array('http://dm.test', 'http://', 'https://', 'https:///dm.test', '', null, 'https', 'http://dm.test/https://') as $full_url) {
+            $this->assertFalse(TwoFactor::canRememberDevices($full_url));
+        }
+        // The web server's own word still counts whatever the setting is
+        $_SERVER['HTTPS'] = 'on';
+        $this->assertTrue(TwoFactor::canRememberDevices('http://dm.test'));
+        $_SERVER['HTTPS'] = 'off';
+        $this->assertTrue(TwoFactor::canRememberDevices('https://dm.test'));
+    }
+
+    // The sign-in, the code step, and the Security page all take the URL setting from the user's state
+    public function testTheStateCarriesTheUrlSetting()
+    {
+        $db = new FakeWriteDatabase(array('FROM users AS u, settings AS s' => array('id' => 7, 'full_url' => 'https://dm.test')));
+
+        $this->assertSame('https://dm.test', $this->twoFactor($db)->getState(7)['full_url']);
+        $this->assertStringContainsString('s.full_url', $db->executedWith('FROM users AS u, settings AS s')[0]['sql']);
+        foreach (array('index.php' => '$two_factor_state', 'two-factor.php' => '$state', 'settings/security/index.php' => '$state') as $page => $state) {
+            $this->assertStringContainsString('TwoFactor::canRememberDevices(' . $state . "['full_url'])", file_get_contents(DIR_ROOT . '/' . $page), $page);
+        }
+        $this->assertStringContainsString('rememberDevice($context, $now, $state[\'full_url\'])', file_get_contents(DIR_ROOT . '/two-factor.php'));
+    }
+
+    public function testEveryProxysProtocolHasToBeHttps()
+    {
+        foreach (array('HTTPS' => true, ' https , HTTPS ' => true, 'https, http' => false, 'http, https' => false, 'https,' => false, 'http' => false, '' => false, 'httpsx' => false) as $proto => $expected) {
+            $_SERVER['HTTP_X_FORWARDED_PROTO'] = $proto;
+            $this->assertSame($expected, TwoFactor::isHttps('https://dm.test'), $proto);
+        }
+        // An https URL setting alone isn't enough, so a direct plain HTTP request is never offered it
+        unset($_SERVER['HTTP_X_FORWARDED_PROTO']);
+        $this->assertFalse(TwoFactor::isHttps('https://dm.test'));
+    }
+
+    public function testADeviceIsRememberedThroughAProxy()
+    {
+        $_SERVER['HTTP_X_FORWARDED_PROTO'] = 'https';
+        $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)));
+
+        $saved = $this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'https://dm.test');
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/D', $saved['token']);
+
+        $db = new FakeWriteDatabase(array('SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)));
+        $this->assertFalse($this->twoFactor($db)->rememberDevice($this->context(), self::NOW, 'http://dm.test')['token']);
+        $this->assertSame(array(), $db->transactions());
+        $this->assertSame(array(), $db->executedWith('INSERT'));
     }
 
     public function testADeviceIsOnlyAcceptedForItsUserStampAndPassword()

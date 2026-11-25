@@ -207,7 +207,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
         $device_cookie = DomainMOD\TwoFactor::deviceCookieName();
         $device_stamp = false;
-        if ($two_factor_available && $two_factor->isOn($two_factor_state) && DomainMOD\TwoFactor::canRememberDevices()
+        if ($two_factor_available && $two_factor->isOn($two_factor_state) && DomainMOD\TwoFactor::canRememberDevices($two_factor_state['full_url'])
             && isset($_COOKIE[$device_cookie])) {
 
             // A remembered device skips the code, unless the secret can't be decrypted (that needs a recovery code)
