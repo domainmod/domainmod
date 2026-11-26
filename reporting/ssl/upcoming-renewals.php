@@ -175,6 +175,10 @@ if ($export_data === 1 && $list) {
     $export->closeFile($export_file);
 
 }
+// The switch below leaves out Hosting until the hosting tables exist
+$hosting_available = DomainMOD\Hosting::isAvailable();
+// The page is being drawn, not exported, so it's the type the user last opened in its group (see ReportTypes)
+if ($export_data !== 1) DomainMOD\ReportTypes::remember('renewals', 'ssl');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -184,6 +188,7 @@ if ($export_data === 1 && $list) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('renewals', 'ssl', array('days' => $days), $hosting_available); ?>
 <?php echo $layout->calloutTop(); ?>
 <?php echo _('What your SSL certificates will cost to renew over the next year, month by month, and which ones expire soon. Each renewal is counted as one year at its renewal fee plus any other fees, in your currency. Expired certificates are left out.'); ?>
 <?php echo $layout->calloutBottom(); ?>

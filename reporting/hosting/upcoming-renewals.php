@@ -185,6 +185,10 @@ if ($export_data === 1 && $list) {
     $export->closeFile($export_file);
 
 }
+// This page only runs once the hosting tables exist (see above), so the switch always offers Hosting
+$hosting_available = true;
+// The page is being drawn, not exported, so it's the type the user last opened in its group (see ReportTypes)
+if ($export_data !== 1) DomainMOD\ReportTypes::remember('renewals', 'hosting');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -194,6 +198,7 @@ if ($export_data === 1 && $list) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('renewals', 'hosting', array('days' => $days), $hosting_available); ?>
 <?php echo $layout->calloutTop(); ?>
 <?php echo _('What your hosting services will cost to renew over the next year, month by month, and which ones renew soon. These are projected renewals, so a monthly service appears once for each month it renews in. Each renewal is counted at one billing term\'s renewal fee plus any other fees, in your currency. Cancelled hosting services are left out.'); ?>
 <?php echo $layout->calloutBottom(); ?>

@@ -77,7 +77,10 @@ class AtRiskDomainsReportTest extends TestCase
         $this->assertStringContainsString('with auto-renewal off, plus any past their expiry date', $source);
         $index = $this->source('reporting/index.php');
         $this->assertStringNotContainsString('without auto-renewal or privacy', $index);
-        $this->assertStringContainsString("_('Overdue, or expiring in the next %s days with auto-renewal off, the transfer lock off, or a registry hold or deletion')", $index);
+        // The At-Risk Renewals tile, which opens this report, doesn't call privacy a reason either
+        $this->assertStringContainsString("_('Domains, hosting services, and SSL certificates that are overdue or need attention in the next %s days, and hosting renewals waiting to be confirmed')", $index);
+        $this->assertStringContainsString("_('Domains and SSL certificates that are overdue or need attention in the next %s days')", $index);
+        $this->assertStringNotContainsString('privacy', strtolower(substr($index, strpos($index, '$atrisk_description'), 600)));
     }
 
 } //@formatter:on

@@ -40,6 +40,12 @@ $report = $_REQUEST['report'] ?? '';
 
 // The Hosting reports are listed once the database update has added the hosting tables
 $hosting_available = DomainMOD\Hosting::isAvailable();
+
+// The reports that come in one per type each have one tile, which opens the type the user last opened in its group
+// (Domains at first), named in the tile so it's clear before clicking. The report's switch reaches the other types.
+$renewals_type = DomainMOD\ReportTypes::remembered('renewals', $hosting_available);
+$fees_type = DomainMOD\ReportTypes::remembered('fees', $hosting_available);
+$atrisk_type = DomainMOD\ReportTypes::remembered('atrisk', $hosting_available);
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -61,19 +67,16 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
     } else {
         echo $layout->landingTile('/reporting/renewal-calendar.php', _('Renewal Calendar'), _('What expires on each day, domains and SSL together'), 'bi-calendar3', 'info');
     }
-    echo $layout->landingTile('/reporting/domains/upcoming-renewals.php', _('Domain Renewals'), _('What renewals will cost, month by month'), 'bi-calendar-event', 'danger');
-    if ($hosting_available) {
-        echo $layout->landingTile('/reporting/hosting/upcoming-renewals.php', _('Hosting Renewals'), _('What hosting renewals will cost, month by month'), 'bi-calendar-event', 'danger');
-    }
-    echo $layout->landingTile('/reporting/ssl/upcoming-renewals.php', _('SSL Renewals'), _('What SSL renewals will cost, month by month'), 'bi-calendar-event', 'danger'); ?>
+    echo $layout->landingTile(DomainMOD\ReportTypes::url('renewals', $renewals_type, $renewals_type, array()), _('Upcoming Renewals'), _('What renewals will cost, month by month'), 'bi-calendar-event', 'danger', DomainMOD\ReportTypes::label($renewals_type)); ?>
 </div>
 <h2 class="h5 mt-4 mb-3"><?php echo _('Fees'); ?></h2>
 <div class="row g-3"><?php
-    echo $layout->landingTile('/reporting/domains/registrar-fees.php?all=0', _('Domain Fees'), _("Each registrar's fees for your TLDs, and any that are missing"), 'bi-cash-coin', 'success');
     if ($hosting_available) {
-        echo $layout->landingTile('/reporting/hosting/provider-fees.php?all=0', _('Hosting Fees'), _("Each hosting provider's fees for your service types and billing terms, and any that are missing"), 'bi-cash-coin', 'success');
+        $fees_description = _('Fees in use and missing fees for domains, hosting services, and SSL certificates');
+    } else {
+        $fees_description = _('Fees in use and missing fees for domains and SSL certificates');
     }
-    echo $layout->landingTile('/reporting/ssl/provider-fees.php?all=0', _('SSL Fees'), _("Each SSL provider's fees for your certificate types, and any that are missing"), 'bi-cash-coin', 'success'); ?>
+    echo $layout->landingTile(DomainMOD\ReportTypes::url('fees', $fees_type, $fees_type, array('all' => 0)), _('Registrar and Provider Fees'), $fees_description, 'bi-cash-coin', 'success', DomainMOD\ReportTypes::label($fees_type)); ?>
 </div>
 <h2 class="h5 mt-4 mb-3"><?php echo _('Price Comparisons'); ?></h2>
 <div class="row g-3"><?php
@@ -82,11 +85,12 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
 </div>
 <h2 class="h5 mt-4 mb-3"><?php echo _('Needs Attention'); ?></h2>
 <div class="row g-3"><?php
-    echo $layout->landingTile('/reporting/domains/at-risk.php', _('At-Risk Domains'), sprintf(_('Overdue, or expiring in the next %s days with auto-renewal off, the transfer lock off, or a registry hold or deletion'), DomainMOD\Reporting::AT_RISK_DAYS), 'bi-exclamation-triangle', 'warning');
     if ($hosting_available) {
-        echo $layout->landingTile('/reporting/hosting/at-risk.php', _('At-Risk Hosting Services'), sprintf(_('Overdue, waiting to be confirmed, or renewing in the next %s days without auto-renew'), DomainMOD\Reporting::AT_RISK_DAYS), 'bi-hdd-stack', 'warning');
+        $atrisk_description = sprintf(_('Domains, hosting services, and SSL certificates that are overdue or need attention in the next %s days, and hosting renewals waiting to be confirmed'), DomainMOD\Reporting::AT_RISK_DAYS);
+    } else {
+        $atrisk_description = sprintf(_('Domains and SSL certificates that are overdue or need attention in the next %s days'), DomainMOD\Reporting::AT_RISK_DAYS);
     }
-    echo $layout->landingTile('/reporting/ssl/at-risk.php', _('At-Risk SSL Certificates'), sprintf(_('Overdue, or expiring in the next %s days'), DomainMOD\Reporting::AT_RISK_DAYS), 'bi-shield-exclamation', 'warning');
+    echo $layout->landingTile(DomainMOD\ReportTypes::url('atrisk', $atrisk_type, $atrisk_type, array()), _('At-Risk Renewals'), $atrisk_description, 'bi-exclamation-triangle', 'warning', DomainMOD\ReportTypes::label($atrisk_type));
     // To show this tile to admins only (as the sidebar's Data Warehouse section is), wrap it in
     // if (isset($_SESSION['s_is_admin']) && $_SESSION['s_is_admin'] === 1) { ... }
     echo $layout->landingTile('/reporting/dw/potential-problems.php', _('Potential Problems'), _('Data Warehouse accounts and zones that need a look'), 'bi-heart-pulse', 'info');

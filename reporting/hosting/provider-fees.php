@@ -172,6 +172,10 @@ if ($total_rows > 0) {
     }
 
 }
+// This page only runs once the hosting tables exist (see above), so the switch always offers Hosting
+$hosting_available = true;
+// The page is being drawn, not exported, so it's the type the user last opened in its group (see ReportTypes)
+if ($export_data !== 1) DomainMOD\ReportTypes::remember('fees', 'hosting');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -181,6 +185,7 @@ if ($total_rows > 0) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('fees', 'hosting', array('all' => $all == "1" ? 1 : 0), $hosting_available); ?>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
 $layout->addPageAction(_('View All'), 'provider-fees.php?all=1', 'bi-list-ul');

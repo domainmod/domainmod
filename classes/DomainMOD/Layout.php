@@ -696,6 +696,28 @@ class Layout
     }
 
     /*
+     * The switch at the top of a report that comes in one per type (see ReportTypes): the Renewal Calendar's Show
+     * buttons, as plain links to each type's page in $group, with $current selected. $query holds the page's own
+     * checked values, which ReportTypes::url() carries across as each type allows. It's left out when only one type is
+     * available.
+     */
+    public function reportTypeSwitch($group, $current, array $query, $hosting_available)
+    {
+        $types = ReportTypes::types($group, $hosting_available);
+        if (count($types) < 2) return '';
+        ob_start(); ?>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <div class="btn-group" role="group" aria-label="<?php echo htmlspecialchars(_('Show'), ENT_QUOTES, 'UTF-8'); ?>"><?php
+                foreach ($types as $type) {
+                    $url = WEB_ROOT . ReportTypes::url($group, $current, $type, $query); ?>
+                    <a href="<?php echo htmlspecialchars($url, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo $type === $current ? 'btn-danger active' : 'btn-outline-secondary'; ?>"<?php echo $type === $current ? ' aria-current="true"' : ''; ?>><?php echo htmlspecialchars(ReportTypes::label($type), ENT_QUOTES, 'UTF-8'); ?></a><?php
+                } ?>
+            </div>
+        </div><?php
+        return ob_get_clean();
+    }
+
+    /*
      * A compact card on a landing page: a group's title and its links as small buttons in a list. Each $links entry is
      * array(url, short label, full name): the button shows the short label (such as "Category", since the card's title
      * says what it's a list of), and screen readers hear the full name instead (such as "Domain Cost by Category"), so

@@ -161,6 +161,10 @@ if ($export_data === 1 && $list) {
     $export->closeFile($export_file);
 
 }
+// The switch below leaves out Hosting until the hosting tables exist
+$hosting_available = DomainMOD\Hosting::isAvailable();
+// The page is being drawn, not exported, so it's the type the user last opened in its group (see ReportTypes)
+if ($export_data !== 1) DomainMOD\ReportTypes::remember('atrisk', 'ssl');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -170,6 +174,7 @@ if ($export_data === 1 && $list) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('atrisk', 'ssl', $show === 'all' ? array() : array('show' => $show), $hosting_available); ?>
 <?php echo $layout->calloutTop(); ?>
 <?php echo $intro; ?>
 <?php echo $layout->calloutBottom(); ?>

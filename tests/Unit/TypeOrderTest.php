@@ -27,7 +27,7 @@ use PHPUnit\Framework\TestCase;
 /*
  * Wherever domains, hosting, and SSL certificates appear together, they're in that order: Domains, then Hosting, then SSL
  * Certificates. This checks the main places, the sidebar, the Dashboard, Reporting, and the expiration email, by where
- * each part appears in the source.
+ * each part appears in the source. The Reporting page's reports that come in one per type follow ReportTypes' order.
  */
 class TypeOrderTest extends TestCase
 {
@@ -57,12 +57,15 @@ class TypeOrderTest extends TestCase
                 "array_column(array_column(\$renewal_months, 'domains'), 'cost')",
                 "array_column(array_column(\$renewal_months, 'hosting'), 'cost')",
                 "array_column(array_column(\$renewal_months, 'certs'), 'cost')")),
-            'reporting renewals' => array('reporting/index.php', array(
-                '/reporting/domains/upcoming-renewals.php', '/reporting/hosting/upcoming-renewals.php', '/reporting/ssl/upcoming-renewals.php')),
-            'reporting fees' => array('reporting/index.php', array(
-                '/reporting/domains/registrar-fees.php', '/reporting/hosting/provider-fees.php', '/reporting/ssl/provider-fees.php')),
-            'reporting at risk' => array('reporting/index.php', array(
-                '/reporting/domains/at-risk.php', '/reporting/hosting/at-risk.php', '/reporting/ssl/at-risk.php')),
+            // The Reporting page has one tile per group, and the reports' switch lists the types in ReportTypes' order
+            'reporting renewals' => array('classes/DomainMOD/ReportTypes.php', array(
+                "'/reporting/domains/upcoming-renewals.php'", "'/reporting/hosting/upcoming-renewals.php'", "'/reporting/ssl/upcoming-renewals.php'")),
+            'reporting fees' => array('classes/DomainMOD/ReportTypes.php', array(
+                "'/reporting/domains/registrar-fees.php'", "'/reporting/hosting/provider-fees.php'", "'/reporting/ssl/provider-fees.php'")),
+            'reporting at risk' => array('classes/DomainMOD/ReportTypes.php', array(
+                "'/reporting/domains/at-risk.php'", "'/reporting/hosting/at-risk.php'", "'/reporting/ssl/at-risk.php'")),
+            'reporting switch labels' => array('classes/DomainMOD/ReportTypes.php', array(
+                "case 'domains': return _('Domains');", "case 'hosting': return _('Hosting Services');", "case 'ssl': return _('SSL Certificates');")),
             'expiration email' => array('classes/DomainMOD/Email.php', array(
                 '$this->showDomainsHtml(', '$this->showHostingHtml(', '$this->showSslHtml(',
                 '$this->showDomainsText(', '$this->showHostingText(', '$this->showSslText(')),
