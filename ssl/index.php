@@ -772,6 +772,15 @@ $filter_name = function ($sql, $id) use ($pdo) {
     $stmt->closeCursor();
     return $name === false ? DomainMOD\FilterToolbar::notFound() : DomainMOD\FilterToolbar::decode($name);
 };
+if ($list_search_for != '') {
+    $filter_keyword = DomainMOD\FilterToolbar::decode($list_search_for);
+    $filter_toolbar->addFilter('search_for', $filter_keyword, '', '"' . $filter_keyword . '"', _('Keyword Search'));
+}
+$filter_toolbar->addFilter('is_active', $is_active, 'LIVE', $status_names[$is_active] ?? $is_active, _('Status'));
+if ($list_start_date != '' && $list_start_date != 'YYYY-MM-DD') {
+    $filter_toolbar->addFilter('daterange', $list_start_date . ' - ' . $list_end_date, '',
+        sprintf(_('Expiring: %1$s to %2$s'), $list_start_date, $list_end_date));
+}
 if ($did === DomainMOD\SslList::NO_DOMAIN) {
     $filter_toolbar->addFilter('did', $did, 0, _('None'), _('Domain'));
 } elseif ($did !== 0) {
@@ -788,15 +797,6 @@ if ($ssltid !== 0) $filter_toolbar->addFilter('ssltid', $ssltid, 0, $filter_name
 if ($sslipid !== 0) $filter_toolbar->addFilter('sslipid', $sslipid, 0, $filter_name("SELECT CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id = :id", $sslipid), _('IP Address'));
 if ($sslpcid !== 0) $filter_toolbar->addFilter('sslpcid', $sslpcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $sslpcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
-$filter_toolbar->addFilter('is_active', $is_active, 'LIVE', $status_names[$is_active] ?? $is_active, _('Status'));
-if ($list_search_for != '') {
-    $filter_keyword = DomainMOD\FilterToolbar::decode($list_search_for);
-    $filter_toolbar->addFilter('search_for', $filter_keyword, '', '"' . $filter_keyword . '"', _('Keyword Search'));
-}
-if ($list_start_date != '' && $list_start_date != 'YYYY-MM-DD') {
-    $filter_toolbar->addFilter('daterange', $list_start_date . ' - ' . $list_end_date, '',
-        sprintf(_('Expiring: %1$s to %2$s'), $list_start_date, $list_end_date));
-}
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -830,6 +830,134 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
     echo $form->showFormTop(''); ?>
 
     <div><?php
+            // KEYWORD SEARCH
+            echo $form->showInputText('search_for', _('Keyword Search'), '', DomainMOD\FilterToolbar::decode($_SESSION['s_search_for_ssl']), '100', '', '', '', '');
+
+
+            // STATUS
+            if ($is_active == "0") {
+                $is_active_string = " AND sslc.active = '0' ";
+            } elseif ($is_active == "1") {
+                $is_active_string = " AND sslc.active = '1' ";
+            } elseif ($is_active == "2") {
+                $is_active_string = " AND sslc.active = '2' ";
+            } elseif ($is_active == "3") {
+                $is_active_string = " AND sslc.active = '3' ";
+            } elseif ($is_active == "4") {
+                $is_active_string = " AND sslc.active = '4' ";
+            } elseif ($is_active == "5") {
+                $is_active_string = " AND sslc.active = '5' ";
+            } elseif ($is_active == "6") {
+                $is_active_string = " AND sslc.active = '6' ";
+            } elseif ($is_active == "7") {
+                $is_active_string = " AND sslc.active = '7' ";
+            } elseif ($is_active == "8") {
+                $is_active_string = " AND sslc.active = '8' ";
+            } elseif ($is_active == "9") {
+                $is_active_string = " AND sslc.active = '9' ";
+            } elseif ($is_active == "10") {
+                $is_active_string = " AND sslc.active = '10' ";
+            } elseif ($is_active == 'LIVE') {
+                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
+            } elseif ($is_active == 'ALL') {
+                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
+            }
+
+            if ($oid !== 0) {
+                $oid_string = " AND sslc.owner_id = '$oid' ";
+            } else {
+                $oid_string = "";
+            }
+            $did_string = DomainMOD\SslList::domainCondition($did);
+            if ($sslpid !== 0) {
+                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
+            } else {
+                $sslpid_string = "";
+            }
+            if ($sslpaid !== 0) {
+                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
+            } else {
+                $sslpaid_string = "";
+            }
+            if ($ssltid !== 0) {
+                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
+            } else {
+                $ssltid_string = "";
+            }
+            if ($sslipid !== 0) {
+                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
+            } else {
+                $sslipid_string = "";
+            }
+            if ($sslpcid !== 0) {
+                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
+            } else {
+                $sslpcid_string = "";
+            }
+            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
+                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
+            } else {
+                $range_string = "";
+            }
+            // The list's own keyword condition, which matches the domain in a subquery, so this menu doesn't need to
+            // join the domains
+            $search_string = $ssl_list->filterParts($list_state, $_SESSION['s_search_for_ssl'], '', '')['search_string'];
+
+            $result_active = $menu_rows("
+                SELECT sslc.active, count(*) AS total_count
+                FROM ssl_certs AS sslc
+                WHERE sslc.id != '0'
+                  $oid_string
+                  $did_string
+                  $sslpid_string
+                  $sslpaid_string
+                  $ssltid_string
+                  $sslipid_string
+                  $sslpcid_string
+                  $range_string
+                  $search_string
+                  {$cf_menu['sql']}
+                GROUP BY sslc.active
+                ORDER BY sslc.active asc");
+
+            echo $form->showDropdownTop('is_active', _('Status'), '', '', '');
+            echo $form->showDropdownOption('LIVE', _('Live SSL Certificates') . ' (' . _('Active') . ' / ' . _('Pending') . ')', 'LIVE');
+            foreach ($result_active as $row_active) {
+
+                $display_text = $row_active->active;
+
+                if (isset($status_names[(string) $row_active->active])) $display_text = $status_names[(string) $row_active->active];
+
+                /* TODO: This needs to be fixed, but it's going to be a very big refactoring job, and this is the best temporary band-aid solution. */
+                /*
+                 * The problem is that the showDropdownOptionJump method uses the == comparison operator instead of ===,
+                 * so 0 technically equals "LIVE", and Expired gets selected in the dropdown menu by default, since it
+                 * overrides the actual "LIVE" option.
+                 *
+                 * It would be easy to just change the == operator to ===, however this may break other instances of
+                 * the method, so to fix this properly it's going to take some time.
+                 *
+                 * This issue also exists on the main Domains page.
+                 *
+                 * START
+                 */
+                if ($row_active->active === 0) $row_active->active = '0';
+                /*
+                 * END
+                 */
+
+                echo $form->showDropdownOption($row_active->active, $display_text, $is_active);
+
+            }
+            echo $form->showDropdownOption('ALL', DomainMOD\Format::toUpper(_('All')), $is_active);
+            echo $filter_toolbar->keepOption('is_active', array_merge(array('LIVE', 'ALL'), array_map('strval', array_column($result_active, 'active'))));
+            echo $form->showDropdownBottom('');
+
+
+            // EXPIRING BETWEEN
+            echo $form->showInputText('daterange', _('Expiring Between'), '', $daterange, '23', '', '', '', '');
+
+
             // DOMAIN
             if ($is_active == "0") {
                 $is_active_string = " AND sslc.active = '0' ";
@@ -1239,9 +1367,8 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
             }
             echo $filter_toolbar->keepOption('ssltid', array_column($result_type, 'type_id'));
-            echo $form->showDropdownBottom(''); ?>
+            echo $form->showDropdownBottom('');
 
-            <?php echo $form->showInputText('search_for', _('Keyword Search'), '', DomainMOD\FilterToolbar::decode($_SESSION['s_search_for_ssl']), '100', '', '', '', ''); ?><?php
 
             // IP ADDRESS
             if ($is_active == "0") {
@@ -1524,127 +1651,6 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             echo $filter_toolbar->keepOption('oid', array_column($result_owner, 'id'));
             echo $form->showDropdownBottom('');
 
-
-            // STATUS
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            // The list's own keyword condition, which matches the domain in a subquery, so this menu doesn't need to
-            // join the domains
-            $search_string = $ssl_list->filterParts($list_state, $_SESSION['s_search_for_ssl'], '', '')['search_string'];
-
-            $result_active = $menu_rows("
-                SELECT sslc.active, count(*) AS total_count
-                FROM ssl_certs AS sslc
-                WHERE sslc.id != '0'
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
-                GROUP BY sslc.active
-                ORDER BY sslc.active asc");
-
-            echo $form->showDropdownTop('is_active', _('Status'), '', '', '');
-            echo $form->showDropdownOption('LIVE', _('Live SSL Certificates') . ' (' . _('Active') . ' / ' . _('Pending') . ')', 'LIVE');
-            foreach ($result_active as $row_active) {
-
-                $display_text = $row_active->active;
-
-                if (isset($status_names[(string) $row_active->active])) $display_text = $status_names[(string) $row_active->active];
-
-                /* TODO: This needs to be fixed, but it's going to be a very big refactoring job, and this is the best temporary band-aid solution. */
-                /*
-                 * The problem is that the showDropdownOptionJump method uses the == comparison operator instead of ===,
-                 * so 0 technically equals "LIVE", and Expired gets selected in the dropdown menu by default, since it
-                 * overrides the actual "LIVE" option.
-                 *
-                 * It would be easy to just change the == operator to ===, however this may break other instances of
-                 * the method, so to fix this properly it's going to take some time.
-                 *
-                 * This issue also exists on the main Domains page.
-                 *
-                 * START
-                 */
-                if ($row_active->active === 0) $row_active->active = '0';
-                /*
-                 * END
-                 */
-
-                echo $form->showDropdownOption($row_active->active, $display_text, $is_active);
-
-            }
-            echo $form->showDropdownOption('ALL', DomainMOD\Format::toUpper(_('All')), $is_active);
-            echo $filter_toolbar->keepOption('is_active', array_merge(array('LIVE', 'ALL'), array_map('strval', array_column($result_active, 'active'))));
-            echo $form->showDropdownBottom('');
-
-            echo $form->showInputText('daterange', _('Expiring Between'), '', $daterange, '23', '', '', '', '');
 
             // CUSTOM FIELDS
             echo $cf->panelHtml($form, $cf_state); ?>

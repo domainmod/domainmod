@@ -279,6 +279,7 @@ asort($field_choices);
  */
 $web_root = WEB_ROOT;
 $filter_toolbar = new DomainMOD\FilterToolbar('history-filters', $web_root . '/history/', $web_root . '/history/');
+if ($state['name'] !== '') $filter_toolbar->addFilter('name', $state['name'], '', '"' . $state['name'] . '"', _('Item Name'));
 if ($state['type'] !== '') $filter_toolbar->addFilter('type', $state['type'], '', DomainMOD\ChangeHistoryListColumns::typeName($state['type']), _('Type'));
 // An item's newest name in any of its lives (its newest row, a delete row included), or false when it has no rows
 $history_item_name = function ($type, $id) use ($pdo) {
@@ -335,18 +336,13 @@ if ($state['id'] !== 0 && $state['life'] < 0) {
     $filter_toolbar->removeTogether('id', array('type', 'life'));
     $filter_toolbar->removeTogether('type', array('id', 'life'));
 }
-if ($state['name'] !== '') $filter_toolbar->addFilter('name', $state['name'], '', '"' . $state['name'] . '"', _('Item Name'));
-if ($state['source'] !== '') $filter_toolbar->addFilter('source', $state['source'], '', $source_names[$state['source']] ?? $state['source'], _('Source'));
-if ($state['user'] === -1) {
-    $filter_toolbar->addFilter('user', 'system', '', SOFTWARE_TITLE, _('By'));
-} elseif ($state['user'] !== 0) {
-    $stmt = $pdo->prepare("SELECT username FROM users WHERE id = :id");
-    $stmt->bindValue('id', $state['user'], PDO::PARAM_INT);
-    $stmt->execute();
-    $user_name = $stmt->fetchColumn();
-    $stmt->closeCursor();
-    $filter_toolbar->addFilter('user', $state['user'], 0, $user_name === false ? DomainMOD\FilterToolbar::notFound()
-        : DomainMOD\FilterToolbar::decode($user_name), _('By'));
+if ($state['range'] === 'custom') {
+    $filter_toolbar->addFilter('range', 'custom', DomainMOD\ChangeHistoryList::DEFAULT_RANGE,
+        $start_date !== '' ? sprintf(_('%1$s to %2$s'), $start_date, $end_date) : $range_names['custom'], _('Date'));
+    if ($start_date !== '') $filter_toolbar->carry('daterange', $start_date . ' - ' . $end_date);
+    $filter_toolbar->removeTogether('range', array('daterange'));
+} else {
+    $filter_toolbar->addFilter('range', $state['range'], DomainMOD\ChangeHistoryList::DEFAULT_RANGE, $range_names[$state['range']], _('Date'));
 }
 if ($state['field'] !== '') {
     // The same label as the menu's option
@@ -375,14 +371,19 @@ if ($state['op'] !== 0) {
     }
     $filter_toolbar->addFilter('op', $state['op'], 0, $op_label, _('Action'));
 }
-if ($state['range'] === 'custom') {
-    $filter_toolbar->addFilter('range', 'custom', DomainMOD\ChangeHistoryList::DEFAULT_RANGE,
-        $start_date !== '' ? sprintf(_('%1$s to %2$s'), $start_date, $end_date) : $range_names['custom'], _('Date'));
-    if ($start_date !== '') $filter_toolbar->carry('daterange', $start_date . ' - ' . $end_date);
-    $filter_toolbar->removeTogether('range', array('daterange'));
-} else {
-    $filter_toolbar->addFilter('range', $state['range'], DomainMOD\ChangeHistoryList::DEFAULT_RANGE, $range_names[$state['range']], _('Date'));
+if ($state['source'] !== '') $filter_toolbar->addFilter('source', $state['source'], '', $source_names[$state['source']] ?? $state['source'], _('Source'));
+if ($state['user'] === -1) {
+    $filter_toolbar->addFilter('user', 'system', '', SOFTWARE_TITLE, _('By'));
+} elseif ($state['user'] !== 0) {
+    $stmt = $pdo->prepare("SELECT username FROM users WHERE id = :id");
+    $stmt->bindValue('id', $state['user'], PDO::PARAM_INT);
+    $stmt->execute();
+    $user_name = $stmt->fetchColumn();
+    $stmt->closeCursor();
+    $filter_toolbar->addFilter('user', $state['user'], 0, $user_name === false ? DomainMOD\FilterToolbar::notFound()
+        : DomainMOD\FilterToolbar::decode($user_name), _('By'));
 }
+
 $date_range_fields = array('daterange');
 
 if ($history_available) {
@@ -457,6 +458,8 @@ if (!$history_available) {
     if ($state['op'] !== 0) echo $form->showInputHidden('op', $state['op']);
     echo $form->showInputHidden('type_was', $state['type']);
 
+    echo $form->showInputText('name', _('Item Name'), '', $state['name'], '200', '', '', '', '');
+
     echo $form->showDropdownTop('type', _('Type'), '', '', '');
     echo $form->showDropdownOption('', _('Type') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['type']);
     echo $form->showDropdownOption('domain', _('Domain'), $state['type']);
@@ -465,7 +468,22 @@ if (!$history_available) {
     echo $form->showDropdownOption('watch', _('Watched Domain'), $state['type']);
     echo $form->showDropdownBottom('');
 
-    echo $form->showInputText('name', _('Item Name'), '', $state['name'], '200', '', '', '', '');
+    echo $form->showDropdownTop('range', _('Date'), '', '', '');
+    foreach ($range_names as $range_code => $range_name) {
+        echo $form->showDropdownOption($range_code, $range_name, $state['range']);
+    }
+    echo $form->showDropdownBottom('');
+    $custom_dates = $state['range'] === 'custom' && $start_date !== '' ? $start_date . ' - ' . $end_date : '';
+    echo $form->showInputText('daterange', _('Custom Range'), '', $custom_dates, '23', '', '', '', '');
+    echo $form->showInputHidden('daterange_was', $custom_dates);
+
+    echo $form->showDropdownTop('field', _('What Changed'), '', '', '');
+    echo $form->showDropdownOption('', _('What Changed') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['field']);
+    foreach ($field_choices as $field_code => $field_label) {
+        echo $form->showDropdownOption($field_code, htmlspecialchars($field_label, ENT_QUOTES, 'UTF-8'), $state['field']);
+    }
+    echo $filter_toolbar->keepOption('field', array_keys($field_choices));
+    echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('source', _('Source'), '', '', '');
     echo $form->showDropdownOption('', _('Source') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['source']);
@@ -487,25 +505,7 @@ if (!$history_available) {
     echo $filter_toolbar->keepOption('user', array_merge(array('system'), array_map(function ($user_row) {
         return $user_row->id;
     }, $user_rows)));
-    echo $form->showDropdownBottom('');
-
-
-    echo $form->showDropdownTop('field', _('What Changed'), '', '', '');
-    echo $form->showDropdownOption('', _('What Changed') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['field']);
-    foreach ($field_choices as $field_code => $field_label) {
-        echo $form->showDropdownOption($field_code, htmlspecialchars($field_label, ENT_QUOTES, 'UTF-8'), $state['field']);
-    }
-    echo $filter_toolbar->keepOption('field', array_keys($field_choices));
-    echo $form->showDropdownBottom('');
-
-    echo $form->showDropdownTop('range', _('Date'), '', '', '');
-    foreach ($range_names as $range_code => $range_name) {
-        echo $form->showDropdownOption($range_code, $range_name, $state['range']);
-    }
-    echo $form->showDropdownBottom('');
-    $custom_dates = $state['range'] === 'custom' && $start_date !== '' ? $start_date . ' - ' . $end_date : '';
-    echo $form->showInputText('daterange', _('Custom Range'), '', $custom_dates, '23', '', '', '', '');
-    echo $form->showInputHidden('daterange_was', $custom_dates); ?>
+    echo $form->showDropdownBottom(''); ?>
 
     <div class="d-flex flex-wrap gap-2 domainmod-filter-actions">
         <?php echo $form->showSubmitButton(_('Apply filters'), '', ''); ?>

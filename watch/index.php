@@ -192,9 +192,9 @@ $archived_names = array('hide' => _('Hide archived'), 'show' => _('Show archived
 $web_root = WEB_ROOT;
 $filter_toolbar = new DomainMOD\FilterToolbar('watch-filters', $web_root . '/watch/', $web_root . '/watch/');
 if ($state['stage'] !== '') $filter_toolbar->addFilter('stage', $state['stage'], '', $stage_names[$state['stage']], _('Stage'));
-if ($state['reason'] !== '') $filter_toolbar->addFilter('reason', $state['reason'], '', $reason_names[$state['reason']], _('Reason'));
-if ($state['tld'] !== '') $filter_toolbar->addFilter('tld', $state['tld'], '', '.' . $state['tld'], _('TLD'));
 if ($state['drop'] !== '') $filter_toolbar->addFilter('drop', $state['drop'], '', $drop_names[$state['drop']], _('Estimated Drop'));
+if ($state['tld'] !== '') $filter_toolbar->addFilter('tld', $state['tld'], '', '.' . $state['tld'], _('TLD'));
+if ($state['reason'] !== '') $filter_toolbar->addFilter('reason', $state['reason'], '', $reason_names[$state['reason']], _('Reason'));
 if ($state['added'] !== '') $filter_toolbar->addFilter('added', 'me', '', _('Me'), _('Added By'));
 if ($state['archived'] !== 'hide') $filter_toolbar->addFilter('archived', $state['archived'], 'hide', $archived_names[$state['archived']], _('Archived'));
 
@@ -297,9 +297,9 @@ if ($watch_off) {
     foreach ($stage_names as $stage_code => $stage_name) echo $form->showDropdownOption($stage_code, $esc($stage_name), $state['stage']);
     echo $form->showDropdownBottom('');
 
-    echo $form->showDropdownTop('reason', _('Reason'), '', '', '');
-    echo $form->showDropdownOption('', _('Reason') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['reason']);
-    foreach ($reason_names as $reason_code => $reason_name) echo $form->showDropdownOption($reason_code, $esc($reason_name), $state['reason']);
+    echo $form->showDropdownTop('drop', _('Estimated Drop'), '', '', '');
+    echo $form->showDropdownOption('', _('Estimated Drop') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['drop']);
+    foreach ($drop_names as $drop_code => $drop_name) echo $form->showDropdownOption($drop_code, $esc($drop_name), $state['drop']);
     echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('tld', _('TLD'), '', '', '');
@@ -308,9 +308,9 @@ if ($watch_off) {
     echo $filter_toolbar->keepOption('tld', $tld_choices);
     echo $form->showDropdownBottom('');
 
-    echo $form->showDropdownTop('drop', _('Estimated Drop'), '', '', '');
-    echo $form->showDropdownOption('', _('Estimated Drop') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['drop']);
-    foreach ($drop_names as $drop_code => $drop_name) echo $form->showDropdownOption($drop_code, $esc($drop_name), $state['drop']);
+    echo $form->showDropdownTop('reason', _('Reason'), '', '', '');
+    echo $form->showDropdownOption('', _('Reason') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['reason']);
+    foreach ($reason_names as $reason_code => $reason_name) echo $form->showDropdownOption($reason_code, $esc($reason_name), $state['reason']);
     echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('added', _('Added By'), '', '', '');

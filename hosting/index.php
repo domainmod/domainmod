@@ -628,6 +628,16 @@ $filter_name = function ($sql, $id) use ($pdo) {
     $stmt->closeCursor();
     return $name === false ? DomainMOD\FilterToolbar::notFound() : DomainMOD\FilterToolbar::decode($name);
 };
+if ($list_search_for != '') {
+    $filter_keyword = DomainMOD\FilterToolbar::decode($list_search_for);
+    $filter_toolbar->addFilter('search_for', $filter_keyword, '', '"' . $filter_keyword . '"', _('Keyword Search'));
+}
+$filter_toolbar->addFilter('is_active', $is_active, 'LIVE', $status_names[$is_active] ?? $is_active, _('Status'));
+if ($list_start_date != '' && $list_start_date != 'YYYY-MM-DD') {
+    $filter_toolbar->addFilter('daterange', $list_start_date . ' - ' . $list_end_date, '',
+        sprintf(_('Renewing: %1$s to %2$s'), $list_start_date, $list_end_date));
+}
+if ($hterm !== 0) $filter_toolbar->addFilter('hterm', $hterm, 0, DomainMOD\Hosting::termLabel($hterm), _('Billing Term'));
 if ($hid !== 0) $filter_toolbar->addFilter('hid', $hid, 0, $filter_name("SELECT `name` FROM hosting WHERE id = :id", $hid), _('Hosting Provider'));
 if ($hpaid !== 0) $filter_toolbar->addFilter('hpaid', $hpaid, 0, $filter_name("
     SELECT CONCAT(h.name, ', ', o.name, ' (', hpa.username, ')')
@@ -636,21 +646,11 @@ if ($hpaid !== 0) $filter_toolbar->addFilter('hpaid', $hpaid, 0, $filter_name("
       AND hpa.owner_id = o.id
       AND hpa.id = :id", $hpaid), _('Hosting Account'));
 if ($htid !== 0) $filter_toolbar->addFilter('htid', $htid, 0, $filter_name("SELECT type FROM hosting_types WHERE id = :id", $htid), _('Service Type'));
-if ($hterm !== 0) $filter_toolbar->addFilter('hterm', $hterm, 0, DomainMOD\Hosting::termLabel($hterm), _('Billing Term'));
 if ($hipid === DomainMOD\HostingList::NO_IP) {
     $filter_toolbar->addFilter('hipid', $hipid, 0, _('None'), _('IP Address'));
 } elseif ($hipid !== 0) $filter_toolbar->addFilter('hipid', $hipid, 0, $filter_name("SELECT CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id = :id", $hipid), _('IP Address'));
 if ($hcid !== 0) $filter_toolbar->addFilter('hcid', $hcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $hcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
-$filter_toolbar->addFilter('is_active', $is_active, 'LIVE', $status_names[$is_active] ?? $is_active, _('Status'));
-if ($list_search_for != '') {
-    $filter_keyword = DomainMOD\FilterToolbar::decode($list_search_for);
-    $filter_toolbar->addFilter('search_for', $filter_keyword, '', '"' . $filter_keyword . '"', _('Keyword Search'));
-}
-if ($list_start_date != '' && $list_start_date != 'YYYY-MM-DD') {
-    $filter_toolbar->addFilter('daterange', $list_start_date . ' - ' . $list_end_date, '',
-        sprintf(_('Renewing: %1$s to %2$s'), $list_start_date, $list_end_date));
-}
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -689,6 +689,59 @@ if ($hosting_ready) {
     echo $form->showFormTop(''); ?>
 
     <div><?php
+            // KEYWORD SEARCH. The session keeps the keyword HTML-escaped, so it's decoded once here (the field escapes it
+            // again), and Apply sends it back unchanged.
+            echo $form->showInputText('search_for', _('Keyword Search'), '', DomainMOD\FilterToolbar::decode($list_search_for), '100', '', '', '', '');
+
+
+            // STATUS
+            $result_active = $menu_rows("
+                SELECT hs.active, count(*) AS total_count
+                FROM hosting_services AS hs
+                WHERE hs.id != '0'
+                  " . $menu_filters('is_active') . "
+                GROUP BY hs.active
+                ORDER BY hs.active ASC");
+
+            echo $form->showDropdownTop('is_active', _('Status'), '', '', '');
+            echo $form->showDropdownOption('LIVE', $status_names['LIVE'], 'LIVE');
+            foreach ($result_active as $row_active) {
+
+                // Status 0 is compared as a string, since the menu's loose comparison would otherwise match it with "LIVE"
+                // (see ssl/index.php)
+                $active_value = (string) $row_active->active;
+                echo $form->showDropdownOption($active_value, $status_names[$active_value] ?? $active_value, $is_active);
+
+            }
+            echo $form->showDropdownOption('ALL', $status_names['ALL'], $is_active);
+            echo $filter_toolbar->keepOption('is_active', array_merge(array('LIVE', 'ALL'), array_map('strval', array_column($result_active, 'active'))));
+            echo $form->showDropdownBottom('');
+
+
+            // RENEWING BETWEEN
+            echo $form->showInputText('daterange', _('Renewing Between'), '', $daterange, '23', '', '', '', '');
+
+
+            // BILLING TERM (only the allowed terms are offered)
+            $result_term = $menu_rows("
+                SELECT hs.billing_term
+                FROM hosting_services AS hs
+                WHERE hs.billing_term IN (" . implode(', ', DomainMOD\Hosting::BILLING_TERMS) . ")
+                  " . $menu_filters('hterm') . "
+                GROUP BY hs.billing_term
+                ORDER BY hs.billing_term ASC");
+
+            echo $form->showDropdownTop('hterm', _('Billing Term'), '', '', '');
+            echo $form->showDropdownOption('', _('Billing Term') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+            foreach ($result_term as $row_term) {
+
+                echo $form->showDropdownOption($row_term->billing_term, DomainMOD\Hosting::termLabel($row_term->billing_term), $hterm);
+
+            }
+            echo $filter_toolbar->keepOption('hterm', array_column($result_term, 'billing_term'));
+            echo $form->showDropdownBottom('');
+
+
             // HOSTING PROVIDER
             $result_provider = $menu_rows("
                 SELECT h.id, h.name
@@ -748,26 +801,6 @@ if ($hosting_ready) {
 
             }
             echo $filter_toolbar->keepOption('htid', array_column($result_type, 'type_id'));
-            echo $form->showDropdownBottom('');
-
-
-            // BILLING TERM (only the allowed terms are offered)
-            $result_term = $menu_rows("
-                SELECT hs.billing_term
-                FROM hosting_services AS hs
-                WHERE hs.billing_term IN (" . implode(', ', DomainMOD\Hosting::BILLING_TERMS) . ")
-                  " . $menu_filters('hterm') . "
-                GROUP BY hs.billing_term
-                ORDER BY hs.billing_term ASC");
-
-            echo $form->showDropdownTop('hterm', _('Billing Term'), '', '', '');
-            echo $form->showDropdownOption('', _('Billing Term') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
-            foreach ($result_term as $row_term) {
-
-                echo $form->showDropdownOption($row_term->billing_term, DomainMOD\Hosting::termLabel($row_term->billing_term), $hterm);
-
-            }
-            echo $filter_toolbar->keepOption('hterm', array_column($result_term, 'billing_term'));
             echo $form->showDropdownBottom('');
 
 
@@ -849,31 +882,6 @@ if ($hosting_ready) {
             echo $filter_toolbar->keepOption('oid', array_column($result_owner, 'id'));
             echo $form->showDropdownBottom('');
 
-
-            // STATUS
-            $result_active = $menu_rows("
-                SELECT hs.active, count(*) AS total_count
-                FROM hosting_services AS hs
-                WHERE hs.id != '0'
-                  " . $menu_filters('is_active') . "
-                GROUP BY hs.active
-                ORDER BY hs.active ASC");
-
-            echo $form->showDropdownTop('is_active', _('Status'), '', '', '');
-            echo $form->showDropdownOption('LIVE', $status_names['LIVE'], 'LIVE');
-            foreach ($result_active as $row_active) {
-
-                // Status 0 is compared as a string, since the menu's loose comparison would otherwise match it with "LIVE"
-                // (see ssl/index.php)
-                $active_value = (string) $row_active->active;
-                echo $form->showDropdownOption($active_value, $status_names[$active_value] ?? $active_value, $is_active);
-
-            }
-            echo $form->showDropdownOption('ALL', $status_names['ALL'], $is_active);
-            echo $filter_toolbar->keepOption('is_active', array_merge(array('LIVE', 'ALL'), array_map('strval', array_column($result_active, 'active'))));
-            echo $form->showDropdownBottom('');
-
-            echo $form->showInputText('daterange', _('Renewing Between'), '', $daterange, '23', '', '', '', '');
 
             // CUSTOM FIELDS
             echo $cf->panelHtml($form, $cf_state); ?>
