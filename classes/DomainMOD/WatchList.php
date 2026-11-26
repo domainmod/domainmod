@@ -231,8 +231,10 @@ class WatchList extends ListQuery
 
     /*
      * The filters from a request, checked: each is its default when it's missing or not one of its allowed values.
-     * stage (a stage code), reason, tld, drop (7, 30, or any), added (me), and archived (hide, the default, show, or
-     * only).
+     * search_for (a keyword, cut to MAX_SEARCH_LENGTH), stage (a stage code), daterange (two dates, see
+     * Date::validRange()), reason, tld, registrar (a name as the menu shows it, decoded), drop (7, 30, or any), added
+     * (me), and archived (hide, the default, show, or only). Dates that were given but aren't a valid range are dropped,
+     * and range_invalid says so (the page shows a message).
      */
     public static function normalizeState(array $get)
     {
@@ -240,7 +242,13 @@ class WatchList extends ListQuery
             return is_string($get[$key] ?? null) ? trim($get[$key]) : '';
         };
         $tld = mb_strtolower($text('tld'), 'UTF-8');
+        $daterange = $text('daterange');
+        $range_invalid = $daterange !== '' && !Date::validRange($daterange);
         return array(
+            'search_for' => mb_substr($text('search_for'), 0, self::MAX_SEARCH_LENGTH, 'UTF-8'),
+            'daterange' => $range_invalid ? '' : $daterange,
+            'range_invalid' => $range_invalid,
+            'registrar' => mb_substr($text('registrar'), 0, 100, 'UTF-8'),
             'stage' => in_array($text('stage'), WatchLifecycle::STAGES, true) ? $text('stage') : '',
             'reason' => in_array($text('reason'), self::REASONS, true) ? $text('reason') : '',
             'tld' => mb_strlen($tld, 'UTF-8') <= 50 && preg_match('/^[^\s]*$/u', $tld) ? ltrim($tld, '.') : '',
@@ -249,7 +257,13 @@ class WatchList extends ListQuery
             'archived' => in_array($text('archived'), self::ARCHIVED_CHOICES, true) ? $text('archived') : 'hide');
     }
 
-    // The filters as SQL and bound values (array('sql', 'params')), with $today as the drop filters' first day (Y-m-d)
+    /*
+     * The filters (see normalizeState()) as SQL and bound values (array('sql', 'params')), with $today as the drop
+     * filters' first day (Y-m-d). The keyword matches the whole keyword in the domain (in lowercase, as the domain is
+     * stored, or in its IDN form) or the notes (HTML-encoded, as they're stored), with \, %, and _ matching themselves, as
+     * in the table's search. Expiring Between and Registrar match only entries with an answer (has_baseline), and
+     * Expiring Between never matches the unset expiry date.
+     */
     public function filterParts(array $state, $today = null)
     {
         $today = $today ?? gmdate('Y-m-d');
@@ -284,6 +298,30 @@ class WatchList extends ListQuery
         if ($state['added'] === 'me') {
             $sql .= " AND w.created_by = :f_added";
             $params['f_added'] = $this->user_id;
+        }
+        if (($state['search_for'] ?? '') !== '') {
+            $keyword = $state['search_for'];
+            $lower = mb_strtolower($keyword, 'UTF-8');
+            $alternatives = array("w.domain LIKE :f_kw_domain ESCAPE '\\\\'", "w.notes LIKE :f_kw_notes ESCAPE '\\\\'");
+            $params['f_kw_domain'] = self::likeValue($lower);
+            $params['f_kw_notes'] = self::likeValue((new Sanitize())->text($keyword));
+            $idn = Domain::normalize($keyword);
+            if ($idn !== '' && $idn !== $lower) {
+                $alternatives[] = "w.domain LIKE :f_kw_idn ESCAPE '\\\\'";
+                $params['f_kw_idn'] = self::likeValue($idn);
+            }
+            $sql .= " AND (" . implode(' OR ', $alternatives) . ")";
+        }
+        if (($state['daterange'] ?? '') !== '' && Date::validRange($state['daterange'])) {
+            $sql .= " AND w.has_baseline = 1 AND w.expiry_date <> :f_unset_date AND w.expiry_date >= :f_from"
+                . " AND w.expiry_date <= :f_to";
+            $params['f_unset_date'] = WatchCheck::UNSET_DATE;
+            $params['f_from'] = substr($state['daterange'], 0, 10);
+            $params['f_to'] = substr($state['daterange'], -10);
+        }
+        if (($state['registrar'] ?? '') !== '') {
+            $sql .= " AND w.has_baseline = 1 AND w.registrar_name = :f_registrar";
+            $params['f_registrar'] = self::storedRegistrar($state['registrar']);
         }
 
         return array('sql' => $sql, 'params' => $params);
@@ -320,6 +358,51 @@ class WatchList extends ListQuery
             SELECT DISTINCT tld
             FROM watch_domains
             ORDER BY tld")->fetchAll(\PDO::FETCH_COLUMN);
+    }
+
+    /*
+     * The registrars on the list (for the Registrar filter), decoded, from every entry with an answer and a registrar,
+     * archived ones included. The column's collation isn't case-sensitive, so names that differ only in case are one.
+     */
+    public function registrars()
+    {
+        $names = $this->pdo->query("
+            SELECT DISTINCT registrar_name
+            FROM watch_domains
+            WHERE has_baseline = 1
+              AND registrar_name <> ''
+            ORDER BY registrar_name")->fetchAll(\PDO::FETCH_COLUMN);
+        $unsanitize = new Unsanitize();
+        return array_map(function ($name) use ($unsanitize) {
+            return (string) $unsanitize->text($name);
+        }, $names);
+    }
+
+    /*
+     * The list's own spelling of a Registrar filter value (decoded), found with the filter's own comparison, so a value
+     * that differs from it only in case or accents is shown as the menu's choice rather than a second one, or the value
+     * itself when no entry has it
+     */
+    public function registrarSpelling($registrar)
+    {
+        if ((string) $registrar === '') return '';
+        $stmt = $this->pdo->prepare("
+            SELECT registrar_name
+            FROM watch_domains
+            WHERE has_baseline = 1
+              AND registrar_name = :registrar
+            ORDER BY registrar_name
+            LIMIT 1");
+        $stmt->execute(array('registrar' => self::storedRegistrar($registrar)));
+        $stored = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $stored === false ? (string) $registrar : (string) (new Unsanitize())->text($stored);
+    }
+
+    // A registrar name as the menu shows it (decoded), HTML-escaped as names are stored (see RdapAssets::storedName())
+    public static function storedRegistrar($registrar)
+    {
+        return (new Sanitize())->text((string) $registrar);
     }
 
     // Whether the list has any entry at all (archived ones included)

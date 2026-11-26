@@ -50,6 +50,18 @@ class DateTest extends TestCase
         $this->assertSame($expected, (new Date())->checkDateFormat($date));
     }
 
+    // A range picker value with real dates, the first not after the second (one day is a range too)
+    public function testValidRangeNeedsTwoRealDatesInOrder()
+    {
+        $this->assertTrue(Date::validRange('2026-01-01 - 2026-01-31'));
+        $this->assertTrue(Date::validRange('2026-01-31 - 2026-01-31'));
+        $this->assertTrue(Date::validRange('2026-01-01 - 9999-12-31'));
+        foreach (array('2026-02-01 - 2026-02-30', '2026-11-20 - 2026-11-01', '2026-11-20', '2026-11-20 -', 'invalid', '',
+                     '2026-1-01 - 2026-01-31', '2026-01-01 - 2026-01-31 ', "2026-11-20 - 2999-11-20\n", null, array()) as $range) {
+            $this->assertFalse(Date::validRange(is_array($range) ? '' : $range), var_export($range, true));
+        }
+    }
+
     public function testSplitAndCheckRangeReturnsBothDates()
     {
         $this->assertSame(array('2026-01-01', '2026-12-31'), (new Date())->splitAndCheckRange('2026-01-01 - 2026-12-31'));

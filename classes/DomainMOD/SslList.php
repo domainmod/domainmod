@@ -73,10 +73,10 @@ class SslList extends ListQuery
     const NO_DOMAIN = -1;
 
     /*
-     * The list's filters, checked the way the page has always checked them: the id filters as whole numbers, and the
-     * status from a fixed list, falling back to Live. $request holds the raw values (a missing key, or one that isn't a
-     * single value, counts as no filter). The domain filter also takes NO_DOMAIN, and any other negative number counts
-     * as no filter.
+     * The list's filters, checked the way the page has always checked them: the id filters as whole numbers, the status
+     * from a fixed list, falling back to Live, and the fixed choices (see SslFilters::normalize()). $request holds the raw
+     * values (a missing key, or one that isn't a single value, counts as no filter). The domain filter also takes
+     * NO_DOMAIN, and any other negative number counts as no filter.
      */
     public static function normalizeState(array $request)
     {
@@ -93,6 +93,10 @@ class SslList extends ListQuery
 
         $is_active = $single('is_active');
         $state['is_active'] = in_array($is_active, self::VALID_IS_ACTIVE, true) ? $is_active : 'LIVE';
+
+        foreach (array_keys(SslFilters::FILTERS) as $key) {
+            $state[$key] = SslFilters::normalize($key, $request[$key] ?? '');
+        }
 
         return $state;
     }
@@ -162,6 +166,26 @@ class SslList extends ListQuery
             . " OR sslc.domain_id IN (SELECT kd.id FROM domains AS kd WHERE "
             . DomainList::keywordCondition($pdo, 'kd.domain', $keyword) . ")) " : '';
 
+        foreach (array_keys(SslFilters::FILTERS) as $key) {
+            $parts[$key . '_string'] = SslFilters::condition($key, $state[$key] ?? '');
+        }
+
+        return $parts;
+    }
+
+    /*
+     * The filter conditions for the page's filter menus, with the same keys as filterParts(), but written on the
+     * certificate table alone (sslc), since the menus don't join the list's other tables: the owner and the SSL provider
+     * are the certificate's own columns rather than its account's. Every other fragment already names only sslc (the
+     * keyword matches the domain in a subquery). A menu leaves out its own filter (see filterSqlWithout()).
+     */
+    public function menuParts(array $state, $keyword, $start_date, $end_date)
+    {
+        $parts = $this->filterParts($state, $keyword, $start_date, $end_date);
+        $parts['oid_string'] = $state['oid'] !== 0 ? " AND sslc.owner_id = '" . (int) $state['oid'] . "' " : '';
+        $parts['sslpid_string'] = $state['sslpid'] !== 0
+            ? " AND sslc.ssl_provider_id = '" . (int) $state['sslpid'] . "' " : '';
+
         return $parts;
     }
 
@@ -170,7 +194,17 @@ class SslList extends ListQuery
     {
         return $parts['is_active_string'] . $parts['oid_string'] . $parts['did_string'] . $parts['sslpid_string']
             . $parts['sslpaid_string'] . $parts['ssltid_string'] . $parts['sslipid_string'] . $parts['sslpcid_string']
-            . $parts['range_string'] . $parts['search_string'];
+            . $parts['lookup_string'] . $parts['range_string'] . $parts['search_string'];
+    }
+
+    /*
+     * The filter fragments joined without one filter's (by its key, such as 'sslpid'), for that filter's own menu, so
+     * the menu lists every choice the other filters leave
+     */
+    public static function filterSqlWithout(array $parts, $key)
+    {
+        $parts[$key . '_string'] = '';
+        return self::filterSql($parts);
     }
 
     /*

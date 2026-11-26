@@ -116,7 +116,8 @@ class ChangeHistoryList extends ListQuery
      * The filters from a request, checked: each is its default when it's missing or not one of its allowed values.
      * type (domain, ssl, hosting, or watch), id (an item's id, only with type), life (a delete row's id, only with type
      * and id), name (an item name search), source, user, field (a custom field only for a type that has them), op (one
-     * action), range (a preset, or custom with daterange's two dates).
+     * action), range (a preset, or custom with daterange's two dates), change (create, update, or delete, see
+     * ChangeHistoryListColumns::changeTypeNames()).
      */
     public static function normalizeState(array $get)
     {
@@ -149,20 +150,19 @@ class ChangeHistoryList extends ListQuery
             $range_invalid = true;
         }
         $name = mb_substr($text('name'), 0, self::MAX_SEARCH_LENGTH, 'UTF-8');
+        $change = isset(ChangeHistoryListColumns::changeTypeNames()[$text('change')]) ? $text('change') : '';
 
         return array('type' => $type, 'id' => $id, 'life' => $life, 'name' => $name, 'source' => $source,
             'user' => $text('user') === 'system' ? -1 : $int('user'), 'field' => $field, 'op' => $int('op'), 'range' => $range,
-            'daterange' => $daterange, 'range_invalid' => $range_invalid);
+            'daterange' => $daterange, 'range_invalid' => $range_invalid, 'change' => $change);
     }
 
     // Whether a custom range is 'YYYY-MM-DD - YYYY-MM-DD', with real dates and the first not after the second
     public static function validDates($daterange)
     {
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2}) - (\d{4})-(\d{2})-(\d{2})$/', (string) $daterange, $m)) return false;
-        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || !checkdate((int) $m[5], (int) $m[6], (int) $m[4])) return false;
+        if (!Date::validRange($daterange)) return false;
         // The day after the last date has to be a date too (it's the range's exclusive end)
-        if ((int) $m[4] > 9998) return false;
-        return substr($daterange, 0, 10) <= substr($daterange, -10);
+        return (int) substr($daterange, -10, 4) <= 9998;
     }
 
     /*
@@ -263,6 +263,11 @@ class ChangeHistoryList extends ListQuery
             // -1 is DomainMOD itself (the system's changes, user id 0)
             $sql .= " AND ch.user_id = :f_user";
             $params['f_user'] = max(0, $state['user']);
+        }
+        if (($state['change'] ?? '') !== '') {
+            // With What Changed, only a change can match, since an added or deleted item has no field
+            $sql .= " AND ch.change_type = :f_change";
+            $params['f_change'] = $state['change'];
         }
         if ($state['field'] !== '') {
             $sql .= " AND ch.field = :f_field";

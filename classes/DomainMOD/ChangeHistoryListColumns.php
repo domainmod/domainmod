@@ -237,6 +237,15 @@ class ChangeHistoryListColumns extends ListColumns
         return $date->format('Y-m-d H:i');
     }
 
+    /*
+     * The kinds of change (change_history.change_type) by their names, for the Change Type filter's menu and chip, and
+     * the export's Change Type column
+     */
+    public static function changeTypeNames()
+    {
+        return array('create' => _('Added'), 'update' => _('Changed'), 'delete' => _('Deleted'));
+    }
+
     public static function typeName($type)
     {
         if ($type === 'watch') return _('Watched Domain');

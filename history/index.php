@@ -91,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
     }
     $query = array();
-    foreach (array('type', 'id', 'life', 'name', 'source', 'user', 'field', 'op', 'daterange') as $key) {
+    foreach (array('type', 'id', 'life', 'name', 'source', 'user', 'change', 'field', 'op', 'daterange') as $key) {
         if ($posted[$key] !== '' && $posted[$key] !== 0) $query[$key] = $posted[$key];
     }
     // DomainMOD itself is chosen as 'system', as the menu and the chip name it
@@ -161,6 +161,7 @@ if ($export_data === 1 && $history_available) {
 
         $export->writeRow($export_file, array(_('Change History Export')));
         $export->writeBlankRow($export_file);
+        $change_names = DomainMOD\ChangeHistoryListColumns::changeTypeNames();
         $export->writeRow($export_file, array(_('When'), _('Item'), _('Item ID'), _('Type'), _('Change Type'), _('What Changed'),
             _('From'), _('To'), _('From (Stored)'), _('To (Stored)'), _('Source'), _('By'), _('Note'), _('Detail'),
             _('Snapshot')));
@@ -170,7 +171,6 @@ if ($export_data === 1 && $history_available) {
 
             foreach ($chunk as $row) {
 
-                $change_names = array('create' => _('Added'), 'update' => _('Changed'), 'delete' => _('Deleted'));
                 $field_name = $row->change_type === 'update' ? DomainMOD\ChangeHistoryListColumns::fieldName($row) : '';
                 $is_custom = strpos((string) $row->field, 'cf:') === 0;
                 $checkbox = DomainMOD\ChangeHistoryListColumns::isCheckbox($row);
@@ -344,6 +344,9 @@ if ($state['range'] === 'custom') {
 } else {
     $filter_toolbar->addFilter('range', $state['range'], DomainMOD\ChangeHistoryList::DEFAULT_RANGE, $range_names[$state['range']], _('Date'));
 }
+if ($state['change'] !== '') {
+    $filter_toolbar->addFilter('change', $state['change'], '', DomainMOD\ChangeHistoryListColumns::changeTypeNames()[$state['change']], _('Change Type'));
+}
 if ($state['field'] !== '') {
     // The same label as the menu's option
     $filter_toolbar->addFilter('field', $state['field'], '', $field_choices[$state['field']] ?? $state['field'], _('What Changed'));
@@ -476,6 +479,14 @@ if (!$history_available) {
     $custom_dates = $state['range'] === 'custom' && $start_date !== '' ? $start_date . ' - ' . $end_date : '';
     echo $form->showInputText('daterange', _('Custom Range'), '', $custom_dates, '23', '', '', '', '');
     echo $form->showInputHidden('daterange_was', $custom_dates);
+
+    // With What Changed, only Changed rows can match, since an added or deleted item has no field
+    echo $form->showDropdownTop('change', _('Change Type'), '', '', '');
+    echo $form->showDropdownOption('', _('Change Type') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['change']);
+    foreach (DomainMOD\ChangeHistoryListColumns::changeTypeNames() as $change_code => $change_name) {
+        echo $form->showDropdownOption($change_code, $change_name, $state['change']);
+    }
+    echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('field', _('What Changed'), '', '', '');
     echo $form->showDropdownOption('', _('What Changed') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['field']);

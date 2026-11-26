@@ -52,7 +52,7 @@ $watch_list = new DomainMOD\WatchList($pdo, (int) $_SESSION['s_user_id']);
 $esc = function ($text) {
     return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
 };
-$filter_keys = array('stage', 'reason', 'tld', 'drop', 'added', 'archived');
+$filter_keys = array('search_for', 'stage', 'daterange', 'reason', 'tld', 'registrar', 'drop', 'added', 'archived');
 // The list's address with its filters, where a bulk action returns
 $return_query = array();
 foreach ($filter_keys as $key) {
@@ -127,6 +127,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $watch_available && isset($_POST['bu
 
     // The filter panel posts its form here, and the page moves to the address of the filters it chose
     $posted = DomainMOD\WatchList::normalizeState($_POST);
+    // Dates that aren't a valid range are dropped from the address, and a message says so
+    if ($posted['range_invalid']) {
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The date range you entered is invalid.') . '<BR>';
+    }
     $query = array();
     foreach ($filter_keys as $key) {
         if ($posted[$key] !== '' && !($key === 'archived' && $posted[$key] === 'hide')) $query[$key] = $posted[$key];
@@ -137,6 +141,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $watch_available && isset($_POST['bu
 }
 
 $state = DomainMOD\WatchList::normalizeState($_GET);
+// Dates that were given but aren't a valid range get a message, rather than quietly showing every date
+if ($state['range_invalid']) {
+    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The date range you entered is invalid.') . '<BR>';
+}
+// A Registrar filter that differs from a registrar on the list only in case or accents is shown with the list's own
+// spelling, so the menu never shows the same registrar twice
+if ($watch_available && $state['registrar'] !== '') $state['registrar'] = $watch_list->registrarSpelling($state['registrar']);
 $expand = (int) ($_GET['expand'] ?? 0);
 $export_data = (int) ($_GET['export_data'] ?? 0);
 $filter = $watch_available ? $watch_list->filterParts($state) : array('sql' => ' AND 1 = 0', 'params' => array());
@@ -191,9 +202,15 @@ $archived_names = array('hide' => _('Hide archived'), 'show' => _('Show archived
 
 $web_root = WEB_ROOT;
 $filter_toolbar = new DomainMOD\FilterToolbar('watch-filters', $web_root . '/watch/', $web_root . '/watch/');
+if ($state['search_for'] !== '') $filter_toolbar->addFilter('search_for', $state['search_for'], '', '"' . $state['search_for'] . '"', _('Keyword Search'));
 if ($state['stage'] !== '') $filter_toolbar->addFilter('stage', $state['stage'], '', $stage_names[$state['stage']], _('Stage'));
+if ($state['daterange'] !== '') {
+    $filter_toolbar->addFilter('daterange', $state['daterange'], '',
+        sprintf(_('Expiring: %1$s to %2$s'), substr($state['daterange'], 0, 10), substr($state['daterange'], -10)));
+}
 if ($state['drop'] !== '') $filter_toolbar->addFilter('drop', $state['drop'], '', $drop_names[$state['drop']], _('Estimated Drop'));
 if ($state['tld'] !== '') $filter_toolbar->addFilter('tld', $state['tld'], '', '.' . $state['tld'], _('TLD'));
+if ($state['registrar'] !== '') $filter_toolbar->addFilter('registrar', $state['registrar'], '', $state['registrar'], _('Registrar'));
 if ($state['reason'] !== '') $filter_toolbar->addFilter('reason', $state['reason'], '', $reason_names[$state['reason']], _('Reason'));
 if ($state['added'] !== '') $filter_toolbar->addFilter('added', 'me', '', _('Me'), _('Added By'));
 if ($state['archived'] !== 'hide') $filter_toolbar->addFilter('archived', $state['archived'], 'hide', $archived_names[$state['archived']], _('Archived'));
@@ -213,6 +230,7 @@ if ($watch_available) {
         $list_length, $filter['params']) : array();
     $has_entries = $watch_list->hasEntries();
     $tld_choices = $watch_list->tlds();
+    $registrar_choices = $watch_list->registrars();
     if (isset($confirm_delete)) {
         $stmt = $pdo->query("SELECT id, domain FROM watch_domains WHERE id IN (" . implode(',', array_map('intval', $confirm_delete)) . ") ORDER BY domain");
         $confirm_rows = $stmt->fetchAll();
@@ -225,6 +243,7 @@ if ($watch_available) {
     $result = array();
     $has_entries = false;
     $tld_choices = array();
+    $registrar_choices = array();
 
 }
 $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
@@ -234,6 +253,7 @@ $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
 <head>
     <title><?php echo $layout->pageTitle($page_title); ?></title>
     <?php require_once DIR_INC . '/layout/head-tags.inc.php'; ?>
+    <?php require_once DIR_INC . '/layout/date-range-picker-head.inc.php'; ?>
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php
@@ -297,10 +317,14 @@ if ($watch_off) {
     echo $filter_toolbar->panelTop($filter_expanded);
     echo $form->showFormTop('');
 
+    echo $form->showInputText('search_for', _('Keyword Search'), '', $state['search_for'], '100', '', '', '', '');
+
     echo $form->showDropdownTop('stage', _('Stage'), '', '', '');
     echo $form->showDropdownOption('', _('Stage') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['stage']);
     foreach ($stage_names as $stage_code => $stage_name) echo $form->showDropdownOption($stage_code, $esc($stage_name), $state['stage']);
     echo $form->showDropdownBottom('');
+
+    echo $form->showInputText('daterange', _('Expiring Between'), '', $state['daterange'], '23', '', '', '', '');
 
     echo $form->showDropdownTop('drop', _('Estimated Drop'), '', '', '');
     echo $form->showDropdownOption('', _('Estimated Drop') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['drop']);
@@ -311,6 +335,14 @@ if ($watch_off) {
     echo $form->showDropdownOption('', _('TLD') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['tld']);
     foreach ($tld_choices as $tld_choice) echo $form->showDropdownOption($esc($tld_choice), $esc('.' . $tld_choice), $state['tld']);
     echo $filter_toolbar->keepOption('tld', $tld_choices);
+    echo $form->showDropdownBottom('');
+
+    // The registrars of the entries with an answer, by name (each option's value and the selected value are escaped the
+    // same way, so a name with an & or an apostrophe is selected and sent back unchanged)
+    echo $form->showDropdownTop('registrar', _('Registrar'), '', '', '');
+    echo $form->showDropdownOption('', _('Registrar') . ' - ' . DomainMOD\Format::toUpper(_('All')), $esc($state['registrar']));
+    foreach ($registrar_choices as $registrar_choice) echo $form->showDropdownOption($esc($registrar_choice), $esc($registrar_choice), $esc($state['registrar']));
+    echo $filter_toolbar->keepOption('registrar', $registrar_choices);
     echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('reason', _('Reason'), '', '', '');
@@ -430,6 +462,7 @@ if ($watch_off) {
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
+<?php require_once DIR_INC . '/layout/date-range-picker-footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/filter-auto-apply.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/server-list.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/watch-list.js'); ?>"></script>

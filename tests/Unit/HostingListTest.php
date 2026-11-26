@@ -38,7 +38,7 @@ class HostingListTest extends TestCase
             'hterm' => '12', 'is_active' => '5'));
         // There's no Domain filter any more, so an old did is ignored
         $this->assertSame(array('oid' => 3, 'hid' => 0, 'hpaid' => 0, 'htid' => 0, 'hipid' => 6, 'hcid' => 0,
-            'hterm' => 12, 'is_active' => '5'), $state);
+            'hterm' => 12, 'is_active' => '5', 'autorenew' => '', 'linked' => ''), $state);
     }
 
     // Only an allowed billing term filters, and anything else is no filter

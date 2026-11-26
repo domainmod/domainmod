@@ -68,6 +68,49 @@ class ChangeHistoryListTest extends TestCase
         }
     }
 
+    // The year limit is the Change History's own (its range ends the day after the last date), on top of Date::validRange()
+    public function testACustomRangeEndsBeforeTheLastYear()
+    {
+        $this->assertTrue(ChangeHistoryList::validDates('2026-01-01 - 9998-12-31'));
+        $this->assertFalse(ChangeHistoryList::validDates('2026-01-01 - 9999-01-01'));
+        $this->assertFalse(ChangeHistoryList::validDates('2026-01-31 - 2026-01-01'));
+    }
+
+    // Change Type: Added, Changed, or Deleted, by the names the menu, the chip, and the export use
+    public function testTheChangeTypeFilter()
+    {
+        $this->assertSame(array('create' => 'Added', 'update' => 'Changed', 'delete' => 'Deleted'),
+            ChangeHistoryListColumns::changeTypeNames());
+        foreach (array('create', 'update', 'delete') as $change) {
+            $state = ChangeHistoryList::normalizeState(array('change' => $change));
+            $this->assertSame($change, $state['change']);
+            $parts = (new ChangeHistoryList(new RecordingPdo(), 1))->filterParts($state, '', '');
+            $this->assertStringContainsString(' AND ch.change_type = :f_change', $parts['sql']);
+            $this->assertSame($change, $parts['params']['f_change']);
+        }
+        foreach (array('', 'Added', 'insert', array('create'), "create' OR 1=1") as $change) {
+            $state = ChangeHistoryList::normalizeState(array('change' => $change));
+            $this->assertSame('', $state['change']);
+            $this->assertStringNotContainsString('change_type = :f_change', (new ChangeHistoryList(new RecordingPdo(), 1))->filterParts($state, '', '')['sql']);
+        }
+        // An older caller's state without it still works
+        $state = ChangeHistoryList::normalizeState(array());
+        unset($state['change']);
+        $this->assertSame('', (new ChangeHistoryList(new RecordingPdo(), 1))->filterParts($state, '', '')['sql']);
+    }
+
+    // The page's panel, chip, redirect, export, and data endpoint all have it
+    public function testEveryPartOfTheHistoryPageHasTheChangeType()
+    {
+        $source = file_get_contents(DIR_ROOT . '/history/index.php');
+        $this->assertStringContainsString("foreach (array('type', 'id', 'life', 'name', 'source', 'user', 'change', 'field', 'op', 'daterange') as \$key) {", $source);
+        $this->assertStringContainsString("\$filter_toolbar->addFilter('change', \$state['change'], ''", $source);
+        $this->assertStringContainsString("echo \$form->showDropdownTop('change', _('Change Type')", $source);
+        $this->assertStringContainsString("\$change_names = DomainMOD\\ChangeHistoryListColumns::changeTypeNames();", $source);
+        $this->assertStringNotContainsString("'update' => _('Changed')", $source);
+        $this->assertStringContainsString("'change', 'field',", file_get_contents(DIR_ROOT . '/history/list-data.php'));
+    }
+
     public function testAnEmptyLifeShowsNothingRatherThanTheCurrentItem()
     {
         $this->assertSame(-1, ChangeHistoryList::normalizeState(array('type' => 'domain', 'id' => '12', 'life' => ''))['life']);

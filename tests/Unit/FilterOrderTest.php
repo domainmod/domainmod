@@ -38,13 +38,14 @@ class FilterOrderTest extends TestCase
             'domains' => array('domains/index.php', array('search_for', 'segid', 'is_active', 'daterange', 'tld', 'rid', 'raid',
                 'dnsid', 'ipid', 'hsid', 'pcid', 'oid', 'autorenew', 'privacy', 'lock', 'livedns', 'sslcert', 'refresh')),
             'ssl' => array('ssl/index.php', array('search_for', 'is_active', 'daterange', 'did', 'sslpid', 'sslpaid', 'ssltid',
-                'sslipid', 'sslpcid', 'oid')),
+                'sslipid', 'sslpcid', 'oid', 'lookup')),
             'hosting' => array('hosting/index.php', array('search_for', 'is_active', 'daterange', 'hterm', 'hid', 'hpaid', 'htid',
-                'hipid', 'hcid', 'oid')),
-            'watch' => array('watch/index.php', array('stage', 'drop', 'tld', 'reason', 'added', 'archived')),
+                'hipid', 'hcid', 'oid', 'autorenew', 'linked')),
+            'watch' => array('watch/index.php', array('search_for', 'stage', 'daterange', 'drop', 'tld', 'registrar', 'reason',
+                'added', 'archived')),
             // An item or an action picked by its id has a chip and no control, and the Date chip shows the custom range
-            'history' => array('history/index.php', array('name', 'type', 'range', 'daterange', 'field', 'source', 'user'),
-                array('name', 'type', 'id', 'range', 'field', 'op', 'source', 'user')),
+            'history' => array('history/index.php', array('name', 'type', 'range', 'daterange', 'change', 'field', 'source', 'user'),
+                array('name', 'type', 'id', 'range', 'change', 'field', 'op', 'source', 'user')),
         );
     }
 

@@ -47,12 +47,6 @@ $system->authCheck();
 (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
 $pdo = $deeb->cnxx;
 
-// The keyword search as an SQL condition on a domain column, for the filter menus' counts (see
-// DomainList::keywordCondition())
-$domain_search_condition = function ($column, $term) use ($pdo) {
-    return DomainMOD\DomainList::keywordCondition($pdo, $column, $term);
-};
-
 $export_data = (int) ($_GET['export_data'] ?? 0);
 $oid = (int) ($_REQUEST['oid'] ?? 0);
 // The Domain filter also takes SslList::NO_DOMAIN (certificates with no domain), and any other negative number is no
@@ -63,6 +57,9 @@ $sslpaid = (int) ($_REQUEST['sslpaid'] ?? 0);
 $ssltid = (int) ($_REQUEST['ssltid'] ?? 0);
 $sslipid = (int) ($_REQUEST['sslipid'] ?? 0);
 $sslpcid = (int) ($_REQUEST['sslpcid'] ?? 0);
+// The filter with fixed choices about the certificate itself (DomainMOD\SslFilters), which is no filter before the
+// 4.27.0 database update
+$lookup = DomainMOD\SslFilters::normalize('lookup', $_REQUEST['lookup'] ?? '', $pdo);
 $is_active = $_REQUEST['is_active'] ?? '';
 $search_for = isset($_REQUEST['search_for']) ? $sanitize->text($_REQUEST['search_for']) : '';
 $from_dropdown = (int) ($_REQUEST['from_dropdown'] ?? 0);
@@ -207,25 +204,12 @@ $cf_keys = DomainMOD\CustomFieldFilter::requestKeys($cf_state);
 
 $ssl_list = new DomainMOD\SslList($pdo, $_SESSION['s_user_id'], $sslfd_fields);
 $list_state = array('oid' => $oid, 'did' => $did, 'sslpid' => $sslpid, 'sslpaid' => $sslpaid, 'ssltid' => $ssltid,
-    'sslipid' => $sslipid, 'sslpcid' => $sslpcid, 'is_active' => $is_active);
+    'sslipid' => $sslipid, 'sslpcid' => $sslpcid, 'is_active' => $is_active, 'lookup' => $lookup);
 $filter_parts = $ssl_list->filterParts($list_state, $list_search_for, $list_start_date, $list_end_date);
-$is_active_string = $filter_parts['is_active_string'];
-$oid_string = $filter_parts['oid_string'];
-$did_string = $filter_parts['did_string'];
-$sslpid_string = $filter_parts['sslpid_string'];
-$sslpaid_string = $filter_parts['sslpaid_string'];
-$ssltid_string = $filter_parts['ssltid_string'];
-$sslipid_string = $filter_parts['sslipid_string'];
-$sslpcid_string = $filter_parts['sslpcid_string'];
-$range_string = $filter_parts['range_string'];
-$search_string = $filter_parts['search_string'];
-
-// The list's filters as they are now, kept for the empty state's counts, since the filter menus below reuse these names
-$list_filter_sql = $is_active_string . $oid_string . $did_string . $sslpid_string . $sslpaid_string . $ssltid_string
-    . $sslipid_string . $sslpcid_string . $range_string . $search_string . $cf_filter['sql'];
+$list_filter_sql = DomainMOD\SslList::filterSql($filter_parts) . $cf_filter['sql'];
 $list_filter_params = $cf_filter['params'];
-$list_has_range = $range_string != '';
-$list_has_search = $search_string != '';
+$list_has_range = $filter_parts['range_string'] != '';
+$list_has_search = $filter_parts['search_string'] != '';
 
 // How many certificates the filters match, and their total cost (the same joins and filters as the list). Export reads
 // its own inside its snapshot, so they aren't read twice.
@@ -403,6 +387,16 @@ if ($export_data == 1) {
             $row_contents = array(
                 _('Owner') . ':',
                 $temp_owner
+            );
+            $search_filter_rows[] = $row_contents;
+
+        }
+
+        if ($lookup !== '') {
+
+            $row_contents = array(
+                DomainMOD\SslFilters::name('lookup') . ':',
+                DomainMOD\SslFilters::filterChoices('lookup')[$lookup]
             );
             $search_filter_rows[] = $row_contents;
 
@@ -797,6 +791,7 @@ if ($ssltid !== 0) $filter_toolbar->addFilter('ssltid', $ssltid, 0, $filter_name
 if ($sslipid !== 0) $filter_toolbar->addFilter('sslipid', $sslipid, 0, $filter_name("SELECT CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id = :id", $sslipid), _('IP Address'));
 if ($sslpcid !== 0) $filter_toolbar->addFilter('sslpcid', $sslpcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $sslpcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
+if ($lookup !== '') $filter_toolbar->addFilter('lookup', $lookup, '', DomainMOD\SslFilters::filterChoices('lookup')[$lookup], DomainMOD\SslFilters::name('lookup'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -807,10 +802,18 @@ if ($cf_state) {
 // The date range picker's inputs (see date-range-picker-footer.inc.php): Expiring Between and the date custom fields
 $date_range_fields = array_merge(array('daterange'), $cf->dateKeys());
 
-// The custom field filters for the filter menus' queries, which don't join the custom field data, by the certificate
-// id (never the domain's, since a domain can have several certificates, and a certificate can have no domain), and a
-// menu's rows with their bound values
+/*
+ * The filter menus drawn from the certificates (all but Site Lookup, whose choices are fixed): each lists the choices
+ * the other filters leave, from the list's own conditions written on the certificate table (see SslList::menuParts()),
+ * with its own filter left out. They read the same keyword and dates as the list, which are the session's when the page
+ * isn't exporting (an export never draws them). The custom field filters are matched by the certificate id (never the
+ * domain's, since a domain can have several certificates, and a certificate can have no domain).
+ */
 $cf_menu = $cf->subquery($cf_state, DomainMOD\SslList::FIELD_DATA_TABLE, DomainMOD\SslList::FIELD_DATA_ID, 'sslc.id');
+$menu_parts = $ssl_list->menuParts($list_state, $list_search_for, $list_start_date, $list_end_date);
+$menu_filters = function ($key) use ($menu_parts, $cf_menu) {
+    return DomainMOD\SslList::filterSqlWithout($menu_parts, $key) . $cf_menu['sql'];
+};
 $menu_rows = function ($sql) use ($pdo, $cf_menu) {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($cf_menu['params']);
@@ -837,88 +840,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // STATUS
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            // The list's own keyword condition, which matches the domain in a subquery, so this menu doesn't need to
-            // join the domains
-            $search_string = $ssl_list->filterParts($list_state, $_SESSION['s_search_for_ssl'], '', '')['search_string'];
-
             $result_active = $menu_rows("
                 SELECT sslc.active, count(*) AS total_count
                 FROM ssl_certs AS sslc
                 WHERE sslc.id != '0'
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('is_active') . "
                 GROUP BY sslc.active
                 ORDER BY sslc.active asc");
 
@@ -960,92 +886,13 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             echo $form->showInputText('daterange', _('Expiring Between'), '', $daterange, '23', '', '', '', '');
 
 
-            // DOMAIN
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
-            // The domains of the matching certificates. This one is an inner join on purpose, since it lists domains (the
-            // certificates with no domain are counted below, for the None option).
+            // DOMAIN. The domains of the matching certificates. This one is an inner join on purpose, since it lists
+            // domains (the certificates with no domain are counted below, for the None option).
             $result_domain = $menu_rows("
                 SELECT d.id, d.domain
                 FROM ssl_certs AS sslc JOIN domains AS d ON d.id = sslc.domain_id
                 WHERE d.active not in ('0', '10')
-                  $is_active_string
-                  $oid_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('did') . "
                 GROUP BY d.domain
                 ORDER BY d.domain asc");
 
@@ -1055,16 +902,7 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
                 SELECT COUNT(*)
                 FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id
                 WHERE d.id IS NULL
-                  $is_active_string
-                  $oid_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}");
+                  " . $menu_filters('did'));
             $stmt->execute($cf_menu['params']);
             $no_domain_count = (int) $stmt->fetchColumn();
             $stmt->closeCursor();
@@ -1088,85 +926,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // SSL PROVIDER
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_ssl_provider = $menu_rows("
                 SELECT sslp.id, sslp.name
                 FROM ssl_providers AS sslp, ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id
                 WHERE sslp.id = sslc.ssl_provider_id
-                  $is_active_string
-                  $oid_string
-                  $did_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('sslpid') . "
                 GROUP BY sslp.name
                 ORDER BY sslp.name asc");
 
@@ -1182,71 +946,6 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // SSL PROVIDER ACCOUNT
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_account = $menu_rows("
                 SELECT sslpa.id AS sslpa_id, sslpa.username, sslp.name AS sslp_name, o.name AS owner_name
                 FROM ssl_accounts AS sslpa, ssl_providers AS sslp, owners AS o,
@@ -1254,16 +953,7 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
                 WHERE sslpa.ssl_provider_id = sslp.id
                   AND sslpa.owner_id = o.id
                   AND sslpa.id = sslc.account_id
-                  $is_active_string
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('sslpaid') . "
                 GROUP BY sslp.name, o.name, sslpa.username
                 ORDER BY sslp.name asc, o.name asc, sslpa.username asc");
 
@@ -1279,85 +969,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // TYPE
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_type = $menu_rows("
                 SELECT sslc.type_id, sslcf.type
                 FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, ssl_cert_types AS sslcf
                 WHERE sslc.type_id = sslcf.id
-                  $is_active_string
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('ssltid') . "
                 GROUP BY sslcf.type
                 ORDER BY sslcf.type asc");
 
@@ -1373,85 +989,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // IP ADDRESS
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_ip = $menu_rows("
                 SELECT ip.id AS ip_id, ip.name AS ip_name, ip.ip
                 FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, ip_addresses AS ip
                 WHERE sslc.ip_id = ip.id
-                  $is_active_string
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('sslipid') . "
                 GROUP BY ip.name, ip.ip
                 ORDER BY ip.name, ip.ip");
 
@@ -1467,85 +1009,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // CATEGORY
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            if ($oid !== 0) {
-                $oid_string = " AND sslc.owner_id = '$oid' ";
-            } else {
-                $oid_string = "";
-            }
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_cat = $menu_rows("
                 SELECT c.id AS cat_id, c.name AS cat_name
                 FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, categories AS c
                 WHERE sslc.cat_id = c.id
-                  $is_active_string
-                  $oid_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('sslpcid') . "
                GROUP BY c.name
                ORDER BY c.name");
 
@@ -1561,85 +1029,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
 
 
             // OWNER
-            if ($is_active == "0") {
-                $is_active_string = " AND sslc.active = '0' ";
-            } elseif ($is_active == "1") {
-                $is_active_string = " AND sslc.active = '1' ";
-            } elseif ($is_active == "2") {
-                $is_active_string = " AND sslc.active = '2' ";
-            } elseif ($is_active == "3") {
-                $is_active_string = " AND sslc.active = '3' ";
-            } elseif ($is_active == "4") {
-                $is_active_string = " AND sslc.active = '4' ";
-            } elseif ($is_active == "5") {
-                $is_active_string = " AND sslc.active = '5' ";
-            } elseif ($is_active == "6") {
-                $is_active_string = " AND sslc.active = '6' ";
-            } elseif ($is_active == "7") {
-                $is_active_string = " AND sslc.active = '7' ";
-            } elseif ($is_active == "8") {
-                $is_active_string = " AND sslc.active = '8' ";
-            } elseif ($is_active == "9") {
-                $is_active_string = " AND sslc.active = '9' ";
-            } elseif ($is_active == "10") {
-                $is_active_string = " AND sslc.active = '10' ";
-            } elseif ($is_active == 'LIVE') {
-                $is_active_string = " AND sslc.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')";
-            } elseif ($is_active == 'ALL') {
-                $is_active_string = " AND sslc.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')";
-            }
-
-            $did_string = DomainMOD\SslList::domainCondition($did);
-            if ($sslpid !== 0) {
-                $sslpid_string = " AND sslc.ssl_provider_id = '$sslpid' ";
-            } else {
-                $sslpid_string = "";
-            }
-            if ($sslpaid !== 0) {
-                $sslpaid_string = " AND sslc.account_id = '$sslpaid' ";
-            } else {
-                $sslpaid_string = "";
-            }
-            if ($ssltid !== 0) {
-                $ssltid_string = " AND sslc.type_id = '$ssltid' ";
-            } else {
-                $ssltid_string = "";
-            }
-            if ($sslipid !== 0) {
-                $sslipid_string = " AND sslc.ip_id = '$sslipid' ";
-            } else {
-                $sslipid_string = "";
-            }
-            if ($sslpcid !== 0) {
-                $sslpcid_string = " AND sslc.cat_id = '$sslpcid' ";
-            } else {
-                $sslpcid_string = "";
-            }
-            if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                $range_string = " AND (sslc.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND sslc.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-            } else {
-                $range_string = "";
-            }
-            if ($_SESSION['s_search_for_ssl'] != "") {
-                $search_string = " AND (sslc.name LIKE " . $pdo->quote('%' . $_SESSION['s_search_for_ssl'] . '%') . " OR " . $domain_search_condition('d.domain', $_SESSION['s_search_for_ssl']) . ")";
-            } else {
-                $search_string = "";
-            }
-
             $result_owner = $menu_rows("
                 SELECT o.id, o.name
                 FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, owners AS o
                 WHERE sslc.owner_id = o.id
-                  $is_active_string
-                  $did_string
-                  $sslpid_string
-                  $sslpaid_string
-                  $ssltid_string
-                  $sslipid_string
-                  $sslpcid_string
-                  $range_string
-                  $search_string
-                  {$cf_menu['sql']}
+                  " . $menu_filters('oid') . "
                 GROUP BY o.name
                 ORDER BY o.name asc");
 
@@ -1652,6 +1046,22 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             }
             echo $filter_toolbar->keepOption('oid', array_column($result_owner, 'id'));
             echo $form->showDropdownBottom('');
+
+
+            // SITE LOOKUP (DomainMOD\SslFilters), once the 4.27.0 database update has added its table: what DomainMOD's
+            // last successful read of the site's certificate found
+            if (DomainMOD\SslFilters::isAvailable('lookup', $pdo)) {
+
+                echo $form->showDropdownTop('lookup', DomainMOD\SslFilters::name('lookup'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\SslFilters::name('lookup') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\SslFilters::filterChoices('lookup') as $lookup_value => $lookup_label) {
+
+                    echo $form->showDropdownOption($lookup_value, $lookup_label, $lookup);
+
+                }
+                echo $form->showDropdownBottom('');
+
+            }
 
 
             // CUSTOM FIELDS
@@ -1788,7 +1198,8 @@ if ($result) {
 
         // Certificates exist but none are listed. Which empty state shows depends on why (see the empty states plan).
         $ssl_filters_active = $oid !== 0 || $did !== 0 || $sslpid !== 0 || $sslpaid !== 0 || $ssltid !== 0 || $sslipid !== 0
-            || $sslpcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array();
+            || $sslpcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array()
+            || $lookup !== '';
 
         // The list only shows certificates that have a fee (it joins the fees to work out costs), so these counts
         // leave the fees out, to tell "nothing matches" apart from "hidden until they have a fee"

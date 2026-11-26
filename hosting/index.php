@@ -78,6 +78,9 @@ $hterm = DomainMOD\HostingList::checkedTerm($_REQUEST['hterm'] ?? 0);
 // no filter, as on the list's data endpoint
 $hipid = DomainMOD\HostingList::checkedIpId($_REQUEST['hipid'] ?? 0);
 $hcid = (int) ($_REQUEST['hcid'] ?? 0);
+// The filters with fixed choices about the service itself (DomainMOD\HostingFilters)
+$autorenew = DomainMOD\HostingFilters::normalize('autorenew', $_REQUEST['autorenew'] ?? '');
+$linked = DomainMOD\HostingFilters::normalize('linked', $_REQUEST['linked'] ?? '');
 $is_active = $_REQUEST['is_active'] ?? '';
 $search_for = isset($_REQUEST['search_for']) && is_string($_REQUEST['search_for']) ? $sanitize->text($_REQUEST['search_for']) : '';
 $from_dropdown = (int) ($_REQUEST['from_dropdown'] ?? 0);
@@ -209,7 +212,7 @@ $cf_keys = DomainMOD\CustomFieldFilter::requestKeys($cf_state);
 
 $hosting_list = new DomainMOD\HostingList($pdo, $_SESSION['s_user_id'], $hsfd_fields);
 $list_state = array('oid' => $oid, 'hid' => $hid, 'hpaid' => $hpaid, 'htid' => $htid, 'hterm' => $hterm,
-    'hipid' => $hipid, 'hcid' => $hcid, 'is_active' => $is_active);
+    'hipid' => $hipid, 'hcid' => $hcid, 'is_active' => $is_active, 'autorenew' => $autorenew, 'linked' => $linked);
 $filter_parts = $hosting_list->filterParts($list_state, $list_search_for, $list_start_date, $list_end_date);
 
 $list_filter_sql = DomainMOD\HostingList::filterSql($filter_parts) . $cf_filter['sql'];
@@ -341,6 +344,19 @@ if ($export_data == 1) {
         if ($hterm !== 0) {
 
             $search_filter_rows[] = array(_('Billing Term') . ':', DomainMOD\Hosting::termLabel($hterm));
+
+        }
+
+        foreach (array('autorenew', 'linked') as $filter_key) {
+
+            if ($list_state[$filter_key] !== '') {
+
+                $search_filter_rows[] = array(
+                    DomainMOD\HostingFilters::name($filter_key) . ':',
+                    DomainMOD\HostingFilters::filterChoices($filter_key)[$list_state[$filter_key]]
+                );
+
+            }
 
         }
 
@@ -651,6 +667,8 @@ if ($hipid === DomainMOD\HostingList::NO_IP) {
 } elseif ($hipid !== 0) $filter_toolbar->addFilter('hipid', $hipid, 0, $filter_name("SELECT CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id = :id", $hipid), _('IP Address'));
 if ($hcid !== 0) $filter_toolbar->addFilter('hcid', $hcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $hcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
+if ($autorenew !== '') $filter_toolbar->addFilter('autorenew', $autorenew, '', DomainMOD\HostingFilters::filterChoices('autorenew')[$autorenew], DomainMOD\HostingFilters::name('autorenew'));
+if ($linked !== '') $filter_toolbar->addFilter('linked', $linked, '', DomainMOD\HostingFilters::filterChoices('linked')[$linked], DomainMOD\HostingFilters::name('linked'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -885,6 +903,28 @@ if ($hosting_ready) {
             echo $form->showDropdownBottom('');
 
 
+            // AUTO-RENEWAL (DomainMOD\HostingFilters)
+            echo $form->showDropdownTop('autorenew', DomainMOD\HostingFilters::name('autorenew'), '', '', '');
+            echo $form->showDropdownOption('', DomainMOD\HostingFilters::name('autorenew') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+            foreach (DomainMOD\HostingFilters::filterChoices('autorenew') as $autorenew_value => $autorenew_label) {
+
+                echo $form->showDropdownOption($autorenew_value, $autorenew_label, $autorenew);
+
+            }
+            echo $form->showDropdownBottom('');
+
+
+            // LINKED DOMAINS (DomainMOD\HostingFilters)
+            echo $form->showDropdownTop('linked', DomainMOD\HostingFilters::name('linked'), '', '', '');
+            echo $form->showDropdownOption('', DomainMOD\HostingFilters::name('linked') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+            foreach (DomainMOD\HostingFilters::filterChoices('linked') as $linked_value => $linked_label) {
+
+                echo $form->showDropdownOption($linked_value, $linked_label, $linked);
+
+            }
+            echo $form->showDropdownBottom('');
+
+
             // CUSTOM FIELDS
             echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -1043,7 +1083,8 @@ if ($total_rows > 0) {
         // filters on, the default status is hiding them all (they're all cancelled), and otherwise the filters match
         // none, or only cancelled ones (which the Status filter can show).
         $hosting_filters_active = $oid !== 0 || $hid !== 0 || $hpaid !== 0 || $htid !== 0 || $hterm !== 0 || $hipid !== 0
-            || $hcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array();
+            || $hcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array()
+            || $autorenew !== '' || $linked !== '';
 
         if (!$hosting_filters_active) {
 

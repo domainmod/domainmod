@@ -60,8 +60,8 @@ if ($system->authCheckResult() !== 'valid') {
 }
 
 // The request's shape: every value is a single value, and order is a short list of column and direction pairs
-$single_keys = array('draw', 'start', 'length', 'layout', 'type', 'id', 'life', 'name', 'source', 'user', 'field', 'op',
-    'range', 'daterange');
+$single_keys = array('draw', 'start', 'length', 'layout', 'type', 'id', 'life', 'name', 'source', 'user', 'change', 'field',
+    'op', 'range', 'daterange');
 if (!DomainMOD\ListQuery::requestShapeOk($_GET, $single_keys)) $respond(400, array('error' => $generic_error));
 $search = $_GET['search'] ?? array();
 $order = $_GET['order'] ?? array();

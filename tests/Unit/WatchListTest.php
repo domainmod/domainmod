@@ -49,10 +49,81 @@ class WatchListTest extends TestCase
     {
         $state = WatchList::normalizeState(array('stage' => 'redemption', 'reason' => 'catch', 'tld' => '.COM', 'drop' => '7',
             'added' => 'me', 'archived' => 'only'));
-        $this->assertSame(array('stage' => 'redemption', 'reason' => 'catch', 'tld' => 'com', 'drop' => '7', 'added' => 'me',
-            'archived' => 'only'), $state);
-        $state = WatchList::normalizeState(array('stage' => 'nope', 'reason' => 'x', 'tld' => 'a b', 'drop' => '9', 'archived' => 'x'));
-        $this->assertSame(array('stage' => '', 'reason' => '', 'tld' => '', 'drop' => '', 'added' => '', 'archived' => 'hide'), $state);
+        $this->assertSame(array('search_for' => '', 'daterange' => '', 'range_invalid' => false, 'registrar' => '',
+            'stage' => 'redemption', 'reason' => 'catch', 'tld' => 'com', 'drop' => '7', 'added' => 'me', 'archived' => 'only'), $state);
+        $state = WatchList::normalizeState(array('stage' => 'nope', 'reason' => 'x', 'tld' => 'a b', 'drop' => '9', 'archived' => 'x',
+            'search_for' => array('a'), 'registrar' => array('b'), 'daterange' => array('2026-01-01 - 2026-01-02')));
+        $this->assertSame(array('search_for' => '', 'daterange' => '', 'range_invalid' => false, 'registrar' => '',
+            'stage' => '', 'reason' => '', 'tld' => '', 'drop' => '', 'added' => '', 'archived' => 'hide'), $state);
+    }
+
+    // The keyword and the registrar are kept as typed (trimmed and cut to their limits), and the dates only as a valid
+    // range, with range_invalid saying when they were dropped
+    public function testTheNewFiltersAreChecked()
+    {
+        $state = WatchList::normalizeState(array('search_for' => '  50% off ', 'registrar' => ' AT&T Inc. ',
+            'daterange' => '2027-01-01 - 2027-01-01'));
+        $this->assertSame(array('50% off', 'AT&T Inc.', '2027-01-01 - 2027-01-01', false),
+            array($state['search_for'], $state['registrar'], $state['daterange'], $state['range_invalid']));
+        $this->assertSame(200, mb_strlen(WatchList::normalizeState(array('search_for' => str_repeat('é', 250)))['search_for']));
+        $this->assertSame(100, mb_strlen(WatchList::normalizeState(array('registrar' => str_repeat('r', 150)))['registrar']));
+        foreach (array('2027-02-01 - 2027-01-01', '2027-02-30 - 2027-03-01', '2027-01-01', 'soon') as $dates) {
+            $state = WatchList::normalizeState(array('daterange' => $dates));
+            $this->assertSame(array('', true), array($state['daterange'], $state['range_invalid']), $dates);
+        }
+    }
+
+    public function testTheNewFiltersSql()
+    {
+        $list = new WatchList(new RecordingPdo(), 4);
+
+        // The keyword: the domain in lowercase, or the notes encoded as stored, with \, %, and _ matching themselves
+        $parts = $list->filterParts(WatchList::normalizeState(array('search_for' => "Bob's 50%_Off", 'archived' => 'show')));
+        $this->assertSame(" AND (w.domain LIKE :f_kw_domain ESCAPE '\\\\' OR w.notes LIKE :f_kw_notes ESCAPE '\\\\')", $parts['sql']);
+        $this->assertSame(array('f_kw_domain' => "%bob's 50\\%\\_off%", 'f_kw_notes' => "%Bob&#039;s 50\\%\\_Off%"), $parts['params']);
+
+        // An IDN keyword also matches the domain's stored form
+        $parts = $list->filterParts(WatchList::normalizeState(array('search_for' => 'xn--mnchen-3ya', 'archived' => 'show')));
+        $this->assertStringContainsString(" OR w.domain LIKE :f_kw_idn ESCAPE '\\\\'", $parts['sql']);
+        $this->assertSame('%münchen%', $parts['params']['f_kw_idn']);
+
+        // Expiring Between: both days included, never the unset date, and only entries with an answer
+        $parts = $list->filterParts(WatchList::normalizeState(array('daterange' => '2027-01-01 - 2027-03-31', 'archived' => 'show')));
+        $this->assertSame(" AND w.has_baseline = 1 AND w.expiry_date <> :f_unset_date AND w.expiry_date >= :f_from AND w.expiry_date <= :f_to", $parts['sql']);
+        $this->assertSame(array('f_unset_date' => '1970-01-01', 'f_from' => '2027-01-01', 'f_to' => '2027-03-31'), $parts['params']);
+        // A range that isn't valid is no filter, even when it reaches filterParts() unchecked
+        $this->assertSame('', $list->filterParts(array('daterange' => '2027-03-31 - 2027-01-01', 'archived' => 'show') + WatchList::normalizeState(array()))['sql']);
+
+        // Registrar: the name as stored (HTML-escaped), only for entries with an answer
+        $parts = $list->filterParts(WatchList::normalizeState(array('registrar' => "Bob's Names & Co", 'archived' => 'show')));
+        $this->assertSame(" AND w.has_baseline = 1 AND w.registrar_name = :f_registrar", $parts['sql']);
+        $this->assertSame(array('f_registrar' => 'Bob&#039;s Names &amp; Co'), $parts['params']);
+
+        // An older caller's state without them still works
+        $this->assertSame(' AND w.archived = 0', $list->filterParts(array('stage' => '', 'reason' => '', 'tld' => '', 'drop' => '',
+            'added' => '', 'archived' => 'hide'))['sql']);
+    }
+
+    // Every part of the page has the new filters: the address's keys (bulk actions and the panel's redirect), the panel,
+    // the chips, the date range picker, and the data endpoint's single values and keyword limit
+    public function testEveryPartOfTheWatchPageHasTheNewFilters()
+    {
+        $source = file_get_contents(DIR_ROOT . '/watch/index.php');
+        $this->assertStringContainsString("\$filter_keys = array('search_for', 'stage', 'daterange', 'reason', 'tld', 'registrar', 'drop', 'added', 'archived');", $source);
+        $this->assertSame(2, substr_count($source, "_('The date range you entered is invalid.')"));
+        $this->assertLessThan(strpos($source, "header('Location: ' . WEB_ROOT . '/watch/'"), strpos($source, "if (\$posted['range_invalid']) {"));
+        foreach (array('search_for', 'daterange', 'registrar') as $key) {
+            $this->assertStringContainsString("\$filter_toolbar->addFilter('" . $key . "', \$state['" . $key . "']", $source);
+        }
+        $this->assertStringContainsString('date-range-picker-head.inc.php', $source);
+        $footer = strpos($source, 'date-range-picker-footer.inc.php');
+        $this->assertNotFalse($footer);
+        $this->assertLessThan(strpos($source, 'js/filter-auto-apply.js'), $footer);
+        $this->assertStringContainsString("echo \$filter_toolbar->keepOption('registrar', \$registrar_choices);", $source);
+
+        $endpoint = file_get_contents(DIR_ROOT . '/watch/list-data.php');
+        $this->assertStringContainsString("'search_for', 'stage', 'daterange', 'reason', 'tld', 'registrar',", $endpoint);
+        $this->assertStringContainsString('> DomainMOD\WatchList::MAX_SEARCH_LENGTH) {', $endpoint);
     }
 
     public function testTheFiltersSql()

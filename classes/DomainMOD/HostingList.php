@@ -86,8 +86,9 @@ class HostingList extends ListQuery
     /*
      * The list's filters, checked the way the SSL Certificates list checks them: the id filters as whole numbers, the
      * billing term from the allowed terms (anything else counts as no filter), and the status from a fixed list, falling
-     * back to Live. $request holds the raw values (a missing key, or one that isn't a single value, counts as no filter).
-     * The IP Address filter also takes NO_IP, and any other negative number counts as no filter.
+     * back to Live, and the fixed choices (see HostingFilters::normalize()). $request holds the raw values (a missing key,
+     * or one that isn't a single value, counts as no filter). The IP Address filter also takes NO_IP, and any other
+     * negative number counts as no filter.
      */
     public static function normalizeState(array $request)
     {
@@ -105,6 +106,10 @@ class HostingList extends ListQuery
 
         $is_active = $single('is_active');
         $state['is_active'] = in_array($is_active, self::VALID_IS_ACTIVE, true) ? $is_active : 'LIVE';
+
+        foreach (array_keys(HostingFilters::FILTERS) as $key) {
+            $state[$key] = HostingFilters::normalize($key, $request[$key] ?? '');
+        }
 
         return $state;
     }
@@ -180,6 +185,10 @@ class HostingList extends ListQuery
             $parts['search_string'] = " AND (hs.name LIKE " . $like . " OR hs.hostname LIKE " . $like . ") ";
         }
 
+        foreach (array_keys(HostingFilters::FILTERS) as $key) {
+            $parts[$key . '_string'] = HostingFilters::condition($key, $state[$key] ?? '');
+        }
+
         return $parts;
     }
 
@@ -188,7 +197,7 @@ class HostingList extends ListQuery
     {
         return $parts['is_active_string'] . $parts['oid_string'] . $parts['hid_string'] . $parts['hpaid_string']
             . $parts['htid_string'] . $parts['hterm_string'] . $parts['hipid_string'] . $parts['hcid_string']
-            . $parts['range_string'] . $parts['search_string'];
+            . $parts['autorenew_string'] . $parts['linked_string'] . $parts['range_string'] . $parts['search_string'];
     }
 
     /*

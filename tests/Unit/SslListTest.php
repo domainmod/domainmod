@@ -31,7 +31,71 @@ class SslListTest extends TestCase
     {
         $state = SslList::normalizeState(array('oid' => '3', 'did' => '12abc', 'sslpid' => array('4'), 'is_active' => '5'));
         $this->assertSame(array('oid' => 3, 'did' => 12, 'sslpid' => 0, 'sslpaid' => 0, 'ssltid' => 0, 'sslipid' => 0,
-            'sslpcid' => 0, 'is_active' => '5'), $state);
+            'sslpcid' => 0, 'is_active' => '5', 'lookup' => ''), $state);
+    }
+
+    // Every filter on, for the list's and the menus' conditions (Site Lookup is set here, since it needs a database to
+    // be read from a request)
+    private static function everyFilter()
+    {
+        return array_merge(SslList::normalizeState(array('oid' => '1', 'did' => '2', 'sslpid' => '3', 'sslpaid' => '4',
+            'ssltid' => '5', 'sslipid' => '6', 'sslpcid' => '7', 'is_active' => '0')), array('lookup' => 'none'));
+    }
+
+    // The menus' conditions are written on the certificate table alone: the owner and the SSL provider are the
+    // certificate's own columns, not its account's
+    public function testMenuPartsAreWrittenOnTheCertificateTableAlone()
+    {
+        $parts = $this->sslList()->menuParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+
+        $this->assertSame(" AND sslc.owner_id = '1' ", $parts['oid_string']);
+        $this->assertSame(" AND sslc.ssl_provider_id = '3' ", $parts['sslpid_string']);
+        $list_parts = $this->sslList()->filterParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+        foreach ($parts as $key => $part) {
+            if ($key !== 'oid_string' && $key !== 'sslpid_string') $this->assertSame($list_parts[$key], $part, $key);
+            $this->assertDoesNotMatchRegularExpression('/(?<![a-z_])(sslpa|sslp|o|f|cc|c|d|sslcf|ip|cat|sslfd)\./', $part, $key);
+        }
+    }
+
+    // A filter added to the list can't be left out of the menus: the two have the same keys, and every one is joined
+    public function testTheListAndTheMenusHaveTheSameFilters()
+    {
+        $list_parts = $this->sslList()->filterParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+        $menu_parts = $this->sslList()->menuParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+
+        $this->assertSame(array_keys($list_parts), array_keys($menu_parts));
+        foreach (array($list_parts, $menu_parts) as $parts) {
+            foreach ($parts as $key => $part) {
+                $this->assertNotSame('', $part, $key);
+                $this->assertSame(1, substr_count(SslList::filterSql($parts), $part), $key);
+            }
+        }
+    }
+
+    public function testEachMenuLeavesOutOnlyItsOwnFilter()
+    {
+        $parts = $this->sslList()->menuParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+
+        foreach (array_keys($parts) as $left_out) {
+            $sql = SslList::filterSqlWithout($parts, substr($left_out, 0, -strlen('_string')));
+            foreach ($parts as $key => $part) {
+                $this->assertSame($key !== $left_out, strpos($sql, $part) !== false, $left_out . ' ' . $key);
+            }
+        }
+    }
+
+    // The page's menus use the list's conditions, with no conditions of their own
+    public function testTheListPagesMenusUseTheListsConditions()
+    {
+        $source = file_get_contents(DIR_ROOT . '/ssl/index.php');
+        $this->assertStringContainsString('$list_filter_sql = DomainMOD\SslList::filterSql($filter_parts) . $cf_filter[\'sql\'];', $source);
+        $this->assertStringContainsString('$menu_parts = $ssl_list->menuParts($list_state, $list_search_for, $list_start_date, $list_end_date);', $source);
+        foreach (array('is_active', 'did', 'sslpid', 'sslpaid', 'ssltid', 'sslipid', 'sslpcid', 'oid') as $key) {
+            $this->assertStringContainsString("\" . \$menu_filters('" . $key . "')", $source, $key);
+        }
+        $this->assertSame(2, substr_count($source, "\$menu_filters('did')"));
+        $this->assertDoesNotMatchRegularExpression('/\$(is_active|oid|did|sslpid|sslpaid|ssltid|sslipid|sslpcid|range|search)_string\b/', $source);
+        $this->assertStringNotContainsString('domain_search_condition', $source);
     }
 
     // The Domain filter keeps NO_DOMAIN (-1) and positive ids, and any other negative number is no filter

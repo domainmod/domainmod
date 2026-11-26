@@ -43,6 +43,17 @@ class Date
         }
     }
 
+    /*
+     * Whether a date range picker value is 'YYYY-MM-DD - YYYY-MM-DD', with real dates and the first not after the second
+     * (the Watch List's Expiring Between, and the Change History's custom range, which also limits the year)
+     */
+    public static function validRange($daterange)
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2}) - (\d{4})-(\d{2})-(\d{2})$/D', (string) $daterange, $m)) return false;
+        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || !checkdate((int) $m[5], (int) $m[6], (int) $m[4])) return false;
+        return substr($daterange, 0, 10) <= substr($daterange, -10);
+    }
+
     // Returns the start and end dates of a date range picker value, or two empty strings unless both are real dates.
     public function splitAndCheckRange($daterange)
     {

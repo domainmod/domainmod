@@ -57,8 +57,13 @@ if ($system->authCheckResult() !== 'valid') {
 }
 
 // The request's shape: every value is a single value, and order is a short list of column and direction pairs
-$single_keys = array('draw', 'start', 'length', 'layout', 'stage', 'reason', 'tld', 'drop', 'added', 'archived');
+$single_keys = array('draw', 'start', 'length', 'layout', 'search_for', 'stage', 'daterange', 'reason', 'tld', 'registrar',
+    'drop', 'added', 'archived');
 if (!DomainMOD\ListQuery::requestShapeOk($_GET, $single_keys)) $respond(400, array('error' => $generic_error));
+// The keyword (matched whole, as on the page) has a size limit, checked before any SQL is built
+if (mb_strlen(is_string($_GET['search_for'] ?? null) ? trim($_GET['search_for']) : '', 'UTF-8') > DomainMOD\WatchList::MAX_SEARCH_LENGTH) {
+    $respond(400, array('error' => $generic_error));
+}
 $search = $_GET['search'] ?? array();
 $order = $_GET['order'] ?? array();
 
