@@ -331,7 +331,7 @@ class CustomFieldFilterTest extends TestCase
         $this->assertSame('', (new CustomFieldFilter(array(), 'dfd'))->panelHtml(new Form(), array()));
 
         $closed = $filter->panelHtml(new Form(), array());
-        $this->assertStringContainsString('<details class="domainmod-filter-custom-fields mb-3">', $closed);
+        $this->assertStringContainsString('<details class="domainmod-filter-custom-fields">', $closed);
         $this->assertStringContainsString('<summary>Custom Fields</summary>', $closed);
         $this->assertStringContainsString('name="cff" value="' . $filter->fieldsKey() . '"', $closed);
         $this->assertSame(6, substr_count($closed, '<fieldset'));
@@ -340,7 +340,7 @@ class CustomFieldFilterTest extends TestCase
 
         $state = $filter->normalize(array('cf_note' => 'x', 'cfe_site' => 'empty'));
         $open = $filter->panelHtml(new Form(), $state);
-        $this->assertStringContainsString('<details class="domainmod-filter-custom-fields mb-3" open>', $open);
+        $this->assertStringContainsString('<details class="domainmod-filter-custom-fields" open>', $open);
         $this->assertStringContainsString('<summary>Custom Fields (2 active)</summary>', $open);
         $this->assertMatchesRegularExpression('/<option value="empty"[^>]*selected>/', $open);
     }

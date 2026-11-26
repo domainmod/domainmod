@@ -2236,17 +2236,54 @@ html.domainmod-toasts-compact {
 .domainmod-filter-inline {
     max-width: 48rem;
 }
-/* The filter panel's Custom Fields section (CustomFieldFilter::panelHtml()): a disclosure whose summary reads like a
-   label, with each field's controls grouped under its name */
+/* The filter panel's Custom Fields section (CustomFieldFilter::panelHtml()): a disclosure in a box, with each field's
+   controls grouped under its name. Its summary is a solid bar (charcoal, or the info colour in dark mode), which stays at
+   the top of the offcanvas panel while the fields scroll, so it's always there to collapse the section. */
+.domainmod-filter-custom-fields {
+    --domainmod-custom-fields-bar: var(--bs-gray-800);
+    margin-block: 2rem;
+    border: var(--bs-border-width) solid var(--domainmod-custom-fields-bar);
+    border-radius: var(--bs-border-radius);
+}
+[data-bs-theme="dark"] .domainmod-filter-custom-fields {
+    --domainmod-custom-fields-bar: var(--bs-info-text-emphasis);
+}
 .domainmod-filter-custom-fields > summary {
+    padding: .625rem .75rem;
     font-weight: 600;
-    margin-bottom: .5rem;
+    color: var(--bs-body-bg);
+    overflow-wrap: anywhere;
+    background-color: var(--domainmod-custom-fields-bar);
+    border-radius: calc(var(--bs-border-radius) - var(--bs-border-width));
+}
+.domainmod-filter-custom-fields > summary:hover {
+    text-decoration: underline;
+}
+/* Inside the bar, since the panel's edge would cut off a ring around it while it's stuck there */
+.domainmod-filter-custom-fields > summary:focus-visible {
+    outline: 2px solid var(--bs-body-bg);
+    outline-offset: -4px;
+}
+.domainmod-filter-custom-fields[open] > summary {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+}
+.domainmod-filter-panel .domainmod-filter-custom-fields > summary {
+    position: sticky;
+    top: calc(-1 * var(--bs-offcanvas-padding-y)); /* Over the panel's own padding, where the fields would show above it */
+    z-index: 1;
+}
+/* A field reached with the keyboard isn't left under the bar, even when its text wraps to three lines */
+.domainmod-filter-panel .offcanvas-body {
+    scroll-padding-top: 8rem;
 }
 .domainmod-filter-custom-field {
     min-width: 0;
     margin: 0;
-    padding: .5rem 0 0;
+    padding: .5rem .75rem 0;
     border: 0;
+}
+.domainmod-filter-custom-field + .domainmod-filter-custom-field {
     border-top: var(--bs-border-width) solid var(--bs-border-color);
 }
 .domainmod-filter-custom-field > legend {
@@ -2262,6 +2299,9 @@ html.domainmod-toasts-compact {
 @media (max-width: 359.98px) {
     .domainmod-filter-panel .offcanvas-body {
         padding-inline: .5rem;
+    }
+    .domainmod-filter-panel .domainmod-filter-custom-field {
+        padding-inline: 0;
     }
 }
 /* The panel opening again after a filter applied from it (js/filter-auto-apply.js) appears at once, with its backdrop,

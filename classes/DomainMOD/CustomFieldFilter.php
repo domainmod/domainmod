@@ -377,7 +377,7 @@ class CustomFieldFilter
         if ($active > 0) $summary .= ' (' . sprintf(ngettext('%s active', '%s active', $active), number_format($active)) . ')';
 
         ob_start(); ?>
-        <details class="domainmod-filter-custom-fields mb-3"<?php if ($active > 0) echo ' open'; ?>>
+        <details class="domainmod-filter-custom-fields"<?php if ($active > 0) echo ' open'; ?>>
             <summary><?php echo $esc($summary); ?></summary>
             <input type="hidden" name="cff" value="<?php echo $esc($this->fieldsKey()); ?>"><?php
             foreach ($this->fields as $name => $field) {
