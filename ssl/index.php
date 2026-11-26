@@ -824,7 +824,9 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
     // The no-JavaScript page (expand=1) draws the form as a card under the toolbar instead of in the side panel
     $filter_expanded = ($expand === 1);
 
+    $filter_toolbar->addLink(_('Changes'), $web_root . '/history/?type=ssl', 'bi-clock-history');
     echo $filter_toolbar->toolbar($filter_expanded);
+    $list_toolbar_shown = true;
     echo $filter_toolbar->panelTop($filter_expanded);
 
     echo $form->showFormTop(''); ?>
@@ -1666,6 +1668,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
     echo $filter_toolbar->panelBottom($filter_expanded);
 
 }
+
+// Without the filters' toolbar (before any SSL certificates exist), the Changes button goes in the page header, so the
+// history stays a click away once the last one is deleted
+$list_toolbar_shown = $list_toolbar_shown ?? false;
+if (!$list_toolbar_shown) $layout->addPageAction(_('Changes'), $web_root . '/history/?type=ssl', 'bi-clock-history');
 
 if ($result) {
 

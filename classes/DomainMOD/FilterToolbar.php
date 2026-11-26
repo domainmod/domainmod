@@ -43,6 +43,7 @@ class FilterToolbar
     private $carried_state = array();
     private $together = array();
     private $menus = array();
+    private $links = array();
 
     // $panel_id is the panel's id (such as domain-filters), $base_url the list's address (filters are added as a query
     // string), and $reset_url the address that clears every filter
@@ -119,6 +120,15 @@ class FilterToolbar
     {
         $this->menus[$key] = array('label' => (string) $label, 'icon' => (string) $icon, 'options' => $options,
             'empty_text' => (string) $empty_text, 'links' => $links);
+    }
+
+    /*
+     * A link button beside the Filters button, for another view of what the list shows (such as the Watch List's
+     * Changes). $icon is a Bootstrap Icons class.
+     */
+    public function addLink($label, $url, $icon)
+    {
+        $this->links[] = array('label' => (string) $label, 'url' => (string) $url, 'icon' => (string) $icon);
     }
 
     public function isActive($key)
@@ -227,6 +237,9 @@ class FilterToolbar
             }
             foreach ($this->menus as $key => $menu) { ?>
             <?php echo $this->menuHtml($key, $menu, $esc);
+            }
+            foreach ($this->links as $link) { ?>
+            <a class="btn btn-outline-secondary" href="<?php echo $esc($link['url']); ?>"><i class="bi <?php echo $esc($link['icon']); ?>" aria-hidden="true"></i> <?php echo $esc($link['label']); ?></a><?php
             }
             foreach ($this->filters as $key => $filter) { ?>
             <a class="btn btn-sm rounded-pill domainmod-filter-chip" href="<?php echo $esc($this->url(array($key))); ?>" aria-label="<?php echo $esc(sprintf(_('Remove filter: %s'), $filter['chip'])); ?>"><span class="domainmod-filter-chip-text"><?php echo $chip_html($filter); ?></span> <i class="bi bi-x-lg" aria-hidden="true"></i></a><?php

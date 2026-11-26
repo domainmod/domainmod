@@ -240,7 +240,12 @@ $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
 if ($watch_available) {
     // The empty list's own Add button stands in for the header's
     if ($has_entries) $layout->setPageAddAction(_('Add Domains'), $web_root . '/watch/add.php');
-    $layout->addPageAction(_('Changes'), $web_root . '/history/?type=watch', 'bi-clock-history');
+    // Beside the filters, which are only drawn when the list has entries
+    if ($has_entries && !$watch_off) {
+        $filter_toolbar->addLink(_('Changes'), $web_root . '/history/?type=watch', 'bi-clock-history');
+    } else {
+        $layout->addPageAction(_('Changes'), $web_root . '/history/?type=watch', 'bi-clock-history');
+    }
     if ($total_rows > 0) {
         $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'watch-list-export'));
     }

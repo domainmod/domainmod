@@ -683,7 +683,9 @@ if ($hosting_ready) {
     // The no-JavaScript page (expand=1) draws the form as a card under the toolbar instead of in the side panel
     $filter_expanded = ($expand === 1);
 
+    $filter_toolbar->addLink(_('Changes'), $web_root . '/history/?type=hosting', 'bi-clock-history');
     echo $filter_toolbar->toolbar($filter_expanded);
+    $list_toolbar_shown = true;
     echo $filter_toolbar->panelTop($filter_expanded);
 
     echo $form->showFormTop(''); ?>
@@ -903,6 +905,11 @@ $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
 
 // The search the page accepted, as the Export link carries it before the table's first draw (see below)
 $accepted_search = $table_search_for !== '' ? array('dt_search' => $table_search_for, 'dt_layout' => $list_columns->layoutKey()) : array();
+
+// Without the filters' toolbar (before any hosting services exist), the Changes button goes in the page header, so the
+// history stays a click away once the last one is deleted
+$list_toolbar_shown = $list_toolbar_shown ?? false;
+if (!$list_toolbar_shown) $layout->addPageAction(_('Changes'), $web_root . '/history/?type=hosting', 'bi-clock-history');
 
 if ($total_rows > 0) {
 

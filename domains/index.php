@@ -1230,7 +1230,9 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
         array_map(array('DomainMOD\FilterToolbar', 'decode'), array_column($result_segment, 'name', 'id')),
         _('No segments yet'), array($segments_menu_link));
 
+    $filter_toolbar->addLink(_('Changes'), $web_root . '/history/?type=domain', 'bi-clock-history');
     echo $filter_toolbar->toolbar($filter_expanded);
+    $list_toolbar_shown = true;
     echo $filter_toolbar->panelTop($filter_expanded);
 
         echo $form->showFormTop('');
@@ -2361,6 +2363,11 @@ if ($segid !== 0) {
     echo $layout->factList($segment_facts);
 
 }
+
+// Without the filters' toolbar (before any domains exist), the Changes button goes in the page header, so the
+// history stays a click away once the last one is deleted
+$list_toolbar_shown = $list_toolbar_shown ?? false;
+if (!$list_toolbar_shown) $layout->addPageAction(_('Changes'), $web_root . '/history/?type=domain', 'bi-clock-history');
 
 if ($result) {
 

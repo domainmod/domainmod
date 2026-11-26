@@ -21,6 +21,7 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\ChangeHistory;
 use DomainMOD\FilterToolbar;
 use PHPUnit\Framework\TestCase;
 
@@ -196,6 +197,42 @@ class FilterToolbarTest extends TestCase
         $this->assertStringContainsString('<a class="btn btn-outline-secondary dropdown-toggle" href="/segments/?a=1&amp;b=2" data-bs-toggle="dropdown"', $html);
         // A menu isn't a filter, so it adds no chip and doesn't change the count
         $this->assertSame(3, $toolbar->activeCount());
+    }
+
+    public function testALinkIsAButtonAfterFiltersAndBeforeTheChips()
+    {
+        $toolbar = $this->toolbar();
+        $toolbar->addFilter('rid', 5, 0, 'A', 'Registrar');
+        $toolbar->addLink('Changes <1>', '/history/?type=watch&a=1', 'bi-clock-history');
+
+        $html = $toolbar->toolbar();
+
+        $link = '<a class="btn btn-outline-secondary" href="/history/?type=watch&amp;a=1"><i class="bi bi-clock-history" aria-hidden="true"></i> Changes &lt;1&gt;</a>';
+        $this->assertStringContainsString($link, $html);
+        $this->assertLessThan(strpos($html, $link), strpos($html, 'bi-funnel'));
+        $this->assertLessThan(strpos($html, 'domainmod-filter-chip'), strpos($html, $link));
+        // A link isn't a filter, so it adds no chip and doesn't change the count
+        $this->assertSame(1, $toolbar->activeCount());
+    }
+
+    // Every list has a Changes button, which opens its type's changes in the Change History: beside the Filters
+    // button, or in the page header when the list has nothing to filter yet
+    public function testEveryListLinksToItsChanges()
+    {
+        foreach (array('domains' => 'domain', 'hosting' => 'hosting', 'ssl' => 'ssl', 'watch' => 'watch') as $folder => $type) {
+            $source = file_get_contents(DIR_ROOT . '/' . $folder . '/index.php');
+            $this->assertArrayHasKey($type, ChangeHistory::ITEM_TYPES);
+            $this->assertStringContainsString("\$filter_toolbar->addLink(_('Changes'), \$web_root . '/history/?type=" . $type . "', 'bi-clock-history');",
+                $source);
+            $this->assertStringContainsString("\$layout->addPageAction(_('Changes'), \$web_root . '/history/?type=" . $type . "', 'bi-clock-history');",
+                $source);
+        }
+        // The header's button is only for a list without the toolbar
+        foreach (array('domains', 'hosting', 'ssl') as $folder) {
+            $source = file_get_contents(DIR_ROOT . '/' . $folder . '/index.php');
+            $this->assertMatchesRegularExpression('/echo \$filter_toolbar->toolbar\(\$filter_expanded\);\s+\$list_toolbar_shown = true;/', $source);
+            $this->assertStringContainsString("if (!\$list_toolbar_shown) \$layout->addPageAction(_('Changes')", $source);
+        }
     }
 
     public function testAMenuWithoutOptionsShowsItsEmptyText()
