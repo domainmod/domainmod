@@ -47,25 +47,30 @@ class HostingFilters
     }
 
     /*
-     * Whether the database has what a filter reads. Both read the hosting tables, which the Hosting Services list needs
-     * before it shows anything, so they're always available there.
+     * Whether the database has what a filter reads. Auto-Renewal reads the hosting tables, which the Hosting Services
+     * list needs before it shows anything, so it's always available there. Linked Domains reads a domain's hosting
+     * links, which the 4.28.0 update adds (see DomainHostingLinks::isAvailable()).
      */
-    public static function isAvailable($key)
+    public static function isAvailable($key, $pdo = null)
     {
-        return isset(self::FILTERS[$key]);
+        if (!isset(self::FILTERS[$key])) return false;
+        return $key !== 'linked' || DomainHostingLinks::isAvailable($pdo);
     }
 
-    // A filter's value as the list uses it: one of its values, or '' (no filter) for anything else
+    // A filter's value as the list uses it: one of its values, or '' (no filter) for anything else, or for a filter that
+    // isn't available yet (so a bookmarked value is ignored)
     public static function normalize($key, $value)
     {
         if (!is_string($value) || !in_array($value, self::FILTERS[$key] ?? array(), true)) return '';
+        if (!self::isAvailable($key)) return '';
         return $value;
     }
 
     /*
      * A filter's SQL condition, starting with " AND ", or '' for no filter, written on the hosting service table alone (as
      * hs). Auto-Renewal reads the service's switch as its edit page does (anything but 1 is off). Linked Domains counts any
-     * domain linked to the service, whatever its status, as the service's Domains card lists them.
+     * domain linked to the service, whatever its status, as the service's Domains card lists them (a leftover link row
+     * for a domain that's gone never counts).
      */
     public static function condition($key, $value)
     {
@@ -73,8 +78,8 @@ class HostingFilters
 
         if ($key === 'autorenew') return " AND hs.autorenew " . ($value === 'on' ? "= '1'" : "<> '1'") . " ";
 
-        return " AND " . ($value === 'none' ? 'NOT ' : '') . "EXISTS (SELECT 1 FROM domains AS fd"
-            . " WHERE fd.service_id = hs.id) ";
+        return " AND " . ($value === 'none' ? 'NOT ' : '') . "EXISTS (SELECT 1 FROM domain_hosting_services AS fdh"
+            . " JOIN domains AS fd ON fd.id = fdh.domain_id WHERE fdh.service_id = hs.id) ";
     }
 
 } //@formatter:on

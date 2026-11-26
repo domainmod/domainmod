@@ -914,15 +914,19 @@ if ($hosting_ready) {
             echo $form->showDropdownBottom('');
 
 
-            // LINKED DOMAINS (DomainMOD\HostingFilters)
-            echo $form->showDropdownTop('linked', DomainMOD\HostingFilters::name('linked'), '', '', '');
-            echo $form->showDropdownOption('', DomainMOD\HostingFilters::name('linked') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
-            foreach (DomainMOD\HostingFilters::filterChoices('linked') as $linked_value => $linked_label) {
+            // LINKED DOMAINS (DomainMOD\HostingFilters), once the 4.28.0 update has added a domain's hosting links
+            if (DomainMOD\HostingFilters::isAvailable('linked')) {
 
-                echo $form->showDropdownOption($linked_value, $linked_label, $linked);
+                echo $form->showDropdownTop('linked', DomainMOD\HostingFilters::name('linked'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\HostingFilters::name('linked') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\HostingFilters::filterChoices('linked') as $linked_value => $linked_label) {
+
+                    echo $form->showDropdownOption($linked_value, $linked_label, $linked);
+
+                }
+                echo $form->showDropdownBottom('');
 
             }
-            echo $form->showDropdownBottom('');
 
 
             // CUSTOM FIELDS

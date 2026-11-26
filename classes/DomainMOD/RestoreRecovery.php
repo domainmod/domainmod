@@ -646,7 +646,7 @@ class RestoreRecovery
     {
         $notices = array();
         try {
-            self::cleanup($restore_id);
+            $notices = array_merge($notices, self::cleanup($restore_id));
         } catch (\Throwable $e) {
             error_log('DomainMOD: the restore clean-up failed: ' . $e->getMessage());
             return array('ok' => false, 'notices' => $notices);
@@ -680,13 +680,18 @@ class RestoreRecovery
             if ($recovery['ok'] && empty($recovery['imported'])) {
                 error_log("DomainMOD: a restore that didn't finish was cleaned up, but its import wasn't confirmed, so the database may be partly restored. Restore a complete backup before going on.");
             }
+            // And so is anything the clean-up would have told the administrator on the Backup page
+            foreach ((array) ($recovery['notices'] ?? array()) as $notice) {
+                error_log('DomainMOD: ' . $notice);
+            }
         }
         domainmod_restore_unlock();
     }
 
     /*
-     * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, Live DNS's, then
-     * every user's new two-factor stamp (so sessions opened before the restore end), each safe to run twice
+     * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, Live DNS's, the
+     * hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
+     * run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
     {
@@ -696,6 +701,7 @@ class RestoreRecovery
         self::watchCleanup($pdo, $restore_id);
         self::refreshCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
+        $notices = self::hostingLinksCleanup($pdo, $restore_id);
 
         /*
          * Every user gets a new two-factor stamp, so sessions opened before the restore end. Only a restored database that
@@ -711,11 +717,97 @@ class RestoreRecovery
                 OR (TABLE_NAME = 'users' AND COLUMN_NAME = 'two_factor_stamp'))");
         $present = $stmt->fetchAll(\PDO::FETCH_COLUMN);
         $stmt->closeCursor();
-        if (!in_array('settings', $present, true) || !in_array('users', $present, true)) return;
+        if (!in_array('settings', $present, true) || !in_array('users', $present, true)) return $notices;
         // Nor a settings table without its row (an import that died after creating it). With the stamp column there, the
         // stamps are renewed directly, whatever the restored version says.
-        if (self::restoredVersion($pdo) === null) return;
+        if (self::restoredVersion($pdo) === null) return $notices;
         (new TwoFactor())->newStampsForEveryone();
+        return $notices;
+    }
+
+    /*
+     * A domain's hosting services after a restore of a 4.28.0 or later database (an older one leaves
+     * domain_hosting_services alone: the next Upgrade Database drops and creates it, and copies the links from
+     * domains.service_id). A missing table, or one without every column or its unique (domain_id, service_id) key, is
+     * created again empty. With no saved result (the restore stopped before its import result was written, so the
+     * database may not have been touched at all), the rows are left as they are, as every other table that points at
+     * another by id is, and running the restore again replaces them. With a saved result, the decision is made once and
+     * saved in it under 'links_kept', so a retry makes the same choice: the rows are kept only when the import
+     * succeeded, the dump created the table, and either it had no manifest (a plain SQL dump) or the manifest's row
+     * count for the table matches it. Otherwise the rows may belong to the database that was overwritten, so the table
+     * is emptied and administrators are told. Then, when domains and hosting_services both exist, rows whose domain or
+     * service doesn't are deleted. Returns the notices.
+     */
+    public static function hostingLinksCleanup(\PDO $pdo, $restore_id)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, DomainHostingLinks::AVAILABLE_FROM, '<')) return array();
+
+        $stmt = $pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('domain_hosting_services', 'domains', 'hosting_services')");
+        $columns = array();
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $columns[$row[0]][] = strtolower($row[1]);
+        $stmt->closeCursor();
+
+        // The table's columns, and its unique (domain_id, service_id) key, which the writes rely on to keep each pair once
+        $shape_ok = isset($columns['domain_hosting_services'])
+            && !array_diff(DomainHostingLinks::TABLE_COLUMNS, $columns['domain_hosting_services']);
+        if ($shape_ok) {
+            $stmt = $pdo->query("
+                SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'domain_hosting_services'
+                  AND NON_UNIQUE = 0
+                GROUP BY INDEX_NAME");
+            $shape_ok = in_array('domain_id,service_id', array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
+            $stmt->closeCursor();
+        }
+        $notices = array();
+        $result = self::readResult($restore_id, true);
+
+        if ($result !== null) {
+            if (array_key_exists('links_kept', $result)) {
+                $kept = (bool) $result['links_kept'];
+            } else {
+                $manifest = $result['manifest'] ?? null;
+                $kept = $shape_ok && !empty($result['import_ok'])
+                    && in_array('domain_hosting_services', (array) ($result['tables'] ?? array()), true);
+                if ($kept && is_array($manifest)) {
+                    $kept = array_key_exists('domain_hosting_services', $manifest)
+                        && (int) $pdo->query("SELECT count(*) FROM `domain_hosting_services`")->fetchColumn()
+                            === (int) $manifest['domain_hosting_services'];
+                }
+                if (!self::writeResult($result + array('links_kept' => $kept))) {
+                    throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
+                }
+            }
+        } else {
+            $kept = true;
+        }
+
+        if (!$shape_ok) {
+            $pdo->exec("DROP TABLE IF EXISTS `domain_hosting_services`");
+            $pdo->exec(DomainHostingLinks::tableSql());
+        } elseif (!$kept) {
+            $pdo->exec("TRUNCATE TABLE `domain_hosting_services`");
+        }
+        if (!$kept || !$shape_ok) {
+            $notices[] = _("The domains' hosting services couldn't be restored, so no domain is linked to a hosting service. Link them again on each domain's edit page or with the Bulk Updater.");
+        }
+
+        if (in_array('id', $columns['domains'] ?? array(), true) && in_array('id', $columns['hosting_services'] ?? array(), true)) {
+            $pdo->exec("
+                DELETE FROM domain_hosting_services
+                WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = domain_hosting_services.domain_id)
+                   OR NOT EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.id = domain_hosting_services.service_id)");
+        }
+
+        DomainHostingLinks::forgetAvailability();
+        return $notices;
     }
 
     /*

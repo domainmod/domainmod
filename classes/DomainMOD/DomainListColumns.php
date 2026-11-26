@@ -41,7 +41,9 @@ class DomainListColumns extends ListColumns
         'account' => array('s_display_domain_account', array('r.name', 'o.name', 'ra.username')),
         'dns' => array('s_display_domain_dns', array('dns.name')),
         'ip' => array('s_display_domain_ip', array('ip.name', 'ip.ip')),
-        'service' => array('s_display_domain_host', array('hs.name')),
+        // The first hosting service name a cell shows (so a domain with none sorts first ascending and last descending,
+        // as a blank cell always has), then how many services it has
+        'service' => array('s_display_domain_host', array(self::SERVICE_SORT, self::SERVICE_COUNT)),
         'category' => array('s_display_domain_category', array('cat.name')),
         'owner' => array('s_display_domain_owner', array('o.name')),
         'lock' => array('s_display_domain_lock', array('d.transfer_lock', 'd.epp_status_time')),
@@ -55,6 +57,14 @@ class DomainListColumns extends ListColumns
         's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
         's_default_currency_symbol_space', 's_read_only');
 
+    // A domain's first hosting service name, in name order, among the services that exist, and how many it has
+    const SERVICE_SORT = "(SELECT MIN(sshs.name) FROM domain_hosting_services AS ssdh JOIN hosting_services AS sshs ON sshs.id = ssdh.service_id WHERE ssdh.domain_id = d.id)";
+    const SERVICE_COUNT = "(SELECT COUNT(*) FROM domain_hosting_services AS csdh JOIN hosting_services AS cshs ON cshs.id = csdh.service_id WHERE csdh.domain_id = d.id)";
+
+    // The search box's match on a domain's hosting service names (see ListQuery::searchSql()'s 'exists' kind), with
+    // :word for the bound value
+    const SERVICE_SEARCH = "EXISTS (SELECT 1 FROM domain_hosting_services AS wdh JOIN hosting_services AS whs ON whs.id = wdh.service_id WHERE wdh.domain_id = d.id AND whs.name LIKE :word ESCAPE '\\\\')";
+
     const FIELD_ALIAS = 'dfd';
     const NAME_KEY = 'domain';
 
@@ -62,9 +72,9 @@ class DomainListColumns extends ListColumns
      * $settings is sessionCopy()'s array. $fields is the list's custom fields as they exist now
      * (CustomField::getFilterFields('domain_fields')), which give each custom field column its title and type: the
      * session's list (s_cdf_data) only says which ones are shown, and can still list a field that's since been deleted
-     * or replaced. $hosting_available says whether the database has hosting services (see Hosting::isAvailable()), or
-     * is null to ask, which happens only when the Hosting Service column is switched on: before the update the column
-     * isn't offered, whatever the session says, since its values come from a join the list doesn't have yet.
+     * or replaced. $hosting_available says whether the database has a domain's hosting services as link rows (see
+     * DomainHostingLinks::isAvailable()), or is null to ask, which happens only when the Hosting Services column is
+     * switched on: before the 4.28.0 update the column isn't offered, whatever the session says.
      */
     public function __construct(array $settings, array $fields, $hosting_available = null)
     {
@@ -76,16 +86,16 @@ class DomainListColumns extends ListColumns
         $titles = array('expiry' => _('Expiry'),
             'fee' => _('Fee') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
             'tld' => _('TLD'), 'registrar' => _('Registrar'), 'account' => _('Account'), 'dns' => _('DNS'),
-            // TRANSLATORS: A Domains list column heading: the hosting service each domain uses
-            'ip' => _('IP'), 'service' => _('Hosting Service'), 'category' => _('Category'), 'owner' => _('Owner'),
+            // TRANSLATORS: A Domains list column heading: the hosting services each domain uses
+            'ip' => _('IP'), 'service' => _('Hosting Services'), 'category' => _('Category'), 'owner' => _('Owner'),
             'lock' => _('Transfer Lock'), 'live_dns' => _('Live DNS'));
         foreach (self::OPTIONAL as $key => $optional) {
             if (($settings[$optional[0]] ?? '') == '1') {
                 // The Transfer Lock column's columns come with the 4.27.0 database update, whatever the session says
                 if ($key === 'lock' && !DomainStatus::isAvailable()) continue;
-                // So does the Hosting Service column's
+                // The Hosting Services column needs the 4.28.0 database update's link table (domain_hosting_services)
                 if ($key === 'service' && !($hosting_available ?? self::hostingAvailable())) continue;
-                // So does the Live DNS column's table
+                // The Live DNS column's table comes with the 4.27.0 database update
                 if ($key === 'live_dns' && !LiveDns::isAvailable()) continue;
                 $columns[] = array('key' => $key, 'title' => $titles[$key], 'sort' => $optional[1]);
             }
@@ -94,11 +104,11 @@ class DomainListColumns extends ListColumns
         $this->columns = $this->withCustomFields($columns, $settings['s_cdf_data'] ?? array(), $fields);
     }
 
-    // Whether the shared database has hosting services (a database that can't be asked counts as no)
+    // Whether the shared database has hosting links (a database that can't be asked counts as no)
     protected static function hostingAvailable()
     {
         try {
-            return Hosting::isAvailable();
+            return DomainHostingLinks::isAvailable();
         } catch (\Throwable $e) {
             return false;
         }
@@ -116,6 +126,7 @@ class DomainListColumns extends ListColumns
         $lower = array('d.domain');
         $typed = array();
         $encoded = array();
+        $exists = array();
 
         foreach ($this->columns as $column) {
             switch ($column['key']) {
@@ -125,9 +136,9 @@ class DomainListColumns extends ListColumns
                 case 'account': $encoded[] = "CONCAT(r.name, ', ', o.name, ' (', ra.username, ')')"; break;
                 case 'dns': $encoded[] = 'dns.name'; break;
                 case 'ip': $encoded[] = "CONCAT(ip.name, ' (', ip.ip, ')')"; break;
-                // A domain with no service shows a blank cell, so an excluded word (NOT LIKE) mustn't hide it by
-                // turning the condition NULL
-                case 'service': $encoded[] = "COALESCE(hs.name, '')"; break;
+                // Any of a domain's services, as a positive EXISTS: an excluded word negates the whole group, so a domain
+                // with no services isn't hidden by one, and one on Mail Host is hidden by "!mail"
+                case 'service': $exists[] = self::SERVICE_SEARCH; break;
                 case 'category': $encoded[] = 'cat.name'; break;
                 case 'owner': $encoded[] = 'o.name'; break;
                 default:
@@ -135,7 +146,7 @@ class DomainListColumns extends ListColumns
             }
         }
 
-        return array('lower' => $lower, 'typed' => $typed, 'encoded' => $encoded);
+        return array('lower' => $lower, 'typed' => $typed, 'encoded' => $encoded, 'exists' => $exists);
     }
 
     // A row's cell for one column. $today is the date past which a live domain's expiry is marked.
@@ -205,10 +216,14 @@ class DomainListColumns extends ListColumns
             case 'ip':
                 return '<a href="../assets/edit/ip-address.php?ipid=' . $row->ipid . '">' . $row->ip_name . ' (' . $row->ip . ')</a>';
 
-            // Blank for a domain with no service (service_id 0, or a service that no longer exists)
+            // Each of the domain's services (DomainList::attachServices()), linked to its page, in name order, separated by
+            // commas, and blank for a domain with none
             case 'service':
-                if (($row->service_id ?? null) === null) return '';
-                return '<a href="../hosting/edit.php?hsid=' . (int) $row->service_id . '">' . $row->service_name . '</a>';
+                $links = array();
+                foreach ((array) ($row->service_names ?? array()) as $service) {
+                    $links[] = '<a href="../hosting/edit.php?hsid=' . (int) $service['id'] . '">' . $service['name'] . '</a>';
+                }
+                return implode(', ', $links);
 
             case 'category':
                 return '<a href="../assets/edit/category.php?pcid=' . $row->pcid . '">' . $row->category_name . '</a>';

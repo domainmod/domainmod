@@ -121,7 +121,7 @@ class ChangeHistory
 
     // Fields that aren't columns, recorded with ChangeHistoryOperation::record() by the code that owns them
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
-        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id');
+        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services');
 
     // Column names that are never recorded, whatever list they turn up in (a unit test checks the lists against it)
     const DENY = array('password', 'api_key', 'api_secret', 'api_app_name', 'username', 'email_address', 'secret',
@@ -143,6 +143,19 @@ class ChangeHistory
         '4.27.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields',
+            'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
+            'domain_refresh_status',
+            'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
+            'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
+            'languages', 'log', 'owners',
+            'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
+            'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
+            'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'timezones', 'user_recovery_codes',
+            'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
+        // 4.28.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks)
+        '4.28.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
+            'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
+            'domain_field_data', 'domain_fields', 'domain_hosting_services',
             'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
             'domain_refresh_status',
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
@@ -253,6 +266,9 @@ class ChangeHistory
     public static function fields($type, $only = null)
     {
         $fields = self::FIELDS[$type];
+        // From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
+        // by the code that writes them (ChangeHistoryOperation::recordServices()), and domains.service_id is gone
+        if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
         if ($only === null) return $fields;
         return array_intersect_key($fields, array_flip($only));
     }

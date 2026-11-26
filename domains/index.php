@@ -54,10 +54,11 @@ $pcid = (int) ($_REQUEST['pcid'] ?? 0);
 $oid = (int) ($_REQUEST['oid'] ?? 0);
 $dnsid = (int) ($_REQUEST['dnsid'] ?? 0);
 $ipid = (int) ($_REQUEST['ipid'] ?? 0);
-// The Hosting Service filter (see DomainMOD\DomainList::normalizeState()), only once hosting is available. An old
-// Hosting Provider filter (whid) in a saved link is ignored, since a provider's id isn't a service's.
-$hosting_available = DomainMOD\Hosting::isAvailable();
-$hsid = $hosting_available ? DomainMOD\DomainList::normalizeState($_REQUEST)['hsid'] : 0;
+// The Hosting Service filter (see DomainMOD\DomainList::normalizeState()), only once the 4.28.0 update has added a
+// domain's hosting links (see DomainMOD\DomainHostingLinks). An old Hosting Provider filter (whid) in a saved link is
+// ignored, since a provider's id isn't a service's.
+$links_available = DomainMOD\DomainHostingLinks::isAvailable();
+$hsid = $links_available ? DomainMOD\DomainList::normalizeState($_REQUEST)['hsid'] : 0;
 // The filtered service's name, as the domain pages' service menu labels it, for the filter toolbar (decoded, since it
 // escapes its labels) and Export's heading (as stored, as the export's other names are)
 $service_filter_name = $service_filter_export = '';
@@ -876,9 +877,10 @@ if ($export_data == 1) {
         $row_contents[$count++] = _('IP Address Name');
         $row_contents[$count++] = _('IP Address');
         $row_contents[$count++] = _('IP Address rDNS');
-        // The Live DNS column (DomainMOD\LiveDns) and the hosting service come with the 4.27.0 database update
+        // The Live DNS column (DomainMOD\LiveDns) comes with the 4.27.0 database update, and the Hosting Services column
+        // with the 4.28.0 one
         if ($export_live_dns) $row_contents[$count++] = _('Live DNS');
-        if ($hosting_available) $row_contents[$count++] = _('Hosting Service');
+        if ($links_available) $row_contents[$count++] = _('Hosting Services');
         $row_contents[$count++] = _('Category');
         $row_contents[$count++] = _('Category Stakeholder');
         $row_contents[$count++] = _('Owner');
@@ -991,7 +993,9 @@ if ($export_data == 1) {
                 $row_contents[$count++] = $row->ip;
                 $row_contents[$count++] = $row->rdns;
                 if ($export_live_dns) $row_contents[$count++] = DomainMOD\LiveDns::exportText($row);
-                if ($hosting_available) $row_contents[$count++] = $row->service_name ?? '';
+                if ($links_available) {
+                    $row_contents[$count++] = implode(', ', array_column((array) ($row->service_names ?? array()), 'name'));
+                }
                 $row_contents[$count++] = $row->category_name;
                 $row_contents[$count++] = $row->stakeholder;
                 $row_contents[$count++] = $row->owner_name;
@@ -1427,15 +1431,17 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 echo $form->showDropdownBottom('');
 
 
-                // HOSTING SERVICE (once hosting is available)
-                if ($hosting_available) {
+                // HOSTING SERVICE (once the 4.28.0 update has added a domain's hosting links)
+                if ($links_available) {
 
-                    // The services the matching domains use, one option per service (two services can share a name),
-                    // labelled as the domain pages' service menu labels them
+                    // The services linked to any domain the other filters leave, one option per service (two services
+                    // can share a name), labelled as the domain pages' service menu labels them
                     $result_service = $menu_rows("
                     SELECT hs.id
-                    FROM hosting_services AS hs, domains AS d
-                    WHERE hs.id = d.service_id
+                    FROM hosting_services AS hs
+                    JOIN domain_hosting_services AS dhs ON dhs.service_id = hs.id
+                    JOIN domains AS d ON d.id = dhs.domain_id
+                    WHERE 1 = 1
                       " . $menu_filters('hsid') . "
                     GROUP BY hs.id");
                     $service_menu = DomainMOD\Hosting::serviceLabels($pdo, array_map('intval', array_column($result_service, 'id')));
@@ -1766,7 +1772,7 @@ if ($result) {
         // The list only shows domains that have a fee (it joins the fees to work out costs), so these counts leave
         // the fees out, to tell "nothing matches" apart from "hidden until they have a fee"
         $domains_without_fee_join = "
-            FROM domains AS d" . ($hosting_available ? " LEFT JOIN hosting_services AS hs ON hs.id = d.service_id" : "") . ", registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
+            FROM domains AS d, registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
             WHERE d.account_id = ra.id
               AND ra.registrar_id = r.id
               AND ra.owner_id = o.id

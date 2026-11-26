@@ -220,16 +220,36 @@ class Hosting
     }
 
     /*
-     * The domain pages' Hosting Service menu: service id => label for every service that isn't Cancelled, plus $keep_id
-     * (the domain's current service) even when it's Cancelled, sorted by name, then provider, owner, account, and id
+     * The domain pages' Hosting Service menu: service id => label for every service that isn't Cancelled, plus $keep
+     * (the domain's current service, or from the 4.28.0 update a list of its services) even when it's Cancelled, sorted
+     * by name, then provider, owner, account, and id. $all lists every service, Cancelled ones included (the Bulk
+     * Updater's Remove a Hosting Service).
      */
-    public static function serviceMenu(\PDO $pdo, $keep_id = 0)
+    public static function serviceMenu(\PDO $pdo, $keep = 0, $all = false)
     {
-        $stmt = $pdo->prepare(self::serviceLabelSql("hs.active <> :cancelled OR hs.id = :keep_id"));
-        $stmt->bindValue('cancelled', self::CANCELLED, \PDO::PARAM_INT);
-        $stmt->bindValue('keep_id', (int) $keep_id, \PDO::PARAM_INT);
+        $keep_ids = array_values(array_filter(array_map('intval', is_array($keep) ? $keep : array($keep)), function ($id) {
+            return $id > 0;
+        }));
+        $where = $all ? "1 = 1" : "hs.active <> :cancelled" . ($keep_ids ? " OR hs.id IN (" . implode(',', $keep_ids) . ")" : "");
+        $stmt = $pdo->prepare(self::serviceLabelSql($where));
+        if (!$all) $stmt->bindValue('cancelled', self::CANCELLED, \PDO::PARAM_INT);
         $stmt->execute();
         return self::serviceLabelList($stmt->fetchAll(\PDO::FETCH_OBJ));
+    }
+
+    /*
+     * The domain writes' check of several hosting services (from the 4.28.0 update, see serviceError()): service id =>
+     * the field error for each one refused, in id order. A Cancelled service is refused unless it's in $keep_ids.
+     */
+    public static function servicesErrors(\PDO $pdo, array $service_ids, array $keep_ids = array())
+    {
+        $errors = array();
+        $keep_ids = array_map('intval', $keep_ids);
+        foreach (DomainHostingLinks::sortedIds($service_ids) as $service_id) {
+            $error = self::serviceError($pdo, $service_id, in_array($service_id, $keep_ids, true) ? $service_id : 0);
+            if ($error !== '') $errors[$service_id] = $error;
+        }
+        return $errors;
     }
 
     /*
@@ -308,7 +328,7 @@ class Hosting
     // The query behind serviceMenu() and serviceLabels(), given its condition
     protected static function serviceLabelSql($condition)
     {
-        return "SELECT hs.id, hs.name, COALESCE(h.name, '') AS provider_name, COALESCE(o.name, '') AS owner_name,
+        return "SELECT hs.id, hs.name, hs.active, COALESCE(h.name, '') AS provider_name, COALESCE(o.name, '') AS owner_name,
                        COALESCE(hpa.username, '') AS username
                 FROM hosting_services AS hs
                 LEFT JOIN hosting_provider_accounts AS hpa ON hpa.id = hs.account_id
@@ -320,7 +340,9 @@ class Hosting
 
     /*
      * The labels, "Service name (Provider, Owner, account username)", with the account shown as the Hosting list's
-     * Account column shows it (cut at 15 characters). " #id" is added only to labels that would otherwise repeat.
+     * Account column shows it (cut at 15 characters), and " - Cancelled" after a cancelled service, so a menu that lists
+     * one (a domain's own service, or the Bulk Updater's) says so. " #id" is added only to labels that would otherwise
+     * repeat.
      */
     protected static function serviceLabelList(array $rows)
     {
@@ -329,7 +351,8 @@ class Hosting
             // Cut by character, not byte, so a name with accents isn't broken in the middle of a letter
             $username = mb_substr((string) $row->username, 0, 15, 'UTF-8')
                 . (mb_strlen((string) $row->username, 'UTF-8') >= 16 ? '...' : '');
-            $labels[(int) $row->id] = $row->name . ' (' . $row->provider_name . ', ' . $row->owner_name . ', ' . $username . ')';
+            $labels[(int) $row->id] = $row->name . ' (' . $row->provider_name . ', ' . $row->owner_name . ', ' . $username . ')'
+                . (isset($row->active) && (int) $row->active === self::CANCELLED ? ' - ' . self::statusName(self::CANCELLED) : '');
         }
         $counts = array_count_values($labels);
         foreach ($labels as $id => $label) {

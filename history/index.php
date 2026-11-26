@@ -236,7 +236,10 @@ $field_types = $state['type'] !== '' ? array($state['type']) : array_merge(array
 $field_labels = array();
 foreach ($field_types as $field_type) {
     foreach (DomainMOD\ChangeHistoryListColumns::fieldNames($field_type) as $field_code => $field_label) {
-        if (isset(DomainMOD\ChangeHistory::FIELDS[$field_type][$field_code]) || in_array($field_code, array('dns_servers', 'issuer', 'transfer_lock', 'registry_problem', 'epp_status', 'stage', 'expiry_date', 'registrar', 'statuses', 'moved_domain_id'), true)) {
+        // A domain's hosting services are one choice, Hosting Services, which also matches the single hosting service
+        // recorded before the 4.28.0 update (see ChangeHistoryList::filterParts())
+        if ($field_type === 'domain' && $field_code === 'service_id') continue;
+        if (isset(DomainMOD\ChangeHistory::FIELDS[$field_type][$field_code]) || in_array($field_code, array('dns_servers', 'issuer', 'transfer_lock', 'registry_problem', 'epp_status', 'stage', 'expiry_date', 'registrar', 'statuses', 'moved_domain_id', 'services'), true)) {
             $field_labels[$field_code][$field_type] = $field_label;
         }
     }

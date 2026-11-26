@@ -296,11 +296,25 @@ class HostingTest extends TestCase
         $this->assertTrue(mb_check_encoding($menu[7], 'UTF-8'));
 
         $sql = $pdo->log[0]['sql'];
-        $this->assertStringContainsString('hs.active <> :cancelled OR hs.id = :keep_id', $sql);
+        $this->assertStringContainsString('hs.active <> :cancelled OR hs.id IN (12)', $sql);
         $this->assertStringContainsString('ORDER BY hs.name, h.name, o.name, hpa.username, hs.id', $sql);
         // The owner comes from the account, as on the Hosting list
         $this->assertStringContainsString('LEFT JOIN owners AS o ON o.id = hpa.owner_id', $sql);
-        $this->assertSame(array('cancelled' => Hosting::CANCELLED, 'keep_id' => 12), $pdo->log[0]['params']);
+        $this->assertSame(array('cancelled' => Hosting::CANCELLED), $pdo->log[0]['params']);
+    }
+
+    // From the 4.28.0 update, a domain's services are kept even when they're cancelled (a list of ids, whole numbers
+    // only), none with nothing to keep, and every service with $all (Remove a Hosting Service)
+    public function testTheServiceMenuKeepsSeveralServicesOrEveryOne()
+    {
+        $pdo = new RecordingPdo(array('FROM hosting_services AS hs' => array(array())));
+        Hosting::serviceMenu($pdo, array(12, '7', 0, -3));
+        $this->assertStringContainsString('hs.active <> :cancelled OR hs.id IN (12,7)', $pdo->log[0]['sql']);
+        Hosting::serviceMenu($pdo, array());
+        $this->assertStringContainsString("WHERE hs.active <> :cancelled\n", $pdo->log[1]['sql']);
+        Hosting::serviceMenu($pdo, array(12), true);
+        $this->assertStringContainsString('WHERE 1 = 1', $pdo->log[2]['sql']);
+        $this->assertSame(array(), $pdo->log[2]['params']);
     }
 
     public function testServiceLabelsReadOnlyTheGivenIds()

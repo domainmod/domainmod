@@ -715,6 +715,14 @@ abstract class ListQuery
                 $params[$name] = $encoded;
             }
 
+            // Matches that need a subquery, such as a domain's hosting service names (see DomainListColumns), each with
+            // :word for the word as names are stored
+            foreach ($columns['exists'] ?? array() as $template) {
+                $name = 'sw' . $n++;
+                $alternatives[] = str_replace(':word', ':' . $name, $template);
+                $params[$name] = $encoded;
+            }
+
             // A list where nothing at all can be searched matches no word (and every excluded word is absent)
             $group = $alternatives ? '(' . implode(' OR ', $alternatives) . ')' : '(1 = 0)';
             $sql .= $token['negate'] ? " AND NOT " . $group : " AND " . $group;

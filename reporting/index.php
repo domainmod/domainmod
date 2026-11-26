@@ -106,8 +106,8 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
     $domain_cost_links = array(
         array('/reporting/domains/costs.php?group=category', _('Category'), _('Domain Cost by Category')),
         array('/reporting/domains/costs.php?group=dns', _('DNS Profile'), _('Domain Cost by DNS Profile')));
-    // Hosting Service needs the hosting services the 4.27.0 database update adds
-    if ($hosting_available) {
+    // Hosting Service needs a domain's hosting links, which the 4.28.0 database update adds
+    if (DomainMOD\DomainHostingLinks::isAvailable()) {
         $domain_cost_links[] = array('/reporting/domains/costs.php?group=service', _('Hosting Service'), _('Domain Cost by Hosting Service'));
     }
     $domain_cost_links = array_merge($domain_cost_links, array(

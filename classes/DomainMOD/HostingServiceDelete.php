@@ -22,7 +22,8 @@
 namespace DomainMOD;
 
 /*
- * The hosting service delete's domain side (hosting/edit.php): a service's domains are kept, without a hosting service.
+ * The hosting service delete's domain side (hosting/edit.php): a service's domains are kept, and only their link to the
+ * service goes (from the 4.28.0 update, a link row, see DomainHostingLinks, and before it, domains.service_id).
  * The page holds the hosting lock and runs each attempt in its own transaction (see withDeadlockRetry()), after reading
  * the hosting custom field list in share mode and before locking the service row, so the domains are locked before the
  * service, in the Change History's lock order.
@@ -46,17 +47,19 @@ class HostingServiceDelete
     }
 
     /*
-     * Unlinks every domain on the service ($service_id) and returns how many were changed. Its domains are locked in
-     * keyset pages of PAGE in id order, through the domains index whose only column is service_id (named with FORCE
-     * INDEX when there is one, see serviceIndexName(), so each page is a seek in id order within the service). Each page
-     * is captured for the Change History ($op, a ChangeHistoryOperation) with its service_id alone, set to 0 with
-     * Domain::clearHostingService(), and compared, so each domain gets a row from the service to none, marked as a side
-     * effect. It starts and ends no transaction.
+     * Unlinks every domain on the service ($service_id) and returns how many were changed. It starts and ends no
+     * transaction. From the 4.28.0 update, the service's link rows are removed and each domain's changed set of
+     * services is recorded (see unlinkLinks()). Before it, the domains are locked in keyset pages of PAGE in id order,
+     * through the domains index whose only column is service_id (named with FORCE INDEX when there is one, see
+     * serviceIndexName(), so each page is a seek in id order within the service). Each page is captured for the Change
+     * History ($op, a ChangeHistoryOperation) with its service_id alone, set to 0 with Domain::clearHostingService(), and
+     * compared, so each domain gets a row from the service to none, marked as a side effect.
      */
     public function unlinkDomains($service_id, $op)
     {
         $service_id = (int) $service_id;
         if ($service_id <= 0) return 0;
+        if (DomainHostingLinks::isAvailable($this->pdo)) return $this->unlinkLinks($service_id, $op);
 
         $index = self::serviceIndexName($this->pdo);
         $hint = $index !== '' ? " FORCE INDEX (`" . str_replace('`', '``', $index) . "`)" : '';
@@ -88,6 +91,85 @@ class HostingServiceDelete
         } while (count($ids) === self::PAGE);
 
         return $unlinked;
+    }
+
+    /*
+     * From the 4.28.0 update: removes the service's link from every domain linked to it, keeping the domains and their
+     * other links, and returns how many links were removed. A page of the service's domain ids is read with a plain read
+     * through the link table's service_domain index (no locks), then those domains are locked in id order, as every
+     * writer locks them, before their link rows, which are read again with current reads and deleted for this service
+     * only. Each domain unlinked gets its update time set and a Hosting Services change recorded ($op), marked as a side
+     * effect. Each page starts after the last domain id read on the page before, so an id is never read twice. Once a page
+     * comes back empty, one locked read checks for links added meanwhile (a writer that adds a link holds the hosting
+     * lock, which the delete holds too, so there shouldn't be any) and removes any it finds. It starts and ends no
+     * transaction.
+     */
+    protected function unlinkLinks($service_id, $op)
+    {
+        $links = new DomainHostingLinks($this->pdo);
+        $removed = 0;
+        $last = 0;
+
+        $unlink = function (array $ids) use ($links, $service_id, $op) {
+            $locked = $links->lockDomains($ids);
+            if (!$locked) return 0;
+            $current = $links->lockedForDomains($locked);
+            $unlinked = array();
+            foreach ($current as $domain_id => $service_ids) {
+                if (in_array($service_id, $service_ids, true)) $unlinked[$domain_id] = $service_ids;
+            }
+            if (!$unlinked) return 0;
+            $count = $links->remove(array_keys($unlinked), $service_id);
+            $stmt = $this->pdo->prepare("
+                UPDATE domains
+                SET update_time = :update_time
+                WHERE id IN (" . implode(',', array_keys($unlinked)) . ")");
+            $stmt->bindValue('update_time', (new Time())->stamp(), \PDO::PARAM_STR);
+            $stmt->execute();
+            // The page's changes recorded together (see ChangeHistoryOperation::recordServicesMany())
+            $sets = array();
+            foreach ($unlinked as $domain_id => $service_ids) {
+                $sets[$domain_id] = array($service_ids, array_values(array_diff($service_ids, array($service_id))));
+            }
+            $op->recordServicesMany($sets, 'side_effect');
+            return $count;
+        };
+
+        do {
+
+            $stmt = $this->pdo->prepare("
+                SELECT domain_id
+                FROM domain_hosting_services
+                WHERE service_id = :service_id
+                  AND domain_id > :last
+                ORDER BY domain_id
+                LIMIT " . self::PAGE);
+            $stmt->bindValue('service_id', $service_id, \PDO::PARAM_INT);
+            $stmt->bindValue('last', $last, \PDO::PARAM_INT);
+            $stmt->execute();
+            $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+            if (!$ids) break;
+
+            $removed += $unlink($ids);
+            $last = end($ids);
+
+        } while (count($ids) === self::PAGE);
+
+        // Links added since the plain reads' snapshot (there shouldn't be any, see above)
+        $stmt = $this->pdo->prepare("
+            SELECT domain_id
+            FROM domain_hosting_services
+            WHERE service_id = :service_id
+            ORDER BY domain_id
+            FOR UPDATE");
+        $stmt->bindValue('service_id', $service_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $late = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        foreach (array_chunk($late, self::PAGE) as $chunk) $removed += $unlink($chunk);
+
+        return $removed;
     }
 
     /*

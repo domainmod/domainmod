@@ -345,7 +345,7 @@ class ChangeHistoryListColumns extends ListColumns
                 'ssl_provider_id' => _('SSL Provider'), 'type_id' => _('Certificate Type'), 'issuer' => _('Issuer'));
         }
         return $shared + array('domain' => _('Domain'), 'registrar_id' => _('Registrar'), 'dns_id' => _('DNS Profile'),
-            'service_id' => _('Hosting Service'), 'function' => _('Function'), 'autorenew' => _('Auto-Renewal'),
+            'service_id' => _('Hosting Service'), 'services' => _('Hosting Services'), 'function' => _('Function'), 'autorenew' => _('Auto-Renewal'),
             'privacy' => _('Privacy Enabled'), 'dns_servers' => _('DNS Servers'), 'transfer_lock' => _('Transfer Lock'),
             'registry_problem' => _('Registry Problem'), 'epp_status' => _('Registry Status'), 'live_ns' => _('Live DNS Servers'),
             'live_ips' => _('Live IP Addresses'));
@@ -470,6 +470,11 @@ class ChangeHistoryListColumns extends ListColumns
             }
         }
 
+        // A domain's hosting services (from the 4.28.0 update): their names at the time, or None for no services
+        if ($type === 'domain' && $field === 'services') {
+            if ($value === '') return _('None');
+            return $display !== '' ? $this->plain($display) : $this->plain($value);
+        }
         if ($field === 'active') return self::statusName($type, (int) $value);
         // The lock and registry problems by the names the Domains list and the edit page use (DomainMOD\DomainStatus)
         if ($field === 'transfer_lock') {
@@ -725,6 +730,9 @@ class ChangeHistoryListColumns extends ListColumns
             'bulk_CIP' => _('Change IP Address'),
             'bulk_CRA' => _('Change Registrar Account'),
             'bulk_CWH' => _('Change Hosting Service'),
+            'bulk_CWHS' => _('Change Hosting Services'),
+            'bulk_AWH' => _('Add a Hosting Service'),
+            'bulk_RWH' => _('Remove a Hosting Service'),
             'bulk_DD' => _('Delete Domains'),
             'bulk_AN' => _('Add a Note'),
             'bulk_CF' => _('Update Custom Domain Field'),

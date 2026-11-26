@@ -337,12 +337,13 @@ class HostingLinkImportTest extends TestCase
         $this->assertStringNotContainsString('getCreationTypeId($placeholder_type_name)', $block);
     }
 
-    // The 4.26.0 to 4.27.0 block, from its version check to the end of the file
+    // The 4.26.0 to 4.27.0 block, from its version check to the next block's (or the end of the file)
     private static function upgradeBlock()
     {
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/' . self::UPDATE_FILE);
         $start = strpos($source, "if (\$current_db_version === '4.26.0') {");
-        return substr($source, $start);
+        $end = strpos($source, "if (\$current_db_version === '4.27.0') {", $start);
+        return $end === false ? substr($source, $start) : substr($source, $start, $end - $start);
     }
 
     /*

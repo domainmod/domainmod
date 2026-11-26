@@ -394,6 +394,51 @@ class ChangeHistoryOperation
     }
 
     /*
+     * Records a change to a domain's hosting services (DomainHostingLinks), from the 4.28.0 update: one 'services' row
+     * when the set changes, with the sorted ids as the values and the services' names at the time as the display text
+     * (see DomainHostingLinks::historyValue()). The caller has both sets under its locks. $detail is added to the row's
+     * codes (such as 'side_effect'). A domain created in this action is skipped, since its create row's snapshot holds
+     * its final services.
+     */
+    public function recordServices($id, array $old_ids, array $new_ids, $detail = '')
+    {
+        $this->recordServicesMany(array((int) $id => array($old_ids, $new_ids)), $detail);
+    }
+
+    /*
+     * recordServices() for many domains at once ($sets maps domain id => array(old ids, new ids)), as the Bulk Updater
+     * writes them: the services' names, the domains' names, and the rows are each read or written in a few chunked
+     * queries, not a few per domain, so a large batch doesn't hold the hosting lock for long.
+     */
+    public function recordServicesMany(array $sets, $detail = '')
+    {
+        if (!$this->enabled) return;
+        $changed = array();
+        $all_ids = array();
+        foreach ($sets as $id => $set) {
+            if (isset($this->created['domain'][(int) $id])) continue;
+            $old_ids = DomainHostingLinks::sortedIds($set[0]);
+            $new_ids = DomainHostingLinks::sortedIds($set[1]);
+            if ($old_ids === $new_ids) continue;
+            $changed[(int) $id] = array($old_ids, $new_ids);
+            foreach (array_merge($old_ids, $new_ids) as $service_id) $all_ids[$service_id] = true;
+        }
+        if (!$changed) return;
+
+        $names = (new DomainHostingLinks($this->pdo))->names(array_keys($all_ids));
+        $this->prefetchNames('domain', array_keys($changed));
+        $changes = array();
+        foreach ($changed as $id => $set) {
+            list($old_value, $old_display) = DomainHostingLinks::historyValue($set[0], $names);
+            list($new_value, $new_display) = DomainHostingLinks::historyValue($set[1], $names);
+            $changes[] = array('type' => 'domain', 'id' => $id, 'name' => $this->itemName('domain', $id),
+                'field' => 'services', 'kind' => 'text', 'old' => array('v' => $old_value, 'd' => $old_display),
+                'new' => array('v' => $new_value, 'd' => $new_display), 'detail' => (string) $detail, 'via' => '');
+        }
+        $this->writeChanges($changes);
+    }
+
+    /*
      * Records custom field values lost when the field is deleted, each as a cf:<field_name> change from its value to ''
      * with the field's name at the time: $values maps item id => array(item name, value, whether the value was cut to
      * fit). $checkbox marks the field as a check box, so its values show as Yes or No.
@@ -772,6 +817,20 @@ class ChangeHistoryOperation
     }
 
     // An item's name for an explicit change (record()), read once per item
+    // Reads the names itemName() would read one at a time, in chunks, for the ids not already known
+    protected function prefetchNames($type, array $ids)
+    {
+        $info = ChangeHistory::ITEM_TYPES[$type];
+        $ids = array_values(array_filter(array_map('intval', $ids), function ($id) use ($type) {
+            return !isset($this->names[$type][$id]);
+        }));
+        foreach (array_chunk($ids, ChangeHistory::MAX_CHUNK) as $chunk) {
+            $stmt = $this->pdo->query("SELECT id, `" . $info['name'] . "` FROM " . $info['table'] . " WHERE id IN (" . implode(',', $chunk) . ")");
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $this->names[$type][(int) $row[0]] = (string) $row[1];
+            $stmt->closeCursor();
+        }
+    }
+
     protected function itemName($type, $id)
     {
         if (isset($this->names[$type][$id])) return $this->names[$type][$id];
@@ -827,6 +886,21 @@ class ChangeHistoryOperation
             $stmt->closeCursor();
         }
 
+        // A domain's hosting services (from the 4.28.0 update), read with the link rows locked after the domains, as every
+        // writer locks them
+        $services = array();
+        if ($type === 'domain' && DomainHostingLinks::isAvailable($this->pdo)) {
+            $links = new DomainHostingLinks($this->pdo);
+            $locked = $links->lockedForDomains(array_keys($images));
+            $all_ids = array();
+            foreach ($locked as $service_ids) $all_ids = array_merge($all_ids, $service_ids);
+            $names = $links->names($all_ids);
+            foreach ($locked as $id => $service_ids) {
+                list($value, $display) = DomainHostingLinks::historyValue($service_ids, $names);
+                $services[$id] = array('v' => $value, 'd' => $display);
+            }
+        }
+
         $snapshots = array();
         foreach ($images as $id => $image) {
             $values = array();
@@ -840,6 +914,7 @@ class ChangeHistoryOperation
             }
             foreach ($image['facts'] as $fact => $fact_value) $values['fact:' . $fact] = array('v' => $fact_value, 'd' => '');
             if ($type === 'ssl') $values['issuer'] = array('v' => $issuers[$id] ?? '', 'd' => '');
+            if (isset($services[$id])) $values['services'] = $services[$id];
             $snapshots[$id] = array('name' => $image['name'], 'json' => ChangeHistory::snapshotJson($values));
         }
         return $snapshots;

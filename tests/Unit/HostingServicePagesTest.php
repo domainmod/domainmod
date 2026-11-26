@@ -48,10 +48,12 @@ class HostingServicePagesTest extends TestCase
     public function testTheServiceHasAHostnameAndNoUsernameOrMainDomain($path)
     {
         $source = $this->source($path);
-        foreach (array('new_username', 'new_server', 'new_domain_id', 'domain_id', '`server`', 'username =', "_('Main Domain')", "_('Server')") as $gone) {
+        foreach (array('new_username', 'new_server', 'new_domain_id', '`server`', 'username =', "_('Main Domain')", "_('Server')") as $gone) {
             $this->assertStringNotContainsString($gone, $source, $path . ': ' . $gone);
         }
-        // The edit page reads domains only for its Domains card and the delete, by their service
+        // The service has no main domain: a domain_id is only ever a link row's (domain_hosting_services AS dhs)
+        $this->assertSame(0, preg_match('/(?<!dhs\.)\bdomain_id\b/', $source), $path);
+        // The edit page reads domains only for its Domains card, through their links to the service
         if ($path === 'hosting/add.php') $this->assertStringNotContainsString('FROM domains', $source);
         $this->assertSame(0, preg_match('/FROM domains\s+WHERE (?!service_id = :hsid)/', $source), $path);
         $this->assertStringContainsString("\$form->showInputText('new_hostname', _('Hostname') . ' (255)', _('Such as web-01.example.com')", $source);
@@ -143,7 +145,8 @@ class HostingServicePagesTest extends TestCase
     }
 
     /*
-     * The edit page's Domains card: the domains on the service, read-only and outside the forms (after the main form,
+     * The edit page's Domains card: the domains linked to the service (from the 4.28.0 update, see DomainHostingLinks),
+     * read-only and outside the forms (after the main form,
      * which holds the Fee card), sorted by name with the first 100 shown, each linked with its expiry date and status,
      * the total in the heading, and past 100, a link to all of them (every status) in the Domains list
      */
@@ -156,18 +159,22 @@ class HostingServicePagesTest extends TestCase
         $this->assertGreaterThan(strpos($source, "echo \$form->showSubmitButton(_('Save'), '', '');\n    echo \$form->showFormBottom('');"), $card);
         $this->assertLessThan(strpos($source, 'echo $renew_card(false);'), $card);
         $this->assertStringContainsString("\$domains_card_limit = 100;", $source);
-        $this->assertStringContainsString("WHERE service_id = :hsid\n            ORDER BY domain ASC, id ASC\n            LIMIT \" . \$domains_card_limit", $source);
+        $this->assertStringContainsString("FROM domain_hosting_services AS dhs\n            JOIN domains AS d ON d.id = dhs.domain_id\n            WHERE dhs.service_id = :hsid\n            ORDER BY d.domain ASC, d.id ASC\n            LIMIT \" . \$domains_card_limit", $source);
+        // Before the update, the card says the domains are listed after it
+        $this->assertStringContainsString("if (!\$links_available) {", $source);
+        $this->assertStringContainsString("_(\"The domains that use this service are listed here after the next database update.\")", $source);
         $this->assertStringContainsString('<a href="../domains/edit.php?did=<?php echo (int) $service_domain->id; ?>">', $source);
         $this->assertStringContainsString('$layout->ltr($service_domain->expiry_date)', $source);
         $this->assertStringContainsString("if (\$service_domain_count > \$domains_card_limit) {", $source);
         $this->assertStringContainsString("'<p class=\"domainmod-span-all mb-3\"><a href=\"../domains/index.php?hsid=' . (int) \$hsid . '&amp;is_active=ALL\">'", $source);
         $this->assertStringContainsString("_('Open these domains in the Domains list')", $source);
-        $this->assertStringContainsString("_(\"No domains use this service. Choose it on a domain's edit page, or use the Bulk Updater's Change Hosting Service.\")", $source);
+        $this->assertStringContainsString("_(\"No domains use this service. Choose it on a domain's edit page, or use the Bulk Updater's Add a Hosting Service.\")", $source);
     }
 
     /*
      * The service delete keeps its domains: under the hosting lock and in its transaction, the custom field list is
-     * read in share mode, then the domains are locked, recorded, and unlinked (HostingServiceDelete::unlinkDomains()),
+     * read in share mode, then the domains are locked, recorded, and only their link to the service removed
+     * (HostingServiceDelete::unlinkDomains()),
      * then the service row is locked and deleted, all inside the deadlock retry, with the count returned by the attempt
      * (so a retry never counts twice) and an ngettext message for the domains kept
      */
@@ -190,9 +197,9 @@ class HostingServicePagesTest extends TestCase
             $at = $found + 1;
         }
         $this->assertStringNotContainsString('UPDATE domains', $delete);
-        $this->assertStringContainsString("ngettext('%s domain was kept without a hosting service.',\n                '%s domains were kept without a hosting service.', \$deleted['domains_kept'])", $delete);
+        $this->assertStringContainsString("ngettext('%s domain was kept, and only its link to this hosting service was removed.',\n                '%s domains were kept, and only their links to this hosting service were removed.', \$deleted['domains_kept'])", $delete);
         $this->assertStringContainsString("number_format(\$deleted['domains_kept'])", $delete);
-        $this->assertStringContainsString("_('Any linked domains are kept without a hosting service.')", $source);
+        $this->assertStringContainsString("_('Any linked domains are kept, and only their links to this hosting service are removed.')", $source);
     }
 
     /*

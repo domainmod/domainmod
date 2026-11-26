@@ -466,8 +466,9 @@ echo $form->showMultipleSelectOption(_('Registrar'), 'registrar', $new_display_d
 echo $form->showMultipleSelectOption(_('Account'), 'account', $new_display_domain_account);
 echo $form->showMultipleSelectOption(_('DNS'), 'dns', $new_display_domain_dns);
 echo $form->showMultipleSelectOption(_('IP Address'), 'ip', $new_display_domain_ip);
-// The setting keeps its shipped name (display_domain_host), and now shows each domain's hosting service
-echo $form->showMultipleSelectOption(_('Hosting Service'), 'host', $new_display_domain_host);
+// The setting keeps its shipped name (display_domain_host), and now shows each domain's hosting services, under the
+// Domains list column's own name
+echo $form->showMultipleSelectOption(_('Hosting Services'), 'host', $new_display_domain_host);
 echo $form->showMultipleSelectOption(_('Category'), 'category', $new_display_domain_category);
 echo $form->showMultipleSelectOption(_('Owner'), 'owner', $new_display_domain_owner);
 if ($domain_lock_available) echo $form->showMultipleSelectOption(_('Transfer Lock'), 'lock', $new_display_domain_lock);

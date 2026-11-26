@@ -56,10 +56,17 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_pcid = (int) ($_POST['new_pcid'] ?? 0);
 $new_dnsid = (int) ($_POST['new_dnsid'] ?? 0);
 $new_ipid = (int) ($_POST['new_ipid'] ?? 0);
-// The optional hosting service for Add Domains and Change Hosting Service (0 is None), once hosting is available. A
-// malformed value is -1, refused before any lock or write.
-$hosting_available = DomainMOD\Hosting::isAvailable($pdo);
-$new_service_id = $hosting_available ? DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', -1) : 0;
+// The hosting services for Add Domains and Change Hosting Services, or the one service for Add a Hosting Service and
+// Remove a Hosting Service, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a sorted
+// list of ids, or null when the post isn't a list of whole numbers (refused before any lock or write). Before the update
+// Add Domains has no hosting menu, and nothing posted is written.
+$links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
+$new_service_ids = $links_available ? DomainMOD\DomainHostingLinks::postedIds($_POST[DomainMOD\DomainHostingLinks::FIELD] ?? null) : array();
+// Add a Hosting Service and Remove a Hosting Service choose one service from a single-choice menu
+if ($links_available && in_array($action, array('AWH', 'RWH'), true)) {
+    $bulk_one_service = DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', -1);
+    $new_service_ids = $bulk_one_service < 0 ? null : ($bulk_one_service > 0 ? array($bulk_one_service) : array());
+}
 $new_raid = (int) ($_POST['new_raid'] ?? 0);
 $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
@@ -160,7 +167,8 @@ $bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $d
     $ids = $bulk_pasted_order($bulk_lock_ids($domain_names), $domain_names);
     // The fields each action writes (every status action writes only the status)
     $action_fields = array('RENEW' => array('expiry_date'), 'FR' => array('expiry_date', 'active', 'notes'),
-        'CPC' => array('cat_id'), 'CDNS' => array('dns_id'), 'CIP' => array('ip_id'), 'CWH' => array('service_id'),
+        'CPC' => array('cat_id'), 'CDNS' => array('dns_id'), 'CIP' => array('ip_id'), 'CWH' => array(), 'AWH' => array(),
+        'RWH' => array(),
         'CRA' => array('account_id', 'owner_id', 'registrar_id', 'total_cost'), 'AURNE' => array('autorenew'),
         'AURND' => array('autorenew'), 'PRVE' => array('privacy', 'total_cost'), 'PRVD' => array('privacy', 'total_cost'),
         'CED' => array('expiry_date'), 'AN' => array('notes'));
@@ -171,12 +179,50 @@ $bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $d
 $new_renewal_years = (int) ($_POST['new_renewal_years'] ?? 0);
 $is_submitted = (int) ($_POST['is_submitted'] ?? 0);
 
-// Change Hosting Service needs the hosting tables, so before the database update it's refused, whatever is posted, and
-// the page starts again at the action menu, which doesn't offer it
-if ($action == 'CWH' && !$hosting_available) {
-    $_SESSION['s_message_danger'] .= DomainMOD\Hosting::unavailableMessage() . '<BR>';
+// The hosting service actions need the hosting links, so before the 4.28.0 database update they're refused, whatever
+// is posted, and the page starts again at the action menu, which doesn't offer them
+$bulk_service_actions = array('CWH', 'AWH', 'RWH');
+if (in_array($action, $bulk_service_actions, true) && !$links_available) {
+    $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::unavailableMessage() . '<BR>';
     $action = '';
     $is_submitted = 0;
+}
+
+/*
+ * A completed form for an action that writes hosting links sends the marker as its last field (see
+ * DomainMOD\DomainHostingLinks::MARKER). One without it (a form opened before the update, which sends the old
+ * new_service_id, or one PHP cut short) writes nothing. A completed post is told from the Next Step post that first opens
+ * the form by its list of domains (raw_domain_list), or for Add Domains by add_domains_form, which comes straight after
+ * the action and is_submitted at the form's start. Add Domains shows its form again, with the old service chosen, or a
+ * message to check every field. So does Change Hosting Services for a form opened before the update (it sends the old
+ * new_service_id). The other actions start again at the action menu.
+ */
+$bulk_completed = $_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1
+    && (isset($_POST['add_domains_form']) || isset($_POST['raw_domain_list']));
+if ($links_available && $bulk_completed && !isset($_POST[DomainMOD\DomainHostingLinks::MARKER])) {
+    if ($action == 'AD' && isset($_POST['new_services_absent'])) {
+        // An Add Domains form drawn by this code before the update (no hosting menu) is complete, with no services
+    } elseif ($action == 'AD') {
+        $old_service_id = DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', 0);
+        $new_service_ids = $old_service_id > 0 ? array($old_service_id) : array();
+        if ($old_service_id > 0) {
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::checkServicesMessage());
+        } else {
+            $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::incompleteMessage() . '<BR>';
+        }
+        $is_submitted = 0;
+    } elseif ($action == 'CWH' && isset($_POST['new_service_id'])) {
+        // A Change Hosting Service form opened before the update: its form shows again, with the domains, the note,
+        // and its old service chosen, for the user to check
+        $old_service_id = DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0);
+        $new_service_ids = $old_service_id > 0 ? array($old_service_id) : array();
+        $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::checkServicesMessage());
+        $is_submitted = 0;
+    } elseif (in_array($action, $bulk_service_actions, true)) {
+        $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::incompleteMessage() . '<BR>';
+        $action = '';
+        $is_submitted = 0;
+    }
 }
 
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
@@ -337,21 +383,31 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                     // A custom Date or Time Stamp that isn't a real date or time is marked under its field, and nothing is added
                     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
-                    if (!$date->checkDateFormat($new_expiry_date) || $new_pcid === 0 || $new_dnsid === 0 || $new_ipid === 0 || $new_service_id < 0 || $new_raid === 0 || $has_existing_domains == '1' || !$custom_fields_valid) {
+                    $services_valid = $new_service_ids !== null && count($new_service_ids) <= DomainMOD\DomainHostingLinks::MAX_SERVICES;
+                    // Before the update, a form from before this code that chose a service is refused, not saved without it
+                    if (DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) {
+                        $services_valid = false;
+                        $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::legacyChoiceMessage() . '<BR>';
+                    }
+                    if (!$date->checkDateFormat($new_expiry_date) || $new_pcid === 0 || $new_dnsid === 0 || $new_ipid === 0 || !$services_valid || $new_raid === 0 || $has_existing_domains == '1' || !$custom_fields_valid) {
 
                         if ($has_existing_domains == '1') $_SESSION['s_message_danger'] .= sprintf(_('At least one of the domains you entered already exists in %s. %s You should run the domain list through a Segment filter to determine which one(s).'), SOFTWARE_TITLE, '<BR><BR>') . '<BR>';
                         if (!$date->checkDateFormat($new_expiry_date)) $form->addFieldError('datepick', _('You have entered an invalid expiry date'));
                         if ($new_pcid === 0) $form->addFieldError('new_pcid', sprintf(_('Please choose the new %s'), _('Category')));
                         if ($new_dnsid === 0) $form->addFieldError('new_dnsid', sprintf(_('Please choose the new %s'), _('DNS Profile')));
                         if ($new_ipid === 0) $form->addFieldError('new_ipid', sprintf(_('Please choose the new %s'), _('IP Address')));
-                        if ($new_service_id < 0) $form->addFieldError('new_service_id', DomainMOD\Hosting::serviceGoneMessage());
+                        if ($new_service_ids === null) {
+                            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\Hosting::serviceGoneMessage());
+                        } elseif (!$services_valid && $links_available) {
+                            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::limitMessage());
+                        }
                         if ($new_raid === 0) $form->addFieldError('new_raid', sprintf(_('Please choose the new %s'), _('Registrar Account')));
 
                         $submission_failed = 1;
 
-                    } elseif ($new_service_id !== 0 && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+                    } elseif ($new_service_ids && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
 
-                        // Domains added with a hosting service hold the hosting lock, taken before the transaction, so the
+                        // Domains added with hosting services hold the hosting lock, taken before the transaction, so a
                         // service can't be deleted or cancelled between its check and the inserts (see DomainMOD\Hosting)
                         $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
                         $submission_failed = 1;
@@ -364,16 +420,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
                             $pdo->beginTransaction();
 
-                            // The hosting service must still exist and not be cancelled. Nothing is added, and the form shows
-                            // again with the service marked, when it isn't.
-                            $service_error = DomainMOD\Hosting::serviceError($pdo, $new_service_id);
-                            if ($service_error !== '') {
+                            // Every hosting service must still exist and not be cancelled. Nothing is added, and the form
+                            // shows again with the services marked, when one isn't.
+                            $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids);
+                            if ($service_errors) {
                                 $pdo->rollback();
-                                throw new DomainMOD\HostingServiceRefused($service_error);
+                                throw new DomainMOD\HostingServiceRefused(reset($service_errors));
                             }
 
                             // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
                             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_AD', $new_notes);
+                            $added_links = $new_service_ids ? new DomainMOD\DomainHostingLinks($pdo) : null;
 
                             $stmt = $pdo->prepare("
                                 SELECT owner_id, registrar_id
@@ -461,14 +518,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                                     $stmt = $pdo->prepare("
                                         INSERT INTO domains
                                         (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, fee_id,
-                                         total_cost, dns_id, ip_id, service_id, `function`, notes, autorenew, privacy,
+                                         total_cost, dns_id, ip_id, `function`, notes, autorenew, privacy,
                                          creation_type_id, created_by, active, fee_fixed, insert_time)
                                         VALUES
                                         (:temp_owner_id, :temp_registrar_id, :new_raid, :new_domain, :new_tld, :new_expiry_date,
-                                         :new_pcid, :temp_fee_id, :new_total_cost, :new_dnsid, :new_ipid, :new_service_id, :new_function,
+                                         :new_pcid, :temp_fee_id, :new_total_cost, :new_dnsid, :new_ipid, :new_function,
                                          :new_notes, :new_autorenew, :new_privacy, :creation_type_id, :user_id, :new_active,
                                          :temp_fee_fixed, :timestamp)");
-                                    $stmt->bindValue('new_service_id', $new_service_id, PDO::PARAM_INT);
                                 } else {
                                     // Legacy: domains.hosting_id before 4.27.0
                                     $stmt = $pdo->prepare("
@@ -509,6 +565,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                                 $temp_domain_id = $pdo->lastInsertId('id');
                                 $history_op->created('domain', $temp_domain_id);
+
+                                // The new domain's hosting services, the whole chosen set at once
+                                if ($added_links) $added_links->set($temp_domain_id, $new_service_ids, array(), $timestamp);
 
                                 $stmt = $pdo->prepare("
                                     INSERT INTO domain_field_data
@@ -568,7 +627,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                         } catch (DomainMOD\HostingServiceRefused $e) {
 
-                            $form->addFieldError('new_service_id', $e->getMessage());
+                            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
                             $submission_failed = 1;
 
                         } catch (Exception $e) {
@@ -586,7 +645,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                         } finally {
 
-                            if ($new_service_id !== 0) DomainMOD\Hosting::unlock($pdo);
+                            if ($new_service_ids) DomainMOD\Hosting::unlock($pdo);
 
                         }
 
@@ -1155,18 +1214,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                     }
 
-                } elseif ($action == "CWH") {
+                } elseif (in_array($action, $bulk_service_actions, true)) {
 
-                    // None (0) is allowed, and clears the domains' link. A malformed value is refused before any lock or write.
-                    if ($new_service_id < 0) {
+                    /*
+                     * Change Hosting Services (CWH) gives every listed domain exactly the services chosen (none clears
+                     * them), Add a Hosting Service (AWH) adds one without touching a domain's others, and Remove a
+                     * Hosting Service (RWH) takes one away. Each holds the hosting lock, taken before the transaction, so
+                     * a service delete can't slip between the checks and the writes (see DomainMOD\Hosting). The listed
+                     * domains are locked, then their link rows, then everything is checked before anything is written.
+                     * A note typed on the form is added to every listed domain's notes, and every listed domain's
+                     * update time is set, whether or not its links change.
+                     */
+                    $one_service = $action != 'CWH';
+                    // Add and Remove a Hosting Service have a single-choice menu, named new_service_id
+                    $service_field = $one_service ? 'new_service_id' : DomainMOD\DomainHostingLinks::FIELD;
+                    if ($new_service_ids === null || ($one_service && count($new_service_ids) !== 1)) {
 
-                        $form->addFieldError('new_service_id', DomainMOD\Hosting::serviceGoneMessage());
+                        $form->addFieldError($service_field, $new_service_ids === null
+                            ? DomainMOD\Hosting::serviceGoneMessage() : ($action == 'RWH'
+                                ? sprintf(_('Please choose the %s to remove'), _('Hosting Service'))
+                                : sprintf(_('Please choose the new %s'), _('Hosting Service'))));
                         $submission_failed = 1;
 
                     } elseif (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
 
-                        // A change of hosting service, even to None, holds the hosting lock, taken before the transaction,
-                        // so a service delete can't slip between the check and the write (see DomainMOD\Hosting)
                         $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
                         $submission_failed = 1;
 
@@ -1178,54 +1249,101 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
                             $pdo->beginTransaction();
 
-                            // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
-                            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_CWH', $new_notes);
+                            // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory).
+                            // Change Hosting Services has its own source name, since the old Change Hosting Service's
+                            // rows (bulk_CWH) set a single service.
+                            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'],
+                                'bulk_' . ($action == 'CWH' ? 'CWHS' : $action), $new_notes);
                             $history_before = $bulk_history_capture($history_op, $domain_array);
+                            // The listed domains' ids, locked in id order (again, when the capture above locked them)
+                            $service_domain_ids = $bulk_lock_ids($domain_array);
 
-                            // With the domains locked, the hosting service must still exist and not be cancelled. Nothing is
-                            // changed, and the form shows again with the service marked, when it isn't.
-                            $service_error = DomainMOD\Hosting::serviceError($pdo, $new_service_id);
-                            if ($service_error !== '') {
-                                $pdo->rollback();
-                                throw new DomainMOD\HostingServiceRefused($service_error);
+                            $domain_links = new DomainMOD\DomainHostingLinks($pdo);
+                            $current_links = $domain_links->lockedForDomains($service_domain_ids);
+                            $chosen_id = $one_service ? (int) $new_service_ids[0] : 0;
+
+                            // A cancelled service is refused for the whole batch unless every listed domain already has it.
+                            // Remove a Hosting Service can take away any service a domain has, cancelled ones included.
+                            if ($action != 'RWH') {
+                                $on_every_domain = null;
+                                foreach ($current_links as $links_now) {
+                                    $on_every_domain = $on_every_domain === null ? $links_now : array_values(array_intersect($on_every_domain, $links_now));
+                                }
+                                $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids, (array) $on_every_domain);
+                                if ($service_errors) {
+                                    $pdo->rollback();
+                                    throw new DomainMOD\HostingServiceRefused(reset($service_errors));
+                                }
                             }
 
-                            if ($new_notes != "") {
-
-                                $stmt = $pdo->prepare("
-                                    UPDATE domains
-                                    SET service_id = :new_service_id,
-                                        notes = CONCAT(:new_notes, '\r\n\r\n', notes),
-                                        update_time = :timestamp
-                                    WHERE domain = :each_domain");
-                                $stmt->bindValue('new_service_id', $new_service_id, PDO::PARAM_INT);
-                                $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-                                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                                $stmt->bindParam('each_domain', $bind_each_domain, PDO::PARAM_STR);
-
-                                foreach ($domain_array as $bind_each_domain) {
-
-                                    $stmt->execute();
-
+                            // No listed domain may end up with more than the most services a domain can have, though one
+                            // already over it (from a restored dump) can still lose services (see DomainHostingLinks::overLimit())
+                            if ($action == 'CWH') {
+                                foreach ($current_links as $links_now) {
+                                    if (DomainMOD\DomainHostingLinks::overLimit($new_service_ids, $links_now)) {
+                                        $pdo->rollback();
+                                        throw new DomainMOD\HostingServiceRefused(DomainMOD\DomainHostingLinks::limitMessage());
+                                    }
                                 }
-
-                            } else {
-
-                                $stmt = $pdo->prepare("
-                                    UPDATE domains
-                                    SET service_id = :new_service_id,
-                                        update_time = :timestamp
-                                    WHERE domain = :each_domain");
-                                $stmt->bindValue('new_service_id', $new_service_id, PDO::PARAM_INT);
-                                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                                $stmt->bindParam('each_domain', $bind_each_domain, PDO::PARAM_STR);
-
-                                foreach ($domain_array as $bind_each_domain) {
-
-                                    $stmt->execute();
-
+                            } elseif ($action == 'AWH') {
+                                $at_limit = array();
+                                foreach ($current_links as $domain_id => $links_now) {
+                                    if (!in_array($chosen_id, $links_now, true) && count($links_now) + 1 > DomainMOD\DomainHostingLinks::MAX_SERVICES) {
+                                        $at_limit[] = $domain_id;
+                                    }
                                 }
+                                if ($at_limit) {
+                                    $limit_names = $pdo->query("SELECT domain FROM domains WHERE id IN (" . implode(',', array_slice($at_limit, 0, 10)) . ") ORDER BY domain")->fetchAll(PDO::FETCH_COLUMN);
+                                    $pdo->rollback();
+                                    throw new DomainMOD\HostingServiceRefused(DomainMOD\DomainHostingLinks::limitMessage() . ' '
+                                        . sprintf(ngettext('This domain already has that many: %s', 'These domains already have that many: %s', count($at_limit)),
+                                            implode(', ', $limit_names) . (count($at_limit) > 10 ? ', ...' : '')));
+                                }
+                            }
 
+                            // The links, each domain's change recorded as one change to its set. All three actions write
+                            // every domain's rows in a few chunked statements, and the history is written in chunks too,
+                            // so a large batch holds the hosting lock briefly.
+                            $link_changes = array();
+                            foreach ($current_links as $domain_id => $links_now) {
+                                if ($action == 'CWH') {
+                                    $links_after = $new_service_ids;
+                                } elseif ($action == 'AWH') {
+                                    $links_after = array_merge($links_now, array($chosen_id));
+                                } else {
+                                    $links_after = array_values(array_diff($links_now, array($chosen_id)));
+                                }
+                                if (DomainMOD\DomainHostingLinks::sameIds($links_now, $links_after)) continue;
+                                $link_changes[$domain_id] = array($links_now, $links_after);
+                            }
+                            if ($action == 'CWH' && $link_changes) {
+                                $domain_links->setMany(array_map(function ($change) {
+                                    return array($change[1], $change[0]);
+                                }, $link_changes), $timestamp);
+                            } elseif ($action == 'AWH' && $link_changes) {
+                                $domain_links->add(array_keys($link_changes), $chosen_id, $current_links, $timestamp);
+                            } elseif ($action == 'RWH' && $link_changes) {
+                                $domain_links->remove(array_keys($link_changes), $chosen_id);
+                            }
+                            $history_op->recordServicesMany($link_changes);
+
+                            // The note, and the update time, on every listed domain
+                            foreach (array_chunk($service_domain_ids, 1000) as $id_chunk) {
+                                if ($new_notes != "") {
+                                    $stmt = $pdo->prepare("
+                                        UPDATE domains
+                                        SET notes = CONCAT(:new_notes, '\r\n\r\n', notes),
+                                            update_time = :timestamp
+                                        WHERE id IN (" . implode(',', $id_chunk) . ")");
+                                    $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+                                } else {
+                                    $stmt = $pdo->prepare("
+                                        UPDATE domains
+                                        SET update_time = :timestamp
+                                        WHERE id IN (" . implode(',', $id_chunk) . ")");
+                                }
+                                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                                $stmt->execute();
                             }
 
                             $history_op->compare($history_before);
@@ -1233,18 +1351,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                             if ($pdo->InTransaction()) $pdo->commit();
 
-                            $_SESSION['s_message_success'] .= _('Hosting Service Changed') . '<BR>';
+                            if ($action == 'CWH') {
+                                $_SESSION['s_message_success'] .= _('Hosting Services Changed') . '<BR>';
+                            } elseif ($action == 'AWH') {
+                                $_SESSION['s_message_success'] .= _('Hosting Service Added') . '<BR>';
+                            } else {
+                                $_SESSION['s_message_success'] .= _('Hosting Service Removed') . '<BR>';
+                            }
 
                         } catch (DomainMOD\HostingServiceRefused $e) {
 
-                            $form->addFieldError('new_service_id', $e->getMessage());
+                            $form->addFieldError($service_field, $e->getMessage());
                             $submission_failed = 1;
 
                         } catch (Exception $e) {
 
                             if ($pdo->InTransaction()) $pdo->rollback();
 
-                            $log_message = 'Unable to change hosting service';
+                            $log_message = 'Unable to change hosting services';
                             $log_extra = array('Error' => $e);
                             $log->critical($log_message, $log_extra);
 
@@ -1304,6 +1428,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             // history stays)
                             (new DomainMOD\DomainRefresh())->deleteStatus($domain_id_list);
                             DomainMOD\LiveDns::deleteRows($pdo, $domain_id_list);
+                            // and their hosting links (their delete rows' snapshots list them)
+                            if ($links_available) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains($domain_id_list);
 
 
                         }
@@ -2311,7 +2437,11 @@ if ($action == "AD") {
 } elseif ($action == "CRA") {
     $breadcrumb_text = _('Change Registrar Account');
 } elseif ($action == "CWH") {
-    $breadcrumb_text = _('Change Hosting Service');
+    $breadcrumb_text = _('Change Hosting Services');
+} elseif ($action == "AWH") {
+    $breadcrumb_text = _('Add a Hosting Service');
+} elseif ($action == "RWH") {
+    $breadcrumb_text = _('Remove a Hosting Service');
 } elseif ($action == "DD") {
     $breadcrumb_text = _('Delete Domains');
 } elseif ($action == "AN") {
@@ -2375,7 +2505,11 @@ echo $layout->calloutTop() . _("The Bulk Updater allows you to add or modify mul
         <?php } elseif ($action == "CRA") { ?>
             <h2 class="h5"><?php echo _('The following domains had their Registrar Account changed'); ?></h2>
         <?php } elseif ($action == "CWH") { ?>
-            <h2 class="h5"><?php echo _('The following domains had their Hosting Service changed'); ?></h2>
+            <h2 class="h5"><?php echo _('The following domains had their Hosting Services changed'); ?></h2>
+        <?php } elseif ($action == "AWH") { ?>
+            <h2 class="h5"><?php echo _('The following domains had the Hosting Service added'); ?></h2>
+        <?php } elseif ($action == "RWH") { ?>
+            <h2 class="h5"><?php echo _('The following domains had the Hosting Service removed'); ?></h2>
         <?php } elseif ($action == "DD") { ?>
             <h2 class="h5"><?php echo _('The following domains were deleted'); ?></h2>
         <?php } elseif ($action == "AN") { ?>
@@ -2415,7 +2549,11 @@ if ($done != "1") {
         echo $form->showDropdownOption('CED', _('Change Expiry Date'), $action);
         echo $form->showDropdownOption('CIP', _('Change IP Address'), $action);
         echo $form->showDropdownOption('CRA', _('Change Registrar Account'), $action);
-        if ($hosting_available) echo $form->showDropdownOption('CWH', _('Change Hosting Service'), $action);
+        if ($links_available) {
+            echo $form->showDropdownOption('CWH', _('Change Hosting Services'), $action);
+            echo $form->showDropdownOption('AWH', _('Add a Hosting Service'), $action);
+            echo $form->showDropdownOption('RWH', _('Remove a Hosting Service'), $action);
+        }
         echo $form->showDropdownOption('UCF', _('Update Custom Domain Field'), $action);
         echo $form->showDropdownOption('DD', _('Delete Domains'), $action);
         echo $form->showDropdownBottom('');
@@ -2428,6 +2566,12 @@ if ($done != "1") {
     echo $form->showFormTop('');
 
     if ($action != "") {
+
+        // The routing fields first, so a post PHP cuts short still reaches the action's checks, which then find the
+        // marker missing (see DomainMOD\DomainHostingLinks::MARKER)
+        echo $form->showInputHidden('action', $action);
+        echo $form->showInputHidden('is_submitted', '1');
+        if ($action == 'AD') echo $form->showInputHidden('add_domains_form', '1');
 
         // The action's name as the heading over the form, and for Delete Domains, what else goes with the domains as a
         // slim warning under it, inside the form so it keeps to the form's width (like the restore warning on the
@@ -2542,12 +2686,13 @@ if ($done != "1") {
         }
         echo $form->showDropdownBottom('', 'new_ipid');
 
-        // Hosting Service (optional), once hosting is available
-        if ($hosting_available) {
-            $temp_to_compare = $_SERVER['REQUEST_METHOD'] == 'POST' ? max($new_service_id, 0) : 0;
-            $services = DomainMOD\Hosting::serviceMenu($pdo, $temp_to_compare);
-            // Shown again after a failed save, the IP Address shown was already chosen, so the service no longer fills it in
-            echo $form->showHostingServiceMenu('new_service_id', $temp_to_compare, $services, '', '',
+        // Hosting Services (optional), once the 4.28.0 update has added hosting links. Refused choices show again as
+        // they were posted, so they stay chosen until they're taken out.
+        if ($links_available) {
+            $chosen_services = $_SERVER['REQUEST_METHOD'] == 'POST' ? (array) $new_service_ids : array();
+            $services = DomainMOD\Hosting::serviceMenu($pdo, $chosen_services);
+            // Shown again after a failed save, the IP Address shown was already chosen, so the services no longer fill it in
+            echo $form->showHostingServicesMenu(DomainMOD\DomainHostingLinks::FIELD, $chosen_services, $services, '', '',
                 $_SERVER['REQUEST_METHOD'] == 'POST' ? '' : 'new_ipid', DomainMOD\Hosting::serviceIps($pdo, array_keys($services)));
         }
 
@@ -2699,9 +2844,31 @@ if ($done != "1") {
 
     } elseif ($action == "CWH") {
 
-        // The new hosting service, or None to clear the domains' link
-        $temp_to_compare = $_SERVER['REQUEST_METHOD'] == 'POST' ? max($new_service_id, 0) : 0;
-        echo $form->showHostingServiceMenu('new_service_id', $temp_to_compare, DomainMOD\Hosting::serviceMenu($pdo, $temp_to_compare));
+        // The services every listed domain will have, exactly (none clears them). Refused choices show again as they
+        // were posted, so a refused change can't come back as an empty choice that would clear every domain.
+        $chosen_services = $_SERVER['REQUEST_METHOD'] == 'POST' ? (array) $new_service_ids : array();
+        // It says so under the menu, since an empty choice takes every service off every listed domain. Cancelled
+        // services are listed too (labelled as such), since one that every listed domain already has can be kept.
+        echo $form->showHostingServicesMenu(DomainMOD\DomainHostingLinks::FIELD, $chosen_services,
+            DomainMOD\Hosting::serviceMenu($pdo, $chosen_services, true), '', '<div class="form-text mt-n2 mb-3">'
+            . htmlspecialchars(_('Every listed domain will have exactly these hosting services. Leave it empty to remove them all.'), ENT_QUOTES, 'UTF-8') . '</div>');
+
+    } elseif ($action == "AWH" || $action == "RWH") {
+
+        // The one service to add to, or remove from, every listed domain. Remove a Hosting Service lists every service,
+        // cancelled ones included, since any service a domain has can be taken away.
+        $chosen_service = $_SERVER['REQUEST_METHOD'] == 'POST' && $new_service_ids ? (int) $new_service_ids[0] : 0;
+        $services = DomainMOD\Hosting::serviceMenu($pdo, $chosen_service, $action == 'RWH');
+        echo $form->showDropdownTop('new_service_id', _('Hosting Service'), '', '1', '', true);
+        echo $form->showDropdownOption('', $action == 'RWH' ? sprintf(_('Please choose the %s to remove'), _('Hosting Service'))
+            : sprintf(_('Please choose the new %s'), _('Hosting Service')), $chosen_service ?: '');
+        foreach ($services as $service_id => $service_label) {
+            echo $form->showDropdownOption((int) $service_id, $service_label, $chosen_service);
+        }
+        if ($chosen_service && !isset($services[$chosen_service])) {
+            echo $form->showDropdownOption($chosen_service, htmlspecialchars(sprintf(_('#%s (no longer exists)'), $chosen_service), ENT_QUOTES, 'UTF-8'), $chosen_service);
+        }
+        echo $form->showDropdownBottom('', 'new_service_id');
 
     } elseif ($action == "CED") {
 
@@ -2827,10 +2994,6 @@ if ($done != "1") {
 
             echo $form->showInputHidden('raid', $new_raid);
 
-        } elseif ($action == "CWH") {
-
-            echo $form->showInputHidden('hsid', $new_service_id);
-
         } ?>
 
         <?php // Go Back and the main button in one row, Back on the start side (css/base.css) ?>
@@ -2918,7 +3081,15 @@ if ($done != "1") {
 
         } elseif ($action == "CWH") {
 
-            echo $form->showSubmitButton(_('Change Hosting Service'), '', '');
+            echo $form->showSubmitButton(_('Change Hosting Services'), '', '');
+
+        } elseif ($action == "AWH") {
+
+            echo $form->showSubmitButton(_('Add a Hosting Service'), '', '');
+
+        } elseif ($action == "RWH") {
+
+            echo $form->showSubmitButton(_('Remove a Hosting Service'), '', '');
 
         } elseif ($action == "DD") {
 
@@ -2933,6 +3104,12 @@ if ($done != "1") {
     }
 
     echo $form->showInputHidden('is_submitted', '1');
+    // Last on the form, so a post PHP cuts short is the one that loses it (see DomainMOD\DomainHostingLinks::MARKER)
+    if ($links_available && ($action == 'AD' || in_array($action, $bulk_service_actions, true))) echo $form->servicesMarker();
+    // An Add Domains form with no hosting menu ends with its own field, so a Save sent after the update still counts as complete
+    if (!$links_available && $action == 'AD' && !DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) echo $form->showInputHidden('new_services_absent', '1');
+    // An Add Domains form refused before the update keeps its chosen service, so a Save after the update is checked against it
+    if (!$links_available && $action == 'AD' && DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) echo $form->showInputHidden('new_service_id', (string) DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0));
     echo $form->showFormBottom('');
 
 } else { ?>

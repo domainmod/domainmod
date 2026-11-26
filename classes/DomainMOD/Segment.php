@@ -76,24 +76,22 @@ class Segment
             ORDER BY d.domain ASC";
     }
 
-    // Whether the database has hosting services (see Hosting::isAvailable()). Until it has, the results neither join
-    // hosting_services nor read domains.service_id, and their Hosting Service column is empty. A database that can't be
-    // asked counts as no.
+    // Whether the database has a domain's hosting links (see DomainHostingLinks::isAvailable()). Until it has, the
+    // results' Hosting Services column is empty. A database that can't be asked counts as no.
     protected static function hostingAvailable($pdo = null)
     {
         try {
-            return Hosting::isAvailable($pdo);
+            return DomainHostingLinks::isAvailable($pdo);
         } catch (\Throwable $e) {
             return false;
         }
     }
 
-    // The columns resultsSql() reads, with the hosting service's name once hosting is available ($hosting)
+    // The columns resultsSql() reads (a domain's hosting services are added to each chunk's rows, see resultsRows())
     protected static function resultsSelectSql($hosting = false)
     {
         return "
             SELECT d.id, d.domain, d.tld, d.expiry_date, d.function, d.notes, d.autorenew, d.privacy, d.active, d.insert_time, d.update_time, ra.username, r.name AS registrar_name, o.name AS owner_name, f.initial_fee, f.renewal_fee, cc.conversion, cat.name AS category_name, cat.stakeholder AS category_stakeholder, dns.name AS dns_profile, ip.name, ip.ip, ip.rdns"
-            . ($hosting ? ", hs.name AS service_name" : '')
             . (DomainStatus::isAvailable() ? DomainStatus::selectSql('d') : '');
     }
 
@@ -112,7 +110,7 @@ class Segment
             WHERE d.domain IN (SELECT domain FROM segment_data WHERE segment_id = :segid AND " . $flag . " = '1')";
     }
 
-    // The tables resultsSql() reads from (bind user_id), with the hosting service once hosting is available ($hosting)
+    // The tables resultsSql() reads from (bind user_id)
     protected static function resultsJoinSql($hosting = false)
     {
         return "
@@ -124,9 +122,7 @@ class Segment
             LEFT JOIN currency_conversions AS cc ON f.currency_id = cc.currency_id AND cc.user_id = :user_id
             LEFT JOIN categories AS cat ON d.cat_id = cat.id
             LEFT JOIN dns ON d.dns_id = dns.id
-            LEFT JOIN ip_addresses AS ip ON d.ip_id = ip.id"
-            . ($hosting ? "
-            LEFT JOIN hosting_services AS hs ON d.service_id = hs.id" : "");
+            LEFT JOIN ip_addresses AS ip ON d.ip_id = ip.id";
     }
 
     /*
@@ -193,9 +189,12 @@ class Segment
 
             } else {
 
+                // A row's size, with an allowance for each of its hosting links (see DomainHostingLinks)
+                $link_bytes = self::hostingAvailable($pdo) ? " + (SELECT COUNT(*) FROM domain_hosting_services AS bdh"
+                    . " WHERE bdh.domain_id = d.id) * " . DomainHostingLinks::EXPORT_BYTES_PER_LINK : "";
                 $stmt = $pdo->prepare("
                     SELECT d.id AS ks_id, d.domain AS ks_name,
-                        COALESCE(LENGTH(d.notes), 0) + " . ListQuery::EXPORT_ROW_BYTES . " AS ks_bytes
+                        COALESCE(LENGTH(d.notes), 0) + " . ListQuery::EXPORT_ROW_BYTES . $link_bytes . " AS ks_bytes
                     FROM domains AS d" . self::resultsWhereSql($type) . $keyset['sql'] . "
                     ORDER BY d.domain ASC, d.id ASC
                     LIMIT " . $limit);
@@ -251,6 +250,12 @@ class Segment
         $stmt->execute();
         $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
         $stmt->closeCursor();
+
+        // Each domain's hosting services, by name, separated by commas (read in the chunk's snapshot)
+        if ($hosting && $rows) {
+            $links = (new DomainHostingLinks($pdo))->forDomains(array_column($rows, 'id'));
+            foreach ($rows as $row) $row->service_name = implode(', ', array_column($links[(int) $row->id] ?? array(), 'name'));
+        }
         return $rows;
     }
 

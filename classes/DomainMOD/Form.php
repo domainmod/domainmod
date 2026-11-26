@@ -395,13 +395,48 @@ class Form
         return $html . $this->showDropdownBottom($after, $name);
     }
 
-    public function showMultipleSelectTop($name, $text_to_display, $before)
+    // The start of a Tom Select menu where several choices can be picked. $data adds data-* attributes to the menu.
+    /*
+     * The domain pages' Hosting Services menu, from the 4.28.0 update (see DomainHostingLinks): $services (id => label,
+     * from Hosting::serviceMenu()), with every id in $selected chosen. A chosen id that's no longer in $services (a
+     * service deleted since, which the save refused) is drawn too, as its id and "(no longer exists)", so it stays
+     * chosen, marked with the menu's error, until it's taken out. $ip_menu, $service_ips, and $keep_saved_ip work as they do for
+     * showHostingServiceMenu(), with the first service chosen filling in the IP Address. The form's
+     * DomainHostingLinks::MARKER field goes last on the form (see servicesMarker()), not here.
+     */
+    public function showHostingServicesMenu($name, array $selected, array $services, $before = '', $after = '', $ip_menu = '', array $service_ips = array(), $keep_saved_ip = false)
+    {
+        $data = $ip_menu !== '' ? array('ip-menu' => $ip_menu) : array();
+        if ($ip_menu !== '' && $keep_saved_ip) $data['ip-keep-saved'] = '1';
+        $selected = array_map('intval', $selected);
+        $html = $this->showMultipleSelectTop($name, _('Hosting Services'), $before, $data);
+        foreach ($services as $service_id => $label) {
+            $html .= '<option value="' . (int) $service_id . '" dir="auto"'
+                . $this->dataAttributes(isset($service_ips[$service_id]) ? array('ip-id' => (int) $service_ips[$service_id]) : array())
+                . (in_array((int) $service_id, $selected, true) ? ' selected' : '') . '>' . $label . '</option>';
+        }
+        foreach ($selected as $service_id) {
+            if (isset($services[$service_id])) continue;
+            // TRANSLATORS: A hosting service the domain form still has chosen, though it was deleted. %s is its id number.
+            $html .= '<option value="' . (int) $service_id . '" dir="auto" selected>'
+                . htmlspecialchars(sprintf(_('#%s (no longer exists)'), (int) $service_id), ENT_QUOTES, 'UTF-8') . '</option>';
+        }
+        return $html . $this->showMultipleSelectBottom($after, $name);
+    }
+
+    // The hidden field a form with a Hosting Services menu sends last, after every other field (see DomainHostingLinks::MARKER)
+    public function servicesMarker()
+    {
+        return $this->showInputHidden(DomainHostingLinks::MARKER, '1');
+    }
+
+    public function showMultipleSelectTop($name, $text_to_display, $before, array $data = array())
     {
         ob_start();
             echo $before; ?>
             <div class="mb-3">
                 <label class="form-label" for="<?php echo $name; ?>"><?php echo $text_to_display; ?></label>
-                <select id="<?php echo $name; ?>" name="<?php echo $name; ?>[]" class="form-select domainmod-multiple-select<?php echo $this->errorClass($name); ?>" multiple="multiple"<?php echo $this->errorAttributes($name, $name); ?>><?php
+                <select id="<?php echo $name; ?>" name="<?php echo $name; ?>[]" class="form-select domainmod-multiple-select<?php echo $this->errorClass($name); ?>" multiple="multiple"<?php echo $this->errorAttributes($name, $name); ?><?php echo $this->dataAttributes($data); ?>><?php
         return ob_get_clean();
     }
 

@@ -257,36 +257,43 @@ class CostReport
                 'range_cells' => true),
         );
 
-        // Hosting Service, once the 4.27.0 database update adds hosting services. It replaced the Hosting Provider
-        // grouping (host), whose old links now open the default grouping, since a provider's id isn't a service's.
+        /*
+         * Hosting Service, once the 4.28.0 database update adds a domain's hosting links (see DomainHostingLinks). It
+         * replaced the Hosting Provider grouping (host), whose old links now open the default grouping, since a
+         * provider's id isn't a service's. A domain with several services counts under each of them, with its full cost
+         * under each, while the total and the cards count each domain once (totals_unjoined).
+         */
         if (self::hostingAvailable()) {
             $groupings['service'] = array('key' => 'service', 'label' => _('Hosting Service'),
                 'title' => _('Domain Cost by Hosting Service Report'), 'name' => _('Domain Cost by Hosting Service'),
                 'export' => _('domain_cost_by_hosting_service_report'),
                 'export_all' => _('domain_cost_by_hosting_service_report_all'),
-                // A domain doesn't need a hosting service, so the domains with none (or with one that's gone) are one
-                // NULL row, None
+                // A domain doesn't need a hosting service, so the domains with no link to a service that exists are one
+                // NULL row, None, and a domain is never under both a service and None
                 'select' => 'hs.id, hs.name', 'from' => array(), 'where' => array(),
-                'left_join' => array('table' => 'hosting_services', 'alias' => 'hs', 'on' => 'hs.id = d.service_id'),
+                'left_join' => array('table' => '(domain_hosting_services AS dhs JOIN hosting_services AS hs ON hs.id = dhs.service_id)',
+                    'alias' => '', 'on' => 'dhs.domain_id = d.id'),
+                'totals_unjoined' => true,
                 'group_by' => 'hs.id, hs.name', 'order_by' => 'hs.name, hs.id',
                 // The number of domains comes before the cost here, as it did for the Hosting Provider grouping
                 'columns' => array(
                     array('heading' => _('Service'), 'csv' => _('Hosting Service'), 'value' => 'field', 'field' => 'name',
                         'null_label' => _('None')),
                     $domains('hsid') + array('null_link' => DomainList::NO_SERVICE), $cost, $per_domain),
-                'chart' => array('type' => 'doughnut', 'label' => 'field', 'field' => 'name', 'null_label' => _('None')),
+                // The rows overlap, so they aren't shares of a whole: horizontal bars of each service's cost
+                'chart' => array('type' => 'money_bars', 'label' => 'field', 'field' => 'name', 'null_label' => _('None')),
                 'ordering' => true);
         }
 
         return $groupings;
     }
 
-    // Whether the database has hosting services (see Hosting::isAvailable()). A database that can't be asked counts as
-    // no.
+    // Whether the database has a domain's hosting links (see DomainHostingLinks::isAvailable()). A database that can't
+    // be asked counts as no.
     protected static function hostingAvailable()
     {
         try {
-            return Hosting::isAvailable();
+            return DomainHostingLinks::isAvailable();
         } catch (\Throwable $e) {
             return false;
         }
@@ -470,6 +477,8 @@ class CostReport
             return (object) array('grand_total' => $projection['total'], 'number_total' => $projection['count']);
         }
 
+        // A grouping whose join can list an asset more than once (Hosting Service) totals the assets without it
+        if (!empty($grouping['totals_unjoined'])) unset($grouping['left_join']);
         $rows = $this->run($section, $grouping,
             'SUM(' . self::costSql($section) . ') AS grand_total, count(*) AS number_total',
             '', '', $start_date, $end_date);
@@ -624,7 +633,7 @@ class CostReport
         $asset_table = $assets['table'] . ' AS ' . $a;
         if (isset($grouping['left_join'])) {
             $join = $grouping['left_join'];
-            $asset_table .= ' LEFT JOIN ' . $join['table'] . ' AS ' . $join['alias'] . ' ON ' . $join['on'];
+            $asset_table .= ' LEFT JOIN ' . $join['table'] . ($join['alias'] !== '' ? ' AS ' . $join['alias'] : '') . ' ON ' . $join['on'];
         }
         $from = array($asset_table, $assets['fees'] . ' AS f', 'currencies AS c');
         $where = array($a . '.fee_id = f.id', 'f.currency_id = c.id');

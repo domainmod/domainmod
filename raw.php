@@ -125,6 +125,18 @@ if ($raw_list_message === '' && $raw_list_domains && is_string($raw_list_from_sq
 
 }
 
+// The same across the 4.28.0 update, in both directions: a list saved before it names domains.service_id, which the
+// update drops, and one saved after it names domain_hosting_services, which a restore of an older backup removes
+if ($raw_list_message === '' && $raw_list_domains && is_string($raw_list_from_sql)) {
+    $raw_list_links = DomainMOD\DomainHostingLinks::isAvailable($pdo);
+    if (($raw_list_links && strpos($raw_list_from_sql, 'd.service_id') !== false)
+        || (!$raw_list_links && strpos($raw_list_from_sql, 'domain_hosting_services') !== false)) {
+
+        $raw_list_message = $raw_list_mismatch;
+
+    }
+}
+
 if (!$raw_list_domains) {
 
     echo htmlspecialchars(_('Only the Domains list has a Raw List. Please open it from there.'), ENT_QUOTES, 'UTF-8') . "<BR>";

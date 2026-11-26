@@ -127,9 +127,10 @@ class DomainListColumnsTest extends TestCase
     }
 
     /*
-     * The Hosting Service column (still switched by the shipped s_display_domain_host setting) comes with the 4.27.0
-     * database update, whatever the session says: before it, the list has no join to read it from. Without an answer
-     * given, it asks Hosting::isAvailable(), which an unconnected database answers no.
+     * The Hosting Services column (still switched by the shipped s_display_domain_host setting) comes with the 4.28.0
+     * database update, which adds a domain's hosting links, whatever the session says. Without an answer given, it asks
+     * DomainHostingLinks::isAvailable(), which an unconnected database answers no. It sorts by the first service name a
+     * cell shows, then by how many services the domain has.
      */
     public function testTheHostingServiceColumnComesWithTheUpdate()
     {
@@ -137,22 +138,34 @@ class DomainListColumnsTest extends TestCase
 
         $after = new DomainListColumns($settings, array(), true);
         $this->assertSame(array('domain', 'service'), self::keys($after));
-        $this->assertSame('Hosting Service', $after->columns()[1]['title']);
-        $this->assertSame(array(0 => array('d.domain'), 1 => array('hs.name')), $after->sortMap());
+        $this->assertSame('Hosting Services', $after->columns()[1]['title']);
+        $this->assertSame(array(0 => array('d.domain'), 1 => array(DomainListColumns::SERVICE_SORT, DomainListColumns::SERVICE_COUNT)),
+            $after->sortMap());
+        foreach (array(DomainListColumns::SERVICE_SORT, DomainListColumns::SERVICE_COUNT) as $sql) {
+            $this->assertStringContainsString('FROM domain_hosting_services AS', $sql);
+            $this->assertStringContainsString('domain_id = d.id', $sql);
+            $this->assertStringNotContainsString('d.service_id', $sql);
+        }
+        $this->assertStringStartsWith('(SELECT MIN(', DomainListColumns::SERVICE_SORT);
+        $this->assertStringStartsWith('(SELECT COUNT(*)', DomainListColumns::SERVICE_COUNT);
 
         $this->assertSame(array('domain'), self::keys(new DomainListColumns($settings, array(), false)));
         $this->assertSame(array('domain'), self::keys(new DomainListColumns($settings, array())));
     }
 
-    // A domain with no service has a blank cell, so an excluded word (NOT LIKE) mustn't turn the condition NULL and
-    // hide it
+    // The search box matches any of a domain's service names with a positive EXISTS, so an excluded word negates the
+    // whole group: a domain with no services isn't hidden by one
     public function testTheHostingServiceSearchKeepsDomainsWithNoService()
     {
         $columns = new DomainListColumns(self::settings(array('s_display_domain_host' => '1', 's_cdf_data' => array())), array(), true);
 
-        $this->assertSame(array("COALESCE(hs.name, '')"), $columns->searchExpressions()['encoded']);
+        $this->assertSame(array(), $columns->searchExpressions()['encoded']);
+        $this->assertSame(array(DomainListColumns::SERVICE_SEARCH), $columns->searchExpressions()['exists']);
+        $this->assertStringStartsWith('EXISTS (SELECT 1 FROM domain_hosting_services AS', DomainListColumns::SERVICE_SEARCH);
+        $this->assertStringContainsString(' LIKE :word ESCAPE ', DomainListColumns::SERVICE_SEARCH);
     }
 
+    // Each of a domain's services, linked and in name order, separated by commas, and blank for none
     public function testTheHostingServiceCell()
     {
         $columns = new DomainListColumns(self::settings(array('s_display_domain_host' => '1', 's_cdf_data' => array())), array(), true);
@@ -160,9 +173,13 @@ class DomainListColumnsTest extends TestCase
         $row = self::assetRow('user');
         $this->assertSame('<a href="../hosting/edit.php?hsid=17">Shared &amp; Co</a>', $columns->cells($row, '2026-11-15')[1]);
 
-        // Blank for a domain with no service, or one whose service no longer exists (the LEFT JOIN's NULLs)
-        $row->service_id = null;
-        $row->service_name = null;
+        $row->service_names = array(array('id' => 9, 'name' => 'Mail'), array('id' => 17, 'name' => 'Shared &amp; Co'));
+        $this->assertSame('<a href="../hosting/edit.php?hsid=9">Mail</a>, <a href="../hosting/edit.php?hsid=17">Shared &amp; Co</a>',
+            $columns->cells($row, '2026-11-15')[1]);
+
+        $row->service_names = array();
+        $this->assertSame('', $columns->cells($row, '2026-11-15')[1]);
+        unset($row->service_names);
         $this->assertSame('', $columns->cells($row, '2026-11-15')[1]);
     }
 
@@ -214,7 +231,7 @@ class DomainListColumnsTest extends TestCase
     {
         $columns = new DomainListColumns(self::settings(array('s_cdf_data' => array())), array());
 
-        $this->assertSame(array('lower' => array('d.domain'), 'typed' => array(), 'encoded' => array()),
+        $this->assertSame(array('lower' => array('d.domain'), 'typed' => array(), 'encoded' => array(), 'exists' => array()),
             $columns->searchExpressions());
     }
 
@@ -295,7 +312,7 @@ class DomainListColumnsTest extends TestCase
         return (object) array('id' => 7, 'domain' => 'example.com', 'active' => '1', 'privacy' => '0', 'tld' => 'com',
             'r_id' => 11, 'f_id' => 12, 'registrar_name' => 'Registrar', 'o_id' => 13, 'owner_name' => 'Owner',
             'ra_id' => 14, 'username' => $username, 'dnsid' => 15, 'dns_name' => 'DNS', 'ipid' => 16, 'ip_name' => 'Server',
-            'ip' => '192.0.2.1', 'service_id' => 17, 'service_name' => 'Shared &amp; Co', 'pcid' => 18,
+            'ip' => '192.0.2.1', 'service_names' => array(array('id' => 17, 'name' => 'Shared &amp; Co')), 'pcid' => 18,
             'category_name' => 'Category');
     }
 

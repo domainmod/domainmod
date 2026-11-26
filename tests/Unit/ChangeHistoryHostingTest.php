@@ -127,16 +127,28 @@ class ChangeHistoryHostingTest extends TestCase
         $this->assertArrayNotHasKey('server', $names);
     }
 
-    // A domain records its hosting service (13a) in place of the old provider, which domains no longer name
+    /*
+     * A domain recorded its hosting service (13a) in place of the old provider, which domains no longer name. From the
+     * 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services' by the code
+     * that writes them, and a new install's domains table has neither column.
+     */
     public function testADomainRecordsItsHostingService()
     {
         $this->assertSame('id', ChangeHistory::FIELDS['domain']['service_id']);
         $this->assertArrayNotHasKey('hosting_id', ChangeHistory::FIELDS['domain']);
         $this->assertNotContains('service_id', ChangeHistory::FOLLOWS_ACCOUNT['domain']);
+        $this->assertContains('services', ChangeHistory::EXTRA_FIELDS);
         $install = file_get_contents(DIR_ROOT . '/install/go.php');
         $this->assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `domains` \((.*?)\) ENGINE/s', $install, $match));
-        $this->assertStringContainsString('`service_id`', $match[1]);
         $this->assertStringNotContainsString('`hosting_id`', $match[1]);
+        // install/go.php's change is held until the release's version bump: until then a new install's domains keep
+        // service_id, and after it they have the link table instead. (The version isn't compared, since the dev preview
+        // bumps it on dev without the held install change.)
+        if (strpos($install, 'CREATE TABLE IF NOT EXISTS `domain_hosting_services`') !== false) {
+            $this->assertStringNotContainsString('`service_id`', $match[1]);
+        } else {
+            $this->assertStringContainsString('`service_id`', $match[1]);
+        }
         // Its name at the time is read from the services (a plain read, as every display name is)
         $operation = file_get_contents(DIR_ROOT . '/classes/DomainMOD/ChangeHistoryOperation.php');
         $this->assertStringContainsString("'service_id' => \"SELECT id, `name` FROM hosting_services WHERE id IN (%s)\"", $operation);

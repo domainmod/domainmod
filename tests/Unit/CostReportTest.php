@@ -23,6 +23,7 @@ namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\CostReport;
 use DomainMOD\Database;
+use DomainMOD\DomainHostingLinks;
 use DomainMOD\DomainList;
 use DomainMOD\Hosting;
 use DomainMOD\SslList;
@@ -39,27 +40,33 @@ class CostReportTest extends TestCase
     protected function setUp(): void
     {
         Hosting::forgetAvailability();
+        DomainHostingLinks::forgetAvailability();
     }
 
     protected function tearDown(): void
     {
         (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, null);
         Hosting::forgetAvailability();
+        DomainHostingLinks::forgetAvailability();
     }
 
-    // Makes the shared database one at version $version, which Hosting::isAvailable() asks
+    // Makes the shared database one at version $version, which Hosting::isAvailable() and
+    // DomainHostingLinks::isAvailable() ask
     private static function sharedDatabaseAt($version)
     {
         Hosting::forgetAvailability();
+        DomainHostingLinks::forgetAvailability();
         (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, Instance::withoutConstructor(Database::class,
             array('cnxx' => new FakeDatabase(array('SELECT db_version' => $version)))));
     }
 
     /*
-     * Domain Costs' Hosting Service grouping comes with the 4.27.0 update: each domain's service as a LEFT JOIN (a
-     * domain doesn't need one), with the domains with none as one NULL row, None, linked to the Domains list's None
-     * filter. The Hosting Provider grouping it replaced (host) is gone, so an old link opens the default grouping, since
-     * a provider's id isn't a service's.
+     * Domain Costs' Hosting Service grouping comes with the 4.28.0 update, which adds a domain's hosting links
+     * (DomainHostingLinks): each domain's links to services that exist, as a LEFT JOIN of the link table and the services
+     * (a domain doesn't need one), so a domain with several services counts under each of them, with the domains with
+     * none as one NULL row, None, linked to the Domains list's None filter. The totals count each domain once, without
+     * the join. Its chart is money bars, since the rows overlap. The Hosting Provider grouping it replaced (host) is
+     * gone, so an old link opens the default grouping, since a provider's id isn't a service's.
      */
     public function testTheHostingServiceGrouping()
     {
@@ -67,18 +74,24 @@ class CostReportTest extends TestCase
         $this->assertSame('registrar', CostReport::grouping('domains', 'host')['key']);
         $this->assertSame('costs.php?group=registrar', CostReport::redirectUrl('domains', 'host', array(), array()));
 
+        // Before the 4.28.0 update (4.27.0 has hosting services but no links) it isn't there
         self::sharedDatabaseAt('4.27.0');
+        $this->assertArrayNotHasKey('service', CostReport::groupings('domains'));
+
+        self::sharedDatabaseAt('4.28.0');
         $this->assertSame(array('category', 'dns', 'ip-address', 'month', 'owner', 'registrar', 'tld', 'service'),
             array_keys(CostReport::groupings('domains')));
         $this->assertSame('registrar', CostReport::grouping('domains', 'host')['key']);
         $grouping = CostReport::grouping('domains', 'service');
         $this->assertSame('Hosting Service', $grouping['label']);
-        $this->assertSame(array('table' => 'hosting_services', 'alias' => 'hs', 'on' => 'hs.id = d.service_id'), $grouping['left_join']);
+        $this->assertTrue($grouping['totals_unjoined']);
+        $this->assertSame('money_bars', $grouping['chart']['type']);
 
         $report = new CostReport(new FakeDatabase(), 1);
         list($sql) = $report->sql('domains', $grouping, $grouping['select'], $grouping['group_by'], $grouping['order_by'], '', '');
-        $this->assertStringContainsString('FROM domains AS d LEFT JOIN hosting_services AS hs ON hs.id = d.service_id, fees AS f', $sql);
-        $this->assertStringNotContainsString('hosting_id', $sql);
+        $this->assertStringContainsString('FROM domains AS d LEFT JOIN (domain_hosting_services AS dhs JOIN hosting_services AS hs ON hs.id = dhs.service_id) ON dhs.domain_id = d.id, fees AS f', $sql);
+        $this->assertStringNotContainsString('service_id = hs', $sql);
+        $this->assertStringNotContainsString('d.service_id', $sql);
         $this->assertStringContainsString('GROUP BY hs.id, hs.name', $sql);
 
         $none = (object) array('id' => null, 'name' => null, 'total_cost' => '4.00', 'number_of_assets' => 2);
@@ -94,6 +107,13 @@ class CostReportTest extends TestCase
         $this->assertSame(3, CostReport::linkValue($count, $linked));
         $this->assertSame(array(array('None', 'Shared'), array('4.00', '6.00')),
             $report->chartData($grouping, array($none, $linked), array(), array()));
+
+        // The totals leave the join out, so a domain with several services is counted, and its cost added, once
+        $database = new FakeDatabase(array('SUM(' => array(array('grand_total' => '10.00', 'number_total' => 3))));
+        (new CostReport($database, 1))->totals('domains', $grouping, '', '');
+        $totals = $database->queriesWith('SUM(');
+        $this->assertCount(1, $totals);
+        $this->assertStringNotContainsString('domain_hosting_services', $totals[0]);
 
         // Before the update the grouping isn't there, so its link opens the default
         self::sharedDatabaseAt('4.26.0');

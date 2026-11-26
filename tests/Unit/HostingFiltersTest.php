@@ -21,9 +21,13 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\Database;
+use DomainMOD\DomainHostingLinks;
 use DomainMOD\HostingFilters;
 use DomainMOD\HostingList;
 use DomainMOD\ListQuery;
+use DomainMOD\Tests\Support\FakeDatabase;
+use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Tests\Support\QuotingPdo;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +37,40 @@ use PHPUnit\Framework\TestCase;
  */
 class HostingFiltersTest extends TestCase
 {
+    // Linked Domains reads a domain's hosting links, which come with the 4.28.0 update, so the shared database is one at
+    // that version unless a test says otherwise
+    protected function setUp(): void
+    {
+        self::sharedDatabaseAt('4.28.0');
+    }
+
+    protected function tearDown(): void
+    {
+        (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, null);
+        DomainHostingLinks::forgetAvailability();
+    }
+
+    private static function sharedDatabaseAt($version)
+    {
+        DomainHostingLinks::forgetAvailability();
+        (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, Instance::withoutConstructor(Database::class,
+            array('cnxx' => new FakeDatabase(array('SELECT db_version' => $version)))));
+    }
+
+    // Before the 4.28.0 update, Linked Domains isn't available, so a bookmarked value is no filter
+    public function testLinkedDomainsNeedsTheUpdate()
+    {
+        self::sharedDatabaseAt('4.27.0');
+        $this->assertFalse(HostingFilters::isAvailable('linked'));
+        $this->assertTrue(HostingFilters::isAvailable('autorenew'));
+        $this->assertSame('', HostingFilters::normalize('linked', 'has'));
+        $this->assertSame('', HostingFilters::condition('linked', 'has'));
+        $this->assertSame('off', HostingFilters::normalize('autorenew', 'off'));
+        $source = $this->source('hosting/index.php');
+        $menu = strpos($source, "\$form->showDropdownTop('linked',");
+        $this->assertStringContainsString("if (DomainMOD\\HostingFilters::isAvailable('linked')) {", substr($source, $menu - 300, 300));
+    }
+
     private function source($path)
     {
         return file_get_contents(DIR_ROOT . '/' . $path);
@@ -51,7 +89,7 @@ class HostingFiltersTest extends TestCase
                 $this->assertStringNotContainsString(':', $condition);
                 // Nothing but the hosting service table's alias from outside its own subquery
                 preg_match_all('/\b([a-z]+)\.[a-z_]+/', $condition, $aliases);
-                $this->assertEmpty(array_diff(array_unique($aliases[1]), array('hs', 'fd')), $condition);
+                $this->assertEmpty(array_diff(array_unique($aliases[1]), array('hs', 'fd', 'fdh')), $condition);
             }
         }
         $this->assertFalse(HostingFilters::isAvailable('other'));
@@ -65,8 +103,9 @@ class HostingFiltersTest extends TestCase
         $this->assertSame(" AND hs.autorenew = '1' ", HostingFilters::condition('autorenew', 'on'));
         // As the edit page's switch reads it, anything but 1 is off
         $this->assertSame(" AND hs.autorenew <> '1' ", HostingFilters::condition('autorenew', 'off'));
-        // Any linked domain, whatever its status, as the service's Domains card lists them
-        $exists = "EXISTS (SELECT 1 FROM domains AS fd WHERE fd.service_id = hs.id) ";
+        // Any linked domain, whatever its status, as the service's Domains card lists them (a leftover link row for a
+        // domain that's gone never counts)
+        $exists = "EXISTS (SELECT 1 FROM domain_hosting_services AS fdh JOIN domains AS fd ON fd.id = fdh.domain_id WHERE fdh.service_id = hs.id) ";
         $this->assertSame(" AND " . $exists, HostingFilters::condition('linked', 'has'));
         $this->assertSame(" AND NOT " . $exists, HostingFilters::condition('linked', 'none'));
     }

@@ -52,7 +52,9 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'hosting/add.php', 'hosting/edit.php', 'classes/DomainMOD/HostingRenewal.php',
         'assets/edit/hosting-provider-account.php', 'assets/add/hosting-fee.php', 'assets/edit/hosting-fee.php',
         'assets/zero-out-hosting-fees.php', 'assets/edit/hosting-type.php', 'assets/edit/host.php',
-        'admin/hosting-fields/add.php', 'admin/hosting-fields/edit.php');
+        'admin/hosting-fields/add.php', 'admin/hosting-fields/edit.php',
+        // A hosting service delete's unlink of its domains (each domain's Hosting Services change is recorded)
+        'classes/DomainMOD/HostingServiceDelete.php');
 
     // The comment on a domain insert's pre-update form (see HostingNamesTest)
     const LEGACY_MARKER = '// Legacy: domains.hosting_id before 4.27.0';
@@ -66,7 +68,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/DwBuild.php' => 'the Data Warehouse tables',
         'classes/DomainMOD/DwClean.php' => 'the Data Warehouse tables',
         'classes/DomainMOD/HostingLinkImport.php' => "the 4.27.0 database update's import of the old hosting links, before the history starts",
-        'classes/DomainMOD/Segment.php' => 'the segment tables');
+        'classes/DomainMOD/Segment.php' => 'the segment tables',
+        'classes/DomainMOD/DomainHostingLinks.php' => "the 4.28.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it");
 
     // Any file under these folders is exempt: the database updates run before the history exists, or build it
     const EXEMPT_FOLDERS = array('_includes/updates/', 'vendor/', 'tests/', '.data/', 'theme/');
@@ -187,10 +190,10 @@ class ChangeHistoryWriteSitesTest extends TestCase
     }
 
     /*
-     * Every domain write that sets a hosting service or inserts a domain with one (13a) takes the hosting lock before
-     * its transaction, checks the service inside it (after the domain rows are locked: the lock order is the hosting
-     * lock, the domains, then the hosting rows), and lets the lock go afterwards. An insert with None takes no lock.
-     * Each entry: the file, where its write starts, and where it ends.
+     * Every domain write that sets hosting services or inserts a domain with them (13a, and from 4.28.0 the link rows, see
+     * DomainHostingLinks) takes the hosting lock before its transaction, checks the services inside it (after the domain
+     * rows are locked: the lock order is the hosting lock, the domains, the link rows, then the hosting rows), and lets the
+     * lock go afterwards. Each entry: the file, where its write starts, and where it ends.
      */
     public static function serviceWriteSites()
     {
@@ -198,7 +201,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
             'domain add' => array('domains/add.php', "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {", '} else {' . "\n\n" . '        if ($new_domain === \'\')'),
             'domain edit save' => array('domains/edit.php', "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n\n    \$system->readOnlyCheck", 'if ($del === 1) {'),
             'bulk add domains' => array('bulk/main/index.php', '} elseif ($action == "AD") {', '} elseif ($action == "FR") {'),
-            'bulk change hosting service' => array('bulk/main/index.php', '} elseif ($action == "CWH") {', '} elseif ($action == "DD") {'),
+            'bulk hosting services' => array('bulk/main/index.php', '                } elseif (in_array($action, $bulk_service_actions, true)) {', '} elseif ($action == "DD") {'),
             'queue fix and import' => array('queue/edit/index.php', "if (\$edited_creation_type_id && \$queue_row && \$_SERVER['REQUEST_METHOD'] == 'POST') {", '} elseif ($queue_row) {'));
     }
 
@@ -214,44 +217,43 @@ class ChangeHistoryWriteSitesTest extends TestCase
 
         $lock = strpos($site, 'Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)');
         $begin = strpos($site, '$pdo->beginTransaction();');
-        $check = strpos($site, 'Hosting::serviceError($pdo, $new_service_id');
+        $check = strpos($site, 'Hosting::servicesErrors($pdo, $new_service_ids');
         $this->assertNotFalse($lock, $path);
         $this->assertNotFalse($check, $path);
         $this->assertLessThan($begin, $lock, $path . ': the lock comes before the transaction');
         $this->assertLessThan($check, $begin, $path . ': the check is inside the transaction');
-        // The write itself comes after the check
-        $this->assertSame(1, preg_match('/(INSERT INTO domains|UPDATE domains\s+SET (?:service_id|owner_id))/', substr($site, $check)), $path);
+        // The links are written after the check
+        $this->assertMatchesRegularExpression('/->(set|setMany)\(/', substr($site, $check), $path);
         // Nothing is written when the lock can't be had, and it's let go afterwards
         $this->assertStringContainsString('Hosting::busyMessage()', $site, $path);
         $this->assertStringContainsString('Hosting::unlock($pdo)', $site, $path);
-        // A malformed choice (-1) is refused before any lock
-        $this->assertMatchesRegularExpression('/\$new_service_id (?:>= 0|< 0)/', substr($site, 0, $lock), $path);
     }
 
-    // Only a write that involves a service waits for the lock: an insert with None, and a domain edit Save of a domain
-    // with no service saved with None, never take it, while a Change Hosting Service (even to None) always does
+    // Only a write that involves services waits for the lock: an insert with none, and a domain edit Save that leaves
+    // the services as the form was drawn with them, never take it, while the Bulk Updater's hosting actions always do
     public function testOnlyWritesInvolvingAServiceTakeTheLock()
     {
         $root = dirname(__DIR__, 2);
-        $this->assertStringContainsString('} elseif ($new_service_id !== 0 && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
+        $this->assertStringContainsString('} elseif ($new_service_ids && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
             file_get_contents($root . '/domains/add.php'));
-        $this->assertStringContainsString('} elseif ($new_service_id !== 0 && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
+        $this->assertStringContainsString('} elseif ($new_service_ids && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
             file_get_contents($root . '/bulk/main/index.php'));
-        $this->assertStringContainsString('            if ($new_service_id !== 0) {' . "\n" . '                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
+        $this->assertStringContainsString('            if ($new_service_ids) {' . "\n" . '                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
             file_get_contents($root . '/queue/edit/index.php'));
         $edit = file_get_contents($root . '/domains/edit.php');
-        $this->assertStringContainsString('if ($new_service_id !== 0 || $stored_service_id !== 0) {', $edit);
-        // The stored service is read before the transaction, and again under the domain's lock for the cancelled check
-        $this->assertLessThan(strpos($edit, '$pdo->beginTransaction();', strpos($edit, '$stored_service_id = 0;')),
-            strpos($edit, '$stored_service_id = (int) $stmt->fetchColumn();'));
-        $this->assertStringContainsString('Hosting::serviceError($pdo, $new_service_id, $locked_service_id)', $edit);
-        $this->assertLessThan(strpos($edit, '$locked_service_id = (int)'), strpos($edit, "\$history_before = \$history_op->capture('domain', array(\$did));"));
+        $this->assertStringContainsString('            if ($services_change) {' . "\n" . '                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {', $edit);
+        // The domain is locked and captured before its link rows, which are read with a locking read before the check
+        $capture = strpos($edit, "\$history_before = \$history_op->capture('domain', array(\$did));");
+        $this->assertLessThan(strpos($edit, '$domain_links->lockedForDomains(array($did))'), $capture);
+        $this->assertLessThan(strpos($edit, 'Hosting::servicesErrors($pdo, $new_service_ids, $services_current)'),
+            strpos($edit, '$domain_links->lockedForDomains(array($did))'));
         $bulk = file_get_contents($root . '/bulk/main/index.php');
-        $cwh = substr($bulk, strpos($bulk, '} elseif ($action == "CWH") {'), 600);
-        $this->assertStringContainsString('} elseif (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {', $cwh);
-        // The bulk change checks the service after its capture locks the listed domains
-        $this->assertLessThan(strpos($bulk, 'Hosting::serviceError($pdo, $new_service_id)', strpos($bulk, '} elseif ($action == "CWH") {')),
-            strpos($bulk, '$history_before = $bulk_history_capture($history_op, $domain_array);', strpos($bulk, '} elseif ($action == "CWH") {')));
+        $actions = substr($bulk, strpos($bulk, '                } elseif (in_array($action, $bulk_service_actions, true)) {'));
+        $this->assertStringContainsString('} elseif (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {', substr($actions, 0, 3000));
+        // The bulk actions check the services after their capture locks the listed domains, and the links after that
+        $capture = strpos($actions, '$history_before = $bulk_history_capture($history_op, $domain_array);');
+        $this->assertLessThan(strpos($actions, '$domain_links->lockedForDomains($service_domain_ids)'), $capture);
+        $this->assertLessThan(strpos($actions, 'Hosting::servicesErrors($pdo, $new_service_ids'), strpos($actions, '$domain_links->lockedForDomains($service_domain_ids)'));
     }
 
     // The SSL type delete refuses inside its transaction when a certificate uses the type, and still rolls back after

@@ -249,7 +249,10 @@ class SegmentResultsTest extends TestCase
         $this->rows = $this->named(2);
         Segment::resultsChunks($this->pdo, 'missing', 1, 5)->current();
         Segment::resultsChunks($this->pdo, 'filtered', 1, 5)->current();
-        $keys = $this->pdo->statementsWith('LIMIT');
+        // (the hosting links check reads the version with a LIMIT of its own, see DomainHostingLinks::isAvailable())
+        $keys = array_values(array_filter($this->pdo->statementsWith('LIMIT'), function ($statement) {
+            return strpos($statement['sql'], 'db_version') === false;
+        }));
         $this->assertStringEndsWith('LIMIT ' . Segment::RESULTS_MISSING_KEYS, trim($keys[0]['sql']));
         $this->assertStringEndsWith('LIMIT ' . Segment::RESULTS_KEYS, trim($keys[1]['sql']));
     }

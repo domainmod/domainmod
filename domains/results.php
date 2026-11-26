@@ -139,8 +139,8 @@ if ($export_data === 1) {
                 _('IP Address Name'),
                 _('IP Address'),
                 _('IP Address rDNS'),
-                // TRANSLATORS: A segment results export column heading: the hosting service each domain uses
-                _('Hosting Service'),
+                // TRANSLATORS: A segment results export column heading: the hosting services each domain uses
+                _('Hosting Services'),
                 _('Category'),
                 _('Category Stakeholder'),
                 _('Owner'),
@@ -235,7 +235,7 @@ if ($export_data === 1) {
                         $row->name,
                         $row->ip,
                         $row->rdns,
-                        // Empty before the 4.27.0 database update, which adds hosting services
+                        // Empty before the 4.28.0 database update, which adds a domain's hosting links
                         $row->service_name ?? '',
                         $row->category_name,
                         $row->category_stakeholder,

@@ -76,20 +76,19 @@ class SegmentResultsSqlTest extends TestCase
         }
     }
 
-    // Once the 4.27.0 update adds hosting services, each domain's service is a LEFT JOIN too (a domain doesn't need
-    // one), with its name for the Hosting Service column. Before it, neither is there and the column is empty.
-    public function testTheHostingServiceComesWithTheUpdate()
+    // The results join no hosting table, before or after the 4.28.0 update: a domain's hosting services are link rows
+    // (DomainHostingLinks), added to each chunk's rows for the Hosting Services column (see Segment::resultsRows())
+    public function testTheResultsJoinNoHostingTable()
     {
-        $after = preg_replace('/\s+/', ' ', Segment::resultsSql('inactive', new FakeDatabase(array('SELECT db_version' => '4.27.0'))));
-        $this->assertStringContainsString(', hs.name AS service_name', $after);
-        $this->assertStringContainsString(' LEFT JOIN hosting_services AS hs ON d.service_id = hs.id WHERE ', $after);
-        $this->assertStringNotContainsString('hosting_id', $after);
-
-        foreach (array('4.26.0', new \PDOException('no settings table')) as $answer) {
+        foreach (array('4.26.0', '4.27.0', '4.28.0', new \PDOException('no settings table')) as $answer) {
             Hosting::forgetAvailability();
-            $before = Segment::resultsSql('inactive', new FakeDatabase(array('SELECT db_version' => $answer)));
-            $this->assertStringNotContainsString('hs.', $before);
-            $this->assertStringNotContainsString('hosting', $before);
+            \DomainMOD\DomainHostingLinks::forgetAvailability();
+            $sql = Segment::resultsSql('inactive', new FakeDatabase(array('SELECT db_version' => $answer)));
+            $this->assertStringNotContainsString('hs.', $sql);
+            $this->assertStringNotContainsString('hosting', $sql);
+            $this->assertStringNotContainsString('service_id', $sql);
         }
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Segment.php');
+        $this->assertStringContainsString("\$links = (new DomainHostingLinks(\$pdo))->forDomains(array_column(\$rows, 'id'));", $source);
     }
 } //@formatter:on

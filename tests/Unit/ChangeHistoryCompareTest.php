@@ -215,11 +215,17 @@ class ChangeHistoryCompareTest extends TestCase
     {
         $this->assertNull(ChangeHistory::backupTables('4.26.0'));
         $this->assertContains('change_history', ChangeHistory::backupTables('4.27.0'));
-        $this->assertSame(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.28.1'));
+        $this->assertSame(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.27.5'));
+        // 4.28.0 adds domain_hosting_services, and keeps every 4.27.0 table
+        $this->assertSame(array('domain_hosting_services'), array_values(array_diff(ChangeHistory::backupTables('4.28.0'),
+            ChangeHistory::backupTables('4.27.0'))));
+        $this->assertSame(array(), array_diff(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.28.0')));
+        $this->assertSame(ChangeHistory::backupTables('4.28.0'), ChangeHistory::backupTables('4.28.1'));
     }
 
     // Every table install/go.php creates is in the newest full-backup list, and, once install/go.php creates the
-    // history tables (after the held install patches are applied), the two match exactly
+    // history tables (after the held install patches are applied), it matches the newest list exactly, or the one before
+    // it while the newest release's install change is still held until its version bump
     public function testTheBackupTablesMatchTheInstaller()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/install/go.php');
@@ -231,8 +237,10 @@ class ChangeHistoryCompareTest extends TestCase
         if (in_array('change_history', $matches[1], true)) {
             $installed = $matches[1];
             sort($installed);
+            $previous = count($versions) > 1 ? ChangeHistory::BACKUP_TABLES[$versions[count($versions) - 2]] : $listed;
             sort($listed);
-            $this->assertSame($listed, $installed);
+            sort($previous);
+            $this->assertContains($installed, array($listed, $previous));
             foreach (ChangeHistory::tableSql() as $sql) {
                 $this->assertStringContainsString(preg_replace('/\s+/', ' ', trim($sql)), preg_replace('/\s+/', ' ', $source));
             }

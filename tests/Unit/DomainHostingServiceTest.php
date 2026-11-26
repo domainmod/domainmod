@@ -73,65 +73,107 @@ class DomainHostingServiceTest extends TestCase
         $this->assertSame(1, preg_match_all('/\bhosting_id\b(?![^\n]*(?:\/\/|\*))/', preg_replace('/\/\/[^\n]*|\/\*.*?\*\//s', '', $source)), $path);
     }
 
-    // The edit page and the Bulk Updater's Change Hosting Service only ever write service_id, and only once hosting is
-    // available (the edit page leaves the column out of its UPDATE before the update)
-    public function testTheUpdatesWriteOnlyTheServiceOnceHostingIsAvailable()
+    /*
+     * From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), and domains.service_id is
+     * dropped: no page writes or reads the old column any more. Every link write goes through DomainHostingLinks.
+     */
+    public function testNoPageWritesTheOldServiceColumn()
     {
-        $edit = file_get_contents(DIR_ROOT . '/domains/edit.php');
-        $this->assertStringNotContainsString('hosting_id', preg_replace('/\/\/[^\n]*/', '', $edit));
-        $this->assertStringContainsString('" . ($hosting_available ? "service_id = :new_service_id," : "") . "', $edit);
-        $this->assertStringContainsString('d.ip_id" . ($hosting_available ? ", d.service_id" : "") . ", d.function', $edit);
+        foreach (array('domains/add.php', 'domains/edit.php', 'bulk/main/index.php', 'queue/edit/index.php') as $path) {
+            $source = preg_replace('/\/\/[^\n]*/', '', file_get_contents(DIR_ROOT . '/' . $path));
+            $this->assertStringNotContainsString(':new_service_id', $source, $path);
+            $this->assertStringNotContainsString('d.service_id', $source, $path);
+            $this->assertDoesNotMatchRegularExpression('/SET service_id\b/', $source, $path);
+            $this->assertDoesNotMatchRegularExpression('/INSERT INTO domain_hosting_services/', $source, $path);
+            $this->assertStringNotContainsString('hosting_id = ', $source, $path);
+        }
         $bulk = file_get_contents(DIR_ROOT . '/bulk/main/index.php');
-        $this->assertStringContainsString("'CWH' => array('service_id')", $bulk);
-        $this->assertSame(2, substr_count($bulk, 'SET service_id = :new_service_id,'));
+        $this->assertStringContainsString("'CWH' => array(), 'AWH' => array(),", $bulk);
+        $this->assertStringContainsString('$domain_links->setMany(array_map(function ($change) {', $bulk);
+        $this->assertStringContainsString('$domain_links->add(array_keys($link_changes), $chosen_id, $current_links, $timestamp);', $bulk);
+        $this->assertStringContainsString('$domain_links->remove(array_keys($link_changes), $chosen_id);', $bulk);
+        $this->assertStringContainsString('$history_op->recordServicesMany($link_changes);', $bulk);
     }
 
-    // Every domain-side menu is read with Hosting::postedInt(..., -1), never a cast, and only once hosting is available
+    // A Save without the marker never writes links: Edit Domain refuses one cut short (no old new_service_id, and not a
+    // form drawn with no hosting menu) and opens again with the check-every-field message, and refuses one from before
+    // the update whose service differs with its field error, and the Bulk Updater shows an old Change Hosting Service
+    // form again with its service chosen
+    public function testPostsWithoutTheMarkerAreShownAgain()
+    {
+        $edit = file_get_contents(DIR_ROOT . '/domains/edit.php');
+        $at = strpos($edit, "if (\$_SERVER['REQUEST_METHOD'] == 'POST' && \$links_available && !\$services_shown && \$did !== 0");
+        $this->assertNotFalse($at);
+        $block = substr($edit, $at, 1400);
+        $this->assertStringContainsString("&& (\$_POST['refresh_domain'] ?? '') !== '1') {", $block);
+        $this->assertStringContainsString("} elseif (!isset(\$_POST['new_service_id'])) {\n        \$_SESSION['s_message_danger'] .= DomainMOD\\DomainHostingLinks::incompleteMessage() . '<BR>';\n        header('Location: edit.php?did=' . \$did);", $block);
+        $this->assertStringContainsString("if (isset(\$_POST['new_services_absent'])) {", $block);
+        $this->assertStringContainsString("echo \$form->showInputHidden('new_services_absent', '1');", $edit);
+        $this->assertStringContainsString('DomainMOD\\DomainHostingLinks::checkServicesMessage()', $block);
+
+        $bulk = file_get_contents(DIR_ROOT . '/bulk/main/index.php');
+        $at = strpos($bulk, "} elseif (\$action == 'CWH' && isset(\$_POST['new_service_id'])) {");
+        $this->assertNotFalse($at);
+        $this->assertStringContainsString('checkServicesMessage()', substr($bulk, $at, 700));
+    }
+
+    // Every domain-side menu is read with DomainHostingLinks::postedIds(), never a cast, and only once the link table is
+    // there, and each form sends the marker last
     public static function postedSites()
     {
         return array(array('domains/add.php'), array('domains/edit.php'), array('bulk/main/index.php'), array('queue/edit/index.php'));
     }
 
     #[DataProvider('postedSites')]
-    public function testTheServiceIsReadWithPostedInt($path)
+    public function testTheServicesAreReadWithPostedIds($path)
     {
         $source = file_get_contents(DIR_ROOT . '/' . $path);
-        $this->assertStringContainsString('$hosting_available = DomainMOD\Hosting::isAvailable($pdo);', $source, $path);
-        $this->assertStringContainsString("\$new_service_id = \$hosting_available ? DomainMOD\Hosting::postedInt(\$_POST['new_service_id'] ?? '0', -1) : 0;", $source, $path);
-        $this->assertStringNotContainsString('(int) ($_POST[\'new_service_id\']', $source, $path);
-        // A malformed choice is refused with a field error, and the menu is drawn only once hosting is available
-        $this->assertStringContainsString("addFieldError('new_service_id', DomainMOD\Hosting::serviceGoneMessage());", $source, $path);
+        $this->assertStringContainsString('$links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);', $source, $path);
+        $this->assertStringContainsString('DomainMOD\DomainHostingLinks::postedIds($_POST[DomainMOD\DomainHostingLinks::FIELD] ?? null)', $source, $path);
+        $this->assertStringNotContainsString("(int) (\$_POST['new_service_id']", $source, $path);
+        // A malformed choice and one over the limit are refused with field errors
+        $this->assertStringContainsString('addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\Hosting::serviceGoneMessage());', $source, $path);
+        $this->assertStringContainsString('DomainMOD\DomainHostingLinks::limitMessage()', $source, $path);
         $offset = 0;
         $menus = 0;
-        while (($at = strpos($source, '$form->showHostingServiceMenu(', $offset)) !== false) {
-            $before = substr($source, max(0, $at - 400), min(400, $at));
-            // Drawn behind the availability check, or in Change Hosting Service, which is refused before the update
-            $this->assertTrue(strpos($before, 'if ($hosting_available) {') !== false
+        while (($at = strpos($source, '$form->showHostingServicesMenu(', $offset)) !== false) {
+            $before = substr($source, max(0, $at - 1400), min(1400, $at));
+            // Drawn behind the availability check, or in Change Hosting Services, which is refused before the update
+            $this->assertTrue(strpos($before, 'if ($links_available) {') !== false
                 || strpos($before, '} elseif ($action == "CWH") {') !== false, $path);
             $offset = $at + 1;
             $menus++;
         }
         $this->assertGreaterThanOrEqual(1, $menus, $path);
+        $this->assertStringNotContainsString('$form->showHostingServiceMenu(', $source, $path);
+        // The marker is the form's last field, sent only once the link table is there
+        $marker = strrpos($source, 'echo $form->servicesMarker();');
+        $this->assertNotFalse($marker, $path);
+        $this->assertLessThan(strrpos($source, "echo \$form->showFormBottom('');"), $marker, $path);
+        $this->assertGreaterThan(strrpos($source, 'showSubmitButton('), $marker, $path);
         // No page offers the old provider menu or its "Choose" error
         $this->assertStringNotContainsString('new_hosting_id', $source, $path);
         $this->assertStringNotContainsString('new_whid', $source, $path);
         $this->assertStringNotContainsString("_('Choose the Hosting Provider')", $source, $path);
     }
 
-    // Before the update, Change Hosting Service isn't offered, and a direct post of it is refused whatever it carries
-    public function testChangeHostingServiceNeedsTheUpdate()
+    // Before the update, the hosting actions aren't offered, and a direct post of one is refused whatever it carries
+    public function testTheHostingActionsNeedTheUpdate()
     {
         $index = file_get_contents(DIR_ROOT . '/bulk/index.php');
-        $this->assertStringContainsString("if (DomainMOD\Hosting::isAvailable()) echo \$form->showDropdownOption('CWH', _('Change Hosting Service'), \$action);", $index);
+        $this->assertStringContainsString("if (DomainMOD\DomainHostingLinks::isAvailable()) {\n        echo \$form->showDropdownOption('CWH', _('Change Hosting Services'), \$action);", $index);
         $bulk = file_get_contents(DIR_ROOT . '/bulk/main/index.php');
-        $this->assertStringContainsString("if (\$hosting_available) echo \$form->showDropdownOption('CWH', _('Change Hosting Service'), \$action);", $bulk);
-        $refusal = strpos($bulk, "if (\$action == 'CWH' && !\$hosting_available) {");
+        $this->assertStringContainsString("if (\$links_available) {\n            echo \$form->showDropdownOption('CWH', _('Change Hosting Services'), \$action);", $bulk);
+        $refusal = strpos($bulk, "if (in_array(\$action, \$bulk_service_actions, true) && !\$links_available) {");
         $this->assertNotFalse($refusal);
         $this->assertStringContainsString("\$action = '';\n    \$is_submitted = 0;", substr($bulk, $refusal, 300));
-        // It comes before anything acts on the post
-        $this->assertLessThan(strpos($bulk, "if (\$_SERVER['REQUEST_METHOD'] == 'POST' && \$is_submitted === 1) {"), $refusal);
-        foreach (array("_('The following domains had their Hosting Service changed')", "_('Hosting Service Changed')",
-                     "_('Change Hosting Service')") as $text) {
+        // It, and the check for a form without the marker, come before anything acts on the post
+        $first_post = strpos($bulk, "if (\$_SERVER['REQUEST_METHOD'] == 'POST' && \$is_submitted === 1) {");
+        $this->assertLessThan($first_post, $refusal);
+        $this->assertLessThan($first_post, strpos($bulk, 'if ($links_available && $bulk_completed && !isset($_POST[DomainMOD\DomainHostingLinks::MARKER])) {'));
+        foreach (array("_('The following domains had their Hosting Services changed')", "_('Hosting Services Changed')",
+                     "_('Change Hosting Services')", "_('Add a Hosting Service')", "_('Remove a Hosting Service')",
+                     "_('Hosting Service Added')", "_('Hosting Service Removed')") as $text) {
             $this->assertStringContainsString($text, $bulk);
         }
         $this->assertStringNotContainsString('Change Hosting Provider', $bulk);

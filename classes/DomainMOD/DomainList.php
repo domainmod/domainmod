@@ -53,15 +53,6 @@ class DomainList extends ListQuery
         array('dns', 'dns', 'PRIMARY'),
         array('ip_addresses', 'ip', 'PRIMARY'));
 
-    // The hosting service's join, added to the join order (see joinOrder()) only once hosting is available. It's a LEFT
-    // JOIN, since a domain doesn't need a service: one with none (service_id 0, or a service that no longer exists)
-    // stays in the list with NULL service columns.
-    const SERVICE_JOIN = array('hosting_services', 'hs', 'PRIMARY', 'hs.id = d.service_id');
-
-    // The hosting service columns selectSql() adds once hosting is available. builtInColumnNames() lists them either
-    // way, so a custom field can't take either name before the update and then clash with them after it.
-    const SERVICE_COLUMNS = ", hs.id AS service_id, hs.name AS service_name";
-
     // The Hosting Service filter's value for domains with no hosting service (0 already means no filter)
     const NO_SERVICE = -1;
 
@@ -148,17 +139,19 @@ class DomainList extends ListQuery
     /*
      * The Hosting Service filter's condition for a value (checked with checkedServiceId()), written on the domains table
      * alone (as d), so the filter menus that query domains without the list's joins can use it too: '' for 0 (no
-     * filter), the domains on a service for its id, and for NO_SERVICE the domains with no service, the ones whose
-     * service_id matches no service (0, or a service that no longer exists), as their Hosting Service cell is blank.
+     * filter), the domains linked to a service for its id (whatever else they're linked to), and for NO_SERVICE the
+     * domains with no link to a service that exists, as their Hosting Services cell is blank (see DomainHostingLinks)
      */
     public static function serviceCondition($hsid)
     {
         $hsid = self::checkedServiceId($hsid);
         if ($hsid === 0) return '';
         if ($hsid === self::NO_SERVICE) {
-            return " AND (d.service_id = 0 OR NOT EXISTS (SELECT 1 FROM hosting_services AS nhs WHERE nhs.id = d.service_id)) ";
+            return " AND NOT EXISTS (SELECT 1 FROM domain_hosting_services AS ndh JOIN hosting_services AS nhs"
+                . " ON nhs.id = ndh.service_id WHERE ndh.domain_id = d.id) ";
         }
-        return " AND d.service_id = '" . $hsid . "' ";
+        return " AND EXISTS (SELECT 1 FROM domain_hosting_services AS fdh WHERE fdh.domain_id = d.id"
+            . " AND fdh.service_id = '" . $hsid . "') ";
     }
 
     /*
@@ -234,8 +227,8 @@ class DomainList extends ListQuery
         $pdo = $this->pdo;
         $parts = array('is_active_string' => self::activeCondition($state['is_active']));
 
-        // Before the update there are no hosting services, so the filter is no filter
-        $parts['hsid_string'] = $this->hostingAvailable() ? self::serviceCondition($state['hsid'] ?? 0) : '';
+        // Before the 4.28.0 update there are no hosting links, so the filter is no filter
+        $parts['hsid_string'] = $this->linksAvailable() ? self::serviceCondition($state['hsid'] ?? 0) : '';
 
         $parts['range_string'] = '';
         if ($start_date != '' && $start_date != 'YYYY-MM-DD') {
@@ -505,39 +498,45 @@ class DomainList extends ListQuery
         return self::filterSql($parts);
     }
 
-    // Whether the database has been updated to a version with hosting services (see Hosting::isAvailable()). Until it
-    // has, nothing the list builds names the hosting service join or domains.service_id.
+    // Whether the database has been updated to a version with hosting services (see Hosting::isAvailable())
     public function hostingAvailable()
     {
         return Hosting::isAvailable($this->pdo);
     }
 
     /*
-     * The fixed join order (see ListQuery::joinOrder()): JOIN_ORDER, plus the hosting service's LEFT JOIN once hosting
-     * is available, then each domain's Live DNS check (for its current name), left joined through its primary key, only
-     * while the database has the table (see LiveDns::isAvailable())
+     * Whether the database has a domain's hosting services as link rows (the 4.28.0 update, see
+     * DomainHostingLinks::isAvailable()). Until it has, the list shows no hosting services and nothing it builds names
+     * domain_hosting_services or domains.service_id.
+     */
+    public function linksAvailable()
+    {
+        return DomainHostingLinks::isAvailable($this->pdo);
+    }
+
+    /*
+     * The fixed join order (see ListQuery::joinOrder()): JOIN_ORDER, then each domain's Live DNS check (for its current
+     * name), left joined through its primary key, only while the database has the table (see LiveDns::isAvailable()).
+     * A domain's hosting services aren't joined: they're read for each page's rows (see attachServices()).
      */
     protected function joinOrder()
     {
         $order = static::JOIN_ORDER;
-        if ($this->hostingAvailable()) $order[] = self::SERVICE_JOIN;
         if ($this->hasLiveDns()) $order[] = array('domain_dns_check', 'ldc', 'PRIMARY', self::LIVE_DNS_JOIN);
         return $order;
     }
 
     // The tables the list joins, and the conditions that join them, for the signed-in user's currency conversions (see
-    // ListQuery::fromSql()). Without the fixed join order, the hosting service's LEFT JOIN is attached to domains in the
+    // ListQuery::fromSql()). Without the fixed join order, the Live DNS check's LEFT JOIN is attached to domains in the
     // comma list, since a LEFT JOIN's ON can only name the tables in its own operand.
     public function fromSql()
     {
         if ($this->fixedJoinOrder()) {
             $tables = $this->joinOrderTables();
         } else {
-            // A comma join binds more loosely than LEFT JOIN, so the hosting service and the Live DNS check are joined
-            // straight after domains, where d.id can be seen
-            $service_join = $this->hostingAvailable() ? " LEFT JOIN " . self::SERVICE_JOIN[0] . " AS " . self::SERVICE_JOIN[1]
-                . " ON " . self::SERVICE_JOIN[3] : "";
-            $tables = "domains AS d" . $service_join
+            // A comma join binds more loosely than LEFT JOIN, so the Live DNS check is joined straight after domains,
+            // where d.id can be seen
+            $tables = "domains AS d"
                 . ($this->hasLiveDns() ? " LEFT JOIN domain_dns_check AS ldc ON " . self::LIVE_DNS_JOIN : "")
                 . ", registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, fees AS f, currencies AS c, currency_conversions AS cc, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd";
         }
@@ -570,22 +569,62 @@ class DomainList extends ListQuery
     }
 
     /*
-     * The columns every row has, plus the hosting service's columns, the registry status columns (under their ds1_
-     * aliases), and the Live DNS badge's columns (under ldc1_ aliases, since custom field names can only hold letters
-     * and underscores), each once the 4.27.0 database update adds them, and the current custom fields
+     * The columns every row has, plus the registry status columns (under their ds1_ aliases), and the Live DNS badge's
+     * columns (under ldc1_ aliases, since custom field names can only hold letters and underscores), each once the
+     * 4.27.0 database update adds them, and the current custom fields
      */
     public function selectSql()
     {
-        return "SELECT " . self::SELECT_COLUMNS . ($this->hostingAvailable() ? self::SERVICE_COLUMNS : '')
+        return "SELECT " . self::SELECT_COLUMNS
             . ($this->hasStatusColumns() ? DomainStatus::selectSql('d') : '')
             . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '') . $this->field_columns;
     }
 
-    // The names of the list's own columns in its rows (see ListQuery::builtInColumnNames()), with the hosting service's,
-    // whether or not hosting is available yet
+    // The names of the list's own columns in its rows (see ListQuery::builtInColumnNames()), with the hosting services'
+    // (service_names, added to each row by attachServices(), and the 4.27.0 list's service_id and service_name, kept
+    // reserved), whatever the database's version
     public static function builtInColumnNames()
     {
-        return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name'));
+        return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name', 'service_names'));
+    }
+
+    /*
+     * Adds each row's hosting services that still exist (DomainHostingLinks::forDomains(), as service_names: a list of
+     * array('id', 'name'), in name order) once the 4.28.0 update has added the link table. Rows keep their order.
+     */
+    public function attachServices(array $rows)
+    {
+        if (!$rows || !$this->linksAvailable()) return $rows;
+        $links = (new DomainHostingLinks($this->pdo))->forDomains(array_map(function ($row) {
+            return (int) $row->id;
+        }, $rows));
+        foreach ($rows as $row) $row->service_names = $links[(int) $row->id] ?? array();
+        return $rows;
+    }
+
+    // One page of rows (see ListQuery::rows()), with their hosting services
+    public function rows($filter_sql, array $search, $order_sql, $start, $length, array $filter_params = array())
+    {
+        return $this->attachServices(parent::rows($filter_sql, $search, $order_sql, $start, $length, $filter_params));
+    }
+
+    /*
+     * The export's groups (see ListQuery::exportChunks()), each with its rows' hosting services once the link table is
+     * there: a group is read in full first, which its byte estimate already bounds (see rowBytesSql())
+     */
+    public function exportChunks($filter_sql, array $params, $keys_per_chunk = null)
+    {
+        foreach (parent::exportChunks($filter_sql, $params, $keys_per_chunk) as $group) {
+            yield $this->linksAvailable() ? $this->attachServices(iterator_to_array($group, false)) : $group;
+        }
+    }
+
+    // Each row's size in bytes, as SQL (see ListQuery::rowBytesSql()), with an allowance for each hosting service link
+    protected function rowBytesSql()
+    {
+        if (!$this->linksAvailable()) return parent::rowBytesSql();
+        return "(" . parent::rowBytesSql() . " + (SELECT COUNT(*) FROM domain_hosting_services AS bdh WHERE bdh.domain_id = d.id) * "
+            . DomainHostingLinks::EXPORT_BYTES_PER_LINK . ")";
     }
 
     // The search box's conditions (see ListQuery::searchSql()), where the domain always shows, so it always also matches
@@ -598,7 +637,7 @@ class DomainList extends ListQuery
     // The Domains list's columns, for ListQuery::tableSearchSql()
     protected function listColumns(array $settings)
     {
-        return new DomainListColumns($settings, $this->fields, $this->hostingAvailable());
+        return new DomainListColumns($settings, $this->fields, $this->linksAvailable());
     }
 
 } //@formatter:on

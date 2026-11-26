@@ -39,7 +39,7 @@ class ListJoinOrderTest extends TestCase
 {
     // The lists' FROM and WHERE before the fixed join order, which they must still give when the check doesn't pass. The
     // SSL list's domain is a LEFT JOIN, since a certificate doesn't need a domain. The Domains list joins no hosting
-    // table until the 4.27.0 update adds hosting services (see testTheHostingServiceJoinComesWithTheUpdate()).
+    // table (see testTheListJoinsNoHostingTable()).
     const DOMAINS_FROM = "
             FROM domains AS d, registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, fees AS f, currencies AS c, currency_conversions AS cc, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
             WHERE d.account_id = ra.id
@@ -115,10 +115,9 @@ class ListJoinOrderTest extends TestCase
         if (!in_array('field_data.asset_id', $missing, true)) {
             $rows[] = array('table_name' => $class::FIELD_DATA_TABLE, 'index_name' => 'any_name', 'column_name' => $class::FIELD_DATA_ID);
         }
-        // with the joins the Domains list adds once the 4.27.0 update is done (see DomainList::joinOrder())
+        // with the join the Domains list adds once the 4.27.0 update is done (see DomainList::joinOrder())
         $tables = $class::JOIN_ORDER;
         if ($class === DomainList::class) {
-            $tables[] = DomainList::SERVICE_JOIN;
             $tables[] = array('domain_dns_check', 'ldc', 'PRIMARY', DomainList::LIVE_DNS_JOIN);
         }
         foreach ($tables as $table) {
@@ -255,34 +254,25 @@ class ListJoinOrderTest extends TestCase
     }
 
     /*
-     * Once the 4.27.0 update adds hosting services, the Domains list LEFT JOINs each domain's service (a domain doesn't
-     * need one), in both forms: last in the fixed order, and attached to domains in the comma list, whose LEFT JOIN's ON
-     * can only name domains. Nothing names the old domains.hosting_id or the hosting providers in either.
+     * The Domains list joins no hosting table in either form, before or after the 4.27.0 and 4.28.0 updates: a domain's
+     * hosting services are link rows (DomainHostingLinks), read for each page's rows rather than joined, so the list
+     * keeps one row per domain. Nothing names domains.service_id, the old domains.hosting_id, or the hosting providers.
      */
-    public function testTheHostingServiceJoinComesWithTheUpdate()
+    public function testTheListJoinsNoHostingTable()
     {
-        list($fixed) = $this->onDatabase(DomainList::class, '4.27.0', 1);
-        $this->assertTrue($fixed->fixedJoinOrder());
-        $from = $fixed->fromSql();
-        $this->assertStringContainsString(" STRAIGHT_JOIN ip_addresses AS ip FORCE INDEX (PRIMARY) LEFT JOIN hosting_services AS hs FORCE INDEX (PRIMARY) ON hs.id = d.service_id
-            WHERE ", $from);
-        $this->assertSameJoin(str_replace('FROM domains AS d,', 'FROM domains AS d LEFT JOIN hosting_services AS hs ON hs.id = d.service_id,', self::DOMAINS_FROM), $from, 10, 1);
-
-        $this->setUp();
-        list($comma) = $this->onDatabase(DomainList::class, '4.27.0', array('field_data.asset_id'));
-        $this->assertFalse($comma->fixedJoinOrder());
-        $this->assertSame(str_replace('FROM domains AS d,', 'FROM domains AS d LEFT JOIN hosting_services AS hs ON hs.id = d.service_id,',
-            self::DOMAINS_FROM), $comma->fromSql());
-
-        foreach (array($from, $comma->fromSql()) as $sql) {
-            $this->assertStringNotContainsString('hosting_id', $sql);
-            $this->assertStringNotContainsString('hosting AS h', $sql);
+        foreach (array('4.26.0', '4.27.0', '4.28.0') as $version) {
+            $this->setUp();
+            list($fixed) = $this->onDatabase(DomainList::class, $version, 1);
+            $this->assertTrue($fixed->fixedJoinOrder(), $version);
+            $this->setUp();
+            list($comma) = $this->onDatabase(DomainList::class, $version, array('field_data.asset_id'));
+            $this->assertFalse($comma->fixedJoinOrder(), $version);
+            foreach (array($fixed->fromSql(), $comma->fromSql()) as $sql) {
+                foreach (array('hosting_services', 'service_id', 'hosting_id', 'hosting AS h') as $name) {
+                    $this->assertStringNotContainsString($name, $sql, $version);
+                }
+            }
         }
-
-        // Before the update, neither form names the services
-        $this->setUp();
-        list($before) = $this->onDatabase(DomainList::class, '4.26.0', 1);
-        $this->assertStringNotContainsString('hosting_services', $before->fromSql());
     }
 
     public function testWithTheIndexTheSslListJoinsInTheWrittenOrder()

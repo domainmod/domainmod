@@ -52,9 +52,33 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
-// The domain's optional hosting service (0 is None), once hosting is available. A malformed value is -1, refused below.
-$hosting_available = DomainMOD\Hosting::isAvailable($pdo);
-$new_service_id = $hosting_available ? DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', -1) : 0;
+// The domain's hosting services, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a
+// sorted list of ids, or null when the post isn't a list of whole numbers (refused below). Before the update the form
+// has no hosting menu, and nothing posted is written.
+$links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
+$new_service_ids = $links_available ? DomainMOD\DomainHostingLinks::postedIds($_POST[DomainMOD\DomainHostingLinks::FIELD] ?? null) : array();
+// A post without the form's last field, the marker, is a form opened before the update (it sends the old
+// new_service_id) or one PHP cut short: nothing is created, and the form shows again, with the old choice chosen
+$services_refused = false;
+// A form drawn by this code before the update has no hosting menu and ends with new_services_absent instead, and is
+// complete (with no services)
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $links_available && !isset($_POST[DomainMOD\DomainHostingLinks::MARKER])
+    && !isset($_POST['new_services_absent'])) {
+    $services_refused = true;
+    $old_service_id = DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', 0);
+    $new_service_ids = $old_service_id > 0 ? array($old_service_id) : array();
+    if ($old_service_id > 0) {
+        $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::checkServicesMessage());
+    } else {
+        $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::incompleteMessage() . '<BR>';
+    }
+}
+$services_valid = !$services_refused && $new_service_ids !== null && count($new_service_ids) <= DomainMOD\DomainHostingLinks::MAX_SERVICES;
+// Before the update, a form from before this code that chose a service is refused, not saved without it
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) {
+    $services_valid = false;
+    $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::legacyChoiceMessage() . '<BR>';
+}
 $new_account_id = (int) ($_POST['new_account_id'] ?? 0);
 $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
@@ -94,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
     if ($date->checkDateFormat($new_expiry_date) && $domain->checkFormat($new_domain) && $new_cat_id !== 0 &&
-        $new_dns_id !== 0 && $new_ip_id !== 0 && $new_service_id >= 0 && $new_account_id !== 0 && $custom_fields_valid) {
+        $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid) {
 
         $stmt = $pdo->prepare("
             SELECT domain
@@ -109,9 +133,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             $_SESSION['s_message_danger'] .= sprintf(_('This domain is already in %s.'), SOFTWARE_TITLE) . '<BR>';
 
-        } elseif ($new_service_id !== 0 && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+        } elseif ($new_service_ids && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
 
-            // A domain added with a hosting service holds the hosting lock, taken before the transaction, so the service
+            // A domain added with hosting services holds the hosting lock, taken before the transaction, so a service
             // can't be deleted or cancelled between its check and the insert (see DomainMOD\Hosting)
             $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
 
@@ -123,12 +147,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
                 $pdo->beginTransaction();
 
-                // The hosting service must still exist and not be cancelled. Nothing is saved, and the form shows again
-                // with the service marked, when it isn't.
-                $service_error = DomainMOD\Hosting::serviceError($pdo, $new_service_id);
-                if ($service_error !== '') {
+                // Every hosting service must still exist and not be cancelled. Nothing is saved, and the form shows again
+                // with the services marked, when one isn't.
+                $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids);
+                if ($service_errors) {
                     $pdo->rollback();
-                    throw new DomainMOD\HostingServiceRefused($service_error);
+                    throw new DomainMOD\HostingServiceRefused(reset($service_errors));
                 }
 
                 // The add is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory), with the
@@ -199,18 +223,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 // Before the update, the old hosting_id column is still there, and is written as 0 so it doesn't take its
                 // old default of 1 (a real provider on some installs). A stopped upgrade that has dropped it writes the
-                // domain as the update does (see Hosting::legacyDomainColumn()).
+                // domain as the update does (see Hosting::legacyDomainColumn()). A domain's hosting services are link
+                // rows, written below (on a 4.27.0 database, service_id keeps its default of 0).
                 if (!DomainMOD\Hosting::legacyDomainColumn($pdo)) {
                     $stmt = $pdo->prepare("
                         INSERT INTO domains
                         (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
-                         service_id, fee_id, total_cost, `function`, notes, autorenew, privacy, created_by,
+                         fee_id, total_cost, `function`, notes, autorenew, privacy, created_by,
                          active, insert_time)
                         VALUES
                         (:new_owner_id, :new_registrar_id, :new_account_id, :new_domain, :tld, :new_expiry_date, :new_cat_id,
-                         :new_dns_id, :new_ip_id, :new_service_id, :new_fee_id, :new_total_cost, :new_function, :new_notes,
+                         :new_dns_id, :new_ip_id, :new_fee_id, :new_total_cost, :new_function, :new_notes,
                          :new_autorenew, :new_privacy, :user_id, :new_active, :timestamp)");
-                    $stmt->bindValue('new_service_id', $new_service_id, PDO::PARAM_INT);
                 } else {
                     // Legacy: domains.hosting_id before 4.27.0
                     $stmt = $pdo->prepare("
@@ -245,6 +269,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $temp_domain_id = $pdo->lastInsertId('id');
                 $history_op->created('domain', $temp_domain_id);
+
+                // The domain's hosting services (its create row's snapshot lists them)
+                if ($new_service_ids) {
+                    (new DomainMOD\DomainHostingLinks($pdo))->set($temp_domain_id, $new_service_ids, array(), $timestamp);
+                }
 
                 $stmt = $pdo->prepare("
                     INSERT INTO domain_field_data
@@ -309,7 +338,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             } catch (DomainMOD\HostingServiceRefused $e) {
 
-                $form->addFieldError('new_service_id', $e->getMessage());
+                $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
 
             } catch (Exception $e) {
 
@@ -333,7 +362,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             } finally {
 
-                if ($new_service_id !== 0) DomainMOD\Hosting::unlock($pdo);
+                if ($new_service_ids) DomainMOD\Hosting::unlock($pdo);
 
             }
 
@@ -369,9 +398,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         }
 
-        if ($new_service_id < 0) {
+        if ($new_service_ids === null) {
 
-            $form->addFieldError('new_service_id', DomainMOD\Hosting::serviceGoneMessage());
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\Hosting::serviceGoneMessage());
+
+        } elseif (count($new_service_ids) > DomainMOD\DomainHostingLinks::MAX_SERVICES) {
+
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::limitMessage());
 
         }
 
@@ -551,13 +584,14 @@ if ($result) {
 
 }
 
-// The optional hosting service, once hosting is available (a refused choice shows again as it was posted)
-if ($hosting_available) {
+// The optional hosting services, once the 4.28.0 update has added hosting links (refused choices show again as they
+// were posted, a cancelled one included, so they stay chosen until they're taken out)
+if ($links_available) {
 
-    $to_compare = $_SERVER['REQUEST_METHOD'] == 'POST' ? max($new_service_id, 0) : 0;
-    $services = DomainMOD\Hosting::serviceMenu($pdo, $to_compare);
-    // Shown again after a failed save, the IP Address shown was already chosen, so the service no longer fills it in
-    echo $form->showHostingServiceMenu('new_service_id', $to_compare, $services, '', '',
+    $chosen_services = $_SERVER['REQUEST_METHOD'] == 'POST' ? (array) $new_service_ids : array();
+    $services = DomainMOD\Hosting::serviceMenu($pdo, $chosen_services);
+    // Shown again after a failed save, the IP Address shown was already chosen, so the services no longer fill it in
+    echo $form->showHostingServicesMenu(DomainMOD\DomainHostingLinks::FIELD, $chosen_services, $services, '', '',
         $_SERVER['REQUEST_METHOD'] == 'POST' ? '' : 'new_ip_id', DomainMOD\Hosting::serviceIps($pdo, array_keys($services)));
 
 }
@@ -636,6 +670,12 @@ if ($result) {
 echo $layout->formSection(_('Custom Fields'), 'custom-fields', ob_get_clean());
 
 echo $form->showSubmitButton(_('Add Domain'), '', '');
+// Last on the form, so a post PHP cuts short is the one that loses it (see DomainMOD\DomainHostingLinks::MARKER)
+if ($links_available) echo $form->servicesMarker();
+// A form with no hosting menu ends with its own field, so a Save sent after the update still counts as complete
+if (!$links_available && !DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) echo $form->showInputHidden('new_services_absent', '1');
+// A form refused before the update keeps its chosen service, so a Save after the update is checked against it
+if (!$links_available && DomainMOD\DomainHostingLinks::legacyChoiceRefused($links_available, $_POST)) echo $form->showInputHidden('new_service_id', (string) DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0));
 echo $form->showFormBottom('');
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

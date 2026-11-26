@@ -18,8 +18,9 @@
  *
  */
 
-// A domain's Hosting Service menu (Form::showHostingServiceMenu(), given the IP Address menu's name in data-ip-menu)
-// sets the domain's IP Address to the chosen service's, as a convenience before saving, and keeps following the
+// A domain's Hosting Service menu (Form::showHostingServiceMenu(), given the IP Address menu's name in data-ip-menu), or
+// from the 4.28.0 update its Hosting Services menu (Form::showHostingServicesMenu(), where the first service chosen in
+// the menu's order counts), sets the domain's IP Address to the chosen service's, as a convenience before saving, and keeps following the
 // service until the user changes the IP Address themselves on this visit. Only a service's IP address (data-ip-id)
 // that the IP Address menu lists is used, so a service with none, or with one that no longer exists, and None change
 // nothing. On a domain that's already saved (data-ip-keep-saved, on Edit Domain), the IP address it was saved with is
@@ -44,8 +45,9 @@ document.querySelectorAll('select[data-ip-menu]').forEach(function (service_menu
         // Not while a domain refresh has the fields locked (js/domain-refresh.js), or once the user has chosen one
         if (ip_menu.disabled || changed_by_user) return;
         if (keep_saved && ip_menu.value !== hostingServiceIpPlaceholder && ip_menu.value !== filled) return;
+        // The first chosen service, in the menu's order (a single-choice menu has only one)
         var service = Array.prototype.find.call(service_menu.options, function (option) {
-            return option.value === service_menu.value;
+            return option.selected && option.value !== '' && option.value !== '0';
         });
         var ip_id = service ? service.getAttribute('data-ip-id') : null;
         if (!ip_id || ip_id === hostingServiceIpPlaceholder) return;

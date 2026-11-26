@@ -116,14 +116,37 @@ class HostingServiceIpTest extends TestCase
         $this->assertLessThan($script, strpos($source, "require_once DIR_INC . '/layout/footer.inc.php';"), $path);
     }
 
-    // The Bulk Updater's Change Hosting Service has no IP Address menu, so its menu names none
-    public function testChangeHostingServiceNamesNoIpMenu()
+    // The Bulk Updater's Change Hosting Services has no IP Address menu, so its menu names none
+    public function testChangeHostingServicesNamesNoIpMenu()
     {
         $bulk = file_get_contents(DIR_ROOT . '/bulk/main/index.php');
-        $at = strpos($bulk, "// The new hosting service, or None to clear the domains' link");
+        $at = strpos($bulk, '// The services every listed domain will have, exactly (none clears them).');
         $this->assertNotFalse($at);
-        $this->assertStringContainsString("echo \$form->showHostingServiceMenu('new_service_id', \$temp_to_compare, DomainMOD\Hosting::serviceMenu(\$pdo, \$temp_to_compare));",
-            substr($bulk, $at, 300));
+        // No IP Address menu is named (the sixth argument), only the help text under the menu
+        $call = substr($bulk, $at, 1400);
+        $this->assertStringContainsString("echo \$form->showHostingServicesMenu(DomainMOD\\DomainHostingLinks::FIELD, \$chosen_services,\n            DomainMOD\\Hosting::serviceMenu(\$pdo, \$chosen_services, true), '', '<div class=\"form-text mt-n2 mb-3\">'", $call);
+        $this->assertStringContainsString("Leave it empty to remove them all.'), ENT_QUOTES, 'UTF-8') . '</div>');", $call);
+    }
+
+    // The Hosting Services menu, from the 4.28.0 update: every service as given, the chosen ones selected, the IP Address
+    // menu and each service's IP address for the script, and a chosen service that's gone drawn too, so it stays chosen
+    public function testTheHostingServicesMenu()
+    {
+        $html = (new Form())->showHostingServicesMenu('new_service_ids', array(9, 12), array(4 => 'Shared (Acme)',
+            9 => 'Mail (Acme)'), '', '', 'new_ip_id', array(4 => 7, 9 => 8), true);
+        $this->assertStringContainsString('name="new_service_ids[]"', $html);
+        $this->assertStringContainsString('multiple="multiple"', $html);
+        $this->assertStringContainsString(' data-ip-menu="new_ip_id"', $html);
+        $this->assertStringContainsString(' data-ip-keep-saved="1"', $html);
+        $this->assertSame(3, preg_match_all('/<option value="(\d+)"[^>]*?( selected)?>([^<]*)<\/option>/', $html, $options));
+        $this->assertSame(array('4', '9', '12'), $options[1]);
+        $this->assertSame(array('', ' selected', ' selected'), $options[2]);
+        $this->assertSame(array('Shared (Acme)', 'Mail (Acme)', '#12 (no longer exists)'), $options[3]);
+        $this->assertStringContainsString('<option value="9" dir="auto" data-ip-id="8" selected>', $html);
+        $this->assertStringNotContainsString('data-ip-keep-saved', (new Form())->showHostingServicesMenu('s', array(), array(4 => 'A'), '', '', 'new_ip_id'));
+        $this->assertStringNotContainsString('data-ip-menu', (new Form())->showHostingServicesMenu('s', array(), array(4 => 'A')));
+        // The marker a form sends last, so a post cut short is the one that loses it
+        $this->assertStringContainsString('name="new_services_shown" value="1"', (new Form())->servicesMarker());
     }
 
     // Edit Domain's menu says to keep a saved IP address, and a menu without an IP Address menu never does

@@ -567,8 +567,8 @@ if ($hosting_available && $del === 1) {
 
         $_SESSION['s_message_success'] .= sprintf(_('Hosting Service %s deleted'), $deleted['name']) . '<BR>';
         if ($deleted['domains_kept'] > 0) {
-            $_SESSION['s_message_success'] .= sprintf(ngettext('%s domain was kept without a hosting service.',
-                '%s domains were kept without a hosting service.', $deleted['domains_kept']),
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s domain was kept, and only its link to this hosting service was removed.',
+                '%s domains were kept, and only their links to this hosting service were removed.', $deleted['domains_kept']),
                 number_format($deleted['domains_kept'])) . '<BR>';
         }
 
@@ -939,33 +939,50 @@ if (!$hosting_available) {
     echo $main_form;
 
     /*
-     * The domains on this hosting service, read-only and outside the forms: the first 100 by name ($domains_card_limit), each
-     * linked to its edit page with its expiry date and status, and the total in the heading. Past that, a link opens them
-     * all in the Domains list (every status, as the card counts). The link names no number, since that list leaves out
-     * domains with no fee or no conversion rate, so it can show fewer than the card counts.
+     * The domains linked to this hosting service (see DomainMOD\DomainHostingLinks), read-only and outside the forms: the
+     * first 100 by name ($domains_card_limit), each linked to its edit page with its expiry date and status, and the
+     * total in the heading. Past that, a link opens them all in the Domains list (every status, as the card counts). The
+     * link names no number, since that list leaves out domains with no fee or no conversion rate, so it can show fewer
+     * than the card counts. Before the 4.28.0 update, which adds the links, the card says so.
      */
     $domains_card_limit = 100;
-    $stmt = $pdo->prepare("
-        SELECT count(*)
-        FROM domains
-        WHERE service_id = :hsid");
-    $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
-    $stmt->execute();
-    $service_domain_count = (int) $stmt->fetchColumn();
-    $stmt->closeCursor();
+    $links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
+    $service_domain_count = 0;
+    if ($links_available) {
+        $stmt = $pdo->prepare("
+            SELECT count(*)
+            FROM domain_hosting_services AS dhs
+            JOIN domains AS d ON d.id = dhs.domain_id
+            WHERE dhs.service_id = :hsid");
+        $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
+        $stmt->execute();
+        $service_domain_count = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+    }
 
     ob_start();
-    if ($service_domain_count === 0) {
+    if (!$links_available) {
 
-        echo '<p class="domainmod-span-all mb-3">' . _("No domains use this service. Choose it on a domain's edit page, or use the Bulk Updater's Change Hosting Service.") . '</p>';
+        echo '<p class="domainmod-span-all mb-3">' . _("The domains that use this service are listed here after the next database update.") . '</p>';
+
+    } elseif ($service_domain_count === 0 && $saved_record && (int) $saved_record->active === DomainMOD\Hosting::CANCELLED) {
+
+        // A cancelled service (as it's saved, not as a failed Save posted it) can't be newly linked, so there's nothing
+        // to suggest
+        echo '<p class="domainmod-span-all mb-3">' . _('No domains use this service.') . '</p>';
+
+    } elseif ($service_domain_count === 0) {
+
+        echo '<p class="domainmod-span-all mb-3">' . _("No domains use this service. Choose it on a domain's edit page, or use the Bulk Updater's Add a Hosting Service.") . '</p>';
 
     } else {
 
         $stmt = $pdo->prepare("
-            SELECT id, domain, expiry_date, active
-            FROM domains
-            WHERE service_id = :hsid
-            ORDER BY domain ASC, id ASC
+            SELECT d.id, d.domain, d.expiry_date, d.active
+            FROM domain_hosting_services AS dhs
+            JOIN domains AS d ON d.id = dhs.domain_id
+            WHERE dhs.service_id = :hsid
+            ORDER BY d.domain ASC, d.id ASC
             LIMIT " . $domains_card_limit);
         $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
         $stmt->execute();
@@ -1011,7 +1028,7 @@ if (!$hosting_available) {
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'hosting', $hsid) . '</div>';
 
     $layout->dangerZone(_('Hosting Service'), $new_name, 'edit.php?hsid=' . $hsid . '&del=1&insert_time=' . rawurlencode((string) $saved_record->insert_time), _('Delete this hosting service'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($saved_record->name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE)
-        . ' ' . _('Any linked domains are kept without a hosting service.'));
+        . ' ' . _('Any linked domains are kept, and only their links to this hosting service are removed.'));
 
 }
 ?>

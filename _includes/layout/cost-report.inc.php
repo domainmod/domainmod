@@ -210,6 +210,11 @@ if ($submission_failed != 1 && $total_rows > 0 && $export_data) {
         $_SESSION['s_default_currency']
     ));
 
+    // As on the page, the export says when its rows overlap
+    if ($cost_section == 'domains' && $cost_key === 'service') {
+        $export->writeRow($export_file, array(_('A domain linked to several hosting services counts under each of them, with its full cost, so the rows can add up to more than the total.')));
+    }
+
     $export->writeBlankRow($export_file);
 
     $export->writeRow($export_file, array_map(function ($column) {
@@ -287,6 +292,10 @@ if ($submission_failed != 1) {
     // Hosting's costs are yearly figures, and its Month grouping shows projected renewals, so the report says which.
     // The other groupings' counts link to the Hosting list, which also shows services with no fee or rate, so the
     // report says why a count can be lower than the list it opens.
+    // A domain linked to several hosting services counts under each of them (see DomainMOD\CostReport)
+    if ($report_section == 'domains' && $cost_key === 'service') {
+        echo '<p class="domainmod-intro">' . _('A domain linked to several hosting services counts under each of them, with its full cost, so the rows can add up to more than the total.') . '</p>';
+    }
     if ($report_section == 'hosting') {
         echo '<p class="domainmod-intro">' . ($cost_key === 'month'
             ? _('This shows projected renewals: every renewal of each hosting service in the date range, one billing term\'s cost at a time, in the month it falls in. The range is at most 36 months and opens at the 12 months starting this month.')
@@ -353,6 +362,28 @@ if ($total_rows > 0) {
     $chart_colour = $cost_section;
     if ($cost_grouping['chart']['type'] === 'bar') {
         echo $chart->bar($slug . '-chart', $report_name, $chart_labels, $chart_values, false, '', true, $chart_colour);
+    } elseif ($cost_grouping['chart']['type'] === 'money_bars') {
+        // Groups that overlap (a domain counts under each of its hosting services): horizontal money bars, largest first,
+        // the first 15 and Other for the rest, as All Costs draws them
+        $bar_values = array_map('floatval', $chart_values);
+        arsort($bar_values);
+        $bar_labels = array();
+        $bar_amounts = array();
+        $bar_other = 0.0;
+        foreach ($bar_values as $bar_index => $bar_value) {
+            if (count($bar_amounts) < 15) {
+                $bar_labels[] = $chart_labels[$bar_index];
+                $bar_amounts[] = $bar_value;
+            } else {
+                $bar_other += $bar_value;
+            }
+        }
+        if ($bar_other > 0) {
+            $bar_labels[] = _('Other');
+            $bar_amounts[] = $bar_other;
+        }
+        echo $chart->stackedBars($slug . '-chart', $report_name, $bar_labels,
+            array(array('name' => _('Domains'), 'colour' => $chart_colour, 'values' => $bar_amounts)), '', true);
     } else {
         echo $chart->doughnut($slug . '-chart', $report_name, $chart_labels, $chart_values, $chart_colour);
     }

@@ -109,9 +109,10 @@ class RecordingStatement extends \PDOStatement
         return $this->row_count;
     }
 
-    // A row as the fetch mode gives it: an array for PDO::FETCH_ASSOC, otherwise an object
+    // A row as the fetch mode gives it: an array for PDO::FETCH_ASSOC, a list for PDO::FETCH_NUM, otherwise an object
     protected function shaped(array $row, $mode)
     {
+        if ($mode === \PDO::FETCH_NUM) return array_values($row);
         return $mode === \PDO::FETCH_ASSOC ? $row : (object) $row;
     }
 

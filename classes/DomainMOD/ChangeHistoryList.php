@@ -269,7 +269,11 @@ class ChangeHistoryList extends ListQuery
             $sql .= " AND ch.change_type = :f_change";
             $params['f_change'] = $state['change'];
         }
-        if ($state['field'] !== '') {
+        if ($state['field'] === 'services') {
+            // A domain's hosting services: the link rows recorded from the 4.28.0 update, and the single hosting service
+            // recorded before it, so a domain's whole hosting history shows together
+            $sql .= " AND ch.field IN ('services', 'service_id')";
+        } elseif ($state['field'] !== '') {
             $sql .= " AND ch.field = :f_field";
             $params['f_field'] = $state['field'];
         }

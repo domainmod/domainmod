@@ -78,9 +78,62 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
-// The domain's optional hosting service (0 is None), once hosting is available. A malformed value is -1, refused below.
-$hosting_available = DomainMOD\Hosting::isAvailable($pdo);
-$new_service_id = $hosting_available ? DomainMOD\Hosting::postedInt($_POST['new_service_id'] ?? '0', -1) : 0;
+// The domain's hosting services, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks).
+// Only a post with the form's last field, the marker, changes them (a form opened before the update, or one PHP cut
+// short, leaves them as they are): a sorted list of ids, or null when it isn't a list of whole numbers (refused below).
+// The form also carries the services it was drawn with, so a Save never undoes a change made since it was opened.
+$links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
+$services_shown = $links_available && isset($_POST[DomainMOD\DomainHostingLinks::MARKER]);
+$new_service_ids = $services_shown ? DomainMOD\DomainHostingLinks::postedIds($_POST[DomainMOD\DomainHostingLinks::FIELD] ?? null) : array();
+$services_original = $services_shown ? DomainMOD\DomainHostingLinks::postedIds(is_string($_POST['new_services_original'] ?? null)
+    ? explode(',', $_POST['new_services_original']) : null) : array();
+$services_valid = !$services_shown || ($new_service_ids !== null && $services_original !== null
+    && !DomainMOD\DomainHostingLinks::overLimit($new_service_ids, $services_original));
+// A Save without the marker (a form opened before the update, or one PHP cut short) never changes the links. When it
+// came from a form opened before the update (it sends the old new_service_id) and that service isn't the domain's one
+// link now, nothing is saved and the form shows again with that service chosen, as Add Domain does, so the change isn't
+// lost without a word. A form drawn with no hosting menu at all (before the update, by this code) ends with its own
+// last field instead, new_services_absent, and saves the rest. A post with none of these was cut short: nothing is
+// saved, and the page opens again with the saved values (so fields the post lost aren't shown blank) and a message to
+// check every field. Otherwise the form shows the domain's current links. The Refresh button's post has no form fields
+// and is handled below.
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $links_available && !$services_shown && $did !== 0
+    && ($_POST['refresh_domain'] ?? '') !== '1') {
+    $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
+    $new_service_ids = $services_original;
+    if (isset($_POST['new_services_absent'])) {
+        // A complete form with no hosting menu: the links are left as they are
+    } elseif (!isset($_POST['new_service_id'])) {
+        $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::incompleteMessage() . '<BR>';
+        header('Location: edit.php?did=' . $did);
+        exit;
+    } else {
+        $old_service_id = DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0);
+        $old_choice = $old_service_id > 0 ? array($old_service_id) : array();
+        if (!DomainMOD\DomainHostingLinks::sameIds($old_choice, $services_original)) {
+            $new_service_ids = $old_choice;
+            $services_valid = false;
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::checkServicesMessage());
+        }
+    }
+}
+// Before the update, a form from before this code that changed the service is refused, not saved without the change,
+// and the redrawn form carries its choice ($legacy_service_pending)
+// (one that kept the domain's service needs nothing, since its link is still in domains.service_id, which 4.27.0's
+// hosting tables come with)
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $did !== 0 && ($_POST['refresh_domain'] ?? '') !== '1'
+    && !$links_available && isset($_POST['new_service_id']) && DomainMOD\Hosting::isAvailable($pdo)) {
+    $stmt = $pdo->prepare("SELECT service_id FROM domains WHERE id = :did");
+    $stmt->bindValue('did', $did, PDO::PARAM_INT);
+    $stmt->execute();
+    $stored_service_id = (int) $stmt->fetchColumn();
+    $stmt->closeCursor();
+    if (DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0) !== $stored_service_id) {
+        $services_valid = false;
+        $legacy_service_pending = DomainMOD\Hosting::postedInt($_POST['new_service_id'], 0);
+        $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::legacyChoiceMessage() . '<BR>';
+    }
+}
 $new_account_id = (int) ($_POST['new_account_id'] ?? 0);
 $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
@@ -193,31 +246,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
     if ($date->checkDateFormat($new_expiry_date) && $new_cat_id !== 0 && $new_dns_id !== 0 && $new_ip_id !== 0 &&
-        $new_service_id >= 0 && $new_account_id !== 0 && $custom_fields_valid
+        $services_valid && $new_account_id !== 0 && $custom_fields_valid
     ) {
 
         /*
-         * A Save that involves a hosting service holds the hosting lock, taken before the transaction: one whose posted
-         * service isn't None, or whose stored service (read here) isn't None, even for a Save to None, so a Save and a
-         * service delete never meet on the same domain from opposite ends. A domain with no service, saved with None,
-         * takes no lock, so ordinary edits never wait on hosting maintenance (see DomainMOD\Hosting).
+         * A Save that changes the domain's hosting services (its chosen set differs from the one the form was drawn with)
+         * holds the hosting lock, taken before the transaction, so it and a service delete never meet on the same
+         * domain from opposite ends. Any other Save takes no lock, so ordinary edits never wait on hosting maintenance
+         * (see DomainMOD\Hosting).
          */
-        $stored_service_id = 0;
-        if ($hosting_available) {
-            $stmt = $pdo->prepare("
-                SELECT service_id
-                FROM domains
-                WHERE id = :did");
-            $stmt->bindValue('did', $did, PDO::PARAM_INT);
-            $stmt->execute();
-            $stored_service_id = (int) $stmt->fetchColumn();
-            $stmt->closeCursor();
-        }
+        $services_change = $services_shown && !DomainMOD\DomainHostingLinks::sameIds($new_service_ids, $services_original);
         $hosting_locked = false;
 
         try {
 
-            if ($new_service_id !== 0 || $stored_service_id !== 0) {
+            if ($services_change) {
                 if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
                     throw new DomainMOD\HostingServiceRefused(DomainMOD\Hosting::busyMessage(), DomainMOD\HostingServiceRefused::BUSY);
                 }
@@ -253,22 +296,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // The domain as it was, locked, so only what this Save really changes is recorded
             $history_before = $history_op->capture('domain', array($did));
 
-            // The hosting service must still exist, and can't be a cancelled one unless the domain is already on it (its
-            // stored service, read now under the domain's lock). Nothing is saved, and the form shows again with the
-            // service marked, when it can't be used.
-            if ($hosting_available && $new_service_id !== 0) {
-                $stmt = $pdo->prepare("
-                    SELECT service_id
-                    FROM domains
-                    WHERE id = :did");
-                $stmt->bindValue('did', $did, PDO::PARAM_INT);
-                $stmt->execute();
-                $locked_service_id = (int) $stmt->fetchColumn();
-                $stmt->closeCursor();
-                $service_error = DomainMOD\Hosting::serviceError($pdo, $new_service_id, $locked_service_id);
-                if ($service_error !== '') {
+            /*
+             * The hosting services, when this Save changes them: the domain's links, locked after the domain, must still
+             * be the ones the form was drawn with, or someone changed them since, and nothing is saved (the form shows
+             * again with the current links). Then every chosen service must still exist, and a cancelled one is kept
+             * only when the domain already has it. Nothing is saved, and the form shows again with the services marked,
+             * when one can't be used.
+             */
+            $services_current = array();
+            if ($services_change) {
+                $domain_links = new DomainMOD\DomainHostingLinks($pdo);
+                $services_current = $domain_links->lockedForDomains(array($did))[$did] ?? array();
+                if (!DomainMOD\DomainHostingLinks::sameIds($services_current, $services_original)) {
                     $pdo->rollback();
-                    throw new DomainMOD\HostingServiceRefused($service_error);
+                    throw new DomainMOD\HostingLinksChanged(_("This domain's hosting services were changed since the page was opened. Check them, then save again."));
+                }
+                $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids, $services_current);
+                if ($service_errors) {
+                    $pdo->rollback();
+                    throw new DomainMOD\HostingServiceRefused(reset($service_errors));
                 }
             }
 
@@ -346,7 +392,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     cat_id = :new_cat_id,
                     dns_id = :new_dns_id,
                     ip_id = :new_ip_id,
-                    " . ($hosting_available ? "service_id = :new_service_id," : "") . "
                     fee_id = :temp_fee_id,
                     total_cost = :new_total_cost,
                     `function` = :new_function,
@@ -365,7 +410,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('new_cat_id', $new_cat_id, PDO::PARAM_INT);
             $stmt->bindValue('new_dns_id', $new_dns_id, PDO::PARAM_INT);
             $stmt->bindValue('new_ip_id', $new_ip_id, PDO::PARAM_INT);
-            if ($hosting_available) $stmt->bindValue('new_service_id', $new_service_id, PDO::PARAM_INT);
             $stmt->bindValue('temp_fee_id', $temp_fee_id, PDO::PARAM_INT);
             $stmt->bindValue('new_total_cost', strval($new_total_cost), PDO::PARAM_STR);
             $stmt->bindValue('new_function', $new_function, PDO::PARAM_STR);
@@ -411,6 +455,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             }
 
+            // The hosting services, recorded as one change to the set
+            if ($services_change) {
+                $domain_links->set($did, $new_service_ids, $services_current, $timestamp);
+                $history_op->recordServices($did, $services_current, $new_service_ids);
+            }
+
             $maint->updateSegments();
 
             $queryB = new DomainMOD\QueryBuild();
@@ -437,13 +487,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             header('Location: edit.php?did=' . $did);
             exit;
 
+        } catch (DomainMOD\HostingLinksChanged $e) {
+
+            // Someone changed the domain's hosting services since the form was opened: the form shows again with the
+            // current ones, which the next Save compares against
+            $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
         } catch (DomainMOD\HostingServiceRefused $e) {
 
-            // The hosting lock was busy (nothing was written), or the service can't be used (marked on its menu)
+            // The hosting lock was busy (nothing was written), or a service can't be used (marked on the menu)
             if ($e->getCode() === DomainMOD\HostingServiceRefused::BUSY) {
                 $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
             } else {
-                $form->addFieldError('new_service_id', $e->getMessage());
+                $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
             }
 
         } catch (Exception $e) {
@@ -496,9 +553,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         }
 
-        if ($new_service_id < 0) {
+        if ($services_shown && ($new_service_ids === null || $services_original === null)) {
 
-            $form->addFieldError('new_service_id', DomainMOD\Hosting::serviceGoneMessage());
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\Hosting::serviceGoneMessage());
+
+        } elseif ($services_shown && DomainMOD\DomainHostingLinks::overLimit($new_service_ids, $services_original)) {
+
+            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, DomainMOD\DomainHostingLinks::limitMessage());
 
         }
 
@@ -513,7 +574,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 } else {
 
     $stmt = $pdo->prepare("
-        SELECT d.domain, d.tld, d.expiry_date, d.cat_id, d.dns_id, d.ip_id" . ($hosting_available ? ", d.service_id" : "") . ", d.function, d.notes, d.autorenew, d.privacy, d.active, ra.id AS account_id
+        SELECT d.domain, d.tld, d.expiry_date, d.cat_id, d.dns_id, d.ip_id, d.function, d.notes, d.autorenew, d.privacy, d.active, ra.id AS account_id
         FROM domains AS d, registrar_accounts AS ra
         WHERE d.account_id = ra.id
           AND d.id = :did");
@@ -530,7 +591,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_cat_id = $result->cat_id;
         $new_dns_id = $result->dns_id;
         $new_ip_id = $result->ip_id;
-        $new_service_id = $hosting_available ? (int) $result->service_id : 0;
+        $new_service_ids = $services_original = $links_available ? (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did) : array();
         $new_function = $result->function;
         $new_notes = $result->notes;
         $new_autorenew = $result->autorenew;
@@ -588,6 +649,9 @@ if ($del === 1) {
             WHERE id = :did");
         $stmt->bindValue('did', $did, PDO::PARAM_INT);
         $stmt->execute();
+
+        // Its hosting links (the delete row's snapshot lists them)
+        if (DomainMOD\DomainHostingLinks::isAvailable($pdo)) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains(array($did));
 
         $stmt = $pdo->prepare("
             DELETE FROM domain_field_data
@@ -841,15 +905,24 @@ if ($result) {
     echo $form->showDropdownBottom('', 'new_ip_id');
 }
 
-// The optional hosting service, once hosting is available. The domain's current service is listed even when it's
-// cancelled, so a Save that keeps it still works.
-if ($hosting_available) {
+// The optional hosting services, once the 4.28.0 update has added hosting links. The domain's current services are
+// listed even when they're cancelled, so a Save that keeps them still works, and so are the ones chosen in a refused
+// Save, so they stay chosen until they're taken out. A form shown again keeps the services it was first drawn with.
+if ($links_available) {
 
-    $new_service_id = max((int) $new_service_id, 0);
-    $services = DomainMOD\Hosting::serviceMenu($pdo, $new_service_id);
-    // Shown again after a failed save, the IP Address shown was already chosen, so the service no longer fills it in
-    echo $form->showHostingServiceMenu('new_service_id', $new_service_id, $services, '', '',
+    // A refused post that wasn't a list of whole numbers shows the domain's current links again (and compares the next
+    // Save against them), never an empty menu that a second Save would write, nor the links the form was first drawn
+    // with, which someone may have changed since
+    if ($new_service_ids === null || $services_original === null) {
+        $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
+    }
+    $new_service_ids = (array) $new_service_ids;
+    $services_original = (array) $services_original;
+    $services = DomainMOD\Hosting::serviceMenu($pdo, array_merge($new_service_ids, $services_original));
+    // Shown again after a failed save, the IP Address shown was already chosen, so the services no longer fill it in
+    echo $form->showHostingServicesMenu(DomainMOD\DomainHostingLinks::FIELD, $new_service_ids, $services, '', '',
         $_SERVER['REQUEST_METHOD'] == 'POST' ? '' : 'new_ip_id', DomainMOD\Hosting::serviceIps($pdo, array_keys($services)), true);
+    echo $form->showInputHidden('new_services_original', implode(',', $services_original));
 
 }
 
@@ -958,6 +1031,18 @@ echo $form->showInputHidden('did', $did);
 echo $form->showInputHidden('new_domain', $new_domain);
 echo $form->showInputHidden('new_tld', $new_tld);
 echo $form->showSubmitButton(_('Save'), '', '');
+// Last on the form, so a post PHP cuts short is the one that loses it (see DomainMOD\DomainHostingLinks::MARKER). A
+// form with no hosting menu (before the update) ends with its own field, so a Save sent after the update still counts
+// as complete.
+if ($links_available) {
+    echo $form->servicesMarker();
+} elseif (isset($legacy_service_pending)) {
+    // A refused Save from a form opened before this code keeps its chosen service, so a Save after the update is still
+    // checked against it (see above) and never drops it
+    echo $form->showInputHidden('new_service_id', (string) $legacy_service_pending);
+} else {
+    echo $form->showInputHidden('new_services_absent', '1');
+}
 echo $form->showFormBottom('');
 
 // The domain's live DNS and then its Change History, read-only and outside the form, at the same width as the cards above them

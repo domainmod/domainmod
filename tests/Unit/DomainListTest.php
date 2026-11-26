@@ -87,26 +87,36 @@ class DomainListTest extends TestCase
         $this->assertStringNotContainsString('25', DomainList::filterSql($parts));
     }
 
-    // The condition is written on the domains table alone, so the filter menus that query domains without the joins
-    // can use it
+    /*
+     * The condition is written on the domains table alone (its subqueries read the link table, see DomainHostingLinks),
+     * so the filter menus that query domains without the joins can use it: a service matches every domain linked to it,
+     * whatever else they're linked to, and None the domains with no link to a service that exists
+     */
     public function testTheServiceConditionIsWrittenOnDomainsAlone()
     {
         $this->assertSame('', DomainList::serviceCondition(0));
         $this->assertSame('', DomainList::serviceCondition(-5));
-        $this->assertSame(" AND d.service_id = '12' ", DomainList::serviceCondition('12'));
-        $this->assertSame(" AND (d.service_id = 0 OR NOT EXISTS (SELECT 1 FROM hosting_services AS nhs WHERE nhs.id = d.service_id)) ",
+        $this->assertSame(" AND EXISTS (SELECT 1 FROM domain_hosting_services AS fdh WHERE fdh.domain_id = d.id AND fdh.service_id = '12') ",
+            DomainList::serviceCondition('12'));
+        $this->assertSame(" AND NOT EXISTS (SELECT 1 FROM domain_hosting_services AS ndh JOIN hosting_services AS nhs ON nhs.id = ndh.service_id WHERE ndh.domain_id = d.id) ",
             DomainList::serviceCondition(DomainList::NO_SERVICE));
         foreach (array(12, DomainList::NO_SERVICE) as $hsid) {
-            $this->assertSame(0, preg_match('/(?<!n)hs\./', DomainList::serviceCondition($hsid)));
+            $this->assertSame(0, preg_match('/(?<![nf])(hs|dh)\./', DomainList::serviceCondition($hsid)));
+            $this->assertStringNotContainsString('d.service_id', DomainList::serviceCondition($hsid));
             $this->assertStringNotContainsString('hosting_id', DomainList::serviceCondition($hsid));
         }
     }
 
-    // A Domains list on a database with hosting services (see DomainList::hostingAvailable())
+    // A Domains list on a database with a domain's hosting links (see DomainList::linksAvailable())
     private static function withHosting()
     {
         return new class(new QuotingPdo(), 1, array()) extends DomainList {
             public function hostingAvailable()
+            {
+                return true;
+            }
+
+            public function linksAvailable()
             {
                 return true;
             }
@@ -118,23 +128,24 @@ class DomainListTest extends TestCase
         $state = DomainList::normalizeState(array('hsid' => '12'));
 
         $parts = self::withHosting()->filterParts($state, '', '', '');
-        $this->assertSame(" AND d.service_id = '12' ", $parts['hsid_string']);
-        $this->assertSame(" AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') " . " AND d.service_id = '12' ",
+        $this->assertSame(DomainList::serviceCondition(12), $parts['hsid_string']);
+        $this->assertSame(" AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') " . DomainList::serviceCondition(12),
             DomainList::filterSql($parts));
 
         $none = self::withHosting()->filterParts(DomainList::normalizeState(array('hsid' => '-1')), '', '', '');
         $this->assertSame(DomainList::serviceCondition(DomainList::NO_SERVICE), $none['hsid_string']);
 
-        // Before the update there are no services, so the filter is no filter
+        // Before the 4.28.0 update there are no links, so the filter is no filter
         $before = (new DomainList(new QuotingPdo(), 1, array()))->filterParts($state, '', '', '');
         $this->assertSame('', $before['hsid_string']);
     }
 
-    // The service's columns are selected only once hosting is available, but their names are reserved either way, so a
-    // custom field can't take one before the update and then clash after it
+    // A domain's services aren't selected by the list's query (each page's rows have them added, see
+    // DomainList::attachServices()), but the names are reserved, so a custom field can't take one
     public function testTheServiceColumnsAndTheirReservedNames()
     {
-        $this->assertStringContainsString(', hs.id AS service_id, hs.name AS service_name', self::withHosting()->selectSql());
+        $this->assertStringNotContainsString('hs.', self::withHosting()->selectSql());
+        $this->assertStringNotContainsString('service', self::withHosting()->selectSql());
         $this->assertStringNotContainsString('hs.', (new DomainList(new QuotingPdo(), 1, array()))->selectSql());
         $this->assertStringNotContainsString('h.', DomainList::SELECT_COLUMNS);
         $this->assertStringNotContainsString('whid', DomainList::SELECT_COLUMNS);
@@ -142,6 +153,7 @@ class DomainListTest extends TestCase
         $names = DomainList::builtInColumnNames();
         $this->assertContains('service_id', $names);
         $this->assertContains('service_name', $names);
+        $this->assertContains('service_names', $names);
         $this->assertNotContains('whid', $names);
         $this->assertNotContains('wh_name', $names);
     }
@@ -238,12 +250,13 @@ class DomainListTest extends TestCase
         $this->assertSame(" AND d.owner_id = '22' ", $parts['oid_string']);
         $this->assertSame(" AND d.dns_id = '23' ", $parts['dnsid_string']);
         $this->assertSame(" AND d.ip_id = '24' ", $parts['ipid_string']);
-        $this->assertSame(" AND d.service_id = '25' ", $parts['hsid_string']);
+        $this->assertSame(DomainList::serviceCondition(25), $parts['hsid_string']);
         $this->assertSame(" AND d.registrar_id = '26' ", $parts['rid_string']);
         $this->assertSame(" AND d.account_id = '27' ", $parts['raid_string']);
         $this->assertSame(" AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '28') ", $parts['segid_string']);
         foreach ($parts as $key => $part) {
             $this->assertDoesNotMatchRegularExpression('/(?<![a-z_])(r|ra|o|cat|dns|ip|hs|f|dfd)\./', $part, $key);
+            $this->assertStringNotContainsString('d.service_id', $part, $key);
         }
     }
 
