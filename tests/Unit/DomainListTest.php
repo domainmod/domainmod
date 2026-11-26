@@ -51,7 +51,8 @@ class DomainListTest extends TestCase
             'tld' => 'XN--P1AI', 'is_active' => '10'));
 
         $this->assertSame(array('pcid' => 5, 'oid' => -2, 'dnsid' => 0, 'ipid' => 0, 'rid' => 0, 'raid' => 0,
-            'segid' => 7, 'hsid' => 0, 'tld' => 'рф', 'is_active' => '10', 'lock' => '', 'livedns' => ''), $state);
+            'segid' => 7, 'hsid' => 0, 'tld' => 'рф', 'is_active' => '10', 'lock' => '', 'livedns' => '',
+            'autorenew' => '', 'privacy' => '', 'sslcert' => '', 'refresh' => ''), $state);
     }
 
     public static function serviceFilters()
@@ -219,6 +220,69 @@ class DomainListTest extends TestCase
         $this->assertSame(" AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') "
             . " AND d.cat_id = '21' " . " AND o.id = '22' " . " AND dns.id = '23' " . " AND ip.id = '24' "
             . " AND r.id = '26' " . " AND d.account_id = '27' ", DomainList::filterSql($parts));
+    }
+
+    // Every filter on, for the list's and the menus' conditions
+    private static function everyFilter()
+    {
+        return array('pcid' => 21, 'oid' => 22, 'dnsid' => 23, 'ipid' => 24, 'hsid' => 25, 'rid' => 26, 'raid' => 27, 'segid' => 28,
+            'tld' => 'de', 'is_active' => '5', 'lock' => 'locked', 'livedns' => 'ns', 'autorenew' => 'off', 'privacy' => 'on',
+            'sslcert' => 'none', 'refresh' => 'failing');
+    }
+
+    public function testMenuPartsAreWrittenOnTheDomainsTableAlone()
+    {
+        $parts = self::withHosting()->menuParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+
+        $this->assertSame(" AND d.cat_id = '21' ", $parts['pcid_string']);
+        $this->assertSame(" AND d.owner_id = '22' ", $parts['oid_string']);
+        $this->assertSame(" AND d.dns_id = '23' ", $parts['dnsid_string']);
+        $this->assertSame(" AND d.ip_id = '24' ", $parts['ipid_string']);
+        $this->assertSame(" AND d.service_id = '25' ", $parts['hsid_string']);
+        $this->assertSame(" AND d.registrar_id = '26' ", $parts['rid_string']);
+        $this->assertSame(" AND d.account_id = '27' ", $parts['raid_string']);
+        $this->assertSame(" AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '28') ", $parts['segid_string']);
+        foreach ($parts as $key => $part) {
+            $this->assertDoesNotMatchRegularExpression('/(?<![a-z_])(r|ra|o|cat|dns|ip|hs|f|dfd)\./', $part, $key);
+        }
+    }
+
+    // A filter added to the list can't be left out of the menus: the two have the same keys, and every one is joined
+    public function testTheListAndTheMenusHaveTheSameFilters()
+    {
+        $list = self::withHosting();
+        $state = self::everyFilter();
+        $list_parts = $list->filterParts($state, 'shop', '2026-01-01', '2026-12-31', "'a.com'");
+        $menu_parts = $list->menuParts($state, 'shop', '2026-01-01', '2026-12-31');
+
+        $this->assertEqualsCanonicalizing(array_keys($list_parts), array_keys($menu_parts));
+        foreach (array($list_parts, $menu_parts) as $parts) {
+            foreach ($parts as $key => $part) {
+                $this->assertNotSame('', $part, $key);
+                $this->assertSame(1, substr_count(DomainList::filterSql($parts), $part), $key);
+            }
+        }
+    }
+
+    public function testEachMenuLeavesOutOnlyItsOwnFilter()
+    {
+        $parts = self::withHosting()->menuParts(self::everyFilter(), 'shop', '2026-01-01', '2026-12-31');
+
+        foreach (array_keys($parts) as $left_out) {
+            $sql = DomainList::filterSqlWithout($parts, substr($left_out, 0, -strlen('_string')));
+            foreach ($parts as $key => $part) {
+                $this->assertSame($key !== $left_out, strpos($sql, $part) !== false, $left_out . ' ' . $key);
+            }
+        }
+    }
+
+    public function testMenuPartsWithoutFilters()
+    {
+        $list = new DomainList(new QuotingPdo(), 1, array());
+        $parts = $list->menuParts(DomainList::normalizeState(array()), '', 'YYYY-MM-DD', 'YYYY-MM-DD');
+
+        $this->assertSame(" AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ", DomainList::filterSql($parts));
+        $this->assertSame('', DomainList::filterSqlWithout($parts, 'is_active'));
     }
 
     public function testFilterPartsWithoutFilters()

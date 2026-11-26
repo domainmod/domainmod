@@ -49,11 +49,6 @@ $system->authCheck();
 (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
 $pdo = $deeb->cnxx;
 
-// The keyword search as an SQL condition on a domain column (see DomainList::keywordCondition())
-$domain_search_condition = function ($column, $term) use ($pdo) {
-    return DomainMOD\DomainList::keywordCondition($pdo, $column, $term);
-};
-
 $export_data = (int) ($_GET['export_data'] ?? 0);
 $pcid = (int) ($_REQUEST['pcid'] ?? 0);
 $oid = (int) ($_REQUEST['oid'] ?? 0);
@@ -87,6 +82,11 @@ $daterange = isset($_REQUEST['daterange']) ? $sanitize->text($_REQUEST['daterang
 $lock = DomainMOD\DomainList::normalizeLock($_REQUEST['lock'] ?? '');
 // The Live DNS filter (DomainMOD\LiveDns), only once the 4.27.0 database update has added its table
 $livedns = DomainMOD\DomainList::normalizeLiveDns($_REQUEST['livedns'] ?? '');
+// The filters with fixed choices about the domain itself (DomainMOD\DomainFilters)
+$autorenew = DomainMOD\DomainFilters::normalize('autorenew', $_REQUEST['autorenew'] ?? '');
+$privacy = DomainMOD\DomainFilters::normalize('privacy', $_REQUEST['privacy'] ?? '');
+$sslcert = DomainMOD\DomainFilters::normalize('sslcert', $_REQUEST['sslcert'] ?? '');
+$refresh = DomainMOD\DomainFilters::normalize('refresh', $_REQUEST['refresh'] ?? '');
 
 list($new_start_date, $new_end_date) = $date->splitAndCheckRange($daterange);
 
@@ -280,7 +280,8 @@ $export_status = $domain_list->hasStatusColumns();
 // and the Live DNS column (DomainMOD\LiveDns), which comes with it too
 $export_live_dns = $domain_list->hasLiveDns();
 $list_state = array('pcid' => $pcid, 'oid' => $oid, 'dnsid' => $dnsid, 'ipid' => $ipid, 'hsid' => $hsid, 'rid' => $rid,
-    'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns);
+    'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns,
+    'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh);
 $filter_parts = $domain_list->filterParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date,
     $segment_list);
 
@@ -359,39 +360,14 @@ if ($segid !== 0) {
     }
 
 }
-$is_active_string = $filter_parts['is_active_string'];
-$segid_string = $filter_parts['segid_string'];
-$pcid_string = $filter_parts['pcid_string'];
-$oid_string = $filter_parts['oid_string'];
-$dnsid_string = $filter_parts['dnsid_string'];
-$ipid_string = $filter_parts['ipid_string'];
-$hsid_string = $filter_parts['hsid_string'];
-$rid_string = $filter_parts['rid_string'];
-$raid_string = $filter_parts['raid_string'];
-$range_string = $filter_parts['range_string'];
-$tld_string = $filter_parts['tld_string'];
-$search_string = $filter_parts['search_string'];
-$lock_string = $filter_parts['lock_string'];
-$livedns_string = $filter_parts['livedns_string'];
+// The list's filters as they are now, with the custom field filters (whose values are bound)
+$list_filter_sql = DomainMOD\DomainList::filterSql($filter_parts) . $cf_filter['sql'];
+$list_filter_params = $cf_filter['params'];
 
 // Export and the Raw List come out in the list's default order (DomainList::EXPORT_ORDER_SQL). The Raw List also keeps
 // the query without its order, so it can add the table's search box when its link carries one, and without its
 // columns, so it can read only the names, in chunks (see raw.php).
-$raw_list_from_sql = $domain_list->fromSql() . "
-          $is_active_string
-          $segid_string
-          $pcid_string
-          $oid_string
-          $dnsid_string
-          $ipid_string
-          $hsid_string
-          $rid_string
-          $raid_string
-          $range_string
-          $tld_string
-          $search_string
-          $lock_string
-          $livedns_string" . $cf_filter['sql'];
+$raw_list_from_sql = $domain_list->fromSql() . $list_filter_sql;
 $raw_list_sql = $domain_list->selectSql() . $raw_list_from_sql;
 $sql = $raw_list_sql . DomainMOD\DomainList::EXPORT_ORDER_SQL;
 $_SESSION['s_raw_list_type'] = 'domains';
@@ -402,13 +378,8 @@ $_SESSION['s_raw_list_from_sql'] = $raw_list_from_sql;
 $_SESSION['s_raw_list_params'] = $cf_filter['params'];
 $_SESSION['s_raw_list_filter_keys'] = array_keys($cf_keys);
 
-// The list's filters as they are now, kept for the empty state's counts, since the filter menus below reuse these names
-$list_filter_sql = $is_active_string . $segid_string . $pcid_string . $oid_string . $dnsid_string . $ipid_string
-    . $hsid_string . $rid_string . $raid_string . $range_string . $tld_string . $search_string . $lock_string
-    . $livedns_string . $cf_filter['sql'];
-$list_filter_params = $cf_filter['params'];
-$list_has_range = $range_string != '';
-$list_has_search = $search_string != '';
+$list_has_range = $filter_parts['range_string'] != '';
+$list_has_search = $filter_parts['search_string'] != '';
 
 // How many domains the filters match, and their total cost (the same joins and filters as the list). Export reads its
 // own inside its snapshot, so they aren't read twice.
@@ -576,6 +547,19 @@ if ($export_data == 1) {
 
         }
 
+        foreach (array('autorenew', 'privacy') as $filter_key) {
+
+            if ($list_state[$filter_key] !== '') {
+
+                $search_filter_rows[] = array(
+                    DomainMOD\DomainFilters::name($filter_key) . ':',
+                    DomainMOD\DomainFilters::filterChoices($filter_key)[$list_state[$filter_key]]
+                );
+
+            }
+
+        }
+
         if ($lock !== '') {
 
             $row_contents = array(
@@ -593,6 +577,19 @@ if ($export_data == 1) {
                 DomainMOD\LiveDns::filterChoices()[$livedns]
             );
             $search_filter_rows[] = $row_contents;
+
+        }
+
+        foreach (array('sslcert', 'refresh') as $filter_key) {
+
+            if ($list_state[$filter_key] !== '') {
+
+                $search_filter_rows[] = array(
+                    DomainMOD\DomainFilters::name($filter_key) . ':',
+                    DomainMOD\DomainFilters::filterChoices($filter_key)[$list_state[$filter_key]]
+                );
+
+            }
 
         }
 
@@ -1183,8 +1180,12 @@ if ($ipid !== 0) $filter_toolbar->addFilter('ipid', $ipid, 0, $filter_name("SELE
 if ($hsid !== 0) $filter_toolbar->addFilter('hsid', $hsid, 0, $service_filter_name, _('Hosting Service'));
 if ($pcid !== 0) $filter_toolbar->addFilter('pcid', $pcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $pcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
+if ($autorenew !== '') $filter_toolbar->addFilter('autorenew', $autorenew, '', DomainMOD\DomainFilters::filterChoices('autorenew')[$autorenew], DomainMOD\DomainFilters::name('autorenew'));
+if ($privacy !== '') $filter_toolbar->addFilter('privacy', $privacy, '', DomainMOD\DomainFilters::filterChoices('privacy')[$privacy], DomainMOD\DomainFilters::name('privacy'));
 if ($lock !== '') $filter_toolbar->addFilter('lock', $lock, '', DomainMOD\DomainStatus::filterChoices()[$lock], _('Registry Status'));
 if ($livedns !== '') $filter_toolbar->addFilter('livedns', $livedns, '', DomainMOD\LiveDns::filterChoices()[$livedns], _('Live DNS'));
+if ($sslcert !== '') $filter_toolbar->addFilter('sslcert', $sslcert, '', DomainMOD\DomainFilters::filterChoices('sslcert')[$sslcert], DomainMOD\DomainFilters::name('sslcert'));
+if ($refresh !== '') $filter_toolbar->addFilter('refresh', $refresh, '', DomainMOD\DomainFilters::filterChoices('refresh')[$refresh], DomainMOD\DomainFilters::name('refresh'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -1195,12 +1196,17 @@ if ($cf_state) {
 // The date range picker's inputs (see date-range-picker-footer.inc.php): Expiring Between and the date custom fields
 $date_range_fields = array_merge(array('daterange'), $cf->dateKeys());
 
-// The custom field filters for the filter menus' queries, which don't join the custom field data, by the domain id
-// each query names (see CustomFieldFilter::subquery()), and a menu's rows with their bound values
-$cf_menu_d = $cf->subquery($cf_state, DomainMOD\DomainList::FIELD_DATA_TABLE, DomainMOD\DomainList::FIELD_DATA_ID, 'd.id');
-// The Hosting Service filter's condition for the filter menus, which query domains as d without the list's joins
-$hsid_menu_string = $hosting_available ? DomainMOD\DomainList::serviceCondition($hsid) : '';
-$menu_rows = function ($sql, array $cf_menu) use ($pdo) {
+/*
+ * The filter menus: each lists the choices the other filters leave, from the list's filters written on the domains table
+ * alone (see DomainList::menuParts()), with its own filter left out. The custom field filters are matched by the domain's
+ * id, since the menus don't join the custom field data (see CustomFieldFilter::subquery()).
+ */
+$cf_menu = $cf->subquery($cf_state, DomainMOD\DomainList::FIELD_DATA_TABLE, DomainMOD\DomainList::FIELD_DATA_ID, 'd.id');
+$menu_parts = $domain_list->menuParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date);
+$menu_filters = function ($key) use ($menu_parts, $cf_menu) {
+    return DomainMOD\DomainList::filterSqlWithout($menu_parts, $key) . $cf_menu['sql'];
+};
+$menu_rows = function ($sql) use ($pdo, $cf_menu) {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($cf_menu['params']);
     $rows = $stmt->fetchAll();
@@ -1236,11 +1242,7 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
     echo $filter_toolbar->panelTop($filter_expanded);
 
         echo $form->showFormTop('');
-
-        // The Registry Status filter's condition for the menus below, which name the domains table d
-        $lock_string_d = DomainMOD\DomainStatus::filterCondition($lock, 'd.');
-        // and the Live DNS filter's, the same way
-        $livedns_string_d = DomainMOD\LiveDns::filterCondition($livedns, 'd'); ?>
+ ?>
 
         <div><?php
                 // KEYWORD SEARCH. The session keeps the keyword HTML-escaped, so it's decoded once here (the field escapes
@@ -1263,78 +1265,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // STATUS
-                if ($pcid !== 0) {
-                    $pcid_string = " AND cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND tld = '$tld' ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('domain', $_SESSION['s_search_for']);
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_active = $menu_rows("
                 SELECT active, count(*) AS total_count
                 FROM domains AS d
-                WHERE id != '0'
-                  $pcid_string
-                  $oid_string
-                  $dnsid_string
-                  $ipid_string
-                  $hsid_string
-                  $rid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                WHERE d.id != '0'
+                  " . $menu_filters('is_active') . "
                 GROUP BY active
-                ORDER BY active asc", $cf_menu_d);
+                ORDER BY active asc");
 
                 echo $form->showDropdownTop('is_active', _('Status'), '', '', '');
                 echo $form->showDropdownOption('LIVE', _('Live Domains') . ' (' . _('Active') . ' / ' . _('Transfers') . ' / ' . _('Pending') . ')', 'LIVE');
@@ -1389,102 +1326,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // TLD
-                if ($is_active == "0") {
-                    $is_active_string = " WHERE active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " WHERE active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " WHERE active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " WHERE active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " WHERE active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " WHERE active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " WHERE active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " WHERE active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " WHERE active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " WHERE active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " WHERE active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " WHERE active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " WHERE active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " WHERE active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('domain', $_SESSION['s_search_for']);
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_tld = $menu_rows("
                 SELECT tld, count(*) AS total_tld_count
-                FROM domains AS d" .
-                    $is_active_string .
-                    $pcid_string .
-                    $oid_string .
-                    $dnsid_string .
-                    $ipid_string .
-                    $hsid_string .
-                    $rid_string .
-                    $raid_string .
-                    $range_string .
-                    $search_string .
-                    $segment_string .
-                    $lock_string_d .
-                    $livedns_string_d .
-                    $cf_menu_d['sql'] . "
-                GROUP BY tld 
-                ORDER BY tld asc", $cf_menu_d);
+                FROM domains AS d
+                WHERE 1 = 1
+                  " . $menu_filters('tld') . "
+                GROUP BY tld
+                ORDER BY tld asc");
 
                 echo $form->showDropdownTop('tld', _('TLD'), '', '', '');
                 echo $form->showDropdownOption('', _('TLD') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1498,103 +1346,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // REGISTRAR
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND d.cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND d.owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND d.ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($raid !== 0) {
-                    $raid_string = " AND d.account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_registrar = $menu_rows("
                 SELECT r.id, r.name
                 FROM registrars AS r, domains AS d
                 WHERE r.id = d.registrar_id
-                  $is_active_string
-                  $pcid_string
-                  $oid_string
-                  $dnsid_string
-                  $ipid_string
-                  $hsid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('rid') . "
                 GROUP BY r.name
-                ORDER BY r.name asc", $cf_menu_d);
+                ORDER BY r.name asc");
 
                 echo $form->showDropdownTop('rid', _('Registrar'), '', '', '');
                 echo $form->showDropdownOption('', _('Registrar') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1608,100 +1366,15 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // REGISTRAR ACCOUNT
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND d.cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND d.owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND d.ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND d.registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_account = $menu_rows("
                 SELECT ra.id AS ra_id, ra.username, r.name AS r_name, o.name AS o_name
                 FROM registrar_accounts AS ra, registrars AS r, owners AS o, domains AS d
                 WHERE ra.registrar_id = r.id
                   AND ra.owner_id = o.id
                   AND ra.id = d.account_id
-                  $is_active_string
-                  $pcid_string
-                  $oid_string
-                  $dnsid_string
-                  $ipid_string
-                  $hsid_string
-                  $rid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('raid') . "
                 GROUP BY r.name, o.name, ra.username
-                ORDER BY r.name asc, o.name asc, ra.username asc", $cf_menu_d);
+                ORDER BY r.name asc, o.name asc, ra.username asc");
 
                 echo $form->showDropdownTop('raid', _('Registrar Account'), '', '', '');
                 echo $form->showDropdownOption('', _('Registrar Account') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1715,103 +1388,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // DNS
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND d.cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND d.owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND d.ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND d.registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND d.account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_dns = $menu_rows("
                 SELECT dns.id, dns.name
                 FROM dns AS dns, domains AS d
                 WHERE dns.id = d.dns_id
-                  $is_active_string
-                  $pcid_string
-                  $oid_string
-                  $ipid_string
-                  $hsid_string
-                  $rid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('dnsid') . "
                 GROUP BY dns.name
-                ORDER BY dns.name asc", $cf_menu_d);
+                ORDER BY dns.name asc");
 
                 echo $form->showDropdownTop('dnsid', _('DNS Profile'), '', '', '');
                 echo $form->showDropdownOption('', _('DNS Profile') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1825,103 +1408,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // IP ADDRESS
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND d.cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($oid !== 0) {
-                    $oid_string = " AND d.owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND d.registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND d.account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_ip = $menu_rows("
                 SELECT ip.id, ip.name, ip.ip
                 FROM ip_addresses AS ip, domains AS d
                 WHERE ip.id = d.ip_id
-                  $is_active_string
-                  $pcid_string
-                  $oid_string
-                  $dnsid_string
-                  $hsid_string
-                  $rid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('ipid') . "
                 GROUP BY ip.name
-                ORDER BY ip.name asc", $cf_menu_d);
+                ORDER BY ip.name asc");
 
                 echo $form->showDropdownTop('ipid', _('IP Address'), '', '', '');
                 echo $form->showDropdownOption('', _('IP Address') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1937,108 +1430,14 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 // HOSTING SERVICE (once hosting is available)
                 if ($hosting_available) {
 
-                    if ($is_active == "0") {
-                        $is_active_string = " AND d.active = '0' ";
-                    } elseif ($is_active == "1") {
-                        $is_active_string = " AND d.active = '1' ";
-                    } elseif ($is_active == "2") {
-                        $is_active_string = " AND d.active = '2' ";
-                    } elseif ($is_active == "3") {
-                        $is_active_string = " AND d.active = '3' ";
-                    } elseif ($is_active == "4") {
-                        $is_active_string = " AND d.active = '4' ";
-                    } elseif ($is_active == "5") {
-                        $is_active_string = " AND d.active = '5' ";
-                    } elseif ($is_active == "6") {
-                        $is_active_string = " AND d.active = '6' ";
-                    } elseif ($is_active == "7") {
-                        $is_active_string = " AND d.active = '7' ";
-                    } elseif ($is_active == "8") {
-                        $is_active_string = " AND d.active = '8' ";
-                    } elseif ($is_active == "9") {
-                        $is_active_string = " AND d.active = '9' ";
-                    } elseif ($is_active == "10") {
-                        $is_active_string = " AND d.active = '10' ";
-                    } elseif ($is_active == 'LIVE') {
-                        $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                    } elseif ($is_active == 'ALL') {
-                        $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                    } else {
-                        $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                    }
-
-                    if ($pcid !== 0) {
-                        $pcid_string = " AND d.cat_id = '$pcid' ";
-                    } else {
-                        $pcid_string = "";
-                    }
-                    if ($oid !== 0) {
-                        $oid_string = " AND d.owner_id = '$oid' ";
-                    } else {
-                        $oid_string = "";
-                    }
-                    if ($dnsid !== 0) {
-                        $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                    } else {
-                        $dnsid_string = "";
-                    }
-                    if ($ipid !== 0) {
-                        $ipid_string = " AND d.ip_id = '$ipid' ";
-                    } else {
-                        $ipid_string = "";
-                    }
-                    if ($rid !== 0) {
-                        $rid_string = " AND d.registrar_id = '$rid' ";
-                    } else {
-                        $rid_string = "";
-                    }
-                    if ($raid !== 0) {
-                        $raid_string = " AND d.account_id = '$raid' ";
-                    } else {
-                        $raid_string = "";
-                    }
-                    if ($tld != "") {
-                        $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                    } else {
-                        $tld_string = "";
-                    }
-                    if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                        $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                    } else {
-                        $range_string = "";
-                    }
-                    if ($_SESSION['s_search_for'] != "") {
-                        $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                    } else {
-                        $search_string = "";
-                    }
-                    if ($segid !== 0) {
-                        $segment_string = " AND domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                    } else {
-                        $segment_string = "";
-                    }
-
                     // The services the matching domains use, one option per service (two services can share a name),
                     // labelled as the domain pages' service menu labels them
                     $result_service = $menu_rows("
                     SELECT hs.id
                     FROM hosting_services AS hs, domains AS d
                     WHERE hs.id = d.service_id
-                      $is_active_string
-                      $pcid_string
-                      $oid_string
-                      $dnsid_string
-                      $ipid_string
-                      $rid_string
-                      $raid_string
-                      $range_string
-                      $tld_string
-                      $search_string
-                      $segment_string
-                      $lock_string_d
-                      $livedns_string_d
-                      {$cf_menu_d['sql']}
-                    GROUP BY hs.id", $cf_menu_d);
+                      " . $menu_filters('hsid') . "
+                    GROUP BY hs.id");
                     $service_menu = DomainMOD\Hosting::serviceLabels($pdo, array_map('intval', array_column($result_service, 'id')));
 
                     echo $form->showDropdownTop('hsid', _('Hosting Service'), '', '', '');
@@ -2057,103 +1456,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // CATEGORY
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($oid !== 0) {
-                    $oid_string = " AND d.owner_id = '$oid' ";
-                } else {
-                    $oid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND d.ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND d.registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND d.account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_category = $menu_rows("
                 SELECT c.id, c.name
                 FROM categories AS c, domains AS d
                 WHERE c.id = d.cat_id
-                  $is_active_string
-                  $oid_string
-                  $dnsid_string
-                  $ipid_string
-                  $hsid_string
-                  $rid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('pcid') . "
                 GROUP BY c.name
-                ORDER BY c.name asc", $cf_menu_d);
+                ORDER BY c.name asc");
 
                 echo $form->showDropdownTop('pcid', _('Category'), '', '', '');
                 echo $form->showDropdownOption('', _('Category') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -2167,103 +1476,13 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
 
                 // OWNER
-                if ($is_active == "0") {
-                    $is_active_string = " AND d.active = '0' ";
-                } elseif ($is_active == "1") {
-                    $is_active_string = " AND d.active = '1' ";
-                } elseif ($is_active == "2") {
-                    $is_active_string = " AND d.active = '2' ";
-                } elseif ($is_active == "3") {
-                    $is_active_string = " AND d.active = '3' ";
-                } elseif ($is_active == "4") {
-                    $is_active_string = " AND d.active = '4' ";
-                } elseif ($is_active == "5") {
-                    $is_active_string = " AND d.active = '5' ";
-                } elseif ($is_active == "6") {
-                    $is_active_string = " AND d.active = '6' ";
-                } elseif ($is_active == "7") {
-                    $is_active_string = " AND d.active = '7' ";
-                } elseif ($is_active == "8") {
-                    $is_active_string = " AND d.active = '8' ";
-                } elseif ($is_active == "9") {
-                    $is_active_string = " AND d.active = '9' ";
-                } elseif ($is_active == "10") {
-                    $is_active_string = " AND d.active = '10' ";
-                } elseif ($is_active == 'LIVE') {
-                    $is_active_string = " AND d.active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9') ";
-                } elseif ($is_active == 'ALL') {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                } else {
-                    $is_active_string = " AND d.active IN ('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10') ";
-                }
-
-                if ($pcid !== 0) {
-                    $pcid_string = " AND d.cat_id = '$pcid' ";
-                } else {
-                    $pcid_string = "";
-                }
-                if ($dnsid !== 0) {
-                    $dnsid_string = " AND d.dns_id = '$dnsid' ";
-                } else {
-                    $dnsid_string = "";
-                }
-                if ($ipid !== 0) {
-                    $ipid_string = " AND d.ip_id = '$ipid' ";
-                } else {
-                    $ipid_string = "";
-                }
-                $hsid_string = $hsid_menu_string;
-                if ($rid !== 0) {
-                    $rid_string = " AND d.registrar_id = '$rid' ";
-                } else {
-                    $rid_string = "";
-                }
-                if ($raid !== 0) {
-                    $raid_string = " AND d.account_id = '$raid' ";
-                } else {
-                    $raid_string = "";
-                }
-                if ($tld != "") {
-                    $tld_string = " AND d.tld = " . $pdo->quote($tld) . " ";
-                } else {
-                    $tld_string = "";
-                }
-                if ($_SESSION['s_start_date'] != '' && $_SESSION['s_start_date'] != 'YYYY-MM-DD') {
-                    $range_string = " AND (d.expiry_date >= " . $pdo->quote($_SESSION['s_start_date']) . " AND d.expiry_date <= " . $pdo->quote($_SESSION['s_end_date']) . ")";
-                } else {
-                    $range_string = "";
-                }
-                if ($_SESSION['s_search_for'] != "") {
-                    $search_string = " AND " . $domain_search_condition('d.domain', $_SESSION['s_search_for']) . "";
-                } else {
-                    $search_string = "";
-                }
-                if ($segid !== 0) {
-                    $segment_string = " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '$segid') ";
-                } else {
-                    $segment_string = "";
-                }
-
                 $result_owner = $menu_rows("
                 SELECT o.id, o.name
                 FROM owners AS o, domains AS d
                 WHERE o.id = d.owner_id
-                  $is_active_string
-                  $pcid_string
-                  $dnsid_string
-                  $ipid_string
-                  $hsid_string
-                  $rid_string
-                  $raid_string
-                  $range_string
-                  $tld_string
-                  $search_string
-                  $segment_string
-                  $lock_string_d
-                  $livedns_string_d
-                  {$cf_menu_d['sql']}
+                  " . $menu_filters('oid') . "
                 GROUP BY o.name
-                ORDER BY o.name asc", $cf_menu_d);
+                ORDER BY o.name asc");
 
                 echo $form->showDropdownTop('oid', _('Owner'), '', '', '');
                 echo $form->showDropdownOption('', _('Owner') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -2273,6 +1492,28 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
 
                 }
                 echo $filter_toolbar->keepOption('oid', array_column($result_owner, 'id'));
+                echo $form->showDropdownBottom('');
+
+
+                // AUTO-RENEWAL (DomainMOD\DomainFilters)
+                echo $form->showDropdownTop('autorenew', DomainMOD\DomainFilters::name('autorenew'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('autorenew') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\DomainFilters::filterChoices('autorenew') as $autorenew_value => $autorenew_label) {
+
+                    echo $form->showDropdownOption($autorenew_value, $autorenew_label, $autorenew);
+
+                }
+                echo $form->showDropdownBottom('');
+
+
+                // WHOIS PRIVACY (DomainMOD\DomainFilters)
+                echo $form->showDropdownTop('privacy', DomainMOD\DomainFilters::name('privacy'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('privacy') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\DomainFilters::filterChoices('privacy') as $privacy_value => $privacy_label) {
+
+                    echo $form->showDropdownOption($privacy_value, $privacy_label, $privacy);
+
+                }
                 echo $form->showDropdownBottom('');
 
 
@@ -2299,6 +1540,32 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                     foreach (DomainMOD\LiveDns::filterChoices() as $livedns_value => $livedns_label) {
 
                         echo $form->showDropdownOption($livedns_value, $livedns_label, $livedns);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
+                // SSL CERTIFICATE (DomainMOD\DomainFilters)
+                echo $form->showDropdownTop('sslcert', DomainMOD\DomainFilters::name('sslcert'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('sslcert') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\DomainFilters::filterChoices('sslcert') as $sslcert_value => $sslcert_label) {
+
+                    echo $form->showDropdownOption($sslcert_value, $sslcert_label, $sslcert);
+
+                }
+                echo $form->showDropdownBottom('');
+
+
+                // REFRESH STATUS (DomainMOD\DomainFilters), once the 4.27.0 database update has added its table
+                if (DomainMOD\DomainFilters::isAvailable('refresh', $pdo)) {
+
+                    echo $form->showDropdownTop('refresh', DomainMOD\DomainFilters::name('refresh'), '', '', '');
+                    echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('refresh') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainFilters::filterChoices('refresh') as $refresh_value => $refresh_label) {
+
+                        echo $form->showDropdownOption($refresh_value, $refresh_label, $refresh);
 
                     }
                     echo $form->showDropdownBottom('');
@@ -2493,7 +1760,8 @@ if ($result) {
         // Domains exist but none are listed. Which empty state shows depends on why (see the empty states plan).
         $domain_filters_active = $segid !== 0 || $pcid !== 0 || $oid !== 0 || $dnsid !== 0 || $ipid !== 0 || $hsid !== 0
             || $rid !== 0 || $raid !== 0 || $tld != '' || $list_has_range || $list_has_search || $is_active != 'LIVE'
-            || $cf_state !== array() || $lock !== '' || $livedns !== '';
+            || $cf_state !== array() || $lock !== '' || $livedns !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
+            || $refresh !== '';
 
         // The list only shows domains that have a fee (it joins the fees to work out costs), so these counts leave
         // the fees out, to tell "nothing matches" apart from "hidden until they have a fee"

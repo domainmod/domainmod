@@ -241,13 +241,18 @@ class LiveDnsListTest extends TestCase
     public function testEveryFilterPathOnTheListPageIncludesIt()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/domains/index.php');
-        $this->assertSame(substr_count($source, '$lock_string_d'), substr_count($source, '$livedns_string_d'));
-        $this->assertSame(substr_count($source, '$lock_string_plain'), substr_count($source, '$livedns_string_plain'));
-        $this->assertStringContainsString('$lock_string
-          $livedns_string" . $cf_filter[\'sql\'];', $source);
-        $this->assertStringContainsString('. $livedns_string . $cf_filter[\'sql\'];', $source);
+        // The list, its counts, Export, and the Raw List share one join, and every menu takes the same filters without
+        // its own (see DomainListTest for what each holds)
+        $this->assertStringContainsString('$list_filter_sql = DomainMOD\\DomainList::filterSql($filter_parts) . $cf_filter[\'sql\'];', $source);
+        $this->assertStringContainsString('$raw_list_from_sql = $domain_list->fromSql() . $list_filter_sql;', $source);
+        $this->assertStringContainsString('return DomainMOD\\DomainList::filterSqlWithout($menu_parts, $key) . $cf_menu[\'sql\'];', $source);
+        $this->assertSame(substr_count($source, '$menu_rows("'), substr_count($source, '" . $menu_filters(\''));
+        // Each menu leaves out its own filter: Status, TLD, Registrar, Registrar Account, DNS Profile, IP Address, Hosting
+        // Service, Category, and Owner, in the order the panel draws them
+        preg_match_all("/\\\$menu_filters\\('([a-z_]+)'\\)/", $source, $menu_keys);
+        $this->assertSame(array('is_active', 'tld', 'rid', 'raid', 'dnsid', 'ipid', 'hsid', 'pcid', 'oid'), $menu_keys[1]);
         $this->assertStringContainsString("_('Live DNS') . ':',", $source);
-        $this->assertStringContainsString("|| \$lock !== '' || \$livedns !== '';", $source);
+        $this->assertStringContainsString("|| \$lock !== '' || \$livedns !== ''", $source);
     }
 
 } //@formatter:on

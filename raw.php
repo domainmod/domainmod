@@ -117,6 +117,14 @@ if ($raw_list_message === '' && $raw_list_domains && is_string($raw_list_from_sq
 
 }
 
+// The same for a list saved with a Refresh Status filter, when the Refresh Domains task's table has gone since
+if ($raw_list_message === '' && $raw_list_domains && is_string($raw_list_from_sql)
+    && strpos($raw_list_from_sql, DomainMOD\DomainFilters::REFRESH_TABLE) !== false && !DomainMOD\DomainFilters::isAvailable('refresh', $pdo)) {
+
+    $raw_list_message = $raw_list_mismatch;
+
+}
+
 if (!$raw_list_domains) {
 
     echo htmlspecialchars(_('Only the Domains list has a Raw List. Please open it from there.'), ENT_QUOTES, 'UTF-8') . "<BR>";

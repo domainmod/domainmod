@@ -96,8 +96,8 @@ class DomainList extends ListQuery
     /*
      * The list's filters, checked the way the page has always checked them: the id filters as whole numbers, the TLD
      * checked and turned into its stored form (so xn--p1ai finds domains under рф), the status from a fixed list,
-     * falling back to Live, and the Registry Status (see normalizeLock()). $request holds the raw values (a missing key,
-     * or one that isn't a single value, counts as no filter).
+     * falling back to Live, and the fixed choices (see normalizeLock(), normalizeLiveDns(), and DomainFilters::normalize()).
+     * $request holds the raw values (a missing key, or one that isn't a single value, counts as no filter).
      */
     public static function normalizeState(array $request)
     {
@@ -130,6 +130,9 @@ class DomainList extends ListQuery
 
         $state['lock'] = self::normalizeLock($request['lock'] ?? '');
         $state['livedns'] = self::normalizeLiveDns($request['livedns'] ?? '');
+        foreach (array_keys(DomainFilters::FILTERS) as $key) {
+            $state[$key] = DomainFilters::normalize($key, $request[$key] ?? '');
+        }
 
         return $state;
     }
@@ -186,18 +189,7 @@ class DomainList extends ListQuery
      */
     public function filterParts(array $state, $keyword, $start_date, $end_date, $segment = null)
     {
-        $pdo = $this->pdo;
-        $parts = array();
-
-        $active_lists = array(
-            'LIVE' => "('1', '2', '3', '4', '5', '6', '7', '8', '9')",
-            'ALL' => "('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')");
-        $is_active = $state['is_active'];
-        if (isset($active_lists[$is_active])) {
-            $parts['is_active_string'] = " AND d.active IN " . $active_lists[$is_active] . " ";
-        } else {
-            $parts['is_active_string'] = " AND d.active = '" . (int) $is_active . "' ";
-        }
+        $parts = $this->sharedParts($state, $keyword, $start_date, $end_date);
 
         if ($state['segid'] !== 0) {
             $parts['segid_string'] = " AND d.domain IN (" . ($segment ?? (new Segment())->getSegment($state['segid'])) . ")";
@@ -210,6 +202,37 @@ class DomainList extends ListQuery
         foreach ($id_columns as $key => $column) {
             $parts[$key . '_string'] = $state[$key] !== 0 ? " AND " . $column . " = '" . (int) $state[$key] . "' " : '';
         }
+
+        return $parts;
+    }
+
+    /*
+     * The filter conditions for a filter menu's query, with the same keys as filterParts(), but written on the domains
+     * table alone (as d), since a menu doesn't join the list's other tables. The segment's is a subquery on its stored
+     * domains, so nine menus don't each repeat a long list. A menu joins them without its own filter's (see
+     * filterSqlWithout()).
+     */
+    public function menuParts(array $state, $keyword, $start_date, $end_date)
+    {
+        $parts = $this->sharedParts($state, $keyword, $start_date, $end_date);
+
+        $parts['segid_string'] = $state['segid'] !== 0
+            ? " AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = '" . (int) $state['segid'] . "') " : '';
+
+        $id_columns = array('pcid' => 'd.cat_id', 'oid' => 'd.owner_id', 'dnsid' => 'd.dns_id', 'ipid' => 'd.ip_id',
+            'rid' => 'd.registrar_id', 'raid' => 'd.account_id');
+        foreach ($id_columns as $key => $column) {
+            $parts[$key . '_string'] = $state[$key] !== 0 ? " AND " . $column . " = '" . (int) $state[$key] . "' " : '';
+        }
+
+        return $parts;
+    }
+
+    // The fragments filterParts() and menuParts() have in common, all written on the domains table alone (as d)
+    protected function sharedParts(array $state, $keyword, $start_date, $end_date)
+    {
+        $pdo = $this->pdo;
+        $parts = array('is_active_string' => self::activeCondition($state['is_active']));
 
         // Before the update there are no hosting services, so the filter is no filter
         $parts['hsid_string'] = $this->hostingAvailable() ? self::serviceCondition($state['hsid'] ?? 0) : '';
@@ -226,8 +249,21 @@ class DomainList extends ListQuery
 
         $parts['lock_string'] = DomainStatus::filterCondition($state['lock'] ?? '');
         $parts['livedns_string'] = LiveDns::filterCondition($state['livedns'] ?? '');
+        foreach (array_keys(DomainFilters::FILTERS) as $key) {
+            $parts[$key . '_string'] = DomainFilters::condition($key, $state[$key] ?? '');
+        }
 
         return $parts;
+    }
+
+    // The Status filter's condition: LIVE and ALL are lists of statuses, and anything else is one status
+    protected static function activeCondition($is_active)
+    {
+        $active_lists = array(
+            'LIVE' => "('1', '2', '3', '4', '5', '6', '7', '8', '9')",
+            'ALL' => "('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10')");
+        if (isset($active_lists[$is_active])) return " AND d.active IN " . $active_lists[$is_active] . " ";
+        return " AND d.active = '" . (int) $is_active . "' ";
     }
 
     // How many of a segment's domains the segment flags write (see writeSegmentFlags()) reads and writes at a time
@@ -455,9 +491,19 @@ class DomainList extends ListQuery
         return $parts['is_active_string'] . $parts['segid_string'] . $parts['pcid_string'] . $parts['oid_string']
             . $parts['dnsid_string'] . $parts['ipid_string'] . $parts['hsid_string'] . $parts['rid_string']
             . $parts['raid_string'] . $parts['range_string'] . $parts['tld_string'] . $parts['search_string']
-            . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '');
+            . ($parts['autorenew_string'] ?? '') . ($parts['privacy_string'] ?? '') . ($parts['sslcert_string'] ?? '')
+            . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '');
     }
 
+    /*
+     * The filter fragments joined without one filter's (by its key, such as 'rid'), for that filter's own menu, so the
+     * menu lists every choice the other filters leave
+     */
+    public static function filterSqlWithout(array $parts, $key)
+    {
+        $parts[$key . '_string'] = '';
+        return self::filterSql($parts);
+    }
 
     // Whether the database has been updated to a version with hosting services (see Hosting::isAvailable()). Until it
     // has, nothing the list builds names the hosting service join or domains.service_id.
