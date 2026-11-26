@@ -41,11 +41,13 @@ class Dashboard
      * section, so links with the same title (such as Renewals for domains and SSL certificates) differ. $colour is a
      * Bootstrap colour, used the same way across the dashboard (danger for urgent, warning for waiting, success for
      * done, and secondary for plain counts), and $icon is a Bootstrap Icons class. $detail is an optional short line
-     * under the title, such as a total cost (escaped here, so pass it as plain text). Put the cards in a
-     * `<div class="row gy-4">`, so rows that wrap on smaller screens have the same gap between them as the default
-     * gap between cards side by side.
+     * under the title, such as a total cost (escaped here, so pass it as plain text). $figure, also plain text, takes
+     * the number's place for a card that isn't a count, such as a total cost, and screen readers then hear no count
+     * (the View link still follows $count). An empty $icon leaves the icon out, which gives a long figure the card's
+     * full width on phones. Put the cards in a `<div class="row gy-4">`, so rows that wrap on smaller screens have the
+     * same gap between them as the default gap between cards side by side.
      */
-    public function displayPanel($title, $count, $colour, $icon, $url, $section = '', $detail = '')
+    public function displayPanel($title, $count, $colour, $icon, $url, $section = '', $detail = '', $figure = '')
     {
         $bootstrap_colour = $colour;
         ob_start(); ?>
@@ -55,18 +57,24 @@ class Dashboard
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start">
                         <div>
-                            <div class="fs-2 fw-semibold lh-1"><?php echo number_format($count); ?></div>
+                            <?php if ($figure != '') { ?>
+                                <div class="fs-4 fw-semibold lh-1 text-break"><?php echo htmlspecialchars($figure, ENT_QUOTES, 'UTF-8'); ?></div>
+                            <?php } else { ?>
+                                <div class="fs-2 fw-semibold lh-1"><?php echo number_format($count); ?></div>
+                            <?php } ?>
                             <div class="text-body-secondary mt-1"><?php echo $title; ?></div>
                             <?php if ($detail != '') { ?>
                                 <div class="small text-body-secondary"><?php echo htmlspecialchars($detail, ENT_QUOTES, 'UTF-8'); ?></div>
                             <?php } ?>
                         </div>
-                        <i class="bi <?php echo $icon; ?> fs-3 text-<?php echo $bootstrap_colour; ?>" aria-hidden="true"></i>
+                        <?php if ($icon != '') { ?>
+                            <i class="bi <?php echo $icon; ?> fs-3 text-<?php echo $bootstrap_colour; ?>" aria-hidden="true"></i>
+                        <?php } ?>
                     </div>
                 </div>
                 <div class="card-footer text-end">
                     <?php if ($count != 0) { ?>
-                        <a href="<?php echo WEB_ROOT; ?><?php echo $url; ?>" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('View'); ?><span class="visually-hidden"> <?php echo $title; ?> (<?php echo number_format($count); ?>)<?php if ($section != '') echo ', ' . $section; ?></span> <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                        <a href="<?php echo WEB_ROOT; ?><?php echo $url; ?>" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('View'); ?><span class="visually-hidden"> <?php echo $title; ?><?php if ($figure == '') { ?> (<?php echo number_format($count); ?>)<?php } ?><?php if ($section != '') echo ', ' . $section; ?></span> <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
                     <?php } else { ?>
                         &nbsp;
                     <?php } ?>

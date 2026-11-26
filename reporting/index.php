@@ -94,6 +94,11 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
     echo $layout->landingTile('/history/?type=domain', _('Recent Domain Changes'), _('What changed on your domains in the last 30 days'), 'bi-clock-history', 'info'); ?>
 </div>
 <div class="row g-3 mt-4"><?php
+    echo $layout->landingLinks(_('All Costs by:'), array(
+        array('/reporting/costs.php?group=category', _('Category'), _('All Costs by Category')),
+        array('/reporting/costs.php?group=ip-address', _('IP Address'), _('All Costs by IP Address')),
+        array('/reporting/costs.php?group=month', _('Month'), _('All Costs by Month')),
+        array('/reporting/costs.php?group=owner', _('Owner'), _('All Costs by Owner'))));
     $domain_cost_links = array(
         array('/reporting/domains/costs.php?group=category', _('Category'), _('Domain Cost by Category')),
         array('/reporting/domains/costs.php?group=dns', _('DNS Profile'), _('Domain Cost by DNS Profile')));

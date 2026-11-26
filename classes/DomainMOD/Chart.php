@@ -63,9 +63,7 @@ class Chart
             return $value != 0;
         });
         if (!$with_cost) return '';
-        $note = count($with_cost) < count($values)
-            ? '<p class="small text-body-secondary mt-2 mb-0">' . _("Groups with no cost aren't shown in the chart.") . '</p>'
-            : '';
+        $note = count($with_cost) < count($values) ? $this->noCostNote() : '';
         $labels = array_values(array_intersect_key($labels, $with_cost));
         $values = array_values($with_cost);
 
@@ -94,6 +92,12 @@ class Chart
         }
 
         return $this->card($id, 'hbar', $title, $new_labels, $new_values, false, $has_other, $note, $this->colourExtra($colour));
+    }
+
+    // The note under a chart of groups that leaves out the groups with no cost
+    public function noCostNote()
+    {
+        return '<p class="small text-body-secondary mt-2 mb-0">' . _("Groups with no cost aren't shown in the chart.") . '</p>';
     }
 
     /*
@@ -168,9 +172,10 @@ class Chart
     /*
      * A horizontal stacked bar chart of counts, one bar per label (such as a server). $series is a list of the stacks,
      * each array('name' => ..., 'values' => one count per label, 'colour' => a palette colour name, such as '3' for
-     * green or 'other' for grey). The legend shows the series names, and the amounts are whole numbers, not money.
+     * green or 'other' for grey). The legend shows the series names, and the amounts are whole numbers, not money. With
+     * $money, they're amounts in the user's currency instead (such as a group's costs), and a bar's tooltip has its total.
      */
-    public function stackedBars($id, $title, $labels, $series, $after = '')
+    public function stackedBars($id, $title, $labels, $series, $after = '', $money = false)
     {
         $labels = array_values($labels);
         if (!$labels || !$series) return '';
@@ -179,12 +184,12 @@ class Chart
         foreach ($series as $item) {
             $clean[] = array(
                 'name' => html_entity_decode((string) $item['name'], ENT_QUOTES, 'UTF-8'),
-                'values' => array_map('intval', array_values($item['values'])),
+                'values' => array_map($money ? 'floatval' : 'intval', array_values($item['values'])),
                 'colour' => (string) $item['colour']);
         }
 
         return $this->card($id, 'stacked', $title, $labels, array_fill(0, count($labels), 0), false, false, $after,
-            array('series' => $clean, 'format' => 'count'));
+            array('series' => $clean) + ($money ? array('format' => 'money', 'totalLabel' => _('Total Cost')) : array('format' => 'count')));
     }
 
     private function card($id, $type, $title, $labels, $values, $first_is_overdue, $has_other, $after = '', $extra = array())

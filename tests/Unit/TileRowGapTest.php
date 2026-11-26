@@ -35,7 +35,7 @@ class TileRowGapTest extends TestCase
     {
         $root = dirname(__DIR__, 2);
         $files = $this->tileFiles($root);
-        $this->assertSame(array('_includes/layout/cost-report.inc.php', 'reporting/domains/at-risk.php',
+        $this->assertSame(array('_includes/layout/cost-report.inc.php', 'reporting/costs.php', 'reporting/domains/at-risk.php',
             'reporting/domains/tld-pricing.php', 'reporting/domains/upcoming-renewals.php', 'reporting/dw/potential-problems.php',
             'reporting/hosting/at-risk.php', 'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php',
             'reporting/ssl/at-risk.php', 'reporting/ssl/upcoming-renewals.php'), $files);

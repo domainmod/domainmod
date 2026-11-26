@@ -21,10 +21,10 @@
 /*
  * Draws the reports' charts (see DomainMOD\Chart). Each chart is a canvas whose data-domainmod-chart attribute holds
  * JSON with its type (doughnut, bar, hbar for a horizontal bar chart, pricebar for a price comparison, or stacked for
- * stacked counts), labels, values, and the user's currency format. A bar chart with series stacks its amounts. The
- * colours come from css/base.css, so the charts match the colour mode, and they're redrawn in the new colours when it
- * changes. Animation is off for users who prefer reduced motion. Loaded by _includes/layout/chart-footer.inc.php, after
- * Chart.js.
+ * stacked counts or amounts), labels, values, and the user's currency format. A bar chart with series stacks its
+ * amounts. The colours come from css/base.css, so the charts match the colour mode, and they're redrawn in the new
+ * colours when it changes. Animation is off for users who prefer reduced motion. Loaded by
+ * _includes/layout/chart-footer.inc.php, after Chart.js.
  */
 (function () {
     'use strict';
@@ -342,6 +342,17 @@
                 return data.totalLabel + ': ' + isolate(money(total, data.currency));
             };
         }
+        // A stacked chart of amounts lists every series of the group, then their total
+        if (data.type === 'stacked' && data.format === 'money') {
+            tooltip.mode = 'index';
+            tooltip.axis = 'y';
+            tooltip.callbacks.footer = function (items) {
+                var total = items.reduce(function (sum, item) {
+                    return sum + item.parsed.x;
+                }, 0);
+                return data.totalLabel + ': ' + isolate(money(total, data.currency));
+            };
+        }
         // A one-colour bar chart's tooltip swatch is that solid colour, the Overdue bar's too
         if (data.type === 'bar' && !data.series && data.colour) {
             tooltip.callbacks.labelColor = function () {
@@ -386,8 +397,8 @@
                 return items;
             };
         }
-        // A cost report's bar chart, a price comparison, and stacked counts run sideways, one row per group, so long
-        // names have room
+        // A cost report's bar chart, a price comparison, and stacked counts or amounts run sideways, one row per group, so
+        // long names have room
         if (data.type === 'hbar' || data.type === 'pricebar' || data.type === 'stacked') {
             var stacked = data.type === 'stacked';
             common.indexAxis = 'y';
@@ -399,7 +410,7 @@
                     stacked: stacked,
                     ticks: {
                         color: text,
-                        precision: stacked ? 0 : undefined,
+                        precision: stacked && data.format === 'count' ? 0 : undefined,
                         callback: function (value) {
                             return isolate(amount(value, data));
                         }

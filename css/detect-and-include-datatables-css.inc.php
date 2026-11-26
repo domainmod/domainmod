@@ -31,6 +31,7 @@ switch ($slug ?? '') {
     case 'dw-servers':
     case 'history-main':
     case 'hosting-main':
+    case 'reporting-all-costs':
     case 'reporting-domain-costs':
     case 'reporting-domain-fees':
     case 'reporting-hosting-costs':

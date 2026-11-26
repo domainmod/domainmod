@@ -67,7 +67,7 @@ class TypeOrderTest extends TestCase
                 '$this->showDomainsHtml(', '$this->showHostingHtml(', '$this->showSslHtml(',
                 '$this->showDomainsText(', '$this->showHostingText(', '$this->showSslText(')),
             'reporting costs' => array('reporting/index.php', array(
-                "landingLinks(_('Domain Costs by:')", "landingLinks(_('Hosting Costs by:')", "landingLinks(_('SSL Costs by:')")),
+                "landingLinks(_('All Costs by:')", "landingLinks(_('Domain Costs by:')", "landingLinks(_('Hosting Costs by:')", "landingLinks(_('SSL Costs by:')")),
         );
     }
 
