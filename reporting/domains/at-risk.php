@@ -139,6 +139,12 @@ if ($status_available) {
     $intro = sprintf(_('Domains that might not renew: those expiring in the next %1$s days with auto-renewal off, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use.'), $risk_days, $expiration_days_text);
 }
 
+// Domains with auto-renewal off that expire later aren't listed here either, so a line links to all of them on the
+// Domains list, counted the same way
+$manual_list = new DomainMOD\DomainList($pdo, $_SESSION['s_user_id'], array());
+$manual_count = $manual_list->count(DomainMOD\DomainList::filterSql($manual_list->filterParts(
+    DomainMOD\DomainList::normalizeState(array('is_active' => 'LIVE', 'autorenew' => 'off')), '', '', '')));
+
 // Domains without a transfer lock that expire later aren't listed here, so a line links to all of them on the Domains
 // list, counted by the list's own query (the same joins and filters), so the number matches what the link shows
 $unlocked_count = 0;
@@ -232,8 +238,13 @@ echo '</p>'; ?>
         echo $dashboard->displayPanel(_('Registry Hold or Deletion'), $counts['registry'], 'danger', 'bi-slash-circle', '/reporting/domains/at-risk.php?show=registry#domain-list', _('At-Risk Domains'));
     } ?>
 </div><?php
+// The two lines sit together under the cards, so only the first has the gap above it
+if ($manual_count > 0) {
+    echo '<p class="mt-4 mb-2">' . htmlspecialchars(sprintf(ngettext('%s live domain has auto-renewal off.', '%s live domains have auto-renewal off.', $manual_count), number_format($manual_count)), ENT_QUOTES, 'UTF-8')
+        . ' <a href="' . WEB_ROOT . '/domains/?autorenew=off">' . _('View on the Domains list') . '</a></p>';
+}
 if ($unlocked_count > 0) {
-    echo '<p class="mt-4">' . htmlspecialchars(sprintf(ngettext('%s live domain has no transfer lock.', '%s live domains have no transfer lock.', $unlocked_count), number_format($unlocked_count)), ENT_QUOTES, 'UTF-8')
+    echo '<p' . ($manual_count > 0 ? '' : ' class="mt-4"') . '>' . htmlspecialchars(sprintf(ngettext('%s live domain has no transfer lock.', '%s live domains have no transfer lock.', $unlocked_count), number_format($unlocked_count)), ENT_QUOTES, 'UTF-8')
         . ' <a href="' . WEB_ROOT . '/domains/?lock=unlocked">' . _('View on the Domains list') . '</a></p>';
 } ?>
 
