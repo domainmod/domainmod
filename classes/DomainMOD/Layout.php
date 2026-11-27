@@ -725,15 +725,16 @@ class Layout
      * A row of buttons switching between pages of one kind, drawn as the reports' type switch is (reportTypeSwitch()),
      * for pages whose addresses aren't report addresses, such as the Bulk Updater's Domains and SSL Certificates.
      * $links maps each label to its path under WEB_ROOT, and $current is the label of the page shown, marked with
-     * aria-current. The text is escaped here.
+     * aria-current. The text is escaped here. $label names the group for screen readers ("Show" by default), so a page
+     * with two switches, such as the fees reports' type and view, can tell them apart.
      */
-    public function pageSwitch(array $links, $current)
+    public function pageSwitch(array $links, $current, $label = null)
     {
         ob_start(); ?>
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-            <div class="btn-group" role="group" aria-label="<?php echo htmlspecialchars(_('Show'), ENT_QUOTES, 'UTF-8'); ?>"><?php
-                foreach ($links as $label => $path) { ?>
-                    <a href="<?php echo htmlspecialchars(WEB_ROOT . $path, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo $label === $current ? 'btn-danger active' : 'btn-outline-secondary'; ?>"<?php echo $label === $current ? ' aria-current="true"' : ''; ?>><?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?></a><?php
+            <div class="btn-group" role="group" aria-label="<?php echo htmlspecialchars($label ?? _('Show'), ENT_QUOTES, 'UTF-8'); ?>"><?php
+                foreach ($links as $link_label => $path) { ?>
+                    <a href="<?php echo htmlspecialchars(WEB_ROOT . $path, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo $link_label === $current ? 'btn-danger active' : 'btn-outline-secondary'; ?>"<?php echo $link_label === $current ? ' aria-current="true"' : ''; ?>><?php echo htmlspecialchars($link_label, ENT_QUOTES, 'UTF-8'); ?></a><?php
                 } ?>
             </div>
         </div><?php

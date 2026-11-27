@@ -197,10 +197,11 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $layout->reportTypeSwitch('fees', 'domains', array('all' => $all == "1" ? 1 : 0), $hosting_available); ?>
+<?php // The switch marks the selected fee view: In Use, the fees something still uses (the default), or All Fees.
+// It replaces separate View All and Active Only buttons (Greg's choice, 2026-11-27).
+echo $layout->pageSwitch(array(_('In Use') => '/reporting/domains/registrar-fees.php?all=0', _('All Fees') => '/reporting/domains/registrar-fees.php?all=1'), $all == "1" ? _('All Fees') : _('In Use'), _('Fee view')); ?>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
-$layout->addPageAction(_('View All'), 'registrar-fees.php?all=1', 'bi-list-ul');
-$layout->addPageAction(_('Active Only'), 'registrar-fees.php?all=0', 'bi-funnel');
 if ($total_rows > 0) $layout->addPageAction(_('Export Report'), 'registrar-fees.php?export_data=1&all=' . urlencode($all), 'bi-download');
 
 // Users who can edit fees get links to them: a registrar's name to its fees, and each TLD to its fee (or, when it's
@@ -332,7 +333,7 @@ if ($total_rows > 0) { ?>
 
 } else {
 
-    echo $layout->emptyState('bi-tags', _('No fees in use'), _('None of your registrar fees are used by a live domain.'), '', '', 'registrar-fees.php?all=1', _('View All'));
+    echo $layout->emptyState('bi-tags', _('No fees in use'), _('None of your registrar fees are used by a live domain.'), '', '', 'registrar-fees.php?all=1', _('All Fees'));
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
