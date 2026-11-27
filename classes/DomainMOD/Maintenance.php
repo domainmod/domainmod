@@ -126,6 +126,15 @@ class Maintenance
             } catch (\Throwable $log_error) {
             }
         }
+        // Refresh SSL Certificates schedules whose certificate is gone (a failure is logged, so the rest of the run goes on)
+        try {
+            SslRefresh::deleteOrphanStatus($pdo);
+        } catch (\Throwable $e) {
+            try {
+                $this->log->warning('Unable to delete orphaned Refresh SSL Certificates schedules', array('Error' => $e->getMessage()));
+            } catch (\Throwable $log_error) {
+            }
+        }
         // Live DNS checks whose domain is gone or was renamed, then every check's states worked out again, so a recompare
         // that was skipped is repaired (a failure is logged, so the rest of the run goes on)
         try {

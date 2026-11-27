@@ -689,8 +689,8 @@ class RestoreRecovery
     }
 
     /*
-     * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, Live DNS's, the
-     * hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
+     * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
+     * Certificates task's, Live DNS's, the hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
@@ -700,6 +700,7 @@ class RestoreRecovery
         ChangeHistory::forgetAvailability();
         self::watchCleanup($pdo, $restore_id);
         self::refreshCleanup($pdo, $restore_id);
+        self::sslRefreshCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
 
@@ -920,6 +921,60 @@ class RestoreRecovery
         }
 
         DomainRefresh::resetScheduleAvailable();
+    }
+
+    /*
+     * The Refresh SSL Certificates task after a restore of a 4.28.0 or later database (an older one leaves
+     * ssl_refresh_status alone: the next Upgrade Database drops and creates it), shaped like refreshCleanup(). A missing
+     * ssl_refresh_status, or one without every column this version creates, is created again empty, and one that's
+     * there is emptied unless the Change History's check kept the restored history, since otherwise its rows may name
+     * other certificates (emptying only means every certificate is due). The task's scheduler row is added when the
+     * restored scheduler has none, on, as a new install has it (skipped without a scheduler table). An existing row
+     * keeps its switch, since the task only reads the certificates' own sites. The decision is the one historyCleanup()
+     * saved, so a retry after a crash makes the same choice.
+     */
+    public static function sslRefreshCleanup(\PDO $pdo, $restore_id)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, SslRefresh::AVAILABLE_FROM, '<')) return;
+
+        $kept = self::historyKept($pdo, $restore_id);
+
+        $stmt = $pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('ssl_refresh_status', 'scheduler')");
+        $columns = array();
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $columns[$row[0]][] = strtolower($row[1]);
+        $stmt->closeCursor();
+
+        if (!isset($columns['ssl_refresh_status']) || array_diff(SslRefresh::STATUS_COLUMNS, $columns['ssl_refresh_status'])) {
+            $pdo->exec("DROP TABLE IF EXISTS `ssl_refresh_status`");
+            $pdo->exec(SslRefresh::tableSql());
+        } elseif (!$kept) {
+            $pdo->exec("TRUNCATE TABLE `ssl_refresh_status`");
+        }
+
+        if (isset($columns['scheduler'])) {
+            $exists = (int) $pdo->query("SELECT count(*) FROM scheduler WHERE slug = 'ssl-refresh'")->fetchColumn() > 0;
+            if (!$exists) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO scheduler
+                    (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                     insert_time)
+                     VALUES
+                    (:name, :description, 'Every 10 Minutes', '*/10 * * * *', 'ssl-refresh', '125', '0', '1', 'UTC',
+                     :next_run, :insert_time)");
+                $stmt->bindValue('name', SslRefresh::TASK_NAME, \PDO::PARAM_STR);
+                $stmt->bindValue('description', SslRefresh::TASK_DESCRIPTION, \PDO::PARAM_STR);
+                $stmt->bindValue('next_run', (new Scheduler())->getNextRun('*/10 * * * *', 'UTC'), \PDO::PARAM_STR);
+                $stmt->bindValue('insert_time', gmdate('Y-m-d H:i:s'), \PDO::PARAM_STR);
+                $stmt->execute();
+            }
+        }
+
+        SslRefresh::resetScheduleAvailable();
     }
 
     /*

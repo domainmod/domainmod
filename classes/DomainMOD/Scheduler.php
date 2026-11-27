@@ -36,7 +36,7 @@ class Scheduler
      * The tasks that take turns in a cron run with a time limit (see turn()), in the order a run reaches them (their sort
      * order) and in the order the turn passes between them
      */
-    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'watch-list');
+    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'ssl-refresh', 'watch-list');
 
     // How long a run keeps trying for a turn lock held with no claims (see takeTurn())
     const TURN_RETRY_WAIT = 2;
@@ -251,6 +251,8 @@ class Scheduler
                 return (new SslQueue())->hasWork();
             case 'domain-refresh':
                 return DomainRefresh::reserveNeeded($pdo);
+            case 'ssl-refresh':
+                return SslRefresh::reserveNeeded($pdo);
             case 'watch-list':
                 return WatchCheck::reserveNeeded($pdo);
         }
@@ -262,7 +264,7 @@ class Scheduler
     public static function turnNeeds($slug)
     {
         $needs = array('ssl-queue' => SslQueue::SSL_QUEUE_NEEDS, 'domain-refresh' => DomainRefresh::REFRESH_NEEDS,
-            'watch-list' => WatchCheck::WATCH_NEEDS);
+            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS);
         return $needs[$slug] ?? 0;
     }
 
@@ -1127,6 +1129,9 @@ class Scheduler
             'domain-refresh' => array(
                 'name' => _('Refresh Domains'),
                 'description' => _('Refreshes the expiry date, DNS servers, and other details of each live domain, a few domains at a time.')),
+            'ssl-refresh' => array(
+                'name' => _('Refresh SSL Certificates'),
+                'description' => _('Refreshes the expiry date and status of each live or recently expired SSL certificate from the certificate its site serves now, a few certificates at a time.')),
             'watch-list' => array(
                 'name' => _('Check Watch List'),
                 'description' => _('Checks the domains on the Watch List with public RDAP and WHOIS servers, a few at a time: weekly while a domain is far from expiry, daily near and after expiry, and more often once deletion is pending.')),

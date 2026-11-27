@@ -2042,6 +2042,8 @@ class SslQueue
         $stmt->execute();
 
         $this->writeStatus($ssl_id, $details, $code, true);
+        // a certificate read a moment ago isn't read again by the next scheduled refresh (see SslRefresh::writeSuccess())
+        SslRefresh::writeSuccess($pdo, $ssl_id, $code, 0, $details['expiry_date']);
         $this->finishRow((int) $row->id, $code, $details, $ssl_id, false);
 
         // The import's create row, with a snapshot that includes the issuer the status row now holds
@@ -2309,13 +2311,14 @@ class SslQueue
     }
 
     /*
-     * Deletes the status rows of certificates being deleted, inside the caller's transaction. Before the database update
-     * there's no table, so nothing is done.
+     * Deletes the status rows of certificates being deleted, and their refresh schedules (see SslRefresh::deleteSchedule()),
+     * inside the caller's transaction. Before the database update there's no table, so nothing is done.
      */
     public function deleteStatus($ssl_ids)
     {
         $ssl_ids = array_values(array_map('intval', $ssl_ids));
         if (!$ssl_ids || !$this->isAvailable()) return;
+        SslRefresh::deleteSchedule($this->deeb->cnxx, $ssl_ids);
 
         $stmt = $this->deeb->cnxx->prepare("
             DELETE FROM ssl_cert_status
@@ -2325,11 +2328,13 @@ class SslQueue
 
     /*
      * Clears a certificate's lookup details after its name or domain changed (inside the caller's transaction), so a
-     * later import of the old host can't match it, adding one to the revision so a Refresh in progress notices.
+     * later import of the old host can't match it, adding one to the revision so a Refresh in progress notices. Its
+     * refresh schedule is deleted, so the new host is due at the next scheduled refresh.
      */
     public function resetStatus($ssl_id)
     {
         if (!$this->isAvailable()) return;
+        SslRefresh::deleteSchedule($this->deeb->cnxx, array((int) $ssl_id));
 
         $stmt = $this->deeb->cnxx->prepare("
             UPDATE ssl_cert_status

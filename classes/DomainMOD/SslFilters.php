@@ -23,14 +23,17 @@ namespace DomainMOD;
 
 /*
  * The SSL Certificates list's filters with a fixed list of choices about the certificate itself: Site Lookup, what
- * DomainMOD's last successful read of the site's certificate found. Its values, labels, and SQL condition are here, so
- * the list, its filter menus, its data endpoint, and Export can't differ, as DomainFilters does for the Domains list.
+ * DomainMOD's last successful read of the site's certificate found, and Refresh Status, how the certificate's last
+ * refresh went (the Refresh SSL Certificates task's or a clicked Refresh's). Their values, labels, and SQL conditions
+ * are here, so the list, its filter menus, its data endpoint, and Export can't differ, as DomainFilters does for the
+ * Domains list.
  */
 class SslFilters
 {
     // Each filter's values (request key => values), named so none is taken for no filter
     const FILTERS = array(
-        'lookup' => array('trusted', 'untrusted', 'expired', 'none'));
+        'lookup' => array('trusted', 'untrusted', 'expired', 'none'),
+        'refresh' => array('ok', 'failing', 'never'));
 
     // The lookup results a value matches (ssl_cert_status.last_result, see SslLookup). A failed lookup saves nothing,
     // and a row is cleared ('') when the certificate's name or domain changes, so None is every other certificate.
@@ -45,12 +48,17 @@ class SslFilters
     // Each filter's name
     public static function name($key)
     {
-        return _('Site Lookup');
+        return $key === 'refresh' ? _('Refresh Status') : _('Site Lookup');
     }
 
     // A filter's choices, value => label, in the order its menu lists them
     public static function filterChoices($key)
     {
+        if ($key === 'refresh') {
+            // TRANSLATORS: Refresh Status filter choices: how the certificate's last refresh went
+            return array('ok' => _('OK'), 'failing' => _('Failing'), 'never' => _('Never Refreshed'));
+        }
+
         // TRANSLATORS: Site Lookup filter choices: what DomainMOD found the last time it read the site's certificate
         return array('trusted' => _('Trusted'), 'untrusted' => _('Not Trusted'), 'expired' => _('Expired'),
             'none' => _('No Result'));
@@ -58,12 +66,14 @@ class SslFilters
 
     /*
      * Whether the database has what a filter reads: Site Lookup reads the lookup status table, which comes with the
-     * 4.27.0 database update, so a list never fails on a database restored from an incomplete backup. It's checked once
-     * per connection.
+     * 4.27.0 database update, and Refresh Status the Refresh SSL Certificates task's table, which comes with the 4.28.0
+     * update (see SslRefresh::scheduleAvailable()), so a list never fails on a database restored from an incomplete
+     * backup. Each is checked once per connection.
      */
     public static function isAvailable($key, $pdo = null)
     {
         if (!isset(self::FILTERS[$key])) return false;
+        if ($key === 'refresh') return SslRefresh::scheduleAvailable($pdo);
 
         // Without a connection given, the shared one (a connection that fails isn't available)
         try {
@@ -118,11 +128,22 @@ class SslFilters
 
     /*
      * A filter's SQL condition, starting with " AND ", or '' for no filter, written on the certificate table alone (as
-     * sslc). A certificate has at most one status row, so the four choices hold every certificate once.
+     * sslc). A certificate has at most one status row and one schedule row, so Site Lookup's four choices and Refresh
+     * Status's three each hold every certificate once. Refresh Status reads the schedule's last_result, which holds the
+     * last real lookup's result ('' while only holds have been written, see SslRefreshSchedule): OK is a successful
+     * read, Failing is a failed one, scheduled or clicked, and Never Refreshed is everything else.
      */
     public static function condition($key, $value)
     {
         if (!is_string($value) || !in_array($value, self::FILTERS[$key] ?? array(), true)) return '';
+
+        if ($key === 'refresh') {
+            $row = "EXISTS (SELECT 1 FROM ssl_refresh_status AS frs WHERE frs.ssl_id = sslc.id AND ";
+            $succeeded = "frs.last_result IN ('" . implode("', '", SslRefreshSchedule::SUCCESS_RESULTS) . "')";
+            if ($value === 'ok') return " AND " . $row . $succeeded . ") ";
+            if ($value === 'failing') return " AND " . $row . "frs.last_result <> '' AND NOT " . $succeeded . ") ";
+            return " AND NOT " . $row . "frs.last_result <> '') ";
+        }
 
         $row = "EXISTS (SELECT 1 FROM ssl_cert_status AS fss WHERE fss.ssl_id = sslc.id AND fss.last_result ";
         if ($value === 'none') {

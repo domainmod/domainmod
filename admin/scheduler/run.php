@@ -266,6 +266,35 @@ if (DEMO_INSTALLATION == false) {
                         . sprintf(ngettext('%s domain changed.', '%s domains changed.', $refresh_summary['changed']), number_format($refresh_summary['changed'])) . '<BR>';
                 }
 
+            } elseif ($result->slug == 'ssl-refresh') {
+
+                $log_message = sprintf('[%s]' . _('Refresh SSL Certificates'), DomainMOD\Format::toUpper(_('Start')));
+                $log->notice($log_message, $log_extra);
+
+                // One batch with a shorter budget, even while the task is off (Run Now never takes turns)
+                $ssl_refresh = new DomainMOD\SslRefresh();
+                $schedule->isRunning($id);
+                $ssl_refresh_summary = $ssl_refresh->refreshDue(true);
+                $schedule->finishTask($id, $started);
+                if ($ssl_refresh->hadConflict()) {
+                    $_SESSION['s_message_danger'] .= _("Someone else changed an SSL certificate at the same time, so Refresh SSL Certificates couldn't finish part of its work. Those certificates are checked again on a later run.") . '<BR>';
+                }
+
+                $log_message = sprintf('[%s]' . _('Refresh SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
+                $log->notice($log_message, $ssl_refresh_summary);
+
+                // When no certificate was due, Run Now says so, then when the task will next check one, or that
+                // automatic checks are off (see DomainMOD\SslRefresh::nothingDueMessage())
+                $ssl_refresh_next_due = array_sum($ssl_refresh_summary) === 0 ? DomainMOD\SslRefresh::nextDue($pdo) : false;
+                $ssl_refresh_task = $ssl_refresh_next_due !== false ? $schedule->getTask($id) : false;
+                if ($ssl_refresh_task) {
+                    $_SESSION['s_message_success'] .= DomainMOD\SslRefresh::nothingDueMessage($ssl_refresh_next_due, $ssl_refresh_task, $schedule);
+                } else {
+                    $_SESSION['s_message_success'] .= _('SSL Certificates Refreshed') . '<BR>'
+                        . sprintf(ngettext('%s SSL certificate checked.', '%s SSL certificates checked.', $ssl_refresh_summary['checked']), number_format($ssl_refresh_summary['checked'])) . '<BR>'
+                        . sprintf(ngettext('%s SSL certificate changed.', '%s SSL certificates changed.', $ssl_refresh_summary['changed']), number_format($ssl_refresh_summary['changed'])) . '<BR>';
+                }
+
             } elseif ($result->slug == 'watch-list') {
 
                 $log_message = sprintf('[%s]' . _('Check Watch List'), DomainMOD\Format::toUpper(_('Start')));

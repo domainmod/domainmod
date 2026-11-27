@@ -57,9 +57,10 @@ $sslpaid = (int) ($_REQUEST['sslpaid'] ?? 0);
 $ssltid = (int) ($_REQUEST['ssltid'] ?? 0);
 $sslipid = (int) ($_REQUEST['sslipid'] ?? 0);
 $sslpcid = (int) ($_REQUEST['sslpcid'] ?? 0);
-// The filter with fixed choices about the certificate itself (DomainMOD\SslFilters), which is no filter before the
-// 4.27.0 database update
+// The filters with fixed choices about the certificate itself (DomainMOD\SslFilters), each no filter before the
+// database update that adds its table (4.27.0 for Site Lookup, 4.28.0 for Refresh Status)
 $lookup = DomainMOD\SslFilters::normalize('lookup', $_REQUEST['lookup'] ?? '', $pdo);
+$refresh_status = DomainMOD\SslFilters::normalize('refresh', $_REQUEST['refresh'] ?? '', $pdo);
 $is_active = $_REQUEST['is_active'] ?? '';
 $search_for = isset($_REQUEST['search_for']) ? $sanitize->text($_REQUEST['search_for']) : '';
 $from_dropdown = (int) ($_REQUEST['from_dropdown'] ?? 0);
@@ -204,7 +205,8 @@ $cf_keys = DomainMOD\CustomFieldFilter::requestKeys($cf_state);
 
 $ssl_list = new DomainMOD\SslList($pdo, $_SESSION['s_user_id'], $sslfd_fields);
 $list_state = array('oid' => $oid, 'did' => $did, 'sslpid' => $sslpid, 'sslpaid' => $sslpaid, 'ssltid' => $ssltid,
-    'sslipid' => $sslipid, 'sslpcid' => $sslpcid, 'is_active' => $is_active, 'lookup' => $lookup);
+    'sslipid' => $sslipid, 'sslpcid' => $sslpcid, 'is_active' => $is_active, 'lookup' => $lookup,
+    'refresh' => $refresh_status);
 $filter_parts = $ssl_list->filterParts($list_state, $list_search_for, $list_start_date, $list_end_date);
 $list_filter_sql = DomainMOD\SslList::filterSql($filter_parts) . $cf_filter['sql'];
 $list_filter_params = $cf_filter['params'];
@@ -397,6 +399,16 @@ if ($export_data == 1) {
             $row_contents = array(
                 DomainMOD\SslFilters::name('lookup') . ':',
                 DomainMOD\SslFilters::filterChoices('lookup')[$lookup]
+            );
+            $search_filter_rows[] = $row_contents;
+
+        }
+
+        if ($refresh_status !== '') {
+
+            $row_contents = array(
+                DomainMOD\SslFilters::name('refresh') . ':',
+                DomainMOD\SslFilters::filterChoices('refresh')[$refresh_status]
             );
             $search_filter_rows[] = $row_contents;
 
@@ -792,6 +804,7 @@ if ($sslipid !== 0) $filter_toolbar->addFilter('sslipid', $sslipid, 0, $filter_n
 if ($sslpcid !== 0) $filter_toolbar->addFilter('sslpcid', $sslpcid, 0, $filter_name("SELECT `name` FROM categories WHERE id = :id", $sslpcid), _('Category'));
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
 if ($lookup !== '') $filter_toolbar->addFilter('lookup', $lookup, '', DomainMOD\SslFilters::filterChoices('lookup')[$lookup], DomainMOD\SslFilters::name('lookup'));
+if ($refresh_status !== '') $filter_toolbar->addFilter('refresh', $refresh_status, '', DomainMOD\SslFilters::filterChoices('refresh')[$refresh_status], DomainMOD\SslFilters::name('refresh'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -1064,6 +1077,22 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             }
 
 
+            // REFRESH STATUS (DomainMOD\SslFilters), once the 4.28.0 database update has added the Refresh SSL
+            // Certificates task's table: how the certificate's last refresh went
+            if (DomainMOD\SslFilters::isAvailable('refresh', $pdo)) {
+
+                echo $form->showDropdownTop('refresh', DomainMOD\SslFilters::name('refresh'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\SslFilters::name('refresh') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\SslFilters::filterChoices('refresh') as $refresh_value => $refresh_label) {
+
+                    echo $form->showDropdownOption($refresh_value, $refresh_label, $refresh_status);
+
+                }
+                echo $form->showDropdownBottom('');
+
+            }
+
+
             // CUSTOM FIELDS
             echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -1199,7 +1228,7 @@ if ($result) {
         // Certificates exist but none are listed. Which empty state shows depends on why (see the empty states plan).
         $ssl_filters_active = $oid !== 0 || $did !== 0 || $sslpid !== 0 || $sslpaid !== 0 || $ssltid !== 0 || $sslipid !== 0
             || $sslpcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array()
-            || $lookup !== '';
+            || $lookup !== '' || $refresh_status !== '';
 
         // The list only shows certificates that have a fee (it joins the fees to work out costs), so these counts
         // leave the fees out, to tell "nothing matches" apart from "hidden until they have a fee"

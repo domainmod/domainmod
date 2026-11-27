@@ -260,6 +260,19 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
                     $log_message = sprintf('[%s]' . _('Refresh Domains'), DomainMOD\Format::toUpper(_('End')));
                     $log->notice($log_message, $refresh_summary);
 
+                } elseif ($row->slug == 'ssl-refresh') {
+
+                    $log_message = sprintf('[%s]' . _('Refresh SSL Certificates'), DomainMOD\Format::toUpper(_('Start')));
+                    $log->notice($log_message, $log_extra);
+
+                    $ssl_refresh = new DomainMOD\SslRefresh();
+                    $schedule->isRunning($row->id);
+                    $ssl_refresh_summary = $ssl_refresh->refreshDue();
+                    $schedule->finishTask($row->id, $started);
+
+                    $log_message = sprintf('[%s]' . _('Refresh SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
+                    $log->notice($log_message, $ssl_refresh_summary);
+
                 } elseif ($row->slug == 'watch-list') {
 
                     $log_message = sprintf('[%s]' . _('Check Watch List'), DomainMOD\Format::toUpper(_('Start')));

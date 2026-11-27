@@ -139,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_ssl'] ?? '') === '1
         echo '</div>';
 
         // The Change History section, redrawn with the refresh's changes, replaces the page's (an out-of-band swap)
-        echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl', $sslcid, true);
+        echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl', $sslcid, true, DomainMOD\SslRefresh::statusLine($pdo, $sslcid));
         exit;
 
     }
@@ -973,7 +973,7 @@ echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
 // The certificate's Change History, read-only and outside the form, at the same width as the cards above it
-echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl', $sslcid) . '</div>';
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl', $sslcid, false, DomainMOD\SslRefresh::statusLine($pdo, $sslcid)) . '</div>';
 
 $layout->dangerZone(_('SSL Certificate'), $new_name, 'edit.php?sslcid=' . $sslcid . '&del=1', _('Delete this SSL certificate'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE));
 ?>

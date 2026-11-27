@@ -468,7 +468,7 @@ class ChangeHistoryListTest extends TestCase
         $this->assertSame(strpos($domain, "\necho '</div>';\n", $history), strpos($domain, "\n", $history));
 
         $ssl = file_get_contents(dirname(__DIR__, 2) . '/ssl/edit.php');
-        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'ssl', \$sslcid) . '</div>';", $ssl);
+        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'ssl', \$sslcid, false, DomainMOD\\SslRefresh::statusLine(\$pdo, \$sslcid)) . '</div>';", $ssl);
     }
 
     // An in-memory SQLite connection for a test that runs real SQL, or null on a PHP without pdo_sqlite

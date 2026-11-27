@@ -657,6 +657,9 @@ class Domain
             foreach (array_chunk($certificates[$domain_id] ?? array(), 1000) as $ssl_ids) {
                 $before = $op->capture('ssl', $ssl_ids, array('domain_id'), false);
                 $unlinked += $this->unlinkSslCertificates(array(), $ssl_ids);
+                // an unlinked certificate's hostname is then judged on its own, so it's due again at the next scheduled
+                // refresh (see SslRefresh::deleteSchedule())
+                SslRefresh::deleteSchedule($pdo, $ssl_ids);
                 $op->compare($before, 'side_effect');
             }
         }

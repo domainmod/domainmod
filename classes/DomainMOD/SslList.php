@@ -194,7 +194,7 @@ class SslList extends ListQuery
     {
         return $parts['is_active_string'] . $parts['oid_string'] . $parts['did_string'] . $parts['sslpid_string']
             . $parts['sslpaid_string'] . $parts['ssltid_string'] . $parts['sslipid_string'] . $parts['sslpcid_string']
-            . $parts['lookup_string'] . $parts['range_string'] . $parts['search_string'];
+            . $parts['lookup_string'] . $parts['refresh_string'] . $parts['range_string'] . $parts['search_string'];
     }
 
     /*

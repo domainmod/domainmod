@@ -255,7 +255,7 @@ class SchedulerTurnTest extends TestCase
         $this->assertSame('watch-list', $this->stored());
 
         // With every eligible task claimed elsewhere, no task owns the run
-        $this->held = array('domain-queue', 'ssl-queue', 'domain-refresh', 'watch-list');
+        $this->held = Scheduler::TURN_TASKS;
         $this->assertSame('', $this->scheduler($this->pdo())->take($this->eligible()));
     }
 
@@ -273,7 +273,7 @@ class SchedulerTurnTest extends TestCase
         $this->assertSame('domain-refresh', $scheduler->take($this->eligible()));
         Scheduler::noteRan('domain-refresh');
         $scheduler->finishTurn();
-        $this->assertSame('watch-list', $this->stored());
+        $this->assertSame(Scheduler::nextTurn('domain-refresh'), $this->stored());
     }
 
     public function testADatabaseErrorTakesNoTurnAndLeavesNothing()
@@ -367,14 +367,14 @@ class SchedulerTurnTest extends TestCase
 
         $this->uncontested(array('domain-refresh'));
         $this->scheduler($this->pdo())->finishTurn();
-        $this->assertSame('watch-list', $this->stored());
+        $this->assertSame(Scheduler::nextTurn('domain-refresh'), $this->stored());
 
         // With the turn held by another run, it leaves the turn as it is
         $this->held = array('');
         $pdo = $this->pdo();
         $this->uncontested(array('watch-list'));
         $this->scheduler($pdo)->finishTurn();
-        $this->assertSame('watch-list', $this->stored());
+        $this->assertSame(Scheduler::nextTurn('domain-refresh'), $this->stored());
         $this->assertCount(0, $pdo->statementsWith('RELEASE_LOCK'));
 
         // Without a time limit, or with no turn task run, it touches nothing
@@ -384,7 +384,7 @@ class SchedulerTurnTest extends TestCase
             $pdo = $this->pdo();
             $this->uncontested($ran);
             $this->scheduler($pdo)->finishTurn();
-            $this->assertSame('watch-list', $this->stored());
+            $this->assertSame(Scheduler::nextTurn('domain-refresh'), $this->stored());
             $this->assertCount(0, $pdo->log);
         }
     }
@@ -508,7 +508,7 @@ class SchedulerTurnTest extends TestCase
             $this->assertSame('domain-refresh', $scheduler->take($this->eligible()));
             Scheduler::noteRan('domain-refresh');
             $scheduler->finishTurn();
-            $this->assertSame('watch-list', $this->stored());
+            $this->assertSame(Scheduler::nextTurn('domain-refresh'), $this->stored());
         }
 
         // A random start at a task that's waiting keeps the turn pointed at it, written for the next run

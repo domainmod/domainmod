@@ -112,7 +112,7 @@ class ChangeHistoryListColumns extends ListColumns
         }, $rows)));
 
         // An optional line above the table, already escaped (the domain edit page's automatic check status, see
-        // DomainRefresh::statusLine())
+        // DomainRefresh::statusLine(), and the SSL certificate edit page's, SslRefresh::statusLine())
         $body = $intro !== '' ? '<p class="domainmod-span-all mb-2">' . $intro . '</p>' : '';
 
         if (!$rows) {

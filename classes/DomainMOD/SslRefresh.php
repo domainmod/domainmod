@@ -22,10 +22,12 @@
 namespace DomainMOD;
 
 /*
- * Refreshes one SSL certificate on request (the Refresh button on the SSL certificate edit page). It reads the
- * certificate the site named by the record serves now (SslLookup), and updates the record's expiry date and status,
- * with a dated note, and its lookup status row (ssl_cert_status). It never changes the provider, account, type, or fee.
- * Its table comes with the 4.27.0 database update, so nothing here runs before then.
+ * Refreshes SSL certificates: one on request (the Refresh button on the SSL certificate edit page), and the due ones on
+ * a schedule (the Refresh SSL Certificates task, see refreshDue()). Both read the certificate the site named by the
+ * record serves now (SslLookup), and update the record's expiry date and status, with a dated note, and its lookup
+ * status row (ssl_cert_status), through the same steps (refreshCertificate() and apply()). They never change the
+ * provider, account, type, or fee. Its table comes with the 4.27.0 database update, so nothing here runs before then,
+ * and the task's schedule (ssl_refresh_status, see SslRefreshSchedule) comes with the 4.28.0 update.
  */
 class SslRefresh
 {
@@ -35,12 +37,33 @@ class SslRefresh
     public $queue;
     public $sanitize;
     public $time;
-    // The user refreshing, for the Change History (set by refresh())
+    // The user refreshing, for the Change History (set by refresh(), and 0 for the task)
     protected $history_user_id = 0;
+    // Whether a write in the task's run met another request's (see hadConflict())
+    protected $had_conflict = false;
 
     const DEADLINE = 45;           // seconds for the lookup, as DomainRefresh allows
     const SAME_CERT_GAP = 30;      // seconds between refreshes of the same certificate, per session
     const ANY_CERT_GAP = 5;        // seconds between any two certificate refreshes, per session
+
+    // The Refresh SSL Certificates task (see refreshDue()), whose table comes with this database version
+    const AVAILABLE_FROM = '4.28.0';
+    const REFRESH_BUDGET = 120;    // seconds a scheduled run may spend on lookups
+    const RUN_NOW_BUDGET = 20;     // the same for Run Now
+    const REFRESH_BATCH = 50;      // lookups a run makes at most
+    const REFRESH_CANDIDATES = 500; // due certificates read at the start of a run
+    const REFRESH_NEEDS = 20;      // seconds it needs left in the request on its turn (see Scheduler::turn())
+
+    // The task's name and description as install/go.php and the database update store them (see Scheduler::taskText())
+    const TASK_NAME = 'Refresh SSL Certificates';
+    const TASK_DESCRIPTION = 'Refreshes the expiry date and status of each live or recently expired SSL certificate from the certificate its site serves now, a few certificates at a time.';
+
+    // The columns of ssl_refresh_status (see SslRefreshSchedule::COLUMNS)
+    const STATUS_COLUMNS = array('ssl_id', 'last_attempt', 'last_turn', 'last_success', 'next_due', 'hold_until',
+        'failures', 'last_result', 'revision');
+
+    // What scheduleAvailable() worked out, by connection, so it's checked once per request
+    protected static $schedule_available = array();
 
     public function __construct()
     {
@@ -115,23 +138,633 @@ class SslRefresh
             // (see DomainMOD\SessionLock)
             if ($before_lookup !== null) $before_lookup();
 
-            list($code, $details) = $this->lookup->fetch($host, $this->lookup->now() + self::DEADLINE, false);
+            $outcome = $this->refreshCertificate($before, $host, $this->lookup->now() + self::DEADLINE, false);
 
-            if (!in_array($code, SslLookup::$saved_codes, true)) {
-                return $this->result(false, $failed, array($this->failureMessage($code)), array(), array());
+            // A lookup that ran and failed, or whose changes couldn't be saved, is recorded on the schedule (see
+            // SslRefreshSchedule::CLICK_FAILURE), without counting toward the task's back-off
+            if ($outcome['kind'] === SslRefreshSchedule::FAILURE) {
+                $this->saveOutcome($before, SslRefreshSchedule::CLICK_FAILURE, $outcome, null);
             }
 
-            list($success, $reasons, $changes) = $this->apply($before, $code, $details);
-            if (!$success) return $this->result(false, $failed, $reasons, array(), array());
+            if (!$outcome['saved']) {
+                $reasons = $outcome['reasons'] ?: array($this->failureMessage($outcome['code']));
+                return $this->result(false, $failed, $reasons, array(), array());
+            }
 
             $summary = sprintf(_('SSL certificate %s refreshed.'), (new Layout())->ltr($plain_name));
-            return $this->result(true, $summary, $reasons, $changes, $this->trustNotes($code, $details));
+            return $this->result(true, $summary, $outcome['reasons'], $outcome['changes'],
+                $this->trustNotes($outcome['code'], $outcome['details']));
 
         } finally {
 
             $this->releaseLock($ssl_id);
 
         }
+    }
+
+    /*
+     * Reads the site of a certificate whose checks have passed ($before, from getCertificateRow(), and its host, from
+     * hostCheck()) and saves what it found through apply(), for the Refresh button and the task alike. The lookup has
+     * until $deadline, with no www. attempt. Returns array('kind' (an SslRefreshSchedule kind: SUCCESS, FAILURE,
+     * HOLD_KIND for a lookup put off by the pacing, or NONE for a result that's stale or ran into another request's
+     * write), 'code' (the lookup's, or
+     * save_failed), 'details', 'started' (a timestamp), 'saved', 'changed', 'reasons', and 'changes').
+     */
+    protected function refreshCertificate($before, $host, $deadline, $scheduled, $schedule_revision = 0)
+    {
+        $started = time();
+        list($code, $details) = $this->lookup->fetch($host, $deadline, false);
+        $details['started'] = $started;
+        $outcome = array('kind' => SslRefreshSchedule::FAILURE, 'code' => $code, 'details' => $details,
+            'started' => $started, 'saved' => false, 'changed' => false, 'reasons' => array(), 'changes' => array());
+
+        if ($code === 'deferred') {
+            $outcome['kind'] = SslRefreshSchedule::HOLD_KIND;
+            return $outcome;
+        }
+        if (!in_array($code, SslLookup::$saved_codes, true)) return $outcome;
+
+        list($success, $reasons, $changes, $state) = $this->apply($before, $code, $details, $scheduled, $schedule_revision);
+        $outcome['reasons'] = $reasons;
+
+        // A stale result, or one another request's write got in the way of (as Refresh Domains treats a conflict), isn't
+        // a failure: nothing is recorded, and the certificate is read again on a later run
+        if ($state === 'stale' || $state === 'conflict') {
+            $outcome['kind'] = SslRefreshSchedule::NONE;
+        } elseif (!$success) {
+            $outcome['code'] = 'save_failed';
+        } else {
+            $outcome['kind'] = SslRefreshSchedule::SUCCESS;
+            $outcome['saved'] = true;
+            $outcome['changed'] = !empty($changes);
+            $outcome['changes'] = $changes;
+        }
+
+        return $outcome;
+    }
+
+    /*
+     * The Refresh SSL Certificates task (cron.php, and Run Now on the Task Scheduler page with $run_now): reads the due
+     * certificates, least recently reached first, up to REFRESH_BATCH lookups within the run's time budget
+     * (RUN_NOW_BUDGET for Run Now), each with SslLookup::DEADLINE, and saves each one's schedule row. Nothing happens
+     * before the database update that adds the task. Returns the run's counts: checked (lookups made), changed (those
+     * that changed a certificate), failed, and held (put off for an hour, with no failure counted).
+     */
+    public function refreshDue($run_now = false)
+    {
+        $summary = array('checked' => 0, 'changed' => 0, 'failed' => 0, 'held' => 0);
+        $pdo = $this->deeb->cnxx;
+        if (!$this->queue->isAvailable() || !self::scheduleAvailable($pdo)) return $summary;
+
+        $started = microtime(true);
+        $deadline = $started + $this->budget($started, $run_now);
+
+        return $this->refreshEach(self::candidates($pdo, self::REFRESH_CANDIDATES), $deadline, $summary);
+    }
+
+    // refreshDue()'s run over the candidates read at its start, until the batch cap or the deadline
+    protected function refreshEach(array $ssl_ids, $deadline, array $summary)
+    {
+        $this->history_user_id = 0;
+        $unsanitize = new Unsanitize();
+
+        foreach ($ssl_ids as $ssl_id) {
+
+            if ($summary['checked'] >= self::REFRESH_BATCH || $deadline - microtime(true) < SslLookup::MIN_LOOKUP_TIME) break;
+
+            // The candidates were read at the start of the run, so the certificate and its schedule are read again: one
+            // a person refreshed, edited, deleted, or marked as no longer live meanwhile isn't looked up
+            $row = $this->getCertificateRow($ssl_id);
+            $status = $this->readSchedule($ssl_id);
+            if (!$row || !SslRefreshSchedule::isEligible($row->active, $row->expiry_date, time())
+                || !SslRefreshSchedule::isDue($status, $row->expiry_date, time())) continue;
+
+            // Someone is refreshing it right now, so it's held for an hour
+            if (!$this->getLock($ssl_id)) {
+                $this->saveOutcome($row, SslRefreshSchedule::HOLD_KIND, array('code' => '', 'started' => 0), $status);
+                $summary['held']++;
+                continue;
+            }
+
+            try {
+
+                // read again under the lock, so a refresh that just finished isn't repeated
+                $locked = $this->getCertificateRow($ssl_id);
+                $status = $this->readSchedule($ssl_id);
+                if (!$locked || (string) $locked->name !== (string) $row->name || (int) $locked->domain_id !== (int) $row->domain_id
+                    || !SslRefreshSchedule::isEligible($locked->active, $locked->expiry_date, time())
+                    || !SslRefreshSchedule::isDue($status, $locked->expiry_date, time())) continue;
+                $revision = $status === null ? 0 : (int) $status['revision'];
+
+                list($host_status, $host) = $this->hostCheck($unsanitize->text((string) $locked->name),
+                    $unsanitize->text((string) $locked->domain));
+                if ($host_status !== 'ok') {
+                    $this->saveOutcome($locked, SslRefreshSchedule::UNUSABLE, array('code' => $host_status, 'started' => 0), $status);
+                    $summary['failed']++;
+                    continue;
+                }
+
+                // The reads above take time too, so a lookup that would no longer get its minimum time ends the run
+                // here, with nothing counted, rather than failing without contacting the site
+                if ($deadline - microtime(true) < SslLookup::MIN_LOOKUP_TIME) break;
+
+                $outcome = $this->refreshCertificate($locked, $host, min($deadline, microtime(true) + SslLookup::DEADLINE),
+                    true, $revision);
+
+                if ($outcome['kind'] === SslRefreshSchedule::HOLD_KIND) {
+                    $this->saveOutcome($locked, SslRefreshSchedule::HOLD_KIND, $outcome, $status);
+                    $summary['held']++;
+                    continue;
+                }
+
+                $summary['checked']++;
+                if ($outcome['changed']) $summary['changed']++;
+                if ($outcome['kind'] === SslRefreshSchedule::FAILURE) {
+                    $this->saveOutcome($locked, SslRefreshSchedule::FAILURE, $outcome, $status);
+                    $summary['failed']++;
+                }
+
+            } finally {
+
+                $this->releaseLock($ssl_id);
+
+            }
+
+        }
+
+        return $summary;
+    }
+
+    /*
+     * The run's time for lookups: REFRESH_BUDGET (RUN_NOW_BUDGET for Run Now), cut down by max_execution_time and by
+     * another task's turn, as DomainRefresh::budget() does
+     */
+    public function budget($started, $run_now = false)
+    {
+        $budget = $run_now ? self::RUN_NOW_BUDGET : self::REFRESH_BUDGET;
+        $max_execution_time = (int) ini_get('max_execution_time');
+
+        if ($max_execution_time > 0) {
+
+            $remaining = $max_execution_time - ($started - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? $started));
+            $budget = min($budget, max(0, $remaining - min(60, $remaining / 4)));
+            if (!$run_now) $budget = min($budget, max(0, $remaining - Scheduler::reserveFor('ssl-refresh')));
+
+        }
+
+        return $budget;
+    }
+
+    /*
+     * The due certificates, as ids: a live one (statuses 1 to 9), or an Expired one whose expiry date is within the last
+     * SslRefreshSchedule::NEAR_EXPIRY_DAYS, with no schedule row yet, or not held and either past next_due or near
+     * expiry with a last success more than a day ago and no failures in a row (SslRefreshSchedule::isDue()'s rules).
+     * Least recently reached first, never reached first.
+     */
+    public static function candidates(\PDO $pdo, $limit)
+    {
+        $now = time();
+        $stmt = $pdo->prepare("
+            SELECT c.id
+            FROM ssl_certs AS c
+            LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
+            WHERE " . self::eligibleSql('c') . "
+              AND (s.ssl_id IS NULL
+                OR (s.hold_until <= :now_hold
+                    AND (s.next_due <= :now_due
+                      OR (c.expiry_date <= :near_expiry
+                          AND s.last_success <= :day_ago
+                          AND s.failures = 0))))
+            ORDER BY IFNULL(s.last_turn, '1970-01-01 00:00:00'), c.id
+            LIMIT " . (int) $limit);
+        $stmt->bindValue('expired_since', SslRefreshSchedule::expiredSinceDate($now), \PDO::PARAM_STR);
+        $stmt->bindValue('now_hold', SslRefreshSchedule::stamp($now), \PDO::PARAM_STR);
+        $stmt->bindValue('now_due', SslRefreshSchedule::stamp($now), \PDO::PARAM_STR);
+        $stmt->bindValue('near_expiry', SslRefreshSchedule::nearExpiryDate($now), \PDO::PARAM_STR);
+        $stmt->bindValue('day_ago', SslRefreshSchedule::stamp($now - SslRefreshSchedule::DAY), \PDO::PARAM_STR);
+        $stmt->execute();
+        $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+
+        return $ids;
+    }
+
+    // SslRefreshSchedule::isEligible()'s rule in SQL, on the certificate table as $alias, with an :expired_since value
+    public static function eligibleSql($alias)
+    {
+        return "(" . $alias . ".active IN " . SslList::LIVE_STATUSES . " OR (" . $alias . ".active = '0' AND "
+            . $alias . ".expiry_date >= :expired_since))";
+    }
+
+    /*
+     * When the task will next have a certificate due, for Run Now when nothing was: false while one is due already,
+     * before the database update, or when the database can't be read as expected, null when no certificate will ever be
+     * due (there are none it reads), and otherwise the time (a timestamp), worked out NEXT_DUE_PAGE rows at a time, as
+     * DomainRefresh::nextDue() does
+     */
+    const NEXT_DUE_PAGE = 5000;
+
+    public static function nextDue(\PDO $pdo)
+    {
+        if (!self::scheduleAvailable($pdo)) return false;
+
+        try {
+
+            if (self::candidates($pdo, 1)) return false;
+
+            $next = null;
+            $after = '0';
+            $stmt = $pdo->prepare("
+                SELECT c.id, c.active, c.expiry_date, s.ssl_id AS has_status, s.next_due, s.hold_until, s.failures, s.last_success
+                FROM ssl_certs AS c
+                LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
+                WHERE " . self::eligibleSql('c') . "
+                  AND c.id > :after
+                ORDER BY c.id
+                LIMIT " . self::NEXT_DUE_PAGE);
+
+            do {
+                $stmt->bindValue('expired_since', SslRefreshSchedule::expiredSinceDate(time()), \PDO::PARAM_STR);
+                $stmt->bindValue('after', $after, \PDO::PARAM_STR);
+                $stmt->execute();
+                $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                $stmt->closeCursor();
+                foreach ($rows as $row) {
+                    if ($row['has_status'] === null) return false;
+                    $check = SslRefreshSchedule::nextCheck($row, $row['expiry_date']);
+                    $after = (string) $row['id'];
+                    // An Expired certificate is only read for NEAR_EXPIRY_DAYS after its expiry date, so a check after
+                    // that never happens
+                    if (!SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], max(time(), (int) $check))) continue;
+                    $next = $next === null ? $check : min($next, $check);
+                }
+            } while (count($rows) === self::NEXT_DUE_PAGE);
+
+        } catch (\Throwable $e) {
+
+            return false;
+
+        }
+
+        return $next === null ? null : max(time(), (int) $next);
+    }
+
+    /*
+     * Run Now's message when no certificate was due: that none was, then, while the task is on, when its first run after
+     * the next one is due will be, or that automatic checks are off (see DomainRefresh::nothingDueMessage())
+     */
+    public static function nothingDueMessage($next_due, $task, Scheduler $schedule)
+    {
+        $first = htmlspecialchars(_('No SSL certificates are due to be checked.'), ENT_QUOTES, 'UTF-8') . '<BR>';
+        $rest = DomainRefresh::nothingDueMessage($next_due, $task, $schedule);
+
+        // DomainRefresh's message starts with its own first line, which this one replaces
+        $own = htmlspecialchars(_('No domains are due to be checked.'), ENT_QUOTES, 'UTF-8') . '<BR>';
+        return $first . (strpos($rest, $own) === 0 ? substr($rest, strlen($own)) : $rest);
+    }
+
+    // The certificate's schedule row as column => value, or null when it has none
+    public function readSchedule($ssl_id)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT " . implode(', ', self::STATUS_COLUMNS) . "
+            FROM ssl_refresh_status
+            WHERE ssl_id = :ssl_id");
+        $stmt->bindValue('ssl_id', (int) $ssl_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+
+        return $row ?: null;
+    }
+
+    /*
+     * Saves the schedule row an outcome calls for (see SslRefreshSchedule::row()), outside the refresh's transaction, for
+     * $row, the certificate as it was read before the lookup. $status is the schedule row read then (null for none).
+     *
+     * Nothing is written once the certificate is gone or its name or domain has changed, so a lookup of a name someone
+     * has changed since writes nothing. Otherwise a failed click is written whatever the revision (it adds one to it, so
+     * a scheduled write still waiting can't overwrite it), while the task's failures and holds are written only while the
+     * expiry date and status are also unchanged and the schedule's revision hasn't moved (a missing row counts as
+     * revision 0, as a row a hold created does). A hold never changes the revision, so it can't block a click's result.
+     * A failure to save is logged and doesn't stop the run.
+     */
+    protected function saveOutcome($row, $kind, array $outcome, $status)
+    {
+        $pdo = $this->deeb->cnxx;
+        if (!self::scheduleAvailable($pdo)) return;
+
+        $columns = SslRefreshSchedule::row($kind, $status, (string) ($outcome['code'] ?? ''), (int) ($outcome['started'] ?? 0),
+            (string) $row->expiry_date, time());
+        if ($columns === null) return;
+
+        $guarded = $kind !== SslRefreshSchedule::CLICK_FAILURE;
+        $revision = $status === null ? 0 : (int) $status['revision'];
+
+        try {
+
+            $pdo->beginTransaction();
+
+            $stmt = $pdo->prepare("
+                SELECT `name`, domain_id, expiry_date, active
+                FROM ssl_certs
+                WHERE id = :ssl_id
+                FOR UPDATE");
+            $stmt->bindValue('ssl_id', (int) $row->id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $current = $stmt->fetch();
+            $stmt->closeCursor();
+
+            // A task's failure or hold is also dropped when someone changed the expiry date or status during the lookup,
+            // since its back-off was worked out from the old ones (a failed click is always written)
+            if ($current && (string) $current->name === (string) $row->name && (int) $current->domain_id === (int) $row->domain_id
+                && (!$guarded || ((string) $current->expiry_date === (string) $row->expiry_date
+                    && (int) $current->active === (int) $row->active))) {
+                self::writeSchedule($pdo, (int) $row->id, $columns, $guarded ? $revision : null,
+                    $kind === SslRefreshSchedule::HOLD_KIND ? 0 : 1);
+            }
+
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            try {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            } catch (\Throwable $rollback_error) {
+            }
+            if (function_exists('domainmod_restore_is_conflict') && domainmod_restore_is_conflict($e)) $this->had_conflict = true;
+            try {
+                $this->log->warning('Unable to save an SSL certificate\'s refresh schedule', array('SSL Certificate' => (string) $row->id,
+                    'Error' => get_class($e)));
+            } catch (\Throwable $log_error) {
+            }
+
+        }
+    }
+
+    /*
+     * A successful read on the schedule (a Refresh, the task's, or the SSL Queue's import of a new record), inside the
+     * caller's transaction: next_due worked out from the certificate's expiry date after the read ($expiry_date), and
+     * the back-off cleared. $started is when the lookup started (0 for now). Before the 4.28.0 update, nothing is done.
+     */
+    public static function writeSuccess(\PDO $pdo, $ssl_id, $code, $started, $expiry_date)
+    {
+        if (!self::scheduleAvailable($pdo)) return;
+
+        $columns = SslRefreshSchedule::row(SslRefreshSchedule::SUCCESS, null, (string) $code, (int) $started,
+            (string) $expiry_date, time());
+        self::writeSchedule($pdo, (int) $ssl_id, $columns, null, 1);
+    }
+
+    /*
+     * Writes a schedule row in one statement. With $revision (an int), an existing row is only changed while it still
+     * has that revision, and a new row is only created while there's none (a missing row is revision 0). $bump is what
+     * the write adds to the revision (0 for a hold, so it never blocks another write, and 1 otherwise).
+     */
+    protected static function writeSchedule(\PDO $pdo, $ssl_id, array $columns, $revision, $bump)
+    {
+        $insert = array_merge(SslRefreshSchedule::COLUMNS, $columns);
+        $guard = $revision === null ? '' : 'revision = :g%d_revision';
+        $updates = array();
+        foreach (array_keys($columns) as $column) {
+            $updates[] = $guard === ''
+                ? $column . ' = :u_' . $column
+                : $column . ' = IF(' . sprintf($guard, count($updates)) . ', :u_' . $column . ', ' . $column . ')';
+        }
+        $updates[] = $guard === '' ? 'revision = revision + ' . (int) $bump
+            : 'revision = IF(' . sprintf($guard, count($updates)) . ', revision + ' . (int) $bump . ', revision)';
+        $guard_count = count($updates);
+
+        $stmt = $pdo->prepare("
+            INSERT INTO ssl_refresh_status
+            (ssl_id, " . implode(', ', array_keys($insert)) . ", revision)
+            SELECT c.id, " . implode(', ', array_map(function ($column) {
+                return ':i_' . $column;
+            }, array_keys($insert))) . ", " . (int) $bump . "
+            FROM ssl_certs AS c
+            WHERE c.id = :ssl_id" . ($revision === null ? "" : "
+              AND NOT EXISTS (
+                SELECT 1
+                FROM ssl_refresh_status AS s
+                WHERE s.ssl_id = c.id
+                  AND s.revision <> :revision)") . "
+            ON DUPLICATE KEY UPDATE " . implode(', ', $updates));
+        foreach ($insert as $column => $value) {
+            $stmt->bindValue('i_' . $column, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+        }
+        foreach ($columns as $column => $value) {
+            $stmt->bindValue('u_' . $column, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+        }
+        $stmt->bindValue('ssl_id', (int) $ssl_id, \PDO::PARAM_INT);
+        if ($revision !== null) {
+            $stmt->bindValue('revision', (int) $revision, \PDO::PARAM_INT);
+            for ($i = 0; $i < $guard_count; $i++) $stmt->bindValue('g' . $i . '_revision', (int) $revision, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        return $stmt->rowCount() > 0;
+    }
+
+    /*
+     * Whether a write in the task's run met another request's (errors 1020 and 1213): that certificate is refreshed
+     * again on a later run, so Run Now can say so
+     */
+    public function hadConflict()
+    {
+        return $this->had_conflict;
+    }
+
+    /*
+     * Whether the database has the task's table (version AVAILABLE_FROM or later, and ssl_refresh_status with every
+     * column this version creates), worked out once per request and connection, as DomainRefresh::scheduleAvailable() is
+     */
+    public static function scheduleAvailable($pdo = null)
+    {
+        try {
+            $pdo = $pdo ?? Database::getInstance()->cnxx;
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_object($pdo)) return false;
+
+        $key = spl_object_id($pdo);
+        if (isset(self::$schedule_available[$key])) return self::$schedule_available[$key];
+
+        try {
+
+            $version = (string) $pdo->query("
+                SELECT db_version
+                FROM settings")->fetchColumn();
+            $available = $version !== '' && version_compare($version, self::AVAILABLE_FROM, '>=');
+
+            if ($available) {
+                $columns = (int) $pdo->query("
+                    SELECT COUNT(*)
+                    FROM `INFORMATION_SCHEMA`.`COLUMNS`
+                    WHERE `TABLE_SCHEMA` = DATABASE()
+                      AND `TABLE_NAME` = 'ssl_refresh_status'
+                      AND `COLUMN_NAME` IN ('" . implode("', '", self::STATUS_COLUMNS) . "')")->fetchColumn();
+                $available = $columns === count(self::STATUS_COLUMNS);
+            }
+
+        } catch (\Throwable $e) {
+
+            $available = false;
+
+        }
+
+        return self::$schedule_available[$key] = $available;
+    }
+
+    // Forgets what scheduleAvailable() worked out (after the database update or a restore, and for tests)
+    public static function resetScheduleAvailable()
+    {
+        self::$schedule_available = array();
+    }
+
+    // The task's table, as install/go.php and the database update create it (and the restore's clean-up, when missing)
+    public static function tableSql()
+    {
+        return "
+        CREATE TABLE IF NOT EXISTS `ssl_refresh_status` (
+            `ssl_id` INT(10) UNSIGNED NOT NULL,
+            `last_attempt` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_turn` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_success` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `failures` SMALLINT(5) UNSIGNED NOT NULL DEFAULT '0',
+            `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`ssl_id`),
+            KEY `next_due` (`next_due`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
+    }
+
+    /*
+     * Whether a scheduled run would have work: a due certificate (the candidate query, with LIMIT 1), for the turns the
+     * tasks take in a cron run with a time limit (see Scheduler::turn()). False, without a query, before the update.
+     */
+    public static function reserveNeeded(\PDO $pdo)
+    {
+        if (!self::scheduleAvailable($pdo)) return false;
+        return (bool) self::candidates($pdo, 1);
+    }
+
+    /*
+     * Deletes the schedule rows of certificates, inside the caller's transaction: ones being deleted, and ones whose
+     * name or domain changed, which are then due at the next run. Before the 4.28.0 update, nothing is done.
+     */
+    public static function deleteSchedule(\PDO $pdo, $ssl_ids)
+    {
+        $ssl_ids = array_values(array_map('intval', (array) $ssl_ids));
+        if (!$ssl_ids || !self::scheduleAvailable($pdo)) return;
+
+        $stmt = $pdo->prepare("
+            DELETE FROM ssl_refresh_status
+            WHERE ssl_id IN (" . implode(', ', array_fill(0, count($ssl_ids), '?')) . ")");
+        $stmt->execute($ssl_ids);
+    }
+
+    // Deletes schedule rows whose certificate is gone (the daily cleanup), in case anything ever removes a certificate
+    // without them
+    public static function deleteOrphanStatus(\PDO $pdo)
+    {
+        if (!self::scheduleAvailable($pdo)) return;
+
+        $pdo->exec("
+            DELETE s
+            FROM ssl_refresh_status AS s
+            LEFT JOIN ssl_certs AS c ON c.id = s.ssl_id
+            WHERE c.id IS NULL");
+    }
+
+    /*
+     * The status line at the top of the SSL certificate edit page's Change History section: when the certificate was last
+     * checked (by the task or a clicked Refresh) and when the task checks it next, why the last check failed, or that
+     * automatic checks are off (with a
+     * link to the Task Scheduler for administrators). '' before the database update, and for a certificate the task
+     * doesn't read (see SslRefreshSchedule::isEligible()) or that doesn't exist. Every value is escaped, and the dates are
+     * in the viewer's time zone.
+     */
+    public static function statusLine(\PDO $pdo, $ssl_id)
+    {
+        if (!self::scheduleAvailable($pdo)) return '';
+
+        // A database that can't be read as expected leaves the line out rather than breaking the edit page
+        try {
+            return self::statusLineFor($pdo, $ssl_id);
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
+    // statusLine()'s work, once the task's table is known to be there
+    protected static function statusLineFor(\PDO $pdo, $ssl_id)
+    {
+        $stmt = $pdo->prepare("
+            SELECT c.expiry_date, c.active, s.last_success, s.next_due, s.hold_until, s.failures, s.last_result,
+                s.ssl_id AS has_status
+            FROM ssl_certs AS c
+            LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
+            WHERE c.id = :ssl_id");
+        $stmt->bindValue('ssl_id', (int) $ssl_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        if (!$row || !SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], time())) return '';
+
+        $esc = function ($text) {
+            return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
+        };
+
+        $active = $pdo->query("
+            SELECT active
+            FROM scheduler
+            WHERE slug = 'ssl-refresh'
+            LIMIT 1")->fetchColumn();
+
+        if ((string) $active !== '1') {
+            $line = $esc(_('Automatic checks are off.'));
+            if ((int) ($_SESSION['s_is_admin'] ?? 0) === 1) {
+                // TRANSLATORS: %1$s and %2$s are the start and end of the link to the Task Scheduler page.
+                $line .= ' ' . sprintf($esc(_('An administrator can turn them on in the %1$sTask Scheduler%2$s.')),
+                    '<a href="' . $esc(WEB_ROOT . '/admin/scheduler/') . '">', '</a>');
+            }
+            return $line;
+        }
+
+        $result = (string) ($row['last_result'] ?? '');
+        if ($row['has_status'] === null || $result === '') return $esc(_('Not checked automatically yet.'));
+
+        $time = new Time();
+        $layout = new Layout();
+        $date = function ($timestamp) use ($time, $layout) {
+            return $layout->ltr($time->toUserTimezone(SslRefreshSchedule::stamp($timestamp), 'Y-m-d'));
+        };
+        // A certificate that's due already is checked by the next run. An Expired certificate that will have aged out of
+        // the task by then gets no next date, since that check never happens.
+        $next = max(time(), (int) SslRefreshSchedule::nextCheck($row, $row['expiry_date']));
+        $has_next = SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], $next);
+
+        if (!SslRefreshSchedule::isFailure($result)) {
+            return sprintf($esc(_('Last checked %s.')), $date(SslRefreshSchedule::time($row['last_success'])))
+                . ($has_next ? ' ' . sprintf($esc(_('Next check around %s.')), $date($next)) : '');
+        }
+
+        return $esc(_('The last check failed.') . ' ' . (new self())->resultText($result))
+            . ($has_next ? ' ' . sprintf($esc(_('Next try around %s.')), $date($next)) : '');
+    }
+
+    // A failed check's reason for the status line, from its stored last_result code (never text from a response)
+    public function resultText($result)
+    {
+        if ($result === 'label') {
+            return _("Refresh needs this certificate's Host / Label to be the hostname it's installed on, such as example.com.");
+        }
+        if ($result === 'outside') return _("This certificate's Host / Label isn't part of its domain.");
+
+        return $this->failureMessage($result);
     }
 
     // array(success, lines, parts), with the lines in the order the parts are shown
@@ -143,7 +776,7 @@ class SslRefresh
 
     // The certificate with its domain's name (null when it has no domain, or its domain is gone) and its status row's
     // revision (null for none), read without locking
-    protected function getCertificateRow($ssl_id)
+    public function getCertificateRow($ssl_id)
     {
         $stmt = $this->deeb->cnxx->prepare("
             SELECT c.id, c.`name`, c.domain_id, c.account_id, c.expiry_date, c.active, d.domain, s.revision
@@ -248,10 +881,17 @@ class SslRefresh
      * is already done). The domain, then the certificate, then its status row are locked, in the same order as the SSL
      * Queue and the bulk delete, and nothing is saved when anything the lookup depended on changed meanwhile. A
      * certificate with no domain (the same joined domain name refresh() went by) locks no domain, and only its stored
-     * domain id is checked, so linking it to a domain in another window still stops the refresh. Returns
-     * array(success, reasons, changes).
+     * domain id is checked, so linking it to a domain in another window still stops the refresh.
+     *
+     * A successful read is also recorded on the task's schedule (ssl_refresh_status, once the 4.28.0 update has added
+     * it), in the same transaction, after the status row's lock. For the task ($scheduled), the schedule row is locked
+     * too and nothing is saved when its revision isn't $schedule_revision (the one read before the lookup, 0 for no row),
+     * so a click or an edit meanwhile always wins, and the changes are recorded as Scheduled Refresh. Returns
+     * array(success, reasons, changes, state), with state 'saved', 'stale' (something changed meanwhile, or the
+     * certificate is gone), 'conflict' (another request changed the same rows at the same moment), or 'failed' (the
+     * changes couldn't be saved).
      */
-    protected function apply($before, $code, $details)
+    protected function apply($before, $code, $details, $scheduled = false, $schedule_revision = 0)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -261,17 +901,21 @@ class SslRefresh
 
             // The Change History's action starts before anything is locked, so its wait for the custom field definitions
             // (see ChangeHistory::start()) never holds this certificate's locks, as every recorded writer does
-            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_REFRESH, $this->history_user_id, 'ssl_refresh');
+            $history_op = (new ChangeHistory($pdo))->start($scheduled ? ChangeHistory::SOURCE_SCHEDULED_REFRESH
+                : ChangeHistory::SOURCE_REFRESH, $this->history_user_id, 'ssl_refresh');
 
             $has_domain = ($before->domain !== null);
             $domain = $has_domain ? $this->lockRow("SELECT domain FROM domains WHERE id = :id FOR UPDATE", (int) $before->domain_id) : null;
             $current = $this->lockRow("SELECT `name`, domain_id, account_id, expiry_date, active, notes FROM ssl_certs WHERE id = :id FOR UPDATE", (int) $before->id);
             $status = $this->lockRow("SELECT revision, refreshed_issuer FROM ssl_cert_status WHERE ssl_id = :id FOR UPDATE", (int) $before->id);
+            $schedule_available = self::scheduleAvailable($pdo);
+            $schedule = $schedule_available
+                ? $this->lockRow("SELECT revision FROM ssl_refresh_status WHERE ssl_id = :id FOR UPDATE", (int) $before->id) : null;
 
             if (!$current) {
 
                 $pdo->rollback();
-                return array(false, array(_('That SSL certificate no longer exists.')), array());
+                return array(false, array(_('That SSL certificate no longer exists.')), array(), 'stale');
 
             }
 
@@ -284,10 +928,11 @@ class SslRefresh
                 || (int) $current->account_id !== (int) $before->account_id
                 || (string) $current->expiry_date !== (string) $before->expiry_date
                 || (int) $current->active !== (int) $before->active
-                || $revision !== $before_revision) {
+                || $revision !== $before_revision
+                || ($scheduled && ($schedule ? (int) $schedule->revision : 0) !== (int) $schedule_revision)) {
 
                 $pdo->rollback();
-                return array(false, array(_('The SSL certificate changed while it was being refreshed. Please try again.')), array());
+                return array(false, array(_('The SSL certificate changed while it was being refreshed. Please try again.')), array(), 'stale');
 
             }
 
@@ -312,10 +957,15 @@ class SslRefresh
             $details['issuer'] = $compared['issuer'];
             $this->queue->writeStatus((int) $before->id, $details, $code, true);
 
+            // and the task's schedule: a success, whether it was clicked or scheduled
+            if ($schedule_available) {
+                self::writeSuccess($pdo, (int) $before->id, $code, (int) ($details['started'] ?? 0), $compared['expiry_date']);
+            }
+
             if (empty($compared['changes'])) {
                 $history_op->finish();
                 $pdo->commit();
-                return array(true, array(_('No changes were made.')), array());
+                return array(true, array(_('No changes were made.')), array(), 'saved');
 
             }
 
@@ -343,7 +993,7 @@ class SslRefresh
 
             $pdo->commit();
 
-            return array(true, array(), $compared['changes']);
+            return array(true, array(), $compared['changes'], 'saved');
 
         } catch (\Throwable $e) {
 
@@ -368,9 +1018,10 @@ class SslRefresh
 
             // Another request changed the same rows at the same moment (see domainmod_restore_is_conflict())
             if (function_exists('domainmod_restore_is_conflict') && domainmod_restore_is_conflict($e)) {
-                return array(false, array(domainmod_restore_conflict_refresh_message()), array());
+                $this->had_conflict = true;
+                return array(false, array(domainmod_restore_conflict_refresh_message()), array(), 'conflict');
             }
-            return array(false, array(_("The SSL certificate couldn't be updated. Please try again.")), array());
+            return array(false, array(_("The SSL certificate couldn't be updated. Please try again.")), array(), 'failed');
 
         }
     }
