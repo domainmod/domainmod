@@ -177,7 +177,7 @@ class DomainFiltersTest extends TestCase
         $source = $this->source('raw.php');
         $check = strpos($source, "strpos(\$raw_list_from_sql, DomainMOD\\DomainFilters::REFRESH_TABLE) !== false && !DomainMOD\\DomainFilters::isAvailable('refresh', \$pdo)");
         $this->assertNotFalse($check);
-        $this->assertLessThan(strpos($source, '$list_query = new DomainMOD\DomainList('), $check);
+        $this->assertLessThan(strpos($source, '$list_query = new $list_class('), $check);
         // ...and treats the list as one that has changed
         $this->assertStringStartsWith(") {\n\n    \$raw_list_message = \$raw_list_mismatch;", substr($source, strpos($source, "isAvailable('refresh', \$pdo)", $check) + strlen("isAvailable('refresh', \$pdo)")));
         foreach (DomainFilters::FILTERS['refresh'] as $value) {

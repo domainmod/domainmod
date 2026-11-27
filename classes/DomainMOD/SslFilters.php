@@ -39,6 +39,10 @@ class SslFilters
     // and a row is cleared ('') when the certificate's name or domain changes, so None is every other certificate.
     const LOOKUP_RESULTS = array('trusted' => 'ok', 'untrusted' => 'untrusted', 'expired' => 'expired');
 
+    // Where the Site Lookup and Refresh Status conditions read their rows. raw.php looks for the tables by this text.
+    const LOOKUP_TABLE = 'FROM ssl_cert_status AS fss';
+    const REFRESH_TABLE = 'FROM ssl_refresh_status AS frs';
+
     // The database version that adds the lookup status table
     const AVAILABLE_FROM = '4.27.0';
 
@@ -138,14 +142,14 @@ class SslFilters
         if (!is_string($value) || !in_array($value, self::FILTERS[$key] ?? array(), true)) return '';
 
         if ($key === 'refresh') {
-            $row = "EXISTS (SELECT 1 FROM ssl_refresh_status AS frs WHERE frs.ssl_id = sslc.id AND ";
+            $row = "EXISTS (SELECT 1 " . self::REFRESH_TABLE . " WHERE frs.ssl_id = sslc.id AND ";
             $succeeded = "frs.last_result IN ('" . implode("', '", SslRefreshSchedule::SUCCESS_RESULTS) . "')";
             if ($value === 'ok') return " AND " . $row . $succeeded . ") ";
             if ($value === 'failing') return " AND " . $row . "frs.last_result <> '' AND NOT " . $succeeded . ") ";
             return " AND NOT " . $row . "frs.last_result <> '') ";
         }
 
-        $row = "EXISTS (SELECT 1 FROM ssl_cert_status AS fss WHERE fss.ssl_id = sslc.id AND fss.last_result ";
+        $row = "EXISTS (SELECT 1 " . self::LOOKUP_TABLE . " WHERE fss.ssl_id = sslc.id AND fss.last_result ";
         if ($value === 'none') {
             return " AND NOT " . $row . "IN ('" . implode("', '", self::LOOKUP_RESULTS) . "')) ";
         }

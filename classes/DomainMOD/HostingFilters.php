@@ -33,6 +33,9 @@ class HostingFilters
         'autorenew' => array('on', 'off'),
         'linked' => array('has', 'none'));
 
+    // Where the Linked Domains condition reads its rows. raw.php looks for the table by this text.
+    const LINKED_TABLE = 'FROM domain_hosting_services AS fdh';
+
     // Each filter's name
     public static function name($key)
     {
@@ -78,7 +81,7 @@ class HostingFilters
 
         if ($key === 'autorenew') return " AND hs.autorenew " . ($value === 'on' ? "= '1'" : "<> '1'") . " ";
 
-        return " AND " . ($value === 'none' ? 'NOT ' : '') . "EXISTS (SELECT 1 FROM domain_hosting_services AS fdh"
+        return " AND " . ($value === 'none' ? 'NOT ' : '') . "EXISTS (SELECT 1 " . self::LINKED_TABLE
             . " JOIN domains AS fd ON fd.id = fdh.domain_id WHERE fdh.service_id = hs.id) ";
     }
 
