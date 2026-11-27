@@ -251,66 +251,93 @@ if ($del === 1) {
     $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
-    $existing_ssl_certs = 0;
+    /*
+     * The account's row is locked first, in a REPEATABLE READ transaction (set here, so a server default of
+     * SERIALIZABLE can't turn the check below into a locking read), so the check sees every certificate committed
+     * before the lock was granted, and an SSL Bulk Updater apply holding its shared lock on this row finishes first
+     */
+    $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    $pdo->beginTransaction();
 
-    $stmt = $pdo->prepare("
-        SELECT account_id
-        FROM ssl_certs
-        WHERE account_id = :sslpaid
-        LIMIT 1");
-    $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
-    $stmt->execute();
-    $result = $stmt->fetchColumn();
+    try {
 
-    if ($result) {
-
-        $existing_ssl_certs = 1;
-
-    }
-
-    if ($existing_ssl_certs > 0) {
-
-        $_SESSION['s_message_danger'] .= _('This SSL Account has SSL certificates associated with it and cannot be deleted.') . '<BR>';
-
-    } else {
-
+        // Only the account's own row is locked (the SSL Queue locks providers before accounts, so locking them here too
+        // could deadlock with an import), and the names for the message are read after it
         $stmt = $pdo->prepare("
-            SELECT a.username AS username, o.name AS owner_name, p.name AS ssl_provider_name
-            FROM ssl_accounts AS a, owners AS o, ssl_providers AS p
-            WHERE a.owner_id = o.id
-              AND a.ssl_provider_id = p.id
-              AND a.id = :sslpaid");
+            SELECT id
+            FROM ssl_accounts
+            WHERE id = :sslpaid
+            FOR UPDATE");
         $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
         $stmt->execute();
-        $result = $stmt->fetch();
+        $account_exists = $stmt->fetchColumn() !== false;
         $stmt->closeCursor();
+
+        $result = false;
+        if ($account_exists) {
+            $stmt = $pdo->prepare("
+                SELECT a.username AS username, o.name AS owner_name, p.name AS ssl_provider_name
+                FROM ssl_accounts AS a
+                LEFT JOIN owners AS o ON o.id = a.owner_id
+                LEFT JOIN ssl_providers AS p ON p.id = a.ssl_provider_id
+                WHERE a.id = :sslpaid");
+            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+            $stmt->execute();
+            $result = $stmt->fetch();
+            $stmt->closeCursor();
+        }
 
         if (!$result) {
 
             // already deleted, or the link was changed
-            if ($pdo->InTransaction()) $pdo->rollback();
+            $pdo->rollback();
             $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL provider account no longer exists.') . '<BR>';
             header("Location: ../ssl-accounts.php");
             exit;
 
         }
 
-        $temp_username = $result->username;
-        $temp_owner_name = $result->owner_name;
-        $temp_ssl_provider_name = $result->ssl_provider_name;
-
         $stmt = $pdo->prepare("
-            DELETE FROM ssl_accounts
-            WHERE id = :sslpaid");
+            SELECT account_id
+            FROM ssl_certs
+            WHERE account_id = :sslpaid
+            LIMIT 1");
         $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
         $stmt->execute();
+        $existing_ssl_certs = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
 
-        $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) deleted'), $temp_username, $temp_ssl_provider_name, $temp_owner_name) . '<BR>';
+        if ($existing_ssl_certs) {
 
-        $system->checkExistingAssets();
+            $pdo->rollback();
+            $_SESSION['s_message_danger'] .= _('This SSL Account has SSL certificates associated with it and cannot be deleted.') . '<BR>';
 
-        header("Location: ../ssl-accounts.php");
-        exit;
+        } else {
+
+            $temp_username = $result->username;
+            $temp_owner_name = $result->owner_name;
+            $temp_ssl_provider_name = $result->ssl_provider_name;
+
+            $stmt = $pdo->prepare("
+                DELETE FROM ssl_accounts
+                WHERE id = :sslpaid");
+            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $pdo->commit();
+
+            $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) deleted'), $temp_username, $temp_ssl_provider_name, $temp_owner_name) . '<BR>';
+
+            $system->checkExistingAssets();
+
+            header("Location: ../ssl-accounts.php");
+            exit;
+
+        }
+
+    } finally {
+
+        if ($pdo->inTransaction()) $pdo->rollBack();
 
     }
 

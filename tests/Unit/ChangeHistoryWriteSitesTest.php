@@ -44,7 +44,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'assets/zero-out-domain-fees.php', 'assets/zero-out-ssl-fees.php', 'bulk/cf/step-two/index.php',
         'bulk/main/index.php', 'classes/DomainMOD/CustomFieldSchema.php', 'classes/DomainMOD/Domain.php',
         'classes/DomainMOD/DomainQueue.php', 'classes/DomainMOD/DomainRefresh.php', 'classes/DomainMOD/Maintenance.php',
-        'classes/DomainMOD/SslQueue.php', 'classes/DomainMOD/SslRefresh.php', 'domains/add.php', 'domains/edit.php',
+        'classes/DomainMOD/SslBulk.php', 'classes/DomainMOD/SslQueue.php', 'classes/DomainMOD/SslRefresh.php',
+        'domains/add.php', 'domains/edit.php',
         'maintenance/update-domain-fees.php', 'maintenance/update-ssl-fees.php', 'queue/edit/index.php', 'ssl/add.php',
         'ssl/edit.php', 'classes/DomainMOD/WatchList.php', 'classes/DomainMOD/WatchCheck.php',
         // Hosting (DomainMOD\Hosting): the service pages and Mark Renewed (HostingRenewal), the asset pages that

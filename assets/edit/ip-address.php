@@ -136,6 +136,22 @@ if ($del === 1) {
 
     try {
 
+        /*
+         * The asset's row is locked first, in a REPEATABLE READ transaction (set here, so a server default of
+         * SERIALIZABLE can't turn the checks below into locking reads), so the checks see everything committed before
+         * the lock was granted, and an SSL Bulk Updater apply holding its shared lock on this row finishes first
+         */
+        $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM ip_addresses
+            WHERE id = :ipid
+            FOR UPDATE");
+        $stmt->bindValue('ipid', $ipid, PDO::PARAM_INT);
+        $stmt->execute();
+        $stmt->closeCursor();
+
         $stmt = $pdo->prepare("
             SELECT ip_id
             FROM domains
@@ -162,10 +178,21 @@ if ($del === 1) {
 
         }
 
-        if ($existing_domains || $existing_hosting_services) {
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM ssl_certs
+            WHERE ip_id = :ipid
+            LIMIT 1");
+        $stmt->bindValue('ipid', $ipid, PDO::PARAM_INT);
+        $stmt->execute();
+        $existing_ssl_certs = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        if ($existing_domains || $existing_hosting_services || $existing_ssl_certs) {
 
             if ($existing_domains) $_SESSION['s_message_danger'] .= _('This IP Address has domains associated with it and cannot be deleted.') . '<BR>';
             if ($existing_hosting_services) $_SESSION['s_message_danger'] .= _('This IP Address has hosting services associated with it and cannot be deleted.') . '<BR>';
+            if ($existing_ssl_certs) $_SESSION['s_message_danger'] .= _('This IP Address has SSL certificates associated with it and cannot be deleted.') . '<BR>';
 
         } else {
 
@@ -179,8 +206,11 @@ if ($del === 1) {
 
         }
 
+        $pdo->commit();
+
     } finally {
 
+        if ($pdo->inTransaction()) $pdo->rollBack();
         if ($hosting_available) DomainMOD\Hosting::unlock($pdo);
 
     }
@@ -214,7 +244,7 @@ echo $form->showInputHidden('new_ipid', $ipid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
-$layout->dangerZone(_('IP Address'), $new_name, 'ip-address.php?ipid=' . $ipid . '&del=1', _('Delete this IP address'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains or hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
+$layout->dangerZone(_('IP Address'), $new_name, 'ip-address.php?ipid=' . $ipid . '&del=1', _('Delete this IP address'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

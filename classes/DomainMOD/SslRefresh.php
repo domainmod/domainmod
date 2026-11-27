@@ -517,6 +517,22 @@ class SslRefresh
     }
 
     /*
+     * Makes a certificate due now, for the Bulk Updater's Refresh from Each Site (inside the caller's transaction):
+     * next_due and hold_until now, last_turn unset (so it takes its turn with the other never-checked certificates),
+     * and the revision raised, so a scheduled run that read the row (or its absence) before this write loses its
+     * guarded write. A certificate with no schedule row gets one, due now, with revision 1. Before the 4.28.0 update,
+     * nothing is done.
+     */
+    public static function makeDue(\PDO $pdo, $ssl_id, $now)
+    {
+        if (!self::scheduleAvailable($pdo)) return false;
+
+        $stamp = SslRefreshSchedule::stamp($now);
+        return self::writeSchedule($pdo, (int) $ssl_id, array('next_due' => $stamp, 'hold_until' => $stamp,
+            'last_turn' => SslRefreshSchedule::UNSET_TIME), null, 1);
+    }
+
+    /*
      * Writes a schedule row in one statement. With $revision (an int), an existing row is only changed while it still
      * has that revision, and a new row is only created while there's none (a missing row is revision 0). $bump is what
      * the write adds to the revision (0 for a hold, so it never blocks another write, and 1 otherwise).

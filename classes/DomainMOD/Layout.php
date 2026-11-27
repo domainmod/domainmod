@@ -720,6 +720,25 @@ class Layout
     }
 
     /*
+     * A row of buttons switching between pages of one kind, drawn as the reports' type switch is (reportTypeSwitch()),
+     * for pages whose addresses aren't report addresses, such as the Bulk Updater's Domains and SSL Certificates.
+     * $links maps each label to its path under WEB_ROOT, and $current is the label of the page shown, marked with
+     * aria-current. The text is escaped here.
+     */
+    public function pageSwitch(array $links, $current)
+    {
+        ob_start(); ?>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <div class="btn-group" role="group" aria-label="<?php echo htmlspecialchars(_('Show'), ENT_QUOTES, 'UTF-8'); ?>"><?php
+                foreach ($links as $label => $path) { ?>
+                    <a href="<?php echo htmlspecialchars(WEB_ROOT . $path, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo $label === $current ? 'btn-danger active' : 'btn-outline-secondary'; ?>"<?php echo $label === $current ? ' aria-current="true"' : ''; ?>><?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?></a><?php
+                } ?>
+            </div>
+        </div><?php
+        return ob_get_clean();
+    }
+
+    /*
      * A landing card that opens one group of reports as a short menu (Greg's choice, 2026-11-26): an icon, a title, and
      * a description, as a landing tile has, then each link on its own line, with its own icon and an arrow (which
      * points the other way in right-to-left languages, see css/base.css). Each $links entry is array(url, short label,
