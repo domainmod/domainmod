@@ -755,9 +755,15 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
         transition: none;
     }
 }
+/* A card's title (Layout::landingTile() and landingLinks()) sits beside its icon, so a long word, such as a translated
+   title, breaks inside the card instead of running past its edge. Bootstrap's text-break isn't in the right-to-left
+   stylesheet, so this is DomainMOD's own. */
+.domainmod-landing-title {
+    overflow-wrap: anywhere;
+}
 /* A menu card's links (Layout::landingLinks()) have 0.5rem of inline padding (px-2), so the hover background doesn't
-   touch the icon. The list's matching -0.5rem inline margin keeps the icons lined up with the card's title, so the two
-   change together. */
+   touch the icon. The list's matching -0.5rem inline margin keeps the icons lined up with the card's own icon, so the
+   two change together. */
 .domainmod-landing-links {
     margin-inline: -0.5rem;
 }

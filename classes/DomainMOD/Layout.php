@@ -682,8 +682,10 @@ class Layout
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card card-outline card-<?php echo $colour; ?> h-100 mb-0 domainmod-landing-tile">
                 <div class="card-body">
-                    <i class="bi <?php echo $icon; ?> fs-3 text-<?php echo $colour; ?>" aria-hidden="true"></i>
-                    <h<?php echo $heading; ?> class="h6 mt-2 mb-1"><a href="<?php echo WEB_ROOT . $url; ?>" class="stretched-link link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></a></h<?php echo $heading; ?>>
+                    <div class="d-flex align-items-baseline gap-2 mb-1">
+                        <i class="bi <?php echo $icon; ?> fs-4 text-<?php echo $colour; ?>" aria-hidden="true"></i>
+                        <h<?php echo $heading; ?> class="h6 mb-0 domainmod-landing-title"><a href="<?php echo WEB_ROOT . $url; ?>" class="stretched-link link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></a></h<?php echo $heading; ?>>
+                    </div>
                     <div class="small text-body-secondary"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></div><?php
                     if ($detail != '') { ?>
                         <div class="small fw-semibold mt-1"><?php echo htmlspecialchars($detail, ENT_QUOTES, 'UTF-8'); ?></div><?php
@@ -756,8 +758,10 @@ class Layout
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card card-outline card-<?php echo $colour; ?> h-100 mb-0">
                 <div class="card-body pb-2">
-                    <i class="bi <?php echo $icon; ?> fs-3 text-<?php echo $colour; ?>" aria-hidden="true"></i>
-                    <h<?php echo $heading; ?> class="h6 mt-2 mb-1"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h<?php echo $heading; ?>><?php
+                    <div class="d-flex align-items-baseline gap-2 mb-1">
+                        <i class="bi <?php echo $icon; ?> fs-4 text-<?php echo $colour; ?>" aria-hidden="true"></i>
+                        <h<?php echo $heading; ?> class="h6 mb-0 domainmod-landing-title"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h<?php echo $heading; ?>>
+                    </div><?php
                     if ($description != '') { ?>
                         <div class="small text-body-secondary mb-1"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></div><?php
                     } ?>

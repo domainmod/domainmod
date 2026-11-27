@@ -146,20 +146,24 @@ class LayoutHelpersTest extends TestCase
 
         $this->assertStringContainsString('<div class="col-12 col-sm-6 col-xl-3">', $html);
         $this->assertStringContainsString('<div class="card card-outline card-success h-100 mb-0">', $html);
-        $this->assertStringContainsString('<i class="bi bi-pie-chart fs-3 text-success" aria-hidden="true"></i>', $html);
-        $this->assertStringContainsString('<h3 class="h6 mt-2 mb-1">Costs by:</h3>', $html);
+        // The icon sits beside the title, on its first line's baseline (Greg's choice, 2026-11-27).
+        $this->assertStringContainsString('<div class="d-flex align-items-baseline gap-2 mb-1">', $html);
+        $this->assertStringContainsString('<i class="bi bi-pie-chart fs-4 text-success" aria-hidden="true"></i>', $html);
+        $this->assertStringContainsString('<h3 class="h6 mb-0 domainmod-landing-title">Costs by:</h3>', $html);
         $this->assertStringContainsString('<div class="small text-body-secondary mb-1">Domains &amp; SSL &lt;together&gt;</div>', $html);
-        // The links' px-2 is matched by the list's -0.5rem inline margin (domainmod-landing-links in base.css, read with its
-        // comments removed), so the icons line up with the title.
+        // The links' px-2 is matched by the list's -0.5rem inline margin (domainmod-landing-links in base.css, read
+        // with its comments removed), so the icons line up with the card's own icon.
         $this->assertStringContainsString('<div class="list-group list-group-flush small domainmod-landing-links">', $html);
         $css = preg_replace('#/\*.*?\*/#s', '', file_get_contents(dirname(__DIR__, 2) . '/css/base.css'));
         $this->assertMatchesRegularExpression('/(^|\})\s*\.domainmod-landing-links\s*\{\s*margin-inline:\s*-0\.5rem;\s*\}/', $css);
+        // A long title breaks inside the card, in right-to-left pages too.
+        $this->assertMatchesRegularExpression('/(^|\})\s*\.domainmod-landing-title\s*\{\s*overflow-wrap:\s*anywhere;\s*\}/', $css);
         $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/costs.php?group=month" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2 py-1">'
             . '<i class="bi bi-calendar3 text-success" aria-hidden="true"></i><span>Month</span>'
             . '<span class="visually-hidden"> (All Costs by &lt;Month&gt;)</span>'
             . '<i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a>', $html);
         $no_description = (new Layout())->landingLinks('Costs by:', '', array(), 'bi-pie-chart', 'success', 2);
-        $this->assertStringContainsString('<h2 class="h6 mt-2 mb-1">Costs by:</h2>', $no_description);
+        $this->assertStringContainsString('<h2 class="h6 mb-0 domainmod-landing-title">Costs by:</h2>', $no_description);
         $this->assertStringNotContainsString('text-body-secondary mb-1', $no_description);
     }
 
