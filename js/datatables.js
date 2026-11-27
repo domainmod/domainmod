@@ -102,3 +102,22 @@ function domainmodTable(selector, options, settings) {
 
     return api;
 }
+
+// Mutes the name in a grouped column after its group's first row, so the rows read as groups (such as a registrar's
+// fees on the fees reports), but only while the table is sorted by that column. Sorted by anything else, the groups
+// are split up, so every name shows in full. Each cell in the column carries its group in data-group (such as the
+// registrar's id), and the name is the cell's first link or span. The page draws the muting itself too, for when
+// JavaScript is off. Call it from a table's drawCallback, with that table's API.
+function domainmodMuteRepeats(api, column) {
+    var order = api.order();
+    var grouped = order.length > 0 && order[0][0] === column;
+    var last = null;
+    api.rows({order: 'applied', search: 'applied', page: 'current'}).nodes().toArray().forEach(function (row) {
+        var cell = row.cells[column];
+        if (!cell) return;
+        var name = cell.querySelector('a, span');
+        var group = cell.getAttribute('data-group');
+        if (name) name.classList.toggle('text-body-secondary', grouped && group !== null && group === last);
+        last = group;
+    });
+}

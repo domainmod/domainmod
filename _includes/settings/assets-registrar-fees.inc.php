@@ -27,7 +27,7 @@ $page_title = sprintf(_('Fees for %s'), $layout->ltr($unsanitize->text($registra
 $breadcrumb = $page_title;
 $software_section = "assets";
 $slug = "assets-registrar-fees";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,

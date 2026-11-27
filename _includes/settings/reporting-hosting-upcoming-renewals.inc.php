@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-hosting-upcoming-renewals";
 $report_section = 'hosting';
 $report_filename = 'upcoming-renewals.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 // The list opens at the user's number of hosting services per page, and the page-length menu lists that number once,
 // in order with the others
 $page_length = (int) ($_SESSION['s_number_of_hosting_services'] ?? 0);

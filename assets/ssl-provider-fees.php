@@ -198,9 +198,9 @@ if (!$result) {
         <tr>
             <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Type'); ?></th>
-            <th class="text-end"><?php echo _('Initial Fee'); ?></th>
-            <th class="text-end"><?php echo _('Renewal Fee'); ?></th>
-            <th class="text-end"><?php echo _('Misc Fee'); ?></th>
+            <th><?php echo _('Initial Fee'); ?></th>
+            <th><?php echo _('Renewal Fee'); ?></th>
+            <th><?php echo _('Misc Fee'); ?></th>
             <th class="ps-4"><?php echo _('Currency'); ?></th>
         </tr>
         </thead>
@@ -218,7 +218,7 @@ if (!$result) {
                     echo $row->type;
                 } ?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->initial_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php
                 if ($row->initial_fee > 0) {
 
                     echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -229,7 +229,7 @@ if (!$result) {
 
                 }?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->renewal_fee; ?>">
+            <td data-order="<?php echo (float) $row->renewal_fee; ?>">
                 <?php
                 if ($row->renewal_fee > 0) {
 
@@ -241,7 +241,7 @@ if (!$result) {
 
                 }?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->misc_fee; ?>">
+            <td data-order="<?php echo (float) $row->misc_fee; ?>">
                 <?php
                 if ($row->misc_fee > 0) {
 

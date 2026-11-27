@@ -201,7 +201,7 @@ if ($missing) { ?>
         <tr>
             <th><?php echo _('Service Type'); ?></th>
             <th><?php echo _('Billing Term'); ?></th>
-            <th class="text-end"><?php echo _('Hosting Services'); ?></th>
+            <th><?php echo _('Hosting Services'); ?></th>
         </tr>
         </thead>
         <tbody><?php
@@ -217,7 +217,7 @@ if ($missing) { ?>
                 } ?>
             </td>
             <td><?php echo htmlspecialchars(DomainMOD\Hosting::termLabel($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
-            <td class="text-end"><?php echo number_format($row->total_services); ?></td>
+            <td><?php echo number_format($row->total_services); ?></td>
             </tr><?php
 
         } ?>
@@ -241,9 +241,9 @@ if (!$result) {
             <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Service Type'); ?></th>
             <th><?php echo _('Billing Term'); ?></th>
-            <th class="text-end"><?php echo _('Initial Fee'); ?></th>
-            <th class="text-end"><?php echo _('Renewal Fee'); ?></th>
-            <th class="text-end"><?php echo _('Misc Fee'); ?></th>
+            <th><?php echo _('Initial Fee'); ?></th>
+            <th><?php echo _('Renewal Fee'); ?></th>
+            <th><?php echo _('Misc Fee'); ?></th>
             <th class="ps-4"><?php echo _('Currency'); ?></th>
         </tr>
         </thead>
@@ -262,7 +262,7 @@ if (!$result) {
                 } ?>
             </td>
             <td data-order="<?php echo (int) $row->billing_term; ?>"><?php echo htmlspecialchars(DomainMOD\Hosting::termLabel($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
-            <td class="text-end" data-order="<?php echo (float) $row->initial_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php
                 if ($row->initial_fee > 0) {
 
                     echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -273,7 +273,7 @@ if (!$result) {
 
                 }?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->renewal_fee; ?>">
+            <td data-order="<?php echo (float) $row->renewal_fee; ?>">
                 <?php
                 if ($row->renewal_fee > 0) {
 
@@ -285,7 +285,7 @@ if (!$result) {
 
                 }?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->misc_fee; ?>">
+            <td data-order="<?php echo (float) $row->misc_fee; ?>">
                 <?php
                 if ($row->misc_fee > 0) {
 

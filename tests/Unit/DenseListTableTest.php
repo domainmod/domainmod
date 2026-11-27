@@ -147,7 +147,7 @@ class DenseListTableTest extends TestCase
     public function testTheImportQueueTablesUseTheSharedStyle()
     {
         $settings = file_get_contents($this->root() . '/_includes/settings/queue-main.inc.php');
-        $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table';", $settings);
+        $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table domainmod-table-start';", $settings);
         $this->assertStringNotContainsString('"responsive"', $settings);
         $this->assertStringNotContainsString('"control"', $settings);
         $this->assertSame(3, substr_count($settings, 'domainmodTable('));

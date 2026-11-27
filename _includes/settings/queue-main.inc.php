@@ -26,7 +26,7 @@ $software_section = "queue";
 $slug = "queue-main";
 // The three tables have the dense list style (see css/base.css): every column in a box that scrolls sideways, so
 // they don't use Responsive, and DataTables puts just the table in a box of its own (js/datatables.js)
-$datatable_class = 'table domainmod-dense-table';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '-lists\', {
                           "paging": true,
                           "lengthChange": true,

@@ -25,6 +25,36 @@ class Reporting
 {
     const AT_RISK_DAYS = 30; // The At-Risk reports always look this far ahead, separately from the Expiration Days setting
 
+    /*
+     * Each fees report's items: the table, the column with the registrar or provider the fee belongs to, and the
+     * statuses that aren't counted (Expired and Sold domains, and Expired certificates), as the reports have always
+     * counted them
+     */
+    const FEE_USE = array(
+        'domains' => array('table' => 'domains', 'owner' => 'registrar_id', 'skip' => "'0', '10'"),
+        'ssl' => array('table' => 'ssl_certs', 'owner' => 'ssl_provider_id', 'skip' => "'0'"));
+
+    /*
+     * How many items use each fee on the Domain Fees or SSL Fees report ($type is 'domains' or 'ssl'), read once rather
+     * than once per row: the count for each registrar or provider and fee, keyed "owner id:fee id". A fee with no items
+     * isn't in the list, so the report shows it as none.
+     */
+    public static function feeUseCounts(\PDO $pdo, $type)
+    {
+        if (!isset(self::FEE_USE[$type])) return array();
+        $use = self::FEE_USE[$type];
+        $counts = array();
+        foreach ($pdo->query("
+            SELECT " . $use['owner'] . " AS owner_id, fee_id, count(*) AS total
+            FROM " . $use['table'] . "
+            WHERE fee_id != '0'
+              AND active NOT IN (" . $use['skip'] . ")
+            GROUP BY " . $use['owner'] . ", fee_id")->fetchAll(\PDO::FETCH_OBJ) as $row) {
+            $counts[(int) $row->owner_id . ':' . (int) $row->fee_id] = (int) $row->total;
+        }
+        return $counts;
+    }
+
     public function getRangeString($column, $new_start_date, $new_end_date)
     {
         if ($new_start_date == '' && $new_end_date == '') {
@@ -369,8 +399,8 @@ class Reporting
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
-                <th scope="col" class="text-end"><?php echo $item == 'certs' ? _('SSL Certificates') : _('Domains'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Renewal Cost'); ?></th>
+                <th scope="col"><?php echo $item == 'certs' ? _('SSL Certificates') : _('Domains'); ?></th>
+                <th scope="col"><?php echo _('Renewal Cost'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -378,8 +408,8 @@ class Reporting
 
                 <tr>
                     <td><?php echo $month['label']; ?></td>
-                    <td class="text-end"><?php echo number_format($month['count']); ?></td>
-                    <td class="text-end"><?php echo $currency->format($month['cost'], $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']); ?><?php
+                    <td><?php echo number_format($month['count']); ?></td>
+                    <td><?php echo $currency->format($month['cost'], $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']); ?><?php
                     if ($month['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php
                         if ($item == 'certs') {
@@ -416,12 +446,12 @@ class Reporting
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Domains'); ?></th><?php
+                <th scope="col"><?php echo _('Domains'); ?></th><?php
                 if ($with_hosting) { ?>
-                    <th scope="col" class="text-end"><?php echo _('Hosting'); ?></th><?php
+                    <th scope="col"><?php echo _('Hosting'); ?></th><?php
                 } ?>
-                <th scope="col" class="text-end"><?php echo _('SSL Certificates'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Total Cost'); ?></th>
+                <th scope="col"><?php echo _('SSL Certificates'); ?></th>
+                <th scope="col"><?php echo _('Total Cost'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -429,21 +459,21 @@ class Reporting
 
                 <tr>
                     <th scope="row" class="fw-normal"><?php echo $month['label']; ?></th>
-                    <td class="text-end"><?php echo $format($month['domains']['cost']); ?><?php
+                    <td><?php echo $format($month['domains']['cost']); ?><?php
                     if ($month['domains']['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['domains']['missing']), number_format($month['domains']['missing'])); ?></span><?php
                     } ?></td><?php
                     if ($with_hosting) { ?>
-                        <td class="text-end"><?php echo $format($month['hosting']['cost']); ?><?php
+                        <td><?php echo $format($month['hosting']['cost']); ?><?php
                         if ($month['hosting']['missing'] > 0) { ?>
                             <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s hosting service has no fee or rate', '%s hosting services have no fee or rate', $month['hosting']['missing']), number_format($month['hosting']['missing'])); ?></span><?php
                         } ?></td><?php
                     } ?>
-                    <td class="text-end"><?php echo $format($month['certs']['cost']); ?><?php
+                    <td><?php echo $format($month['certs']['cost']); ?><?php
                     if ($month['certs']['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s SSL certificate has no fee or rate', '%s SSL certificates have no fee or rate', $month['certs']['missing']), number_format($month['certs']['missing'])); ?></span><?php
                     } ?></td>
-                    <td class="text-end"><?php echo $format($month['cost']); ?></td>
+                    <td><?php echo $format($month['cost']); ?></td>
                 </tr><?php
 
             } ?>

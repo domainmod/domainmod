@@ -36,25 +36,25 @@ class DwDisplay
 
     /*
      * The columns of a Data Warehouse accounts table, in order, after Responsive's control column: each an array with
-     * its 'label' (translated text), 'details' (true for a column shown only in Responsive's details row, DataTables'
-     * "none" class), and 'end' (true for a right-aligned number or date, as DataTables aligns them). The accounts list
+     * its 'label' (translated text) and 'details' (true for a column shown only in Responsive's details row, DataTables'
+     * "none" class). Every column starts at the start edge, numbers and dates too. The accounts list
      * shows the Domain column, and Edit Domain leaves it out ($with_domain false), since that page is about the domain.
      * accountCells() draws a row's cells in the same order.
      */
     public static function accountColumns($with_domain = true)
     {
         $columns = array();
-        if ($with_domain) $columns[] = array('label' => _('Domain'), 'details' => false, 'end' => false);
-        $columns[] = array('label' => _('Server'), 'details' => false, 'end' => false);
-        $columns[] = array('label' => _('Created'), 'details' => false, 'end' => true);
-        $columns[] = array('label' => _('IP Address'), 'details' => false, 'end' => false);
-        $columns[] = array('label' => _('Plan'), 'details' => false, 'end' => false);
-        $columns[] = array('label' => _('Disk Used'), 'details' => false, 'end' => true);
-        $columns[] = array('label' => _('Suspended'), 'details' => false, 'end' => false);
+        if ($with_domain) $columns[] = array('label' => _('Domain'), 'details' => false);
+        $columns[] = array('label' => _('Server'), 'details' => false);
+        $columns[] = array('label' => _('Created'), 'details' => false);
+        $columns[] = array('label' => _('IP Address'), 'details' => false);
+        $columns[] = array('label' => _('Plan'), 'details' => false);
+        $columns[] = array('label' => _('Disk Used'), 'details' => false);
+        $columns[] = array('label' => _('Suspended'), 'details' => false);
         foreach (array(_('Contact'), _('Owner'), _('User'), _('Theme'), _('Shell'), _('Home'), _('Disk Quota'), _('POP'),
                      _('Lists'), _('Addons'), _('Subdomains'), _('SQL'), _('FTP'), _('Parked'), _('Suspended On'),
                      _('Suspend Reason')) as $label) {
-            $columns[] = array('label' => $label, 'details' => true, 'end' => false);
+            $columns[] = array('label' => $label, 'details' => true);
         }
         return $columns;
     }
@@ -66,7 +66,6 @@ class DwDisplay
         foreach (self::accountColumns($with_domain) as $column) {
             $classes = array();
             if ($column['details']) $classes[] = 'none';
-            if ($column['end']) $classes[] = 'text-end';
             $cells[] = '<th' . ($classes ? ' class="' . implode(' ', $classes) . '"' : '') . '>' . self::escape($column['label']) . '</th>';
         }
         return $cells;
@@ -100,10 +99,10 @@ class DwDisplay
         }
         // server names are stored HTML-escaped (they're typed in DomainMOD), so they're decoded before escaping
         $cells[] = $cell(self::escape(htmlspecialchars_decode($value('dw_server_name'), ENT_QUOTES)));
-        $cells[] = $cell(self::escape(self::timestampDate($value('unix_startdate'))), ' class="text-end text-nowrap" data-order="' . (int) $value('unix_startdate') . '"');
+        $cells[] = $cell(self::escape(self::timestampDate($value('unix_startdate'))), ' class="text-nowrap" data-order="' . (int) $value('unix_startdate') . '"');
         $cells[] = $cell($ltr($value('ip')));
         $cells[] = $cell(self::escape($value('plan')));
-        $cells[] = $cell(self::escape(number_format((float) $value('diskused')) . ' MB'), ' class="text-end" data-order="' . (float) $value('diskused') . '"');
+        $cells[] = $cell(self::escape(number_format((float) $value('diskused')) . ' MB'), ' data-order="' . (float) $value('diskused') . '"');
         $cells[] = $cell((int) $value('suspended') === 1 ? '<span class="badge text-bg-danger">' . self::escape(_('Yes')) . '</span>' : self::escape(_('No')));
         $cells[] = $cell($ltr($value('email')));
         $cells[] = $cell(self::escape($value('owner')));

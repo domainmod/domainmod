@@ -141,12 +141,12 @@ class RenewalChartHostingTest extends TestCase
 
         $html = $reporting->renewalMonthsBothTable($months);
 
-        $this->assertStringContainsString('<th scope="col" class="text-end">Hosting</th>', $html);
+        $this->assertStringContainsString('<th scope="col">Hosting</th>', $html);
         $this->assertStringContainsString('$1,234.50', $html);
         $this->assertStringContainsString('2 hosting services have no fee or rate', $html);
         $this->assertSame(12, substr_count($html, '<th scope="row"'));
         // Month, domains, SSL certificates, hosting, and the total, in each row
-        $this->assertSame(12 * 4, substr_count($html, '<td class="text-end">'));
+        $this->assertSame(12 * 4, substr_count($html, '<td>'));
     }
 
     // An overdue stored date goes in the Overdue bar, not its month, and the next projected payment is in its own month

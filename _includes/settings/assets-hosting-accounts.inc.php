@@ -24,7 +24,7 @@ $page_title = _('Hosting Accounts');
 $breadcrumb = $page_title;
 $software_section = "assets";
 $slug = "assets-hosting-accounts";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,

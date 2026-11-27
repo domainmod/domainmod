@@ -31,7 +31,7 @@ if ($type == 'inactive') {
 $breadcrumb = $page_title;
 $software_section = "domains";
 $slug = "domains-results";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,

@@ -338,14 +338,14 @@ if (!$overview['rows']) {
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Registrar'); ?></th>
-                <th scope="col" class="text-end"><?php echo $price_names[$price_type] . ' + ' . _('Misc'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Renewal'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Initial'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Transfer'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Privacy'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Misc'); ?></th>
+                <th scope="col"><?php echo $price_names[$price_type] . ' + ' . _('Misc'); ?></th>
+                <th scope="col"><?php echo _('Renewal'); ?></th>
+                <th scope="col"><?php echo _('Initial'); ?></th>
+                <th scope="col"><?php echo _('Transfer'); ?></th>
+                <th scope="col"><?php echo _('Privacy'); ?></th>
+                <th scope="col"><?php echo _('Misc'); ?></th>
                 <th scope="col"><?php echo _('Fee Currency'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Your Domains'); ?></th>
+                <th scope="col"><?php echo _('Your Domains'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -360,14 +360,14 @@ if (!$overview['rows']) {
                         if ($selected['registrars'] > 1 && in_array($index, $selected['most_expensive'], true)) {
                             echo ' ' . $layout->statusBadge(_('Most Expensive'), _('The highest price for this TLD among your registrars'), 'secondary');
                         } ?></td>
-                    <td class="text-end"><?php echo $money($fee->price[$price_type]); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['renewal']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['initial']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['transfer']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['privacy']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['misc']); ?></td>
+                    <td><?php echo $money($fee->price[$price_type]); ?></td>
+                    <td><?php echo $money($fee->converted['renewal']); ?></td>
+                    <td><?php echo $money($fee->converted['initial']); ?></td>
+                    <td><?php echo $money($fee->converted['transfer']); ?></td>
+                    <td><?php echo $money($fee->converted['privacy']); ?></td>
+                    <td><?php echo $money($fee->converted['misc']); ?></td>
                     <td><?php echo $fee->currency; ?></td>
-                    <td class="text-end"><?php echo number_format($domains_at[$selected['tld']][$fee->registrar_id] ?? 0); ?></td>
+                    <td><?php echo number_format($domains_at[$selected['tld']][$fee->registrar_id] ?? 0); ?></td>
                 </tr><?php
 
             } ?>

@@ -347,8 +347,8 @@ class HostingReport
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Renewals'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Renewal Cost'); ?></th>
+                <th scope="col"><?php echo _('Renewals'); ?></th>
+                <th scope="col"><?php echo _('Renewal Cost'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -356,8 +356,8 @@ class HostingReport
 
                 <tr>
                     <td><?php echo $month['label']; ?></td>
-                    <td class="text-end"><?php echo number_format($month['count']); ?></td>
-                    <td class="text-end"><?php echo $currency->format($month['cost'], $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']); ?><?php
+                    <td><?php echo number_format($month['count']); ?></td>
+                    <td><?php echo $currency->format($month['cost'], $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']); ?><?php
                     if ($month['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s renewal has no fee or rate', '%s renewals have no fee or rate', $month['missing']), number_format($month['missing'])); ?></span><?php
                     } ?></td>

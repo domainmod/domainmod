@@ -265,6 +265,10 @@ if ($total_rows > 0) { ?>
         foreach ($result as $row) {
 
             $last_updated = $time->lastChangedDate($row->update_time, $row->insert_time);
+            // Its stored UTC time as a Unix timestamp, so rows changed on the same day still sort in order, whatever
+            // the browser's time zone and across a daylight saving change (0 when it was never recorded)
+            $last_updated_order = DomainMOD\Time::isUnset($row->update_time) ? $row->insert_time : $row->update_time;
+            $last_updated_order = DomainMOD\Time::isUnset($last_updated_order) ? 0 : (int) strtotime($last_updated_order . ' UTC');
 
             // Every row names its provider, so a row collapsed on a phone still says whose fee it is, and the rows
             // after a provider's first are muted, so its fees still read as a group
@@ -273,7 +277,7 @@ if ($total_rows > 0) { ?>
 
             <tr>
                 <td></td>
-                <td><?php echo $provider_name($row, $first_of_provider); ?></td>
+                <td data-group="<?php echo (int) $row->id; ?>"><?php echo $provider_name($row, $first_of_provider); ?></td>
                 <td><?php
                     if ($can_edit) { ?>
                         <a href="../../assets/edit/hosting-fee.php?hosting_id=<?php echo (int) $row->id; ?>&amp;fee_id=<?php echo (int) $row->fee_id; ?>"><?php echo $row->type; ?></a><?php
@@ -282,11 +286,11 @@ if ($total_rows > 0) { ?>
                     } ?>
                 </td>
                 <td data-order="<?php echo (int) $row->billing_term; ?>"><?php echo htmlspecialchars($term_text($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
-                <td><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->renewal_fee; ?>"><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->misc_fee; ?>"><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
                 <td><?php echo $row->currency; ?></td>
-                <td><?php
+                <td data-order="<?php echo (int) $service_count; ?>"><?php
                     // The count opens the list filtered by provider, service type, and billing term, so it shows
                     // those services and no others
                     if (!$service_count) {
@@ -299,7 +303,7 @@ if ($total_rows > 0) { ?>
 
                     } ?>
                 </td>
-                <td><?php echo $last_updated; ?></td>
+                <td data-order="<?php echo (int) $last_updated_order; ?>"><?php echo $last_updated; ?></td>
             </tr><?php
 
             $last_provider = $row->id;

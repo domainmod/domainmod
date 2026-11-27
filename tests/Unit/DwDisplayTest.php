@@ -177,13 +177,14 @@ class DwDisplayTest extends TestCase
         $this->assertCount(count(DwDisplay::accountColumns()) - 1, DwDisplay::accountColumns(false));
     }
 
-    public function testTheAccountHeaderMarksTheDetailsAndNumberColumns()
+    public function testTheAccountHeaderMarksTheDetailsColumns()
     {
         $cells = DwDisplay::accountHeaderCells();
 
         $this->assertSame('<th>Domain</th>', $cells[0]);
-        $this->assertSame('<th class="text-end">Created</th>', $cells[2]);
-        $this->assertSame('<th class="text-end">Disk Used</th>', $cells[5]);
+        // The number and date columns start at the start edge like the rest (domainmod-table-start in css/base.css)
+        $this->assertSame('<th>Created</th>', $cells[2]);
+        $this->assertSame('<th>Disk Used</th>', $cells[5]);
         $this->assertSame('<th>Suspended</th>', $cells[6]);
         $this->assertSame('<th class="none">Contact</th>', $cells[7]);
         $this->assertSame('<th class="none">Suspend Reason</th>', end($cells));
@@ -196,10 +197,10 @@ class DwDisplayTest extends TestCase
         $this->assertSame('<td data-order="example.com"><bdi dir="ltr">example.com</bdi> <a class="text-decoration-underline" href="list-zones.php?domain=example.com">DNS Zone</a></td>', $cells[0]);
         // the server's name is stored escaped, and is drawn escaped once
         $this->assertSame('<td>Tom &amp; Jerry&#039;s</td>', $cells[1]);
-        $this->assertSame('<td class="text-end text-nowrap" data-order="1700000000">2023-11-14</td>', $cells[2]);
+        $this->assertSame('<td class="text-nowrap" data-order="1700000000">2023-11-14</td>', $cells[2]);
         $this->assertSame('<td><bdi dir="ltr">192.0.2.10</bdi></td>', $cells[3]);
         $this->assertSame('<td>&lt;b&gt;Gold&lt;/b&gt;</td>', $cells[4]);
-        $this->assertSame('<td class="text-end" data-order="1234.5">1,235 MB</td>', $cells[5]);
+        $this->assertSame('<td data-order="1234.5">1,235 MB</td>', $cells[5]);
         $this->assertSame('<td><span class="badge text-bg-danger">Yes</span></td>', $cells[6]);
         $this->assertSame('<td><bdi dir="ltr">admin@example.com</bdi></td>', $cells[7]);
         $this->assertSame('<td><bdi dir="ltr">/home/exampl</bdi></td>', $cells[12]);

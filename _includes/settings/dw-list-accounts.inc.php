@@ -37,7 +37,7 @@ if (($_SESSION['s_dw_view_all'] ?? '') == "1") {
 $breadcrumb = $page_title;
 $software_section = "dw";
 $slug = "dw-list-accounts";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,

@@ -712,10 +712,21 @@ table.dataTable > thead > tr > th.control,
 table.dataTable > tbody > tr > td.control {
     padding-inline-end: 0 !important;
 }
-/* Right-aligned headers (the fee lists' amounts) keep their sort arrow next to their own label at the column's end edge,
-   instead of at the far start edge beside the previous column's label */
-table.dataTable > thead > tr > th.text-end div.dt-column-header {
+/* Tables with the domainmod-table-start class (the asset, fee, report, Data Warehouse, segment, queue, and admin
+   lists) start every column at the start edge, amounts, counts, and dates included, overriding DataTables' right
+   alignment for number and date columns. A column given one of DataTables' own centre or right alignment classes
+   keeps it, and any other column that should line up differently gets its own rule. */
+table.dataTable.domainmod-table-start > :is(thead, tbody, tfoot) > tr > :is(.dt-type-numeric, .dt-type-date):not(.dt-center, .dt-right, .dt-head-center, .dt-head-right, .dt-body-center, .dt-body-right) {
+    text-align: start;
+}
+table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(.dt-type-numeric, .dt-type-date) div:is(.dt-column-header, .dt-column-footer) {
     flex-direction: row;
+}
+/* DataTables puts every other header and footer cell on the left, so on a right-to-left page the text headings would
+   sit on the opposite side from their values: they start at the start edge too, apart from a column given its own
+   alignment (such as the Import Queue's centred Delete column) */
+table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not(.dt-center, .dt-right, .dt-head-center, .dt-head-right, .dt-body-center, .dt-body-right) {
+    text-align: start;
 }
 /* The landing pages' tiles (Layout::landingTile()): the whole card is one link, so hovering deepens its border and
    keyboard focus rings the whole card, not only the title */
@@ -1018,18 +1029,15 @@ table.dataTable > thead > tr > th.text-end div.dt-column-header {
 .domainmod-attention-none .bi {
     margin-inline-end: .25rem;
 }
-/* Coming Up's table: the type in the first column with its chart colour as a dot, and the counts after it, lined up at
-   the end side in tabular figures. A zero is muted and isn't a link. */
+/* Coming Up's table: the type in the first column with its chart colour as a dot, and the counts after it, at the start
+   side like the other tables, in tabular figures. A zero is muted and isn't a link. */
 .domainmod-coming-up {
     font-variant-numeric: tabular-nums;
 }
 .domainmod-coming-up > :not(caption) > * > * {
     padding-inline: .75rem;
-    text-align: end;
-    background-color: transparent;
-}
-.domainmod-coming-up > :not(caption) > * > :first-child {
     text-align: start;
+    background-color: transparent;
 }
 .domainmod-coming-up > thead th {
     white-space: nowrap;

@@ -94,6 +94,9 @@ if ($all == "1") {
 
 $total_rows = count($result);
 
+// The number of SSL certificates (not Expired) using each fee, read once rather than once per row
+$fee_counts = $total_rows > 0 ? DomainMOD\Reporting::feeUseCounts($pdo, 'ssl') : array();
+
 if ($total_rows > 0) {
 
     if ($export_data === 1) {
@@ -172,12 +175,7 @@ if ($total_rows > 0) {
                 $row_contents[$count++] = $row->misc_fee;
                 $row_contents[$count++] = $row->currency;
 
-                $row_contents[$count++] = $pdo->query("
-                    SELECT count(*)
-                    FROM ssl_certs
-                    WHERE ssl_provider_id = '" . $row->id . "'
-                      AND fee_id = '" . $row->fee_id . "'
-                      AND active NOT IN ('0')")->fetchColumn();
+                $row_contents[$count++] = $fee_counts[(int) $row->id . ':' . (int) $row->fee_id] ?? 0;
 
                 $row_contents[$count++] = $time->toUserTimezone($row->insert_time);
                 $row_contents[$count++] = $time->toUserTimezone($row->update_time);
@@ -282,14 +280,19 @@ if ($total_rows > 0) { ?>
         foreach ($result as $row) {
 
             $last_updated = $time->lastChangedDate($row->update_time, $row->insert_time);
+            // Its stored UTC time as a Unix timestamp, so rows changed on the same day still sort in order, whatever
+            // the browser's time zone and across a daylight saving change (0 when it was never recorded)
+            $last_updated_order = DomainMOD\Time::isUnset($row->update_time) ? $row->insert_time : $row->update_time;
+            $last_updated_order = DomainMOD\Time::isUnset($last_updated_order) ? 0 : (int) strtotime($last_updated_order . ' UTC');
 
             // Every row names its provider, so a row collapsed on a phone still says whose fee it is, and the rows
             // after a provider's first are muted, so its fees still read as a group
-            $first_of_provider = $row->ssl_provider != $last_ssl_provider || $row->ssl_provider == ""; ?>
+            $first_of_provider = $row->ssl_provider != $last_ssl_provider || $row->ssl_provider == "";
+            $result_ssl_count = $fee_counts[(int) $row->id . ':' . (int) $row->fee_id] ?? 0; ?>
 
             <tr>
                 <td></td>
-                <td><?php echo $provider_name($row, $first_of_provider); ?></td>
+                <td data-group="<?php echo (int) $row->id; ?>"><?php echo $provider_name($row, $first_of_provider); ?></td>
                 <td><?php
                     if ($can_edit) { ?>
                         <a href="../../assets/edit/ssl-provider-fee.php?sslpid=<?php echo (int) $row->id; ?>&amp;fee_id=<?php echo (int) $row->fee_id; ?>"><?php echo $row->type; ?></a><?php
@@ -297,19 +300,12 @@ if ($total_rows > 0) { ?>
                         echo $row->type;
                     } ?>
                 </td>
-                <td><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->renewal_fee; ?>"><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->misc_fee; ?>"><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
                 <td><?php echo $row->currency; ?></td>
-                <td>
+                <td data-order="<?php echo (int) $result_ssl_count; ?>">
                     <?php
-                    $result_ssl_count = $pdo->query("
-                        SELECT count(*)
-                        FROM ssl_certs
-                        WHERE ssl_provider_id = '" . $row->id . "'
-                          AND fee_id = '" . $row->fee_id . "'
-                          AND active NOT IN ('0')")->fetchColumn();
-
                     if (!$result_ssl_count) {
 
                         echo "-";
@@ -321,7 +317,7 @@ if ($total_rows > 0) { ?>
 
                     } ?>
                 </td>
-                <td><?php echo $last_updated; ?></td>
+                <td data-order="<?php echo (int) $last_updated_order; ?>"><?php echo $last_updated; ?></td>
             </tr><?php
 
             $last_ssl_provider = $row->ssl_provider;

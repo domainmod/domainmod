@@ -291,12 +291,12 @@ if (!$overview['rows']) {
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Provider'); ?></th>
-                <th scope="col" class="text-end"><?php echo $price_names[$price_type] . ' + ' . _('Misc'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Renewal'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Initial'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Misc'); ?></th>
+                <th scope="col"><?php echo $price_names[$price_type] . ' + ' . _('Misc'); ?></th>
+                <th scope="col"><?php echo _('Renewal'); ?></th>
+                <th scope="col"><?php echo _('Initial'); ?></th>
+                <th scope="col"><?php echo _('Misc'); ?></th>
                 <th scope="col"><?php echo _('Fee Currency'); ?></th>
-                <th scope="col" class="text-end"><?php echo _('Your Certificates'); ?></th>
+                <th scope="col"><?php echo _('Your Certificates'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -311,12 +311,12 @@ if (!$overview['rows']) {
                         if ($selected['providers'] > 1 && in_array($index, $selected['most_expensive'], true)) {
                             echo ' ' . $layout->statusBadge(_('Most Expensive'), _('The highest price for this certificate type among your providers'), 'secondary');
                         } ?></td>
-                    <td class="text-end"><?php echo $money($fee->price[$price_type]); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['renewal']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['initial']); ?></td>
-                    <td class="text-end"><?php echo $money($fee->converted['misc']); ?></td>
+                    <td><?php echo $money($fee->price[$price_type]); ?></td>
+                    <td><?php echo $money($fee->converted['renewal']); ?></td>
+                    <td><?php echo $money($fee->converted['initial']); ?></td>
+                    <td><?php echo $money($fee->converted['misc']); ?></td>
                     <td><?php echo $fee->currency; ?></td>
-                    <td class="text-end"><?php echo number_format($certs_at[$selected['type_id']][(int) $fee->ssl_provider_id] ?? 0); ?></td>
+                    <td><?php echo number_format($certs_at[$selected['type_id']][(int) $fee->ssl_provider_id] ?? 0); ?></td>
                 </tr><?php
 
             } ?>

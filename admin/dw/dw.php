@@ -143,7 +143,7 @@ if ($has_servers == 1) {
         return intval($seconds / 60) . 'm ' . ($seconds % 60) . 's';
     };
 
-    // A server's count, right-aligned (like the times, as DataTables aligns numbers and dates), linking to its list
+    // A server's count, sorted by its number, linking to its list
     // while there's something to show and no build is running
     $count_cell = function ($count, $url) use ($dw_built, $is_building) {
         $count = (int) $count;
@@ -151,7 +151,7 @@ if ($has_servers == 1) {
         if ($url !== '' && $count > 0 && $dw_built && !$is_building) {
             $text = '<a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . $text . '</a>';
         }
-        return '<td class="text-end" data-order="' . $count . '">' . $text . '</td>';
+        return '<td data-order="' . $count . '">' . $text . '</td>';
     };
 
     $full_status = $build_status($full_build->build_start_time_overall, $full_build->build_end_time_overall,
@@ -170,30 +170,15 @@ if ($has_servers == 1) {
         <tr>
             <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Server'); ?></th>
-            <th class="text-end"><?php echo _('Accounts'); ?></th>
-            <th class="text-end"><?php echo _('DNS Zones'); ?></th>
-            <th class="text-end"><?php echo _('DNS Records'); ?></th>
-            <th class="text-end"><?php echo _('Last Build'); ?></th>
-            <th class="text-end"><?php echo _('Build Time'); ?></th>
+            <th><?php echo _('Accounts'); ?></th>
+            <th><?php echo _('DNS Zones'); ?></th>
+            <th><?php echo _('DNS Records'); ?></th>
+            <th><?php echo _('Last Build'); ?></th>
+            <th><?php echo _('Build Time'); ?></th>
             <th><?php echo _('Status'); ?></th>
         </tr>
         </thead>
         <tbody><?php
-
-        if (count($servers) > 1) { ?>
-
-            <tr>
-                <td></td>
-                <td><em><?php echo _('All servers'); ?></em></td>
-                <?php echo $count_cell(array_sum(array_column($servers, 'dw_accounts')), 'list-accounts.php?server=all'); ?>
-                <?php echo $count_cell(array_sum(array_column($servers, 'dw_dns_zones')), 'list-zones.php?server=all'); ?>
-                <?php echo $count_cell(array_sum(array_column($servers, 'dw_dns_records')), ''); ?>
-                <td></td>
-                <td></td>
-                <td></td>
-            </tr><?php
-
-        }
 
         foreach ($servers as $server) {
 
@@ -206,8 +191,8 @@ if ($has_servers == 1) {
                 <?php echo $count_cell($server->dw_accounts, 'list-accounts.php?server=' . (int) $server->id); ?>
                 <?php echo $count_cell($server->dw_dns_zones, 'list-zones.php?server=' . (int) $server->id); ?>
                 <?php echo $count_cell($server->dw_dns_records, ''); ?>
-                <td class="text-end"><?php echo $layout->ltr($time->toUserTimezone($server->build_start_time, 'Y-m-d H:i', '-')); ?></td>
-                <td class="text-end"><?php echo $layout->ltr($build_time($server->build_time)); ?></td>
+                <td data-order="<?php echo DomainMOD\Time::isUnset($server->build_start_time) ? 0 : (int) strtotime($server->build_start_time . ' UTC'); ?>"><?php echo $layout->ltr($time->toUserTimezone($server->build_start_time, 'Y-m-d H:i', '-')); ?></td>
+                <td data-order="<?php echo (int) $server->build_time; ?>"><?php echo $layout->ltr($build_time($server->build_time)); ?></td>
                 <td><?php
                     if ($status !== '') {
                         $label = htmlspecialchars($status_labels[$status][0], ENT_QUOTES, 'UTF-8');
@@ -217,7 +202,25 @@ if ($has_servers == 1) {
 
         } ?>
 
-        </tbody>
+        </tbody><?php
+
+        // The All servers totals, in the footer so sorting the servers never moves them, as All Costs keeps its totals
+        if (count($servers) > 1) { ?>
+
+            <tfoot>
+            <tr>
+                <td></td>
+                <th scope="row"><em><?php echo _('All servers'); ?></em></th>
+                <?php echo $count_cell(array_sum(array_column($servers, 'dw_accounts')), 'list-accounts.php?server=all'); ?>
+                <?php echo $count_cell(array_sum(array_column($servers, 'dw_dns_zones')), 'list-zones.php?server=all'); ?>
+                <?php echo $count_cell(array_sum(array_column($servers, 'dw_dns_records')), ''); ?>
+                <td></td>
+                <td></td>
+                <td></td>
+            </tr>
+            </tfoot><?php
+
+        } ?>
     </table><?php
 
 }

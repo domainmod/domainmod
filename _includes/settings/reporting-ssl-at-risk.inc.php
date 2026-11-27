@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-ssl-at-risk";
 $report_section = 'ssl';
 $report_filename = 'at-risk.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 // The list opens at the user's number of SSL certificates per page, and the page-length menu lists that number once,
 // in order with the others
 $page_length = (int) ($_SESSION['s_number_of_ssl_certs'] ?? 0);

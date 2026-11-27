@@ -83,6 +83,9 @@ if ($all == "1") {
 
 $total_rows = count($result);
 
+// The number of domains (not Expired or Sold) using each fee, read once rather than once per row
+$fee_counts = $total_rows > 0 ? DomainMOD\Reporting::feeUseCounts($pdo, 'domains') : array();
+
 if ($total_rows > 0) {
 
     if ($export_data === 1) {
@@ -171,12 +174,7 @@ if ($total_rows > 0) {
                 $row_contents[$count++] = $row->misc_fee;
                 $row_contents[$count++] = $row->currency;
 
-                $row_contents[$count++] = $pdo->query("
-                    SELECT count(*)
-                    FROM domains
-                    WHERE registrar_id = '" . $row->id . "'
-                      AND fee_id = '" . $row->fee_id . "'
-                      AND active NOT IN ('0', '10')")->fetchColumn();
+                $row_contents[$count++] = $fee_counts[(int) $row->id . ':' . (int) $row->fee_id] ?? 0;
 
                 $row_contents[$count++] = $time->toUserTimezone($row->insert_time);
                 $row_contents[$count++] = $time->toUserTimezone($row->update_time);
@@ -283,14 +281,19 @@ if ($total_rows > 0) { ?>
         foreach ($result as $row) {
 
             $last_updated = $time->lastChangedDate($row->update_time, $row->insert_time);
+            // Its stored UTC time as a Unix timestamp, so rows changed on the same day still sort in order, whatever
+            // the browser's time zone and across a daylight saving change (0 when it was never recorded)
+            $last_updated_order = DomainMOD\Time::isUnset($row->update_time) ? $row->insert_time : $row->update_time;
+            $last_updated_order = DomainMOD\Time::isUnset($last_updated_order) ? 0 : (int) strtotime($last_updated_order . ' UTC');
 
             // Every row names its registrar, so a row collapsed on a phone still says whose fee it is, and the rows
             // after a registrar's first are muted, so its fees still read as a group
-            $first_of_registrar = $row->registrar != $last_registrar || $row->registrar == ""; ?>
+            $first_of_registrar = $row->registrar != $last_registrar || $row->registrar == "";
+            $result_domain_count = $fee_counts[(int) $row->id . ':' . (int) $row->fee_id] ?? 0; ?>
 
             <tr>
                 <td></td>
-                <td><?php echo $registrar_name($row, $first_of_registrar); ?></td>
+                <td data-group="<?php echo (int) $row->id; ?>"><?php echo $registrar_name($row, $first_of_registrar); ?></td>
                 <td><?php
                     if ($can_edit) { ?>
                         <a href="../../assets/edit/registrar-fee.php?rid=<?php echo (int) $row->id; ?>&amp;fee_id=<?php echo (int) $row->fee_id; ?>"><bdi dir="ltr">.<?php echo $row->tld; ?></bdi></a><?php
@@ -298,21 +301,14 @@ if ($total_rows > 0) { ?>
                         <bdi dir="ltr">.<?php echo $row->tld; ?></bdi><?php
                     } ?>
                 </td>
-                <td><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->transfer_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->privacy_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
-                <td><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->renewal_fee; ?>"><?php echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->transfer_fee; ?>"><?php echo $currency->format($row->transfer_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->privacy_fee; ?>"><?php echo $currency->format($row->privacy_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
+                <td data-order="<?php echo (float) $row->misc_fee; ?>"><?php echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space); ?></td>
                 <td><?php echo $row->currency; ?></td>
-                <td>
+                <td data-order="<?php echo (int) $result_domain_count; ?>">
                     <?php
-                    $result_domain_count = $pdo->query("
-                        SELECT count(*)
-                        FROM domains
-                        WHERE registrar_id = '" . $row->id . "'
-                          AND fee_id = '" . $row->fee_id . "'
-                          AND active NOT IN ('0', '10')")->fetchColumn();
-
                     if (!$result_domain_count) {
 
                         echo "-";
@@ -324,7 +320,7 @@ if ($total_rows > 0) { ?>
 
                     } ?>
                 </td>
-                <td><?php echo $last_updated; ?></td>
+                <td data-order="<?php echo (int) $last_updated_order; ?>"><?php echo $last_updated; ?></td>
             </tr><?php
 
             $last_registrar = $row->registrar;

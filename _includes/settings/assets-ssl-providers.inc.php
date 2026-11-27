@@ -24,7 +24,7 @@ $page_title = _('SSL Providers');
 $breadcrumb = $page_title;
 $software_section = "assets";
 $slug = "assets-ssl-providers";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 // The last column, Options, holds only links, so it can't be sorted
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,

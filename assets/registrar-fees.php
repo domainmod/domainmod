@@ -199,11 +199,11 @@ if (!$result) {
         <tr>
             <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('TLD'); ?></th>
-            <th class="text-end"><?php echo _('Initial'); ?></th>
-            <th class="text-end"><?php echo _('Renewal'); ?></th>
-            <th class="text-end"><?php echo _('Transfer'); ?></th>
-            <th class="text-end"><?php echo _('Privacy'); ?></th>
-            <th class="text-end"><?php echo _('Misc'); ?></th>
+            <th><?php echo _('Initial'); ?></th>
+            <th><?php echo _('Renewal'); ?></th>
+            <th><?php echo _('Transfer'); ?></th>
+            <th><?php echo _('Privacy'); ?></th>
+            <th><?php echo _('Misc'); ?></th>
             <th class="ps-4"><?php echo _('Currency'); ?></th>
         </tr>
         </thead>
@@ -221,7 +221,7 @@ if (!$result) {
                     <bdi dir="ltr">.<?php echo $row->tld; ?></bdi><?php
                 } ?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->initial_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->initial_fee; ?>"><?php
                 if ($row->initial_fee > 0) {
 
                     echo $currency->format($row->initial_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -232,7 +232,7 @@ if (!$result) {
 
                 }?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->renewal_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->renewal_fee; ?>"><?php
                 if ($row->renewal_fee > 0) {
 
                     echo $currency->format($row->renewal_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -243,7 +243,7 @@ if (!$result) {
 
                 } ?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->transfer_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->transfer_fee; ?>"><?php
                 if ($row->transfer_fee > 0) {
 
                     echo $currency->format($row->transfer_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -254,7 +254,7 @@ if (!$result) {
 
                 } ?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->privacy_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->privacy_fee; ?>"><?php
                 if ($row->privacy_fee > 0) {
 
                     echo $currency->format($row->privacy_fee, $row->symbol, $row->symbol_order, $row->symbol_space);
@@ -265,7 +265,7 @@ if (!$result) {
 
                 } ?>
             </td>
-            <td class="text-end" data-order="<?php echo (float) $row->misc_fee; ?>"><?php
+            <td data-order="<?php echo (float) $row->misc_fee; ?>"><?php
                 if ($row->misc_fee > 0) {
 
                     echo $currency->format($row->misc_fee, $row->symbol, $row->symbol_order, $row->symbol_space);

@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-domain-fees";
 $report_section = 'domains';
 $report_filename = 'registrar-fees.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": false,
                           "lengthChange": false,
@@ -46,13 +46,18 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                                            targets:   0
                                            }, {
                                            responsivePriority: 1,
+                                           orderData: [ 1, 2 ],
                                            targets:   1
                                            }, {
                                            responsivePriority: 2,
                                            targets:   2
                                            } ],
-                          "ordering": false,
-                          "order": [[ 1, "asc" ]],
+                          "ordering": true,
+                          "order": [ [ 1, "asc" ], [ 2, "asc" ] ],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "drawCallback": function () {
+                            // The repeated names in the Registrar column (column 1) are muted only while it\'s the sort column
+                            domainmodMuteRepeats(this.api(), 1);
+                          }
                       });';

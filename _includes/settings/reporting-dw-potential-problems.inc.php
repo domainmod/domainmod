@@ -26,15 +26,15 @@ $software_section = "reporting";
 $slug = "reporting-dw-potential-problems";
 $report_section = 'dw';
 $report_filename = 'potential-problems.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
 // in order with the others
 $page_length = (int) ($_SESSION['s_number_of_domains'] ?? 0);
 if ($page_length < 1) $page_length = 50;
 $length_menu = array_unique(array($page_length, 50, 75, 100));
 sort($length_menu);
-// The servers' figures (a short list, in the page's order), then the three problem lists, which are paged like the
-// Domains list and can be sorted by any column
+// The servers' figures (a short list, sorted by server to start), then the three problem lists, which are paged like
+// the Domains list. Every table can be sorted by any column.
 $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "paging": false,
                           "lengthChange": false,
@@ -53,7 +53,8 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                                            orderable: false,
                                            targets:   0
                                            } ],
-                          "ordering": false,
+                          "ordering": true,
+                          "order": [[ 1, "asc" ]],
                           "bSortClasses": false,
                           "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
                       }, { scrollOnPage: false });

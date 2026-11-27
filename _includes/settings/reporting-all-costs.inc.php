@@ -27,7 +27,7 @@ $report_name = $cost_grouping['name'];
 $software_section = "reporting";
 $slug = "reporting-all-costs";
 $report_filename = 'costs.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 // The columns a narrow screen keeps: the group's (for Month, its year and month) and the total, which is the last one, or
 // the one before it for Month
 if ($cost_grouping['key'] === 'month') {

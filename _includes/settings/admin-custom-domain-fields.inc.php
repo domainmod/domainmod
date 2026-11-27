@@ -24,7 +24,7 @@ $page_title = _('Custom Domain Fields');
 $breadcrumb = $page_title;
 $software_section = "admin";
 $slug = "admin-custom-domain-fields";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,

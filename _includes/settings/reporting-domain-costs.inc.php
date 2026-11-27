@@ -28,7 +28,7 @@ $software_section = "reporting";
 $slug = "reporting-domain-costs";
 $report_section = 'domains';
 $report_filename = 'costs.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 if (isset($cost_grouping['page_length'])) {
     // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
     // in order with the others

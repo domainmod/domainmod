@@ -24,7 +24,7 @@ $page_title = _('Edit Domain');
 $breadcrumb = $page_title;
 $software_section = "domains";
 $slug = "domains-edit";
-$datatable_class = 'table table-striped dt-responsive cell-border compact';
+$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '-account\', {
                           "paging": false,
                           "lengthChange": true,
@@ -43,7 +43,7 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-account\', {
                                            orderable: false,
                                            targets:   0
                                            } ],
-                          "ordering": false,
+                          "ordering": true,
                           "order": [[ 1, "asc" ]],
                           "bSortClasses": false,
                           "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
@@ -67,7 +67,7 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-account\', {
                                            orderable: false,
                                            targets:   0
                                            } ],
-                          "ordering": false,
+                          "ordering": true,
                           "order": [[ 1, "asc" ]],
                           "bSortClasses": false,
                           "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
