@@ -382,18 +382,22 @@ $_SESSION['s_raw_list_filter_keys'] = array_keys($cf_keys);
 $list_has_range = $filter_parts['range_string'] != '';
 $list_has_search = $filter_parts['search_string'] != '';
 
-// How many domains the filters match, and their total cost (the same joins and filters as the list). Export reads its
-// own inside its snapshot, so they aren't read twice.
+// How many domains the filters match, their total cost, and how many of them the total leaves out for having no fee or
+// no conversion rate (the same joins and filters as the list, see DomainList::totalsSql()). Export reads its own inside
+// its snapshot, so they aren't read twice.
 if ($export_data !== 1) {
 
     $total_rows = $domain_list->count($list_filter_sql, $list_filter_params);
 
-    $stmt = $pdo->prepare("SELECT SUM(d.total_cost * cc.conversion)" . $domain_list->fromSql() . $list_filter_sql);
+    $stmt = $pdo->prepare(DomainMOD\DomainList::totalsSql() . $domain_list->fromSql() . $list_filter_sql);
     $stmt->execute($list_filter_params);
-    $grand_total = $stmt->fetchColumn();
+    $list_totals = $stmt->fetch();
     $stmt->closeCursor();
+    $no_fee_count = (int) $list_totals->no_fee_count;
+    $no_rate_count = (int) $list_totals->no_rate_count;
+    $no_currency_count = (int) $list_totals->no_currency_count;
 
-    $grand_total = $currency->format($grand_total, $_SESSION['s_default_currency_symbol'],
+    $grand_total = $currency->format($list_totals->grand_total, $_SESSION['s_default_currency_symbol'],
         $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 
 }
@@ -689,12 +693,17 @@ if ($export_data == 1) {
 
         }
 
-        $stmt = $pdo->prepare("SELECT SUM(d.total_cost * cc.conversion)" . $domain_list->fromSql() . $list_filter_sql
+        // The export's total cost and how many of its domains the total leaves out, for the rows it holds (with a table
+        // search, the rows it matches), so the file always agrees with its own rows
+        $stmt = $pdo->prepare(DomainMOD\DomainList::totalsSql() . $domain_list->fromSql() . $list_filter_sql
             . $table_search['sql']);
         $stmt->execute($table_search['params'] + $list_filter_params);
-        $grand_total = $currency->format($stmt->fetchColumn(), $_SESSION['s_default_currency_symbol'],
-            $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+        $export_totals = $stmt->fetch();
         $stmt->closeCursor();
+        $grand_total = $currency->format($export_totals->grand_total, $_SESSION['s_default_currency_symbol'],
+            $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+        $no_fee_count = (int) $export_totals->no_fee_count;
+        $no_rate_count = (int) $export_totals->no_rate_count;
 
         if ($segid !== 0) {
 
@@ -764,6 +773,12 @@ if ($export_data == 1) {
             );
             $export->writeRow($export_file, $row_contents);
 
+            foreach (DomainMOD\Export::leftOutRows($no_fee_count, $no_rate_count, _('Domains Without a Fee'), _('Domains Without a Conversion Rate')) as $row_contents) {
+
+                $export->writeRow($export_file, $row_contents);
+
+            }
+
             $export->writeBlankRow($export_file);
 
         } else {
@@ -774,6 +789,12 @@ if ($export_data == 1) {
                 $_SESSION['s_default_currency']
             );
             $export->writeRow($export_file, $row_contents);
+
+            foreach (DomainMOD\Export::leftOutRows($no_fee_count, $no_rate_count, _('Domains Without a Fee'), _('Domains Without a Conversion Rate')) as $row_contents) {
+
+                $export->writeRow($export_file, $row_contents);
+
+            }
 
             $export->writeBlankRow($export_file);
 
@@ -863,6 +884,14 @@ if ($export_data == 1) {
         $row_contents[$count++] = _('Privacy Fee');
         $row_contents[$count++] = _('Misc Fee');
         $row_contents[$count++] = _('Total Yearly Cost');
+        // The same amounts in the fee's own currency, as the Hosting Services export has them
+        $row_contents[$count++] = sprintf(_('Initial Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Renewal Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Transfer Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Privacy Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Misc Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Total Yearly Cost (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = _('Fee Currency');
         $row_contents[$count++] = _('Domain');
         $row_contents[$count++] = _('TLD');
         $row_contents[$count++] = _('Function');
@@ -908,12 +937,17 @@ if ($export_data == 1) {
 
             foreach ($result as $row) {
 
-                $temp_initial_fee = $row->initial_fee * $row->conversion;
-                $temp_renewal_fee = $row->renewal_fee * $row->conversion;
-                $temp_transfer_fee = $row->transfer_fee * $row->conversion;
-                $temp_privacy_fee = $row->privacy_fee * $row->conversion;
-                $temp_misc_fee = $row->misc_fee * $row->conversion;
-                $temp_total_cost = $row->total_cost * $row->conversion;
+                /*
+                 * A domain with no fee has empty fee cells, as the Hosting Services export shows them, and with a fee but
+                 * no conversion rate, the amounts in the user's currency are empty (never the zero that multiplying by a
+                 * missing rate would give), while the fee's own-currency amounts are kept, unless the fee's currency no
+                 * longer exists, which leaves nothing to label them with (see DomainMOD\Export::feeCells())
+                 */
+                $fee_cells = DomainMOD\Export::feeCells($row, array($row->initial_fee, $row->renewal_fee, $row->transfer_fee,
+                    $row->privacy_fee, $row->misc_fee, $row->total_cost), $row->currency, function ($amount) use ($currency) {
+                    return $currency->format($amount, $_SESSION['s_default_currency_symbol'],
+                        $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+                });
 
                 // Blank for any value not listed below, rather than the previous domain's label.
                 $domain_status = '';
@@ -948,24 +982,6 @@ if ($export_data == 1) {
                     $privacy_status = _('Public');
                 }
 
-                $export_initial_fee = $currency->format($temp_initial_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_renewal_fee = $currency->format($temp_renewal_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_transfer_fee = $currency->format($temp_transfer_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_privacy_fee = $currency->format($temp_privacy_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_misc_fee = $currency->format($temp_misc_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_total_cost = $currency->format($temp_total_cost, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
                 unset($row_contents);
                 $count = 0;
 
@@ -973,12 +989,7 @@ if ($export_data == 1) {
 
                 $row_contents[$count++] = $domain_status;
                 $row_contents[$count++] = $row->expiry_date;
-                $row_contents[$count++] = $export_initial_fee;
-                $row_contents[$count++] = $export_renewal_fee;
-                $row_contents[$count++] = $export_transfer_fee;
-                $row_contents[$count++] = $export_privacy_fee;
-                $row_contents[$count++] = $export_misc_fee;
-                $row_contents[$count++] = $export_total_cost;
+                foreach ($fee_cells as $cell) $row_contents[$count++] = $cell;
                 $row_contents[$count++] = $row->domain;
                 $row_contents[$count++] = '.' . $row->tld;
                 $row_contents[$count++] = $row->function;
@@ -1627,6 +1638,9 @@ if ($segid !== 0) {
         $segment_facts[] = array('label' => _('Total Cost'), 'value' => $grand_total . ' ' . $_SESSION['s_default_currency'],
             'ltr' => true);
     }
+    // The segment's domains that the Total Cost leaves out, said under its summary, as under the list's own total
+    $segment_left_out = $result ? (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('domains',
+        $no_fee_count, $no_rate_count, $no_currency_count) : '';
     foreach (array('inactive' => array(_('Matching But Inactive Domains'), $totalrows_inactive),
                  'filtered' => array(_('Matching But Filtered Domains'), $totalrows_filtered),
                  'missing' => array(_('Missing Domains'), $totalrows_missing)) as $results_type => $results_fact) {
@@ -1636,6 +1650,7 @@ if ($segid !== 0) {
         }
     }
     echo $layout->factList($segment_facts);
+    if ($segment_left_out !== '') echo '<p>' . $segment_left_out . '</p>';
 
 }
 
@@ -1664,7 +1679,14 @@ if ($result) {
     <?php // With a segment, the Total Cost is in the segment's summary above
     if ($segid === 0) { ?>
         <strong><?php echo _('Number of Domains'); ?>:</strong> <?php echo number_format($total_rows); ?><BR>
-        <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><BR>
+        <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
+
+        // The domains with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed,
+        // so the total leaves them out (see DomainMOD\FeeNotes)
+        $list_left_out = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('domains', $no_fee_count,
+            $no_rate_count, $no_currency_count);
+        if ($list_left_out !== '') echo '<BR>' . $list_left_out; ?>
+        <BR>
 
     <?php }
 
@@ -1772,38 +1794,22 @@ if ($result) {
             || $cf_state !== array() || $lock !== '' || $livedns !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
             || $refresh !== '';
 
-        // The list only shows domains that have a fee (it joins the fees to work out costs), so these counts leave
-        // the fees out, to tell "nothing matches" apart from "hidden until they have a fee"
-        $domains_without_fee_join = "
-            FROM domains AS d, registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
-            WHERE d.account_id = ra.id
-              AND ra.registrar_id = r.id
-              AND ra.owner_id = o.id
-              AND d.cat_id = cat.id
-              AND d.dns_id = dns.id
-              AND d.ip_id = ip.id
-              AND d.id = dfd.domain_id";
+        // The list shows every domain, with or without a fee, so a domain the filters match that doesn't show was dropped
+        // by one of the list's other joins (such as missing custom field data). This count reads
+        // the domains table alone, with the filter menus' conditions (written on its own columns, such as its stored IP
+        // address id, see menuParts()), so no domain drops out of it, even one whose IP address or custom field data
+        // row is gone, to tell "nothing matches" apart from "some can't be listed".
+        $domains_without_list_joins = "
+            FROM domains AS d
+            WHERE 1 = 1";
 
-        // Read-only users can't add fees, so their link only offers to show the missing ones
-        $missing_fees_label = ($_SESSION['s_read_only'] ?? '') == '1' ? _('View the missing fees') : _('Add the missing fees');
-
-        // Domains with a fee are hidden too when their fee's currency has no exchange rate for this user yet (such
-        // as while the rate service is down), so when every hidden one has a fee, the hidden state says the rate is
-        // missing instead
-        $hidden_empty_state = function () use ($pdo, $layout, $domains_without_fee_join, $list_filter_sql, $list_filter_params, $missing_fees_label) {
-            $stmt = $pdo->prepare("SELECT
-                    SUM(NOT EXISTS (SELECT 1 FROM fees AS f WHERE f.id = d.fee_id)) AS without_fee,
-                    SUM(NOT EXISTS (SELECT 1 FROM fees AS f, currency_conversions AS cc
-                                    WHERE f.id = d.fee_id
-                                      AND cc.currency_id = f.currency_id
-                                      AND cc.user_id = '" . (int) $_SESSION['s_user_id'] . "')) AS without_rate" . $domains_without_fee_join . $list_filter_sql);
-            $stmt->execute($list_filter_params);
-            $hidden = $stmt->fetch();
-            $stmt->closeCursor();
-            if ((int) ($hidden->without_fee ?? 0) > 0 || (int) ($hidden->without_rate ?? 0) === 0) {
-                return $layout->emptyState('bi-cash-coin', _('Some domains are hidden until they have a fee'), _("Domains without a fee can't be costed, so they don't appear in the list yet."), '', '', '/reporting/domains/registrar-fees.php?all=0#missing', $missing_fees_label);
-            }
-            return $layout->emptyState('bi-currency-exchange', _('Some domains are hidden until their fee\'s currency has an exchange rate'), _("DomainMOD couldn't get an exchange rate for their fee's currency, so they can't be costed yet. It tries again when this list loads, at most once an hour."), '', '', '/maintenance/update-conversions.php?' . (new DomainMOD\Csrf())->query(), _('Update Conversion Rates'), 2, true, true);
+        // A domain that can't be listed is missing some of its details, which a backup can bring back. Only
+        // administrators can restore one, so everyone else is pointed to them.
+        $unlisted_empty_state = function () use ($layout) {
+            $text = ($_SESSION['s_is_admin'] ?? 0) == 1
+                ? _('Some of their details are missing, such as their custom field data. Restoring a backup can bring them back.')
+                : _('Some of their details are missing. Ask your administrator to look into it.');
+            return $layout->emptyState('bi-exclamation-triangle', _("Some domains can't be listed"), $text);
         };
 
         if (!$domain_filters_active) {
@@ -1816,20 +1822,20 @@ if ($result) {
 
             } else {
 
-                echo $hidden_empty_state();
+                echo $unlisted_empty_state();
 
             }
 
         } else {
 
-            $stmt = $pdo->prepare("SELECT count(*)" . $domains_without_fee_join . $list_filter_sql);
-            $stmt->execute($list_filter_params);
+            $stmt = $pdo->prepare("SELECT count(*)" . $domains_without_list_joins . DomainMOD\DomainList::filterSql($menu_parts) . $cf_menu['sql']);
+            $stmt->execute($cf_menu['params']);
             $filtered_domains = (int) $stmt->fetchColumn();
             $stmt->closeCursor();
 
             if ($filtered_domains > 0) {
 
-                echo $hidden_empty_state();
+                echo $unlisted_empty_state();
 
             } else {
 

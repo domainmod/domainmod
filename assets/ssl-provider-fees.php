@@ -153,7 +153,7 @@ $stmt2 = $pdo->prepare("
      FROM ssl_certs AS sslc, ssl_cert_types AS sslct
      WHERE sslc.type_id = sslct.id
        AND sslc.ssl_provider_id = :sslpid
-       AND sslc.fee_id = '0'
+       AND " . DomainMOD\FeeAssign::missingSql('ssl', 'sslc') . "
      GROUP BY sslct.type
      ORDER BY sslct.type ASC");
 $stmt2->bindValue('sslpid', $sslpid, PDO::PARAM_INT);

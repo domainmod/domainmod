@@ -59,14 +59,16 @@ class HostingReport
         $stmt = $this->pdo->prepare("
             SELECT hs.id, hs.name, hs.expiry_date, hs.billing_term, hs.renewal_day, hs.autorenew, hs.active,
                 h.name AS provider_name, o.name AS owner_name, hpa.username, ht.type, (f.id IS NOT NULL) AS has_fee,
-                (cc.id IS NOT NULL) AS has_rate, hs.total_cost * cc.conversion AS converted_cost
+                (cc.id IS NOT NULL) AS has_rate, (fc.id IS NOT NULL) AS has_currency,
+                hs.total_cost * cc.conversion AS converted_cost
             FROM hosting_services AS hs
             LEFT JOIN hosting AS h ON hs.hosting_id = h.id
             LEFT JOIN hosting_provider_accounts AS hpa ON hs.account_id = hpa.id
             LEFT JOIN owners AS o ON hs.owner_id = o.id
             LEFT JOIN hosting_types AS ht ON hs.type_id = ht.id
             LEFT JOIN hosting_fees AS f ON hs.fee_id = f.id
-            LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE hs.active NOT IN ('" . Hosting::CANCELLED . "')" . ($end_date !== '' ? "
               AND hs.expiry_date <= :end_date" : "") . "
             ORDER BY hs.expiry_date, hs.name");
@@ -106,7 +108,8 @@ class HostingReport
      * as month totals rather than a row per payment. Only services with a fee and a rate are counted, as the other
      * Hosting Costs groupings count them. Returns 'rows' (each month with a payment, in order, with its year and month),
      * 'month' (keyed year-month, such as 2026-3) and 'year' (keyed by year), each a cost, 'total', the sum of every
-     * payment, and 'count', the number of services with at least one payment.
+     * payment, 'count', the number of services with at least one payment, and 'no_fee', 'no_rate', and 'no_currency',
+     * the services with a payment left out for having no fee, no rate, or a fee whose currency is gone (one of no_rate).
      */
     public static function monthTotals($services, $start, $end)
     {
@@ -114,11 +117,24 @@ class HostingReport
         $years = array();
         $total = 0.0;
         $count = 0;
+        $no_fee = 0;
+        $no_rate = 0;
+        $no_currency = 0;
         foreach ($services as $service) {
-            if (!$service->has_fee || !$service->has_rate) continue;
             $dates = Hosting::renewalsInRange($service->expiry_date, $service->billing_term, $service->renewal_day,
                 $start, $end);
             if (!$dates) continue;
+            // A service with a projected renewal in the range but no fee or rate is counted once as left out
+            if (!$service->has_fee) {
+                $no_fee++;
+                continue;
+            }
+            if (!$service->has_rate) {
+                $no_rate++;
+                // Of those, a fee whose currency no longer exists, which a conversion rate can't fix
+                if (isset($service->has_currency) && !$service->has_currency) $no_currency++;
+                continue;
+            }
             $count++;
             foreach ($dates as $date) {
                 $year = (int) substr($date, 0, 4);
@@ -143,7 +159,8 @@ class HostingReport
         foreach ($years as $year => $cost) $years[$year] = round($cost, 2);
 
         return array('rows' => $rows, 'month' => $months, 'year' => $years, 'total' => round($total, 2),
-            'count' => $count);
+            'count' => $count, 'no_fee' => $no_fee, 'no_rate' => $no_rate,
+            'no_currency' => $no_currency);
     }
 
     // The Month grouping's default range: the 12 months starting with $today's month (YYYY-MM-DD)

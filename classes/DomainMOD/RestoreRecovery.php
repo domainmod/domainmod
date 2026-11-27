@@ -693,7 +693,8 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Find Missing SSL Certificates', Live DNS's, the hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, the hosting links', the subdomains', the fees' (see feeCleanup()), then
+     * every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
@@ -708,6 +709,7 @@ class RestoreRecovery
         self::liveDnsCleanup($pdo, $restore_id);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
+        $notices = array_merge($notices, self::feeCleanup($pdo));
 
         /*
          * Every user gets a new two-factor stamp, so sessions opened before the restore end. Only a restored database that
@@ -729,6 +731,132 @@ class RestoreRecovery
         if (self::restoredVersion($pdo) === null) return $notices;
         (new TwoFactor())->newStampsForEveryone();
         return $notices;
+    }
+
+    /*
+     * Every domain's, SSL certificate's, and hosting service's fee after every restore (Greg's choices, 2026-11-27): an
+     * item and its fee table can come from different backups (an import that stopped part-way, or a one-sided restore
+     * such as a fees-only file), so a fee_id that exists can still be the wrong fee, and a stored cost can be stale. Each
+     * fee_id whose fee is gone is cleared (FeeAssign::clearDangling()), then every item keeps a fee only when it belongs
+     * to its group, and otherwise gets its group's fee or none, with every stored cost worked out again
+     * (FeeAssign::resolve()). Running it twice changes nothing more. The Change History refuses writes while the restore
+     * lock is held, and a restored database's history is the backup's own, so what changed goes into the restore's
+     * notices and PHP's error log instead, which work with debugging off and without the restored log table.
+     *
+     * A section whose item or fee table is missing, or lacks a column the repair needs (an old backup's tables can lack
+     * newer ones), is skipped and reported instead of failing Finish Restore, unless both tables are missing (a backup
+     * from before the hosting tables). $columns, for the tests, returns the existing columns by table name (lowercase);
+     * it defaults to INFORMATION_SCHEMA.
+     */
+    public static function feeCleanup(\PDO $pdo, $columns = null)
+    {
+        $existing = $columns !== null ? $columns() : self::existingColumns($pdo);
+        $notices = array();
+        $changes = array();
+
+        /*
+         * The whole repair is one transaction, so a dropped connection can't leave an item with its new fee_id but the
+         * old fee's cost, and a failure in any section leaves every section as it was: a retried Finish Restore then
+         * repeats them all, notices included. What changed is logged and reported only after the commit.
+         */
+        $pdo->beginTransaction();
+        try {
+            foreach (array('domain', 'ssl', 'hosting') as $section) {
+                list($item_table, $fee_table) = FeeAssign::tables($section);
+                if (!isset($existing[$item_table]) && !isset($existing[$fee_table])) continue;
+                $complete = true;
+                foreach (FeeAssign::columns($section) as $table => $needed) {
+                    if (array_diff(array_map('strtolower', $needed), $existing[$table] ?? array())) $complete = false;
+                }
+                if (!$complete) {
+                    $notice = self::feeSkippedNotice($section);
+                    $notices[] = $notice;
+                    error_log('DomainMOD: ' . $notice);
+                    continue;
+                }
+
+                // The items without a valid fee are read first, so the notice counts only those whose fee changed, and
+                // only their ids are read again afterwards, in batches
+                $before = array();
+                foreach ($pdo->query("
+                    SELECT id, fee_id
+                    FROM " . $item_table . "
+                    WHERE NOT " . FeeAssign::validSql($section))->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                    $before[(int) $row['id']] = (int) $row['fee_id'];
+                }
+                $cleared = FeeAssign::clearDangling($pdo, $section);
+                FeeAssign::resolve($pdo, $section);
+
+                $after = array();
+                foreach (array_chunk(array_keys($before), FeeAssign::ID_BATCH) as $ids) {
+                    foreach ($pdo->query("
+                        SELECT id, fee_id
+                        FROM " . $item_table . "
+                        WHERE id IN (" . implode(',', $ids) . ")")->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                        $after[(int) $row['id']] = (int) $row['fee_id'];
+                    }
+                }
+                $changes[$section] = array($item_table, array());
+                foreach ($before as $id => $old_fee_id) {
+                    if (($after[$id] ?? 0) !== $old_fee_id || isset($cleared[$id])) {
+                        $changes[$section][1][$id] = array($old_fee_id, $after[$id] ?? 0);
+                    }
+                }
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        foreach ($changes as $section => $section_changes) {
+            foreach ($section_changes[1] as $id => $change) {
+                error_log('DomainMOD: after the restore, ' . $section_changes[0] . ' ' . $id . "'s fee " . $change[0] . ' became ' . $change[1]);
+            }
+            if ($section_changes[1]) $notices[] = self::feeChangedNotice($section, count($section_changes[1]));
+        }
+        return $notices;
+    }
+
+    // The columns of every table in the database, as table name => list of column names (both lowercase)
+    protected static function existingColumns(\PDO $pdo)
+    {
+        $columns = array();
+        foreach ($pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()")->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $columns[strtolower($row[0])][] = strtolower($row[1]);
+        }
+        return $columns;
+    }
+
+    // The notice for a section feeCleanup() skipped
+    protected static function feeSkippedNotice($section)
+    {
+        if ($section === 'ssl') {
+            return _("SSL certificates' fees weren't checked after the restore, because their table or the SSL fees table is missing or out of date.");
+        }
+        if ($section === 'hosting') {
+            return _("Hosting services' fees weren't checked after the restore, because their table or the hosting fees table is missing or out of date.");
+        }
+        return _("Domains' fees weren't checked after the restore, because their table or the domain fees table is missing or out of date.");
+    }
+
+    // The notice for the items whose fee feeCleanup() changed
+    protected static function feeChangedNotice($section, $count)
+    {
+        $number = number_format((int) $count);
+        if ($section === 'ssl') {
+            return sprintf(ngettext("After the restore, %s SSL certificate's fee was set to the one for its provider and type, or to no fee, because it had none or its fee was missing or didn't match.",
+                "After the restore, %s SSL certificates' fees were set to the ones for their providers and types, or to no fee, because they had none or their fees were missing or didn't match.", (int) $count), $number);
+        }
+        if ($section === 'hosting') {
+            return sprintf(ngettext("After the restore, %s hosting service's fee was set to the one for its provider, type, and billing term, or to no fee, because it had none or its fee was missing or didn't match.",
+                "After the restore, %s hosting services' fees were set to the ones for their providers, types, and billing terms, or to no fee, because they had none or their fees were missing or didn't match.", (int) $count), $number);
+        }
+        return sprintf(ngettext("After the restore, %s domain's fee was set to the one for its registrar and TLD, or to no fee, because it had none or its fee was missing or didn't match.",
+            "After the restore, %s domains' fees were set to the ones for their registrars and TLDs, or to no fee, because they had none or their fees were missing or didn't match.", (int) $count), $number);
     }
 
     /*

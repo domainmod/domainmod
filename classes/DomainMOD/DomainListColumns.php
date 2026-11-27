@@ -68,17 +68,22 @@ class DomainListColumns extends ListColumns
     const FIELD_ALIAS = 'dfd';
     const NAME_KEY = 'domain';
 
+    // The installation's base path, for the "No fee" cell's Add Fee link (see noCostCell())
+    protected $web_root;
+
     /*
      * $settings is sessionCopy()'s array. $fields is the list's custom fields as they exist now
      * (CustomField::getFilterFields('domain_fields')), which give each custom field column its title and type: the
      * session's list (s_cdf_data) only says which ones are shown, and can still list a field that's since been deleted
      * or replaced. $hosting_available says whether the database has a domain's hosting services as link rows (see
      * DomainHostingLinks::isAvailable()), or is null to ask, which happens only when the Hosting Services column is
-     * switched on: before the 4.28.0 update the column isn't offered, whatever the session says.
+     * switched on: before the 4.28.0 update the column isn't offered, whatever the session says. $web_root is the
+     * installation's base path, WEB_ROOT when it's left out, for the "No fee" cell's Add Fee link.
      */
-    public function __construct(array $settings, array $fields, $hosting_available = null)
+    public function __construct(array $settings, array $fields, $hosting_available = null, $web_root = null)
     {
         $this->settings = $settings;
+        $this->web_root = $web_root ?? (defined('WEB_ROOT') ? WEB_ROOT : '');
         $this->layout = new Layout();
         $this->currency = new Currency();
 
@@ -208,16 +213,23 @@ class DomainListColumns extends ListColumns
                 return '<a href="edit.php?did=' . $row->id . '"' . $expired . '>' . $row->expiry_date . '</a>';
 
             // The fee and TLD link to the domain's fee, except for read-only users, who can't edit it (as on the
-            // Domain Fees report)
+            // Domain Fees report). A domain with no fee, or no conversion rate, can't be costed (see noCostCell()).
             case 'fee':
+                if ($row->f_id === null || $row->conversion === null) return $this->noCostCell($row);
                 $amount = $this->currency->format($row->total_cost * $row->conversion, $s['s_default_currency_symbol'],
                     $s['s_default_currency_symbol_order'], $s['s_default_currency_symbol_space']);
                 if (($s['s_read_only'] ?? '') == '1') return htmlentities($amount, ENT_QUOTES, 'UTF-8');
                 return '<a href="../assets/edit/registrar-fee.php?rid=' . $row->r_id . '&fee_id=' . $row->f_id . '">'
                     . htmlentities($amount, ENT_QUOTES, 'UTF-8') . '</a>';
 
+            // A domain with no fee links to Add Fee instead, the same link as its "No fee" cell, so the TLD never points at
+            // a fee that isn't there
             case 'tld':
                 if (($s['s_read_only'] ?? '') == '1') return '<bdi dir="ltr">.' . $row->tld . '</bdi>';
+                if ($row->f_id === null) {
+                    return '<a href="' . htmlspecialchars($this->web_root . FeeStatus::addDomainFeeUrl($this->feeRow($row)), ENT_QUOTES, 'UTF-8')
+                        . '"><bdi dir="ltr">.' . $row->tld . '</bdi></a>';
+                }
                 return '<a href="../assets/edit/registrar-fee.php?rid=' . $row->r_id . '&fee_id=' . $row->f_id
                     . '"><bdi dir="ltr">.' . $row->tld . '</bdi></a>';
 
@@ -261,6 +273,33 @@ class DomainListColumns extends ListColumns
                 return $this->customFieldCell($column['field'], $row);
 
         }
+    }
+
+    /*
+     * The fee cell of a domain that can't be costed, as the Hosting Services list shows it (see
+     * HostingListColumns::noCostCell()): "No fee" when it has no fee, linked to Add Fee for its registrar and TLD, or "No
+     * rate" when the fee's currency has no conversion rate (or no longer exists), linked to the fee, as the cost is,
+     * where its currency can be changed. Read-only users, who can't add or edit fees, get plain text.
+     */
+    protected function noCostCell($row)
+    {
+        $read_only = ($this->settings['s_read_only'] ?? '') == '1';
+        if ($row->f_id !== null) {
+            $text = htmlspecialchars(_('No rate'), ENT_QUOTES, 'UTF-8');
+            if ($read_only) return $text;
+            return '<a href="../assets/edit/registrar-fee.php?rid=' . $row->r_id . '&fee_id=' . $row->f_id . '">' . $text . '</a>';
+        }
+        $text = htmlspecialchars(_('No fee'), ENT_QUOTES, 'UTF-8');
+        if ($read_only) return $text;
+        return '<a href="' . htmlspecialchars($this->web_root . FeeStatus::addDomainFeeUrl($this->feeRow($row)), ENT_QUOTES, 'UTF-8') . '">'
+            . $text . '</a>';
+    }
+
+    // A list row as FeeStatus::addDomainFeeUrl() reads it: the domain's own registrar (the one its fee is matched by) as
+    // registrar_id, and the TLD
+    protected function feeRow($row)
+    {
+        return (object) array('registrar_id' => $row->fee_registrar_id ?? $row->r_id, 'tld' => $row->tld);
     }
 
 } //@formatter:on

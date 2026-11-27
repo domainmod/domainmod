@@ -331,11 +331,12 @@ class HostingServicePagesTest extends TestCase
             $this->assertFalse(method_exists(\DomainMOD\HostingList::class, $method), $method);
         }
 
-        // The blank line is drawn only inside the no-fee block, so there's no extra gap without it
-        $block = substr($list, strpos($list, 'if ($no_fee_count > 0) {'));
-        $block = substr($block, 0, strpos($block, "\n    } ?>"));
-        $this->assertStringContainsString('<BR><span class="domainmod-list-no-fee">', $block);
-        $this->assertSame(1, substr_count($list, 'domainmod-list-no-fee'));
+        // The blank line is drawn only before the no-fee and no-rate lines (DomainMOD\FeeNotes::listLines(), which give each
+        // line the domainmod-list-no-fee class), so there's no extra gap without them
+        $this->assertStringContainsString("if (\$list_left_out !== '') echo '<BR>' . \$list_left_out;", $list);
+        $this->assertStringContainsString("->listLines('hosting', \$no_fee_count,", $list);
+        $this->assertStringNotContainsString('domainmod-list-no-fee', $list);
+        $this->assertSame(2, substr_count($this->source('classes/DomainMOD/FeeNotes.php'), '<span class="domainmod-list-no-fee">'));
     }
 
     // The list's scroll box is boxed in all round with the column dividers' line, and the last row's own line goes

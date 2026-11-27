@@ -354,47 +354,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $new_registrar_id = $result->registrar_id;
             $new_owner_id = $result->owner_id;
 
+            /*
+             * The domain's fee and cost by the shared rules (see DomainMOD\FeeAssign::itemFee()): it keeps its current fee
+             * when that's valid for the registrar and TLD it's saved with, and otherwise gets that group's fee (or none),
+             * with the cost worked out from the same fee row the domain is saved with
+             */
             $stmt = $pdo->prepare("
-                SELECT id
-                FROM fees
-                WHERE registrar_id = :new_registrar_id
-                  AND tld = :new_tld");
-            $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
+                SELECT fee_id
+                FROM domains
+                WHERE id = :did");
+            $stmt->bindValue('did', $did, PDO::PARAM_INT);
             $stmt->execute();
-            $result = $stmt->fetchColumn();
+            $current_fee_id = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
 
-            if (!$result) {
-
-                $temp_fee_id = "0";
-                $temp_fee_fixed = "0";
-
-            } else {
-
-                $temp_fee_id = $result;
-                $temp_fee_fixed = "1";
-
-            }
-
-            if ($new_privacy === 1) {
-
-                $fee_string = "renewal_fee + privacy_fee + misc_fee";
-
-            } else {
-
-                $fee_string = "renewal_fee + misc_fee";
-
-            }
-
-            $stmt = $pdo->prepare("
-                SELECT (" . $fee_string . ")
-                FROM fees
-                WHERE registrar_id = :new_registrar_id
-                  AND tld = :new_tld");
-            $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-            $stmt->execute();
-            $new_total_cost = $stmt->fetchColumn();
+            list($temp_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
+                array('registrar_id' => $new_registrar_id, 'tld' => $new_tld), $current_fee_id, $new_privacy);
+            $temp_fee_fixed = $temp_fee_id !== 0 ? 1 : 0;
 
             $stmt = $pdo->prepare("
                 UPDATE domains
@@ -493,7 +469,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             $_SESSION['s_message_success'] .= sprintf(_('Domain %s updated'), $new_domain) . '<BR>';
 
-            // A domain saved without a fee is hidden from the list, so the save says so (DomainMOD\FeeStatus)
+            // A domain saved without a fee can't be costed, so the save says so (DomainMOD\FeeStatus)
             $fee_status = new DomainMOD\FeeStatus();
             $fee_row = $fee_status->domainFee($did);
             if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->domainWarning($fee_row, true) . '<BR>';

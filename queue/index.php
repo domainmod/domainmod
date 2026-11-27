@@ -941,7 +941,7 @@ if ($ssl_queue_available) {
 
     } else {
 
-        // Imported certificates with no fee are hidden from the SSL Certificates list, so the page says how many
+        // Imported certificates with no fee can't be costed, so the page says how many
         $no_fee_count = 0;
         foreach ($ssl_rows as $row) {
             if (DomainMOD\SslQueue::rowState($row) === 'imported' && $row->ssl_id !== null && !$fee_status->hasFee($row)) $no_fee_count++;
@@ -949,8 +949,8 @@ if ($ssl_queue_available) {
 
         if ($no_fee_count > 0) {
 
-            echo $system->showMessageWarning(sprintf(ngettext("%s imported SSL certificate has no fee yet, so it's hidden from the SSL Certificates list until its fee is added.",
-                "%s imported SSL certificates have no fee yet, so they're hidden from the SSL Certificates list until their fees are added.", $no_fee_count),
+            echo $system->showMessageWarning(sprintf(ngettext("%s imported SSL certificate has no fee yet, so it's saved without a cost and left out of cost totals until its fee is added.",
+                "%s imported SSL certificates have no fee yet, so they're saved without a cost and left out of cost totals until their fees are added.", $no_fee_count),
                 number_format($no_fee_count)));
 
         } ?>

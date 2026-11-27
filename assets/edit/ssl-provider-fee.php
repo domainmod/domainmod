@@ -214,27 +214,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
         $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
         $stmt->execute();
 
-        $stmt = $pdo->prepare("
-                UPDATE ssl_certs
-                SET fee_id = :fee_id,
-                    update_time = :timestamp
-                WHERE ssl_provider_id = :sslpid
-                  AND type_id = :new_type_id");
-        $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('sslpid', $sslpid, PDO::PARAM_INT);
-        $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-        $stmt->execute();
-
         $temp_type = $assets->getSslType($new_type_id);
 
-        $stmt = $pdo->prepare("
-                UPDATE ssl_certs sslc
-                JOIN ssl_fees sslf ON sslc.fee_id = sslf.id
-                SET sslc.total_cost = sslf.renewal_fee + sslf.misc_fee
-                WHERE sslc.fee_id = :fee_id");
-        $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt->execute();
+        /*
+         * The certificates using this fee get their cost worked out again from it, and the certificates with this
+         * provider and type that have no fee are given it, but a certificate using another valid fee in the group keeps
+         * that fee (see DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and
+         * recorded.
+         */
+        DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', DomainMOD\FeeAssign::feeSaved($pdo, 'ssl', $fee_id, $timestamp));
 
         $conversion->updateRates($_SESSION['s_default_currency'], $_SESSION['s_user_id']);
 
@@ -259,8 +247,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
 
     }
 
-    // The save links every certificate with this SSL provider and type, including ones that had no fee, so the missing
-    // fees banner goes once the last one is linked
+    // The save gives the fee to every certificate with this SSL provider and type that had none, so the missing fees
+    // flag is read again (the Add Fee pages read it to decide where to go back to)
     $queryB = new DomainMOD\QueryBuild();
 
     $sql = $queryB->missingFees('ssl_certs');

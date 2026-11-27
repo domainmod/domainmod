@@ -391,37 +391,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             }
 
+            /*
+             * The certificate's fee and cost by the shared rules (see DomainMOD\FeeAssign::itemFee()): it keeps its current
+             * fee when that's valid for the provider and type it's saved with, and otherwise gets that group's fee (or
+             * none), with the cost worked out from the same fee row the certificate is saved with
+             */
             $stmt = $pdo->prepare("
-                SELECT id
-                FROM ssl_fees
-                WHERE ssl_provider_id = :new_ssl_provider_id
-                  AND type_id = :new_type_id");
-            $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
+                SELECT fee_id
+                FROM ssl_certs
+                WHERE id = :sslcid");
+            $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
             $stmt->execute();
-            $result = $stmt->fetchColumn();
+            $current_fee_id = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
 
-            if (!$result) {
-
-                $temp_fee_id = "0";
-                $temp_fee_fixed = "0";
-
-            } else {
-
-                $temp_fee_id = $result;
-                $temp_fee_fixed = "1";
-
-            }
-
-            $stmt = $pdo->prepare("
-                SELECT (renewal_fee + misc_fee) AS total_cost
-                FROM ssl_fees
-                WHERE ssl_provider_id = :new_ssl_provider_id
-                  AND type_id = :new_type_id");
-            $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-            $stmt->execute();
-            $new_total_cost = $stmt->fetchColumn();
+            list($temp_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'ssl',
+                array('ssl_provider_id' => $new_ssl_provider_id, 'type_id' => $new_type_id), $current_fee_id);
+            $temp_fee_fixed = $temp_fee_id !== 0 ? 1 : 0;
 
             $stmt = $pdo->prepare("
                 UPDATE ssl_certs
@@ -551,7 +537,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             $_SESSION['s_message_success'] .= sprintf(_('SSL Certificate %s updated'), $new_name) . '<BR>';
 
-            // A certificate saved without a fee is hidden from the list, so the save says so (DomainMOD\FeeStatus)
+            // A certificate saved without a fee can't be costed, so the save says so (DomainMOD\FeeStatus)
             $fee_status = new DomainMOD\FeeStatus();
             $fee_row = $fee_status->sslFee($sslcid);
             if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->sslWarning($fee_row, true) . '<BR>';

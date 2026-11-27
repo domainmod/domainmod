@@ -24,11 +24,16 @@ namespace DomainMOD;
 class QueryBuild
 {
 
+    /*
+     * Whether any item of a table has no usable fee: fee_id 0, or a fee that no longer exists (see
+     * FeeAssign::missingSql()), as the fees reports' Missing Fees sections count them
+     */
     public function missingFees($table)
     {
+        $sections = array('domains' => 'domain', 'ssl_certs' => 'ssl', 'hosting_services' => 'hosting');
         return "SELECT id
                 FROM " . $table . "
-                WHERE fee_id = '0'
+                WHERE " . (isset($sections[$table]) ? FeeAssign::missingSql($sections[$table]) : "fee_id = '0'") . "
                 LIMIT 1";
     }
 

@@ -223,35 +223,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
         $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
         $stmt->execute();
 
-        $stmt = $pdo->prepare("
-                UPDATE domains
-                SET fee_id = :fee_id,
-                    update_time = :timestamp
-                WHERE registrar_id = :rid
-                  AND tld = :new_tld");
-        $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
-        $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-        $stmt->execute();
-
-        $stmt = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.total_cost = f.renewal_fee + f.privacy_fee + f.misc_fee
-                WHERE d.privacy = '1'
-                  AND d.fee_id = :fee_id");
-        $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $stmt = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.total_cost = f.renewal_fee + f.misc_fee
-                WHERE d.privacy = '0'
-                  AND d.fee_id = :fee_id");
-        $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt->execute();
+        /*
+         * The domains using this fee get their cost worked out again from it, and the domains with this registrar and
+         * TLD that have no fee are given it, but a domain using another valid fee in the group keeps that fee (see
+         * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and recorded.
+         */
+        DomainMOD\FeeAssign::recordCleared($history_op, 'domain', DomainMOD\FeeAssign::feeSaved($pdo, 'domain', $fee_id, $timestamp));
 
         $conversion->updateRates($_SESSION['s_default_currency'], $_SESSION['s_user_id']);
 
@@ -276,8 +253,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
 
     }
 
-    // The save links every domain with this registrar and TLD, including ones that had no fee, so the missing fees
-    // banner goes once the last one is linked
+    // The save gives the fee to every domain with this registrar and TLD that had none, so the missing fees flag is read
+    // again (the Add Fee pages read it to decide where to go back to)
     $queryB = new DomainMOD\QueryBuild();
 
     $sql = $queryB->missingFees('domains');

@@ -48,7 +48,8 @@ class HostingList extends ListQuery
     /*
      * The fixed join order (see ListQuery::JOIN_ORDER). The fee, its currency, the user's conversion rate, and the IP
      * address are LEFT JOINs, so a service with no fee (or no rate) stays in the list with NULL fee columns, shown as "No
-     * fee" (or "No rate") and left out of the total, and a service with no IP address (ip_id 0, or the id of an IP
+     * fee" (or "No rate") and left out of the total (the rate is joined on the currency row, so a fee whose currency is
+     * gone has no rate either), and a service with no IP address (ip_id 0, or the id of an IP
      * address that no longer exists) stays with a NULL ip.id. The conversion rate's condition here has no user: it's
      * only ever read through joinOrder(), which adds the signed-in user's id, so one service never joins several users'
      * rates.
@@ -61,7 +62,7 @@ class HostingList extends ListQuery
         array('owners', 'o', 'PRIMARY'),
         array('hosting_fees', 'f', 'PRIMARY', 'f.id = hs.fee_id'),
         array('currencies', 'c', 'PRIMARY', 'c.id = f.currency_id'),
-        array('currency_conversions', 'cc', 'user_currency', 'cc.currency_id = f.currency_id'),
+        array('currency_conversions', 'cc', 'user_currency', 'cc.currency_id = c.id'),
         array('hosting_types', 'ht', 'PRIMARY'),
         array('ip_addresses', 'ip', 'PRIMARY', 'ip.id = hs.ip_id'),
         array('categories', 'cat', 'PRIMARY'));
@@ -237,7 +238,7 @@ class HostingList extends ListQuery
             $tables = "hosting_services AS hs
                  LEFT JOIN hosting_fees AS f ON f.id = hs.fee_id
                  LEFT JOIN currencies AS c ON c.id = f.currency_id
-                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = '" . (int) $this->user_id . "'
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = '" . (int) $this->user_id . "'
                  LEFT JOIN ip_addresses AS ip ON ip.id = hs.ip_id,
                  hosting_provider_accounts AS hpa, hosting AS h, owners AS o, hosting_types AS ht, categories AS cat,
                  hosting_service_field_data AS hsfd";
@@ -276,13 +277,17 @@ class HostingList extends ListQuery
     }
 
     /*
-     * The SQL for the list's total yearly cost (grand_total, see yearlyTotalSql()) and how many of its services have no
-     * fee (no_fee_count), the ones the total leaves out, read in one pass (add fromSql() and the filters)
+     * The SQL for the list's total yearly cost (grand_total, see yearlyTotalSql()), how many of its services have no fee
+     * (no_fee_count), and how many have a fee but no conversion rate for its currency (no_rate_count, no_currency_count
+     * of them because the currency no longer exists), the ones the total leaves out, read in one pass (add fromSql() and
+     * the filters)
      */
     public static function totalsSql()
     {
         return "SELECT SUM(" . Hosting::yearlyCostSql('hs', 'hs.total_cost * cc.conversion') . ") AS grand_total,"
-            . " COALESCE(SUM(CASE WHEN f.id IS NULL THEN 1 ELSE 0 END), 0) AS no_fee_count";
+            . " COALESCE(SUM(CASE WHEN f.id IS NULL THEN 1 ELSE 0 END), 0) AS no_fee_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND cc.conversion IS NULL THEN 1 ELSE 0 END), 0) AS no_rate_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN 1 ELSE 0 END), 0) AS no_currency_count";
     }
 
     // The Hosting Services list's columns, for ListQuery::tableSearchSql()

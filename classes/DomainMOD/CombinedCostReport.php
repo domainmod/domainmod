@@ -158,8 +158,8 @@ class CombinedCostReport
     }
 
     /*
-     * The report's totals, each section's as its own report has them: 'sections' keyed by section, each with its 'cost'
-     * and 'count', and the sum of the costs ('total') and counts ('count'). For Month, between the dates, a count is the
+     * The report's totals, each section's as its own report has them: 'sections' keyed by section, each with its 'cost',
+     * 'count', and 'left_out' (CostReport::leftOut()), and the sum of the costs ('total') and counts ('count'). For Month, between the dates, a count is the
      * domains or certificates that expire in the range, or the hosting services with at least one projected renewal in
      * it.
      */
@@ -167,10 +167,13 @@ class CombinedCostReport
     {
         $totals = array('sections' => array(), 'total' => 0.0, 'count' => 0);
         foreach ($this->sections as $section) {
-            $row = $this->report->totals($section, CostReport::grouping($section, $key), $start_date, $end_date);
+            $grouping = CostReport::grouping($section, $key);
+            $row = $this->report->totals($section, $grouping, $start_date, $end_date);
             $cost = (float) $row->grand_total;
             $count = (int) $row->number_total;
-            $totals['sections'][$section] = array('cost' => $cost, 'count' => $count);
+            // Each section's items left out for having no fee or rate (see CostReport::leftOut()), for the report's note
+            $totals['sections'][$section] = array('cost' => $cost, 'count' => $count,
+                'left_out' => $this->report->leftOut($section, $grouping, $start_date, $end_date));
             $totals['total'] += $cost;
             $totals['count'] += $count;
         }

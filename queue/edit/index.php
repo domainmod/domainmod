@@ -264,38 +264,11 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
 
             $tld = $domain->getTld($new_domain);
 
-            if ($new_privacy === 1) {
-
-                $fee_string = 'renewal_fee + privacy_fee + misc_fee';
-
-            } else {
-
-                $fee_string = 'renewal_fee + misc_fee';
-
-            }
-
-            $stmt = $pdo->prepare("
-                SELECT id, (" . $fee_string . ") AS total_cost
-                FROM fees
-                WHERE registrar_id = :new_registrar_id
-                  AND tld = :tld");
-            $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
-            $stmt->bindValue('tld', $tld, PDO::PARAM_STR);
-            $stmt->execute();
-            $result = $stmt->fetch();
-            $stmt->closeCursor();
-
-            if ($result) {
-
-                $new_fee_id = $result->id;
-                $new_total_cost = $result->total_cost;
-
-            } else {
-
-                $new_fee_id = 0;
-                $new_total_cost = 0;
-
-            }
+            // The domain is inserted without a fee, and updateDomainFee() below gives it its group's fee (see
+            // DomainMOD\FeeAssign) under the fee-change lock, so the pick reads the group as it is then, as the automatic
+            // import's does
+            $new_fee_id = 0;
+            $new_total_cost = 0;
 
             // The domains whose cost updateDomainFee() recalculates with this one's, locked before the insert
             $fee_peers = $maint->captureFeePeers($history_op, $new_registrar_id, $tld);

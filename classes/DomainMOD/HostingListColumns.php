@@ -236,13 +236,18 @@ class HostingListColumns extends ListColumns
      * The fee and yearly cost cells of a service that can't be costed: "No fee" when it has no fee, linked to Add
      * Hosting Fee with its provider, type, and billing term chosen (FeeStatus::addHostingFeeUrl()), except for
      * read-only users, whom the fee page would refuse, or "No rate" when the fee's currency has no conversion rate for
-     * the user
+     * the user (or no longer exists), linked to the fee, as the cost is, where its currency can be changed
      */
     protected function noCostCell($row)
     {
-        if ($row->f_id !== null) return htmlspecialchars(_('No rate'), ENT_QUOTES, 'UTF-8');
+        $read_only = ($this->settings['s_read_only'] ?? '') == '1';
+        if ($row->f_id !== null) {
+            $text = htmlspecialchars(_('No rate'), ENT_QUOTES, 'UTF-8');
+            if ($read_only) return $text;
+            return '<a href="../assets/edit/hosting-fee.php?hosting_id=' . $row->h_id . '&fee_id=' . $row->f_id . '">' . $text . '</a>';
+        }
         $text = htmlspecialchars(_('No fee'), ENT_QUOTES, 'UTF-8');
-        if (($this->settings['s_read_only'] ?? '') == '1') return $text;
+        if ($read_only) return $text;
         return '<a href="' . htmlspecialchars($this->web_root . FeeStatus::addHostingFeeUrl($row), ENT_QUOTES, 'UTF-8') . '">'
             . $text . '</a>';
     }

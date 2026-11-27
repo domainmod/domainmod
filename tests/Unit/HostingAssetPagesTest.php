@@ -82,20 +82,25 @@ class HostingAssetPagesTest extends TestCase
         );
     }
 
+    /*
+     * Since 4.28.0 they match it through the shared fee rules (DomainMOD\FeeAssign, OPTIONAL-FEES-PLAN.local.md), whose
+     * hosting group is the provider, service type, and billing term
+     */
     #[DataProvider('feeMatchers')]
     public function testFeesAreMatchedByProviderServiceTypeAndBillingTerm($path)
     {
+        $this->assertSame(array('hosting_id', 'type_id', 'billing_term'), \DomainMOD\FeeAssign::SECTIONS['hosting']['group']);
         $source = $this->source($path);
-        $this->assertMatchesRegularExpression('/hosting_id = :\w+\s+AND (?:hs\.)?type_id = :\w+\s+AND (?:hs\.)?billing_term = :\w+/', $source, $path);
+        $this->assertMatchesRegularExpression('/FeeAssign::\w+\(\$pdo, \'hosting\'/', $source, $path);
     }
 
     public function testTheAccountMoveLooksUpEachFeeAgain()
     {
         $source = $this->source('assets/edit/hosting-provider-account.php');
-        $this->assertStringContainsString('hf.type_id = hs.type_id', $source);
-        $this->assertStringContainsString('hf.billing_term = hs.billing_term', $source);
-        $this->assertStringContainsString('hs.fee_id = COALESCE(hf.id, 0)', $source);
-        $this->assertStringContainsString('hs.revision = hs.revision + 1', $source);
+        // each moved service's fee for its new provider, by the shared rules (see DomainMOD\FeeAssign::resolve()),
+        // which moves its revision on whenever its fee or cost changes
+        $this->assertStringContainsString("DomainMOD\\FeeAssign::resolve(\$pdo, 'hosting', \" AND account_id = :scope_hpaid AND id IN (\" . implode(',', \$history_chunk) . \")\",", $source);
+        $this->assertStringContainsString('revision = revision + 1', $source);
         // the services are locked before the account's own row
         $services = strpos($source, 'WHERE account_id = :account_id');
         $own_row = strpos($source, "FROM hosting_provider_accounts\n                        WHERE id = :record_id\n                        FOR UPDATE");
@@ -130,7 +135,7 @@ class HostingAssetPagesTest extends TestCase
     public function testTheCleanupRunsTheHostingFeeStepOnItsOwn()
     {
         $source = $this->source('classes/DomainMOD/Maintenance.php');
-        $cleanup = substr($source, strpos($source, 'public function performCleanup('), 6000);
+        $cleanup = substr($source, strpos($source, 'public function performCleanup('), 8000);
         // waiting only as long as a cron run's time limit allows (see Hosting::taskWait())
         $this->assertSame(1, substr_count($cleanup, '$this->updateHostingFees(Hosting::taskWait(\'cleanup\', (int) $user_id === 0)'));
         // after the domain and SSL fee steps have committed, never inside their transaction
@@ -240,9 +245,11 @@ class HostingAssetPagesTest extends TestCase
      */
     public function testTheMissingFeeSentencesTranslateWhole()
     {
+        // The every-page banner and its zero-out sentence are gone (Greg's choices, 2026-11-27): the Hosting Fees report's
+        // Missing Fees section has the button, with one whole sentence saying what it does (DomainMOD\FeeNotes)
         $maintenance = $this->source('_includes/layout/table-maintenance.inc.php');
-        $this->assertStringContainsString('_("If you don\'t care about tracking Hosting Service fees, %sclick here to set all missing fees to 0%s.")', $maintenance);
-        $this->assertStringNotContainsString("_('If you don\\'t care about tracking Hosting Service fees, ')", $maintenance);
+        $this->assertStringNotContainsString('set all missing fees to 0', $maintenance);
+        $this->assertStringContainsString('_("Gives each hosting service without a fee its provider\'s existing fee for the type and billing term when there is one, and adds a fee of 0 where there isn\'t.', $this->source('classes/DomainMOD/FeeNotes.php'));
 
         $fees = $this->source('assets/hosting-fees.php');
         $this->assertStringContainsString("echo sprintf(count(\$missing) === 1\n        ? _('Some of your hosting services with %s have no fee yet. The combination of service type and billing term below needs one, so add this fee as soon as possible.')\n        : _('Some of your hosting services with %s have no fee yet. Each combination of service type and billing term below needs one, so add these fees as soon as possible.'),", $fees);

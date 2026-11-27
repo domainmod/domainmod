@@ -237,6 +237,11 @@ if ($missing_fees) { ?>
         </tbody>
     </table></div><?php
 
+    // Setting every missing fee at once changes everyone's data, so it's for administrators only
+    if (DomainMOD\FeeNotes::canZeroOut($_SESSION)) {
+        echo (new DomainMOD\FeeNotes(false))->zeroOutForm('hosting', '/assets/zero-out-hosting-fees.php', $all);
+    }
+
 }
 
 if ($total_rows > 0) { ?>

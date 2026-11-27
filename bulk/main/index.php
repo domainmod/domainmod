@@ -527,56 +527,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                                 $new_tld = DomainMOD\Domain::tldOf($new_domain);
 
-                                $stmt = $pdo->prepare("
-                                    SELECT id
-                                    FROM fees
-                                    WHERE registrar_id = :registrar_id
-                                      AND tld = :new_tld");
-                                $stmt->bindValue('registrar_id', $temp_registrar_id, PDO::PARAM_INT);
-                                $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-                                $stmt->execute();
-                                $temp_fee_id = $stmt->fetchColumn();
-
-                                if ($temp_fee_id == '0' || $temp_fee_id == "") {
-
-                                    $temp_fee_fixed = 0;
-                                    $temp_fee_id = 0;
-
-                                } else {
-
-                                    $temp_fee_fixed = 1;
-
-                                }
-
-                                if ($new_privacy === 1) {
-
-                                    $fee_string = "renewal_fee + privacy_fee + misc_fee";
-
-                                } else {
-
-                                    $fee_string = "renewal_fee + misc_fee";
-
-                                }
-
-                                $stmt = $pdo->prepare("
-                                    SELECT (" . $fee_string . ") AS total_cost
-                                    FROM fees
-                                    WHERE registrar_id = :temp_registrar_id
-                                      AND tld = :new_tld");
-                                $stmt->bindValue('temp_registrar_id', $temp_registrar_id, PDO::PARAM_INT);
-                                $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-                                $stmt->execute();
-                                $result = $stmt->fetchColumn();
-
-                                if ($result) {
-
-                                    $new_total_cost = $result;
-
-                                } else {
-
-                                    $new_total_cost = 0;
-
-                                }
+                                // The fee for the registrar and TLD by the shared rules (see DomainMOD\FeeAssign::itemFee()), or
+                                // none, with the cost worked out from the same fee row
+                                list($temp_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
+                                    array('registrar_id' => (int) $temp_registrar_id, 'tld' => (string) $new_tld), 0, (int) $new_privacy);
+                                $temp_fee_fixed = $temp_fee_id !== 0 ? 1 : 0;
 
                                 // Before the update, the old hosting_id column is still there, and is written as 0 so
                                 // it doesn't take its old default of 1 (a real provider on some installs). A stopped
@@ -1215,48 +1170,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                             }
 
-                            $in_list = str_repeat('?, ', count($domain_array) - 1) . '?';
-                            $sql = "UPDATE domains
-                                    SET fee_id = '0',
-                                        total_cost = '0'
-                                    WHERE domain IN (" . $in_list . ")";
-                            $stmt = $pdo->prepare($sql);
-                            $stmt->execute($domain_array);
-
-                            $sql = "SELECT d.id, f.id AS fee_id
-                                    FROM domains AS d, fees AS f
-                                    WHERE d.registrar_id = f.registrar_id
-                                      AND d.tld = f.tld
-                                      AND d.domain IN (" . $in_list . ")";
-                            $stmt = $pdo->prepare($sql);
-                            $stmt->execute($domain_array);
-                            $result = $stmt->fetchAll();
-
-                            foreach ($result as $row) {
-
-                                $pdo->query("
-                                    UPDATE domains
-                                    SET fee_id = '" . $row->fee_id . "'
-                                    WHERE id = '" . $row->id . "'");
-
-                            }
-
-                            $in_list = str_repeat('?, ', count($domain_array) - 1) . '?';
-                            $sql = "UPDATE domains d
-                                    JOIN fees f ON d.fee_id = f.id
-                                    SET d.total_cost = f.renewal_fee + f.privacy_fee + f.misc_fee
-                                    WHERE d.privacy = '1'
-                                      AND d.domain IN (" . $in_list . ")";
-                            $stmt = $pdo->prepare($sql);
-                            $stmt->execute($domain_array);
-
-                            $sql = "UPDATE domains d
-                                    JOIN fees f ON d.fee_id = f.id
-                                    SET d.total_cost = f.renewal_fee + f.misc_fee
-                                    WHERE d.privacy = '0'
-                                      AND d.domain IN (" . $in_list . ")";
-                            $stmt = $pdo->prepare($sql);
-                            $stmt->execute($domain_array);
+                            /*
+                             * The domains' fees by the shared rules (see DomainMOD\FeeAssign::resolve()): a domain that
+                             * stays with its registrar keeps its valid fee, and one that moves to another registrar gets
+                             * that registrar's fee for its TLD (the one most of its domains use, the lowest id on a tie),
+                             * or none, with every cost worked out again from its fee
+                             */
+                            $fee_scope = array();
+                            foreach (array_values($domain_array) as $n => $each_domain) $fee_scope['fee_domain_' . $n] = (string) $each_domain;
+                            DomainMOD\FeeAssign::resolve($pdo, 'domain', " AND domain IN (:" . implode(', :', array_keys($fee_scope)) . ")", $fee_scope);
 
                             $queryB = new DomainMOD\QueryBuild();
 

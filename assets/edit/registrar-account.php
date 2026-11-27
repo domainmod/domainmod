@@ -100,6 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // definitions (see DomainMOD\ChangeHistory::start()) never holds the account, as the SSL Queue starts its
             // action first too
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'registrar_account_edit');
+            // A move to another registrar gives the account's domains that registrar's fees (see below), so the fee-change
+            // lock comes first, before any domain is locked, as every fee writer takes it
+            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
 
             /*
              * The account's registrars are locked before its own row, the order the registrar's edit page uses when it
@@ -239,7 +242,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 if (!$history_chunk) break;
                 $history_last = end($history_chunk);
 
-                $history_before = $history_op->capture('domain', $history_chunk, array('account_id', 'owner_id', 'registrar_id'), false);
+                $history_before = $history_op->capture('domain', $history_chunk, array('account_id', 'owner_id', 'registrar_id', 'total_cost'), false);
                 $stmt = $pdo->prepare("
                     UPDATE domains
                     SET owner_id = :new_owner_id,
@@ -250,6 +253,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
                 $stmt->bindValue('new_raid', $new_raid, PDO::PARAM_INT);
                 $stmt->execute();
+                // Each domain's fee for its registrar and TLD by the shared rules (see DomainMOD\FeeAssign::resolve()):
+                // one that stays with its registrar keeps its valid fee, and one that moves gets the new registrar's fee
+                // for its TLD, or none, with its cost worked out again
+                DomainMOD\FeeAssign::resolve($pdo, 'domain', " AND account_id = :scope_raid AND id IN (" . implode(',', $history_chunk) . ")",
+                    array('scope_raid' => (int) $new_raid));
                 $history_op->compare($history_before);
             } while (count($history_chunk) === 1000);
 

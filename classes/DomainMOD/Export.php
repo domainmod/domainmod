@@ -198,6 +198,44 @@ class Export
         return !empty($names[$creation_type_id]) ? $names[$creation_type_id] : 'Unable to retrieve creation type';
     }
 
+    /*
+     * An asset's fee cells for a list export: each amount in the user's currency, then each in the fee's own currency,
+     * then that currency's code, as the Hosting Services export lays them out. $row is a list row with f_id (null when
+     * the asset has no fee) and conversion (null when there's no rate for the fee's currency, or the currency no longer
+     * exists), $amounts the fee's amounts in its own currency, $currency_code the fee's currency (null when it no longer
+     * exists), and $money a function that formats an amount in the user's currency. With no fee every cell is empty, and
+     * with no rate the user's-currency cells are, rather than the zero that multiplying by a missing rate would give.
+     * The own-currency cells are kept then, unless the currency itself is gone, which leaves nothing to label them with.
+     * A fee of 0 still exports 0.
+     */
+    public static function feeCells($row, array $amounts, $currency_code, callable $money)
+    {
+        $has_currency = $row->f_id !== null && $currency_code !== null;
+        $has_rate = $has_currency && $row->conversion !== null;
+        $cells = array();
+        foreach ($amounts as $amount) {
+            $cells[] = $has_rate ? $money($amount * $row->conversion) : '';
+        }
+        foreach ($amounts as $amount) {
+            $cells[] = $has_currency ? $amount : '';
+        }
+        $cells[] = $has_currency ? $currency_code : '';
+        return $cells;
+    }
+
+    /*
+     * The rows under a list export's total that say how many of its assets the total leaves out: $no_fee_label with
+     * how many have no fee, and $no_rate_label with how many have a fee but no conversion rate, each only when there are
+     * any (labels such as "Domains Without a Fee", without the colon)
+     */
+    public static function leftOutRows($no_fee_count, $no_rate_count, $no_fee_label, $no_rate_label)
+    {
+        $rows = array();
+        if ((int) $no_fee_count > 0) $rows[] = array($no_fee_label . ':', number_format((int) $no_fee_count));
+        if ((int) $no_rate_count > 0) $rows[] = array($no_rate_label . ':', number_format((int) $no_rate_count));
+        return $rows;
+    }
+
     // Every user's full name, by id, read once for an export's rows rather than once for each row
     public static function userNames(\PDO $pdo)
     {

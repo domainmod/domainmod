@@ -131,6 +131,10 @@ if ($export_data === 1) {
                 _('Expiry Date'),
                 _('Initial Fee'),
                 _('Renewal Fee'),
+                // The same amounts in the fee's own currency, as the Domains export has them
+                sprintf(_('Initial Fee (%s)'), _('Fee Currency')),
+                sprintf(_('Renewal Fee (%s)'), _('Fee Currency')),
+                _('Fee Currency'),
                 _('Domain'),
                 _('TLD'),
                 _('Renewal Status'),
@@ -173,8 +177,13 @@ if ($export_data === 1) {
 
                 foreach ($result as $row) {
 
-                    $temp_initial_fee = $row->initial_fee * $row->conversion;
-                    $temp_renewal_fee = $row->renewal_fee * $row->conversion;
+                    // A domain with no fee has empty fee cells, and with no conversion rate, empty amounts in the user's
+                    // currency, while the fee's own-currency amounts are kept (see DomainMOD\Export::feeCells())
+                    $fee_cells = DomainMOD\Export::feeCells($row, array($row->initial_fee, $row->renewal_fee),
+                        $row->fee_currency, function ($amount) use ($currency) {
+                        return $currency->format($amount, $_SESSION['s_default_currency_symbol'],
+                            $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+                    });
 
                     if ($row->active == "0") {
                         $domain_status = DomainMOD\Format::toUpper(_('Expired'));
@@ -214,19 +223,9 @@ if ($export_data === 1) {
 
                     }
 
-                    $export_initial_fee = $currency->format($temp_initial_fee,
-                        $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'],
-                        $_SESSION['s_default_currency_symbol_space']);
-
-                    $export_renewal_fee = $currency->format($temp_renewal_fee,
-                        $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'],
-                        $_SESSION['s_default_currency_symbol_space']);
-
-                    $row_contents = array(
+                    $row_contents = array_merge(array(
                         $domain_status,
-                        $row->expiry_date,
-                        $export_initial_fee,
-                        $export_renewal_fee,
+                        $row->expiry_date), $fee_cells, array(
                         $row->domain,
                         '.' . $row->tld,
                         $autorenew_status,
@@ -246,7 +245,7 @@ if ($export_data === 1) {
                         $row->notes,
                         $time->toUserTimezone($row->insert_time),
                         $time->toUserTimezone($row->update_time)
-                    );
+                    ));
                     if ($export_status) array_splice($row_contents, $status_at, 0, DomainMOD\DomainStatus::exportValues($row));
                     $export->writeDataRow($export_file, $row_contents);
 

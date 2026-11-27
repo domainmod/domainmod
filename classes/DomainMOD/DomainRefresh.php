@@ -638,7 +638,7 @@ class DomainRefresh
     protected function getDomainRow($domain_id, $lock)
     {
         $stmt = $this->deeb->cnxx->prepare("
-            SELECT d.id, d.domain, d.tld, d.expiry_date, d.dns_id, d.privacy, d.autorenew, d.notes, d.account_id, d.active," . ($this->status_available ? "
+            SELECT d.id, d.domain, d.tld, d.expiry_date, d.dns_id, d.privacy, d.autorenew, d.notes, d.account_id, d.active, d.fee_id," . ($this->status_available ? "
                 d.transfer_lock, d.epp_status, d.epp_status_time," : "") . "
                 ra.registrar_id, r.api_registrar_id, ar.name AS api_registrar_name, ra.username, ra.`password`,
                 ra.account_id AS api_account_id, ra.reseller_id, ra.api_app_name, ra.api_key, ra.api_secret,
@@ -1312,8 +1312,10 @@ class DomainRefresh
             $cost_lines = array();
             if ($new['privacy'] !== (int) $row->privacy) {
 
-                // This domain's fee and total cost only, as the edit page works them out.
-                list($fee_id, $total_cost) = $this->domain->getFeeIdAndTotalCost($new['privacy'], $row->tld, (int) $row->registrar_id);
+                // This domain's fee and total cost only, as the edit page works them out: it keeps its current fee when
+                // that's still valid (see FeeAssign::itemFee()), and the cost follows the new privacy setting
+                list($fee_id, $total_cost) = $this->domain->getFeeIdAndTotalCost($new['privacy'], $row->tld, (int) $row->registrar_id,
+                    (int) ($row->fee_id ?? 0));
                 $sql_fees = ',
                     fee_id = :fee_id,
                     fee_fixed = :fee_fixed,

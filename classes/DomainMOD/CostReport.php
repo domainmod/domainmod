@@ -633,6 +633,62 @@ class CostReport
         return $subtotals;
     }
 
+    /*
+     * How many of the assets the view would include are left out of it because they can't be costed (Greg's choice,
+     * 2026-11-27): 'no_fee' (no fee, or a fee that no longer exists), 'no_rate' (a fee whose currency has no conversion
+     * rate for the user, or no longer exists), and 'no_currency' (those of 'no_rate' whose currency is gone). They match
+     * the view's own filters (its grouping's tables, the live assets, an allowed billing term for hosting, and the date
+     * range), each asset counted once, even in a grouping whose join can list it more than once (Hosting Service).
+     * Hosting's Month counts each service with a projected renewal in the range once (see HostingReport::monthTotals()).
+     */
+    public function leftOut($section, $grouping, $start_date, $end_date)
+    {
+        if ($this->projected($section, $grouping)) {
+            $projection = $this->projection($start_date, $end_date);
+            return array('no_fee' => (int) $projection['no_fee'], 'no_rate' => (int) $projection['no_rate'],
+                'no_currency' => (int) $projection['no_currency']);
+        }
+
+        if (!empty($grouping['totals_unjoined'])) unset($grouping['left_join']);
+        $assets = self::SECTIONS[$section];
+        $a = $assets['alias'];
+
+        // The fee, its currency, and the user's rate are LEFT JOINs here, written straight after the asset's table (with
+        // the grouping's own LEFT JOIN), so the assets the costed views drop are the ones counted
+        $asset_table = $assets['table'] . ' AS ' . $a . '
+            LEFT JOIN ' . $assets['fees'] . ' AS f ON f.id = ' . $a . '.fee_id
+            LEFT JOIN currencies AS c ON c.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = :user_id';
+        if (isset($grouping['left_join'])) {
+            $join = $grouping['left_join'];
+            $asset_table .= ' LEFT JOIN ' . $join['table'] . ($join['alias'] !== '' ? ' AS ' . $join['alias'] : '') . ' ON ' . $join['on'];
+        }
+        $where = array_merge($grouping['where'], array($a . '.active NOT IN (' . $assets['inactive'] . ')'));
+        if ($section === 'hosting') $where[] = $a . '.billing_term IN (' . implode(', ', Hosting::BILLING_TERMS) . ')';
+        $params = array('user_id' => $this->user_id);
+        if ($start_date != '' && $end_date != '') {
+            $where[] = $a . '.expiry_date BETWEEN :start_date AND :end_date';
+            $params['start_date'] = (string) $start_date;
+            $params['end_date'] = (string) $end_date;
+        }
+
+        $stmt = $this->pdo->prepare('
+            SELECT COUNT(DISTINCT CASE WHEN f.id IS NULL THEN ' . $a . '.id END) AS no_fee,
+                COUNT(DISTINCT CASE WHEN f.id IS NOT NULL AND cc.conversion IS NULL THEN ' . $a . '.id END) AS no_rate,
+                COUNT(DISTINCT CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN ' . $a . '.id END) AS no_currency
+            FROM ' . implode(', ', array_merge(array($asset_table), $grouping['from'])) . '
+            WHERE ' . implode('
+              AND ', $where));
+        foreach ($params as $name => $value) {
+            $stmt->bindValue($name, $value, $name === 'user_id' ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+        }
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        return array('no_fee' => (int) ($row['no_fee'] ?? 0), 'no_rate' => (int) ($row['no_rate'] ?? 0),
+            'no_currency' => (int) ($row['no_currency'] ?? 0));
+    }
+
     // A 'field' column's text for a row: the row's field, or the column's null_label when the field is NULL
     public static function fieldText($column, $row)
     {

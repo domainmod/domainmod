@@ -333,12 +333,14 @@ class ChangeHistoryListColumns extends ListColumns
                 'hosting_id' => _('Hosting Provider'), 'type_id' => _('Type'), 'ip_id' => _('IP Address'),
                 'cat_id' => _('Category'), 'hostname' => _('Hostname'),
                 'billing_term' => _('Billing Term'), 'renewal_day' => _('Renews On Day'), 'expiry_date' => _('Renewal Date'),
-                'autorenew' => _('Auto-Renew'), 'notes' => _('Notes'), 'active' => _('Status'), 'total_cost' => _('Cost'));
+                'autorenew' => _('Auto-Renew'), 'notes' => _('Notes'), 'active' => _('Status'), 'total_cost' => _('Cost'),
+                'fee_id' => _('Fee'));
         }
         $shared = array('account_id' => $type === 'ssl' ? _('SSL Provider Account') : _('Registrar Account'),
             'owner_id' => _('Owner'), 'expiry_date' => _('Expiry Date'), 'cat_id' => _('Category'),
             'ip_id' => _('IP Address'), 'notes' => _('Notes'),
-            'active' => $type === 'ssl' ? _('Certificate Status') : _('Domain Status'), 'total_cost' => _('Cost'));
+            'active' => $type === 'ssl' ? _('Certificate Status') : _('Domain Status'), 'total_cost' => _('Cost'),
+            'fee_id' => _('Fee'));
         if ($type === 'watch') {
             return array('stage' => _('Stage'), 'expiry_date' => _('Expiry Date'), 'registrar' => _('Registrar'),
                 'statuses' => _('Registry Status'), 'reason' => _('Reason'), 'notes' => _('Notes'), 'archived' => _('Archived'),
@@ -488,6 +490,8 @@ class ChangeHistoryListColumns extends ListColumns
             return $display !== '' ? $this->plain($display) : $this->plain($value);
         }
         if ($field === 'active') return self::statusName($type, (int) $value);
+        // A fee that was deleted, cleared to "No fee" (see FeeAssign::recordCleared()), so the old id can't be looked up
+        if ($field === 'fee_id') return (int) $value === 0 ? _('No fee') : sprintf(_('Deleted fee (#%s)'), (int) $value);
         // The lock and registry problems by the names the Domains list and the edit page use (DomainMOD\DomainStatus)
         if ($field === 'transfer_lock') {
             return DomainStatus::stateLabel((int) $value === DomainStatus::LOCK_ON ? 'locked'
@@ -783,11 +787,15 @@ class ChangeHistoryListColumns extends ListColumns
             'hosting_fee_edit' => _('Fee Changed'),
             'hosting_fee_delete' => _('Fee Deleted'),
             'zero_out_hosting_fees' => _('Missing Fees Set to Zero'),
+            'registrar_fee_attach' => _('Existing Fee Used'),
+            'ssl_fee_attach' => _('Existing Fee Used'),
+            'hosting_fee_attach' => _('Existing Fee Used'),
             'hosting_account_edit' => _('Hosting Account Changed'),
             'hosting_provider_delete' => _('Hosting Provider Deleted'),
             'hosting_type_delete' => _('Service Type Deleted'),
             'hosting_renew' => _('Marked Renewed'),
             'cleanup' => _('System Cleanup'),
+            'fee_reset' => _('Deleted Fees Cleared'),
             'update_domain_fees' => _('Update Domain Fees'),
             'update_ssl_fees' => _('Update SSL Fees'),
             'update_hosting_fees' => _('Update Hosting Fees'),

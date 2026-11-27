@@ -227,18 +227,22 @@ $list_filter_params = $cf_filter['params'];
 $list_has_range = $filter_parts['range_string'] != '';
 $list_has_search = $filter_parts['search_string'] != '';
 
-// How many certificates the filters match, and their total cost (the same joins and filters as the list). Export reads
-// its own inside its snapshot, so they aren't read twice.
+// How many certificates the filters match, their total cost, and how many of them the total leaves out for having no fee
+// or no conversion rate (the same joins and filters as the list, see DomainMOD\SslList::totalsSql()). Export reads its
+// own inside its snapshot, so they aren't read twice.
 if ($export_data !== 1) {
 
     $total_rows = $ssl_list->count($list_filter_sql, $list_filter_params);
 
-    $stmt = $pdo->prepare("SELECT SUM(sslc.total_cost * cc.conversion)" . $ssl_list->fromSql() . $list_filter_sql);
+    $stmt = $pdo->prepare(DomainMOD\SslList::totalsSql() . $ssl_list->fromSql() . $list_filter_sql);
     $stmt->execute($list_filter_params);
-    $grand_total = $stmt->fetchColumn();
+    $list_totals = $stmt->fetch();
     $stmt->closeCursor();
+    $no_fee_count = (int) $list_totals->no_fee_count;
+    $no_rate_count = (int) $list_totals->no_rate_count;
+    $no_currency_count = (int) $list_totals->no_currency_count;
 
-    $grand_total = $currency->format($grand_total, $_SESSION['s_default_currency_symbol'],
+    $grand_total = $currency->format($list_totals->grand_total, $_SESSION['s_default_currency_symbol'],
         $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 
 }
@@ -501,8 +505,9 @@ if ($export_data == 1) {
         }
         $ssl_list->exportPreflight($list_filter_sql . $table_search['sql'], $table_search['params'] + $list_filter_params);
 
-        // The export's count and total cost, for the rows it holds (with a table search, the rows the search matches)
-        $stmt = $pdo->prepare("SELECT count(*) AS total_rows, SUM(sslc.total_cost * cc.conversion) AS grand_total"
+        // The export's count, total cost, and how many of its certificates the total leaves out, for the rows it holds
+        // (with a table search, the rows the search matches), so the file always agrees with its own rows
+        $stmt = $pdo->prepare(DomainMOD\SslList::totalsSql() . ", count(*) AS total_rows"
             . $ssl_list->fromSql() . $list_filter_sql . $table_search['sql']);
         $stmt->execute($table_search['params'] + $list_filter_params);
         $export_totals = $stmt->fetch();
@@ -510,6 +515,8 @@ if ($export_data == 1) {
         $total_rows = (int) $export_totals->total_rows;
         $grand_total = $currency->format($export_totals->grand_total, $_SESSION['s_default_currency_symbol'],
             $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+        $no_fee_count = (int) $export_totals->no_fee_count;
+        $no_rate_count = (int) $export_totals->no_rate_count;
 
         // The custom fields' columns, headings, and types all come from the page's one read of them (checked against
         // the snapshot above)
@@ -540,6 +547,12 @@ if ($export_data == 1) {
         );
         $export->writeRow($export_file, $row_contents);
 
+        foreach (DomainMOD\Export::leftOutRows($no_fee_count, $no_rate_count, _('SSL Certificates Without a Fee'), _('SSL Certificates Without a Conversion Rate')) as $row_contents) {
+
+            $export->writeRow($export_file, $row_contents);
+
+        }
+
         $export->writeBlankRow($export_file);
 
         foreach ($search_filter_rows as $row_contents) {
@@ -559,6 +572,12 @@ if ($export_data == 1) {
         $row_contents[$count++] = _('Renewal Fee');
         $row_contents[$count++] = _('Misc Fee');
         $row_contents[$count++] = _('Total Yearly Cost');
+        // The same amounts in the fee's own currency, as the Hosting Services export has them
+        $row_contents[$count++] = sprintf(_('Initial Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Renewal Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Misc Fee (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = sprintf(_('Total Yearly Cost (%s)'), _('Fee Currency'));
+        $row_contents[$count++] = _('Fee Currency');
         $row_contents[$count++] = _('Host') . ' / ' . _('Label');
         $row_contents[$count++] = _('Domain');
         $row_contents[$count++] = _('SSL Provider');
@@ -592,10 +611,13 @@ if ($export_data == 1) {
 
             foreach ($result as $row) {
 
-                $temp_initial_fee = $row->initial_fee * $row->conversion;
-                $temp_renewal_fee = $row->renewal_fee * $row->conversion;
-                $temp_misc_fee = $row->misc_fee * $row->conversion;
-                $temp_total_cost = $row->total_cost * $row->conversion;
+                // A certificate with no fee has empty fee cells, and with no conversion rate, empty amounts in the user's
+                // currency, while the fee's own-currency amounts are kept (see DomainMOD\Export::feeCells())
+                $fee_cells = DomainMOD\Export::feeCells($row, array($row->initial_fee, $row->renewal_fee, $row->misc_fee,
+                    $row->total_cost), $row->fee_currency, function ($amount) use ($currency) {
+                    return $currency->format($amount, $_SESSION['s_default_currency_symbol'],
+                        $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+                });
 
                 if ($row->active == "0") {
                     $ssl_status = DomainMOD\Format::toUpper(_('Expired'));
@@ -611,20 +633,6 @@ if ($export_data == 1) {
                     $ssl_status = _('ERROR -- PROBLEM WITH CODE IN SSL/INDEX.PHP');
                 }
 
-                $export_initial_fee = $currency->format($temp_initial_fee,
-                    $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'],
-                    $_SESSION['s_default_currency_symbol_space']);
-
-                $export_renewal_fee = $currency->format($temp_renewal_fee, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
-                $export_misc_fee = $currency->format($temp_misc_fee,
-                    $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'],
-                    $_SESSION['s_default_currency_symbol_space']);
-
-                $export_total_cost = $currency->format($temp_total_cost, $_SESSION['s_default_currency_symbol'],
-                    $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
-
                 unset($row_contents);
                 $count = 0;
 
@@ -638,10 +646,7 @@ if ($export_data == 1) {
 
                 $row_contents[$count++] = $ssl_status;
                 $row_contents[$count++] = $row->expiry_date;
-                $row_contents[$count++] = $export_initial_fee;
-                $row_contents[$count++] = $export_renewal_fee;
-                $row_contents[$count++] = $export_misc_fee;
-                $row_contents[$count++] = $export_total_cost;
+                foreach ($fee_cells as $cell) $row_contents[$count++] = $cell;
                 $row_contents[$count++] = $row->name;
                 // A certificate for a subdomain: "blog.example.com (example.com)"
                 $row_contents[$count++] = ($row->subdomain_name ?? null) !== null && $row->domain !== null
@@ -1151,7 +1156,14 @@ if ($result) {
     $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'ssl-list-export')); ?>
 
     <strong><?php echo _('Number of SSL Certificates'); ?>:</strong> <?php echo number_format($total_rows); ?><BR>
-    <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><BR><?php
+    <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
+
+    // The certificates with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed, so
+    // the total leaves them out (see DomainMOD\FeeNotes)
+    $list_left_out = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('ssl', $no_fee_count,
+        $no_rate_count, $no_currency_count);
+    if ($list_left_out !== '') echo '<BR>' . $list_left_out; ?>
+    <BR><?php
 
     if ($total_rows) {
 
@@ -1255,40 +1267,22 @@ if ($result) {
             || $sslpcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array()
             || $lookup !== '' || $refresh_status !== '';
 
-        // The list only shows certificates that have a fee (it joins the fees to work out costs), so these counts
-        // leave the fees out, to tell "nothing matches" apart from "hidden until they have a fee"
-        $ssl_without_fee_join = "
-            FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, ssl_accounts AS sslpa,
-                 ssl_providers AS sslp, owners AS o, ssl_cert_types AS sslcf, ip_addresses AS ip, categories AS cat,
-                 ssl_cert_field_data AS sslfd
-            WHERE sslc.account_id = sslpa.id
-              AND sslpa.ssl_provider_id = sslp.id
-              AND sslpa.owner_id = o.id
-              AND sslc.type_id = sslcf.id
-              AND sslc.ip_id = ip.id
-              AND sslc.cat_id = cat.id
-              AND sslc.id = sslfd.ssl_id";
+        // The list shows every certificate, with or without a fee, so a certificate the filters match that doesn't show
+        // was dropped by one of the list's other joins (such as missing custom field data). This count reads
+        // the certificates table alone, with the filter menus' conditions (written on its own columns, such as its stored IP
+        // address id, see menuParts()), so no certificate drops out of it, even one whose IP address or custom field data
+        // row is gone, to tell "nothing matches" apart from "some can't be listed".
+        $ssl_without_list_joins = "
+            FROM ssl_certs AS sslc
+            WHERE 1 = 1";
 
-        // Read-only users can't add fees, so their link only offers to show the missing ones
-        $missing_fees_label = ($_SESSION['s_read_only'] ?? '') == '1' ? _('View the missing fees') : _('Add the missing fees');
-
-        // SSL certificates with a fee are hidden too when their fee's currency has no exchange rate for this user yet
-        // (such as while the rate service is down), so when every hidden one has a fee, the hidden state says the rate
-        // is missing instead
-        $hidden_empty_state = function () use ($pdo, $layout, $ssl_without_fee_join, $list_filter_sql, $list_filter_params, $missing_fees_label) {
-            $stmt = $pdo->prepare("SELECT
-                    SUM(NOT EXISTS (SELECT 1 FROM ssl_fees AS f WHERE f.id = sslc.fee_id)) AS without_fee,
-                    SUM(NOT EXISTS (SELECT 1 FROM ssl_fees AS f, currency_conversions AS cc
-                                    WHERE f.id = sslc.fee_id
-                                      AND cc.currency_id = f.currency_id
-                                      AND cc.user_id = '" . (int) $_SESSION['s_user_id'] . "')) AS without_rate" . $ssl_without_fee_join . $list_filter_sql);
-            $stmt->execute($list_filter_params);
-            $hidden = $stmt->fetch();
-            $stmt->closeCursor();
-            if ((int) ($hidden->without_fee ?? 0) > 0 || (int) ($hidden->without_rate ?? 0) === 0) {
-                return $layout->emptyState('bi-cash-coin', _('Some SSL certificates are hidden until they have a fee'), _("SSL certificates without a fee can't be costed, so they don't appear in the list yet."), '', '', '/reporting/ssl/provider-fees.php?all=0#missing', $missing_fees_label);
-            }
-            return $layout->emptyState('bi-currency-exchange', _('Some SSL certificates are hidden until their fee\'s currency has an exchange rate'), _("DomainMOD couldn't get an exchange rate for their fee's currency, so they can't be costed yet. It tries again when this list loads, at most once an hour."), '', '', '/maintenance/update-conversions.php?' . (new DomainMOD\Csrf())->query(), _('Update Conversion Rates'), 2, true, true);
+        // A certificate that can't be listed is missing some of its details, which a backup can bring back. Only
+        // administrators can restore one, so everyone else is pointed to them.
+        $unlisted_empty_state = function () use ($layout) {
+            $text = ($_SESSION['s_is_admin'] ?? 0) == 1
+                ? _('Some of their details are missing, such as their custom field data. Restoring a backup can bring them back.')
+                : _('Some of their details are missing. Ask your administrator to look into it.');
+            return $layout->emptyState('bi-exclamation-triangle', _("Some SSL certificates can't be listed"), $text);
         };
 
         if (!$ssl_filters_active) {
@@ -1301,20 +1295,20 @@ if ($result) {
 
             } else {
 
-                echo $hidden_empty_state();
+                echo $unlisted_empty_state();
 
             }
 
         } else {
 
-            $stmt = $pdo->prepare("SELECT count(*)" . $ssl_without_fee_join . $list_filter_sql);
-            $stmt->execute($list_filter_params);
+            $stmt = $pdo->prepare("SELECT count(*)" . $ssl_without_list_joins . DomainMOD\SslList::filterSql($menu_parts) . $cf_menu['sql']);
+            $stmt->execute($cf_menu['params']);
             $filtered_certs = (int) $stmt->fetchColumn();
             $stmt->closeCursor();
 
             if ($filtered_certs > 0) {
 
-                echo $hidden_empty_state();
+                echo $unlisted_empty_state();
 
             } else {
 

@@ -225,38 +225,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 }
 
-                if ($new_privacy === 1) {
-
-                    $fee_string = 'renewal_fee + privacy_fee + misc_fee';
-
-                } else {
-
-                    $fee_string = 'renewal_fee + misc_fee';
-
-                }
-
-                $stmt = $pdo->prepare("
-                    SELECT id, (" . $fee_string . ") AS total_cost
-                    FROM fees
-                    WHERE registrar_id = :new_registrar_id
-                      AND tld = :tld");
-                $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
-                $stmt->bindValue('tld', $tld, PDO::PARAM_STR);
-                $stmt->execute();
-                $result = $stmt->fetch();
-                $stmt->closeCursor();
-
-                if ($result) {
-
-                    $new_fee_id = $result->id;
-                    $new_total_cost = $result->total_cost;
-
-                } else {
-
-                    $new_fee_id = 0;
-                    $new_total_cost = 0;
-
-                }
+                // The fee for the registrar and TLD by the shared rules (see DomainMOD\FeeAssign::itemFee()), or none, with
+                // the cost worked out from the same fee row
+                list($new_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
+                    array('registrar_id' => (int) $new_registrar_id, 'tld' => (string) $tld), 0, $new_privacy);
 
                 // Before the update, the old hosting_id column is still there, and is written as 0 so it doesn't take its
                 // old default of 1 (a real provider on some installs). A stopped upgrade that has dropped it writes the
@@ -368,7 +340,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 // The domain links to its edit page, and the form stays here for the next domain
                 $_SESSION['s_message_success'] .= sprintf(_('Domain %s added'), '<a href="edit.php?did=' . $temp_domain_id . '">' . $layout->ltr($unsanitize->text($new_domain)) . '</a>') . '<BR>';
 
-                // A domain added without a fee is hidden from the list, so the add says so (DomainMOD\FeeStatus)
+                // A domain added without a fee can't be costed, so the add says so (DomainMOD\FeeStatus)
                 $fee_status = new DomainMOD\FeeStatus();
                 $fee_row = $fee_status->domainFee($temp_domain_id);
                 if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->domainWarning($fee_row, true) . '<BR>';

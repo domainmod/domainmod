@@ -88,7 +88,98 @@ if (!$registrar_found) {
 
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+/*
+ * When this registrar already has a fee for the TLD and some of its domains with the TLD have no fee (such as after a
+ * restore that left them pointing at a deleted fee), the page offers to give them the existing fee instead of adding a
+ * second one (Greg's choices, 2026-11-27). It's a POST form, so only a POST with the page's security token (checked for
+ * every signed-in POST) does it, and the write permission is read from the database, not the session's cached flag.
+ */
+$lookup_tld = $sanitize->text(DomainMOD\Domain::normalizeTld(htmlspecialchars_decode(trim($new_tld, ". \t\n\r\0\x0B"), ENT_QUOTES)));
+$attach_fee_id = 0;
+$attach_missing = 0;
+if ($lookup_tld !== '') {
+    $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'domain', array('registrar_id' => $rid, 'tld' => $lookup_tld));
+    if ($attach_fee_id !== 0) {
+        $attach_missing = DomainMOD\FeeAssign::missingInGroup($pdo, 'domain', array('registrar_id' => $rid, 'tld' => $lookup_tld));
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1') {
+
+    if ((int) ($system->authFlags()['read_only'] ?? 1) !== 0) {
+
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+        header("Location: ../registrar-fees.php?rid=" . $rid);
+        exit;
+
+    }
+
+    if ($attach_fee_id === 0) {
+
+        $_SESSION['s_message_danger'] .= _('That fee no longer exists.') . '<BR>';
+
+    } else {
+
+        try {
+
+            // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+            $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $pdo->beginTransaction();
+
+            // One Change History action, under the fee-change lock every fee writer takes first (see the add below)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
+                $_SESSION['s_user_id'], 'registrar_fee_attach', DomainMOD\ChangeHistory::feeNote($pdo, 'domain', $rid, $lookup_tld), 'fee');
+            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+            $history_costs = $history_op->captureCosts('domain', " AND i.registrar_id = :history_rid AND i.tld = :history_tld",
+                array('history_rid' => $rid, 'history_tld' => $lookup_tld));
+
+            // Picked again under the lock, then given to the group's domains with no fee (see DomainMOD\FeeAssign::attach())
+            $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'domain', array('registrar_id' => $rid, 'tld' => $lookup_tld));
+            $attached = $attach_fee_id !== 0 ? DomainMOD\FeeAssign::attach($pdo, 'domain', $attach_fee_id, $time->stamp()) : false;
+            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'domain', $attached['cleared']);
+
+            $_SESSION['s_missing_domain_fees'] = $system->checkForRows((new DomainMOD\QueryBuild())->missingFees('domains'));
+
+            $history_op->compareCosts($history_costs);
+            $history_op->finish();
+
+            if ($pdo->InTransaction()) $pdo->commit();
+
+            // The fee can be deleted while the request waits for the lock
+            if ($attached === false) {
+                $_SESSION['s_message_danger'] .= _('That fee no longer exists.') . '<BR>';
+            } else {
+                $attached_count = (int) $attached['repaired'];
+                $_SESSION['s_message_success'] .= sprintf(ngettext('The existing fee for %1$s was given to %2$s domain.',
+                    'The existing fee for %1$s was given to %2$s domains.', $attached_count),
+                    $layout->ltr('.' . html_entity_decode($lookup_tld, ENT_QUOTES, 'UTF-8')), number_format($attached_count)) . '<BR>';
+            }
+
+            if ($return === 'missing') {
+                header("Location: ../../reporting/domains/registrar-fees.php?all=0" . ($_SESSION['s_missing_domain_fees'] == 1 ? '#missing' : ''));
+            } else {
+                header("Location: ../registrar-fees.php?rid=" . $rid);
+            }
+            exit;
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to give the existing registrar fee to domains without one';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+    }
+
+} elseif ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     // Initial, Renewal, and Transfer are required (marked with an asterisk), Privacy and Misc are optional
     $fee_fields = array('new_initial_fee' => array($new_initial_fee, true), 'new_renewal_fee' => array($new_renewal_fee, true),
@@ -193,6 +284,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->closeCursor();
                 if ($existing_fee_id) throw new DomainException((string) $existing_fee_id);
 
+                /*
+                 * A fee_id whose fee no longer exists is cleared first, and recorded, so the new fee can't take its id
+                 * and price an item it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()). Then the domains
+                 * with this registrar and TLD that have no fee are fixed, and their costs captured, before the insert:
+                 * they're the only ones the new fee is given to.
+                 */
+                DomainMOD\FeeAssign::recordCleared($history_op, 'domain', DomainMOD\FeeAssign::clearDangling($pdo, 'domain'));
+                $fee_group = array('registrar_id' => $rid, 'tld' => $new_tld);
+                DomainMOD\FeeAssign::captureMissing($pdo, 'domain', $fee_group);
+                $history_costs = $history_op->captureCosts('domain', " AND i.registrar_id = :history_rid AND i.tld = :history_tld AND i.fee_id = '0'",
+                    array('history_rid' => $rid, 'history_tld' => $new_tld));
+
                 $currency = new DomainMOD\Currency();
                 $currency_id = $currency->getCurrencyId($new_currency);
 
@@ -214,43 +317,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $new_fee_id = $pdo->lastInsertId('id');
 
-                /*
-                 * The change is one Change History action (see DomainMOD\ChangeHistory::feeScope()): the items the new fee
-                 * is given to, and any old item still pointing at a deleted fee whose id the new row reuses, captured and
-                 * locked now. No fee row had this id before the insert, so its items had no prior currency.
-                 */
-                $history_op->setFeeCurrencies('domain', array($new_fee_id => ''));
-                $history_costs = $history_op->captureCosts('domain', DomainMOD\ChangeHistory::feeScope('domain', $rid, $new_tld, $new_fee_id));
-
-                $stmt = $pdo->prepare("
-                    UPDATE domains
-                    SET fee_id = :new_fee_id,
-                        update_time = :timestamp
-                    WHERE registrar_id = :rid
-                      AND tld = :new_tld");
-                $stmt->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
-                $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-                $stmt->execute();
-
-                $stmt = $pdo->prepare("
-                    UPDATE domains d
-                    JOIN fees f ON d.fee_id = f.id
-                    SET d.total_cost = f.renewal_fee + f.privacy_fee + f.misc_fee
-                    WHERE d.privacy = '1'
-                      AND d.fee_id = :new_fee_id");
-                $stmt->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-                $stmt->execute();
-
-                $stmt = $pdo->prepare("
-                    UPDATE domains d
-                    JOIN fees f ON d.fee_id = f.id
-                    SET d.total_cost = f.renewal_fee + f.misc_fee
-                    WHERE d.privacy = '0'
-                      AND d.fee_id = :new_fee_id");
-                $stmt->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-                $stmt->execute();
+                // The new fee goes to the domains fixed above, with their cost worked out from it
+                DomainMOD\FeeAssign::assignCaptured($pdo, 'domain', $new_fee_id, $fee_group, $timestamp);
+                DomainMOD\FeeAssign::releaseCaptured($pdo, 'domain');
 
                 $queryB = new DomainMOD\QueryBuild();
 
@@ -317,6 +386,27 @@ $registrar_name = $assets->getRegistrar($rid);
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php
+// The registrar already has a fee for this TLD, and some of its domains with the TLD have none: offer to give them the
+// existing fee (see the attach request above)
+if ($attach_fee_id !== 0 && $attach_missing > 0) { ?>
+
+    <div class="alert alert-warning" role="status">
+        <p><?php echo sprintf(htmlspecialchars(ngettext('This registrar already has a fee for %1$s, but %2$s domain with this TLD has no fee.',
+            'This registrar already has a fee for %1$s, but %2$s domains with this TLD have no fee.', $attach_missing), ENT_QUOTES, 'UTF-8'),
+            $layout->ltr('.' . html_entity_decode($lookup_tld, ENT_QUOTES, 'UTF-8')), number_format($attach_missing)); ?></p>
+        <form method="post" class="d-inline">
+            <?php echo $form->showCsrfField();
+            echo $form->showInputHidden('attach_fee', '1');
+            echo $form->showInputHidden('rid', $rid);
+            echo $form->showInputHidden('new_tld', $unsanitize->text($lookup_tld));
+            if ($return !== '') echo $form->showInputHidden('return', $return); ?>
+            <button type="submit" class="btn btn-outline-secondary"><?php echo _('Use the Existing Fee'); ?></button>
+        </form>
+        <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars('../edit/registrar-fee.php?rid=' . $rid . '&fee_id=' . $attach_fee_id, ENT_QUOTES, 'UTF-8'); ?>"><?php echo _('Edit Fee'); ?></a>
+    </div><?php
+
+}
+
 echo $form->showFormTop('');
 echo $layout->factList(array(
     array('label' => _('Domain Registrar'), 'value' => $unsanitize->text($registrar_name))));

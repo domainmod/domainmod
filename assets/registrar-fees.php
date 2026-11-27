@@ -155,7 +155,7 @@ $stmt2 = $pdo->prepare("
     SELECT tld
     FROM domains
     WHERE registrar_id = :rid
-      AND fee_id = '0'
+      AND " . DomainMOD\FeeAssign::missingSql('domain') . "
     GROUP BY tld
     ORDER BY tld ASC");
 $stmt2->bindValue('rid', $rid, PDO::PARAM_INT);

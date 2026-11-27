@@ -660,17 +660,21 @@ class SslBulk
     /*
      * The fees for each provider and type pair (array(provider_id, type_id)), with shared locking reads so the fee and
      * cost written are the current ones: array('provider-type' => array(fee_id, total_cost)), with no entry for a pair
-     * without a fee
+     * without a fee. Each pair's fee is the one FeeAssign::pickId() would give it (the one most of its certificates use,
+     * the lowest id on a tie), for the certificates that move into the pair, and a certificate that stays in its pair
+     * keeps its own valid fee (see write()).
      */
     protected function readFees(array $pairs)
     {
         $fees = array();
         foreach ($pairs as $key => $pair) {
             $stmt = $this->pdo->prepare("
-                SELECT id, (renewal_fee + misc_fee) AS total_cost
-                FROM ssl_fees
-                WHERE ssl_provider_id = :provider_id
-                  AND type_id = :type_id
+                SELECT f.id, (f.renewal_fee + f.misc_fee) AS total_cost
+                FROM ssl_fees AS f
+                WHERE f.ssl_provider_id = :provider_id
+                  AND f.type_id = :type_id
+                ORDER BY (SELECT COUNT(*) FROM ssl_certs AS u WHERE u.fee_id = f.id AND u.ssl_provider_id = f.ssl_provider_id AND u.type_id = f.type_id) DESC, f.id ASC
+                LIMIT 1
                 LOCK IN SHARE MODE");
             $stmt->bindValue('provider_id', (int) $pair[0], \PDO::PARAM_INT);
             $stmt->bindValue('type_id', (int) $pair[1], \PDO::PARAM_INT);
@@ -727,6 +731,21 @@ class SslBulk
                 $provider_id = $action === 'CSA' ? (int) $preview['asset']['ssl_provider_id'] : (int) $rows[$id]['ssl_provider_id'];
                 $type_id = $action === 'CT' ? (int) $values['asset_id'] : (int) $rows[$id]['type_id'];
                 $fee = $fees[$provider_id . '-' . $type_id] ?? null;
+                // A certificate that stays with its provider and type keeps its own fee when that's valid, so a group
+                // with more than one fee never has a priced certificate moved onto another (see FeeAssign::itemFee()).
+                // Its fee is read from its row, already locked in step 5, since the preview's rows don't carry it.
+                if ($fee && (int) $rows[$id]['ssl_provider_id'] === $provider_id && (int) $rows[$id]['type_id'] === $type_id) {
+                    $stmt = $pdo->prepare("SELECT fee_id FROM ssl_certs WHERE id = :id FOR UPDATE");
+                    $stmt->bindValue('id', (int) $id, \PDO::PARAM_INT);
+                    $stmt->execute();
+                    $own_fee_id = (int) $stmt->fetchColumn();
+                    $stmt->closeCursor();
+                    if ($own_fee_id !== $fee[0]) {
+                        $own = FeeAssign::itemFee($pdo, 'ssl', array('ssl_provider_id' => $provider_id, 'type_id' => $type_id),
+                            $own_fee_id);
+                        if ($own[0] !== 0) $fee = array($own[0], (string) $own[1]);
+                    }
+                }
                 if ($action === 'CSA') {
                     $set[] = 'account_id = :new_account_id';
                     $set[] = 'ssl_provider_id = :new_provider_id';

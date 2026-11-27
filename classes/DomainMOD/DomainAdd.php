@@ -289,23 +289,26 @@ class DomainAdd
 
         $tld = $this->domain->getTld($domain);
 
-        list($fee_id, $total_cost) = $this->domain->getFeeIdAndTotalCost($privacy, $tld, $registrar_id);
-
         // Check to see if the fee already exists
         $result = $this->assets->checkForFee($registrar_id, $tld);
 
-        if ($result == true) {
+        if ($result != true) {
 
-            // If the fee exists, get the fee ID
-            $fee_id = $this->assets->getFeeId($registrar_id, $tld);
-
-        } else {
-
-            // If the fee doesn't exist, create it and get the fee ID
-            $fee_id = $this->assets->createFee($registrar_id, $tld, $registration_fee, $renewal_fee, $transfer_fee,
+            /*
+             * If the fee doesn't exist, create it. A fee_id whose fee no longer exists is cleared first (and recorded
+             * when the import keeps a Change History action), so the new fee can't take its id and price a domain it
+             * wasn't meant for (see FeeAssign::clearDangling()).
+             */
+            $cleared = FeeAssign::clearDangling($this->deeb->cnxx, 'domain');
+            if ($this->domain->history_op !== null) FeeAssign::recordCleared($this->domain->history_op, 'domain', $cleared);
+            $this->assets->createFee($registrar_id, $tld, $registration_fee, $renewal_fee, $transfer_fee,
                 $privacy_fee, $misc_fee, $fee_currency);
 
         }
+
+        // The domain's fee and its cost, from the same fee row (see FeeAssign::itemFee()), now that the fee exists
+        list($fee_id, $total_cost) = FeeAssign::itemFee($this->deeb->cnxx, 'domain',
+            array('registrar_id' => (int) $registrar_id, 'tld' => (string) $tld), 0, (int) $privacy);
 
         // Check to see if the currency conversion already exists
         $result = $this->conversion->checkForConvRate($user_id, $fee_currency);

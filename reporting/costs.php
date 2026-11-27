@@ -300,7 +300,8 @@ if ($is_month) {
     }
 }
 $intro[] = _('Counts and costs include only items with a fee and a conversion rate.');
-if (!$is_month && $hosting_available) $intro[] = _('The hosting counts open lists that also show services without a fee or rate.');
+// The counts open the Domains, Hosting Services, and SSL Certificates lists, which also show what has no fee or rate
+if (!$is_month) $intro[] = _('The counts open lists that also show items without a fee or rate.');
 echo '<p class="domainmod-intro">' . implode(' ', $intro) . '</p>';
 
 if ($total_rows > 0) {
@@ -346,6 +347,17 @@ if ($total_rows > 0) {
             : _('Live domains and SSL certificates are counted here once they have a fee and a conversion rate.'));
 
 }
+
+// Each section's items left out for having no fee or rate (see DomainMOD\FeeNotes::reportLines()), under the cards, or
+// under the empty state when every matching item was left out
+$cost_left_out_notes = new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1');
+$cost_left_out_lines = '';
+foreach ($cost_sections as $section) {
+    $section_left_out = $cost_totals['sections'][$section]['left_out'];
+    $cost_left_out_lines .= $cost_left_out_notes->reportLines($section, $section_left_out['no_fee'], $section_left_out['no_rate'],
+        $section_left_out['no_currency']);
+}
+if ($cost_left_out_lines !== '') echo '<p class="mt-4">' . $cost_left_out_lines . '</p>';
 
 if ($total_rows > 0) {
 

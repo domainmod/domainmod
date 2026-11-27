@@ -157,26 +157,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                             $history_before = $history_op->capture('hosting', $history_chunk, array('account_id', 'owner_id', 'hosting_id', 'total_cost'), false);
                             $stmt = $pdo->prepare("
-                                UPDATE hosting_services AS hs
-                                LEFT JOIN hosting_fees AS hf
-                                    ON hf.hosting_id = :fee_hosting_id
-                                   AND hf.type_id = hs.type_id
-                                   AND hf.billing_term = hs.billing_term
-                                SET hs.owner_id = :new_owner_id,
-                                    hs.hosting_id = :new_hosting_id,
-                                    hs.fee_id = COALESCE(hf.id, 0),
-                                    hs.total_cost = COALESCE(hf.renewal_fee + hf.misc_fee, 0),
-                                    hs.fee_fixed = IF(hf.id IS NULL, 0, 1),
-                                    hs.revision = hs.revision + 1,
-                                    hs.update_time = :timestamp
-                                WHERE hs.account_id = :new_hpaid
-                                  AND hs.id IN (" . implode(',', $history_chunk) . ")");
-                            $stmt->bindValue('fee_hosting_id', $new_hosting_id, PDO::PARAM_INT);
+                                UPDATE hosting_services
+                                SET owner_id = :new_owner_id,
+                                    hosting_id = :new_hosting_id,
+                                    revision = revision + 1,
+                                    update_time = :timestamp
+                                WHERE account_id = :new_hpaid
+                                  AND id IN (" . implode(',', $history_chunk) . ")");
                             $stmt->bindValue('new_owner_id', $new_owner_id, PDO::PARAM_INT);
                             $stmt->bindValue('new_hosting_id', $new_hosting_id, PDO::PARAM_INT);
                             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                             $stmt->bindValue('new_hpaid', $new_hpaid, PDO::PARAM_INT);
                             $stmt->execute();
+                            // Each service's fee for its new provider by the shared rules (see
+                            // DomainMOD\FeeAssign::resolve()), or none, with its cost worked out again from it
+                            DomainMOD\FeeAssign::resolve($pdo, 'hosting', " AND account_id = :scope_hpaid AND id IN (" . implode(',', $history_chunk) . ")",
+                                array('scope_hpaid' => (int) $new_hpaid));
                             $history_op->compare($history_before);
                         } while (count($history_chunk) === 1000);
 

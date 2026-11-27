@@ -23,10 +23,10 @@ namespace DomainMOD;
 
 /*
  * A domain's, SSL certificate's, or hosting service's fee, as the Edit Domain, Edit SSL Certificate, and Edit Hosting
- * Service pages show it, and the warning shown after a save leaves one without a fee. A domain or SSL certificate with
- * no fee can't be costed, so it's hidden from its list until a fee for its TLD (or certificate type) is added at its
- * registrar (or provider). A hosting service with no fee stays in its list, saved without a cost until a fee for its
- * type and billing term is added at its provider. The names come from the database, where they're stored escaped, so
+ * Service pages show it, and the warning shown after a save leaves one without a fee. An item with no fee can't be
+ * costed, so it stays in its list, saved without a cost and left out of cost totals, until a fee for its TLD (domains),
+ * certificate type (SSL certificates), or type and billing term (hosting services) is added at its registrar or
+ * provider. The names come from the database, where they're stored escaped, so
  * they're unescaped and escaped again here. Users who can edit fees get links to them.
  */
 class FeeStatus
@@ -127,7 +127,7 @@ class FeeStatus
         }
 
         return $this->missing($this->noFeeText('.' . $this->text($row->tld), $this->text($row->registrar)),
-            _("This domain is hidden from the Domains list until its TLD has a fee at this registrar."),
+            _("The domain is saved without a cost and left out of cost totals until its TLD has a fee at this registrar."),
             $can_edit ? $this->addDomainFeeUrl($row) : '');
     }
 
@@ -144,7 +144,7 @@ class FeeStatus
         }
 
         return $this->missing($this->noFeeText($this->text($row->type), $this->text($row->provider)),
-            _("This SSL certificate is hidden from the SSL Certificates list until its type has a fee at this provider."),
+            _("The SSL certificate is saved without a cost and left out of cost totals until its type has a fee at this provider."),
             $can_edit ? $this->addSslFeeUrl($row) : '');
     }
 
@@ -180,7 +180,7 @@ class FeeStatus
     // The warning after a domain is added or saved without a fee (HTML, for the page's warning message)
     public function domainWarning($row, $can_edit)
     {
-        $text = sprintf(_("%1\$s has no fee yet, so it's hidden from the Domains list until a fee for %2\$s at %3\$s is added."),
+        $text = sprintf(_("%1\$s has no fee yet, so it's saved without a cost until a fee for %2\$s at %3\$s is added."),
             $this->layout->ltr($this->text($row->domain)), $this->layout->ltr('.' . $this->text($row->tld)),
             $this->escape($this->text($row->registrar)));
         return $text . ($can_edit ? ' ' . $this->link($this->addDomainFeeUrl($row), _('Add Fee')) : '');
@@ -189,7 +189,7 @@ class FeeStatus
     // The warning after an SSL certificate is added or saved without a fee (HTML, for the page's warning message)
     public function sslWarning($row, $can_edit)
     {
-        $text = sprintf(_("%1\$s has no fee yet, so it's hidden from the SSL Certificates list until a fee for %2\$s at %3\$s is added."),
+        $text = sprintf(_("%1\$s has no fee yet, so it's saved without a cost until a fee for %2\$s at %3\$s is added."),
             $this->escape($this->text($row->name)), $this->escape($this->text($row->type)),
             $this->escape($this->text($row->provider)));
         return $text . ($can_edit ? ' ' . $this->link($this->addSslFeeUrl($row), _('Add Fee')) : '');
@@ -215,14 +215,22 @@ class FeeStatus
             . '&billing_term=' . (int) $row->billing_term;
     }
 
-    // Add Registrar Fee for the domain's registrar, with its TLD filled in
-    public function addDomainFeeUrl($row)
+    /*
+     * Add Registrar Fee for the domain's registrar, with its TLD filled in, from a row with registrar_id and tld (such as
+     * domainFee()'s). It's static, as addHostingFeeUrl() is, so the Domains list can build the same link without a
+     * FeeStatus (which opens the database).
+     */
+    public static function addDomainFeeUrl($row)
     {
-        return '/assets/add/registrar-fee.php?rid=' . (int) $row->registrar_id . '&tld=' . rawurlencode($this->text($row->tld));
+        return '/assets/add/registrar-fee.php?rid=' . (int) $row->registrar_id . '&tld='
+            . rawurlencode(html_entity_decode((string) $row->tld, ENT_QUOTES, 'UTF-8'));
     }
 
-    // Add SSL Provider Fee for the certificate's provider, with its type chosen
-    public function addSslFeeUrl($row)
+    /*
+     * Add SSL Provider Fee for the certificate's provider, with its type chosen, from a row with provider_id and type_id
+     * (such as sslFee()'s). It's static, so the SSL Certificates list can build the same link without a FeeStatus.
+     */
+    public static function addSslFeeUrl($row)
     {
         return '/assets/add/ssl-provider-fee.php?sslpid=' . (int) $row->provider_id . '&type_id=' . (int) $row->type_id;
     }

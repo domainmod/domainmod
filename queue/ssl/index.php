@@ -190,7 +190,7 @@ if ($ssl_queue_available && $export_data === 1) {
 
         // the table's missing-fee note, as plain text
         if ($state === 'imported' && $row->ssl_id !== null && !$fee_status->hasFee($row)) {
-            $detail = _("This SSL certificate has no fee yet, so it's hidden from the SSL Certificates list until its fee is added.");
+            $detail = _("This SSL certificate has no fee yet, so it's saved without a cost and left out of cost totals until its fee is added.");
         }
 
         $row_contents = array(

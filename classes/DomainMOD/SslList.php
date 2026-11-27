@@ -35,8 +35,9 @@ class SslList extends ListQuery
     // The statuses of a live certificate, as the list's Live status and the Domains list's SSL Certificate filter have it
     const LIVE_STATUSES = "('1', '2', '3', '4', '5', '6', '7', '8', '9')";
 
-    // The columns every row has (see selectSql())
-    const SELECT_COLUMNS = "sslc.id, sslc.domain_id, sslc.name, sslc.expiry_date, sslc.total_cost, sslc.notes, sslc.active, sslc.creation_type_id, sslc.created_by, sslc.insert_time, sslc.update_time, sslpa.id AS sslpa_id, sslpa.username, sslp.id AS sslp_id, sslp.name AS ssl_provider_name, o.id AS o_id, o.name AS owner_name, f.id AS f_id, f.initial_fee, f.renewal_fee, f.misc_fee, cc.conversion, d.domain, sslcf.id as type_id, sslcf.type, ip.id AS ip_id, ip.name as ip_name, ip.ip, ip.rdns, cat.id AS cat_id, cat.name AS cat_name";
+    // The columns every row has (see selectSql()). The certificate's own provider is also fee_provider_id, the one its fee
+    // is matched by (see FeeAssign), for the "No fee" cell's link.
+    const SELECT_COLUMNS = "sslc.id, sslc.domain_id, sslc.ssl_provider_id AS fee_provider_id, sslc.name, sslc.expiry_date, sslc.total_cost, sslc.notes, sslc.active, sslc.creation_type_id, sslc.created_by, sslc.insert_time, sslc.update_time, sslpa.id AS sslpa_id, sslpa.username, sslp.id AS sslp_id, sslp.name AS ssl_provider_name, o.id AS o_id, o.name AS owner_name, f.id AS f_id, f.initial_fee, f.renewal_fee, f.misc_fee, c.currency AS fee_currency, cc.conversion, d.domain, sslcf.id as type_id, sslcf.type, ip.id AS ip_id, ip.name as ip_name, ip.ip, ip.rdns, cat.id AS cat_id, cat.name AS cat_name";
 
     // The custom field data table and its certificate id column (see ListQuery::fixedJoinOrder())
     const FIELD_DATA_TABLE = 'ssl_cert_field_data';
@@ -44,7 +45,11 @@ class SslList extends ListQuery
 
     /*
      * The fixed join order (see ListQuery::JOIN_ORDER). The domain is a LEFT JOIN, since a certificate doesn't need a
-     * domain: one with no domain (domain_id 0, or the id of a domain that no longer exists) has a NULL d.domain.
+     * domain: one with no domain (domain_id 0, or the id of a domain that no longer exists) has a NULL d.domain. The fee,
+     * its currency, and the user's conversion rate are LEFT JOINs too, as the Domains list's are (see
+     * DomainList::JOIN_ORDER), so a certificate with no fee stays in the list as "No fee", and one whose fee's currency
+     * has no rate (or no longer exists) as "No rate", both left out of the total. The conversion rate's condition here
+     * has no user: joinOrder() adds the signed-in user's id.
      */
     const JOIN_ORDER = array(
         array('ssl_certs', 'sslc', ''),
@@ -52,9 +57,9 @@ class SslList extends ListQuery
         array('ssl_accounts', 'sslpa', 'PRIMARY'),
         array('ssl_providers', 'sslp', 'PRIMARY'),
         array('owners', 'o', 'PRIMARY'),
-        array('ssl_fees', 'f', 'PRIMARY'),
-        array('currencies', 'c', 'PRIMARY'),
-        array('currency_conversions', 'cc', 'user_currency'),
+        array('ssl_fees', 'f', 'PRIMARY', 'f.id = sslc.fee_id'),
+        array('currencies', 'c', 'PRIMARY', 'c.id = f.currency_id'),
+        array('currency_conversions', 'cc', 'user_currency', 'cc.currency_id = c.id'),
         array('domains', 'd', 'PRIMARY', 'd.id = sslc.domain_id'),
         array('ssl_cert_types', 'sslcf', 'PRIMARY'),
         array('ip_addresses', 'ip', 'PRIMARY'),
@@ -211,18 +216,36 @@ class SslList extends ListQuery
     }
 
     /*
-     * The tables the list joins, and the conditions that join them, for the signed-in user's currency conversions (see
-     * ListQuery::fromSql()). The domain is a LEFT JOIN, written next to ssl_certs (a LEFT JOIN's ON can only name the
-     * tables in its own operand), so a certificate with no domain stays in the list with a NULL d.domain.
+     * The fixed join order with the signed-in user's id in the conversion rate's condition (see JOIN_ORDER), written into
+     * the SQL as a whole number, as fromSql() writes it, since the counts bind only the filters' values
+     */
+    protected function joinOrder()
+    {
+        $tables = static::JOIN_ORDER;
+        foreach ($tables as $n => $table) {
+            if ($table[1] === 'cc') $tables[$n][3] = $table[3] . " AND cc.user_id = '" . (int) $this->user_id . "'";
+        }
+        return $tables;
+    }
+
+    /*
+     * The tables the list joins, and the conditions that join them (see ListQuery::fromSql()). Without the fixed join
+     * order, the LEFT JOINs (the domain, the fee, its currency, and the user's conversion rate, see JOIN_ORDER) are
+     * written next to ssl_certs (a LEFT JOIN's ON can only name the tables in its own operand). Neither order has a
+     * WHERE condition on a LEFT JOINed table, which would drop the certificates without a match.
      */
     public function fromSql()
     {
         if ($this->fixedJoinOrder()) {
             $tables = $this->joinOrderTables();
         } else {
-            $tables = "ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, ssl_accounts AS sslpa,
-                 ssl_providers AS sslp, owners AS o, ssl_fees AS f, currencies AS c, currency_conversions AS cc,
-                 ssl_cert_types AS sslcf, ip_addresses AS ip, categories AS cat, ssl_cert_field_data AS sslfd";
+            $tables = "ssl_certs AS sslc
+                 LEFT JOIN domains AS d ON d.id = sslc.domain_id
+                 LEFT JOIN ssl_fees AS f ON f.id = sslc.fee_id
+                 LEFT JOIN currencies AS c ON c.id = f.currency_id
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = '" . (int) $this->user_id . "',
+                 ssl_accounts AS sslpa, ssl_providers AS sslp, owners AS o, ssl_cert_types AS sslcf, ip_addresses AS ip,
+                 categories AS cat, ssl_cert_field_data AS sslfd";
         }
 
         return "
@@ -230,14 +253,24 @@ class SslList extends ListQuery
             WHERE sslc.account_id = sslpa.id
               AND sslpa.ssl_provider_id = sslp.id
               AND sslpa.owner_id = o.id
-              AND sslc.fee_id = f.id
-              AND f.currency_id = c.id
-              AND c.id = cc.currency_id
               AND sslc.type_id = sslcf.id
               AND sslc.ip_id = ip.id
               AND sslc.cat_id = cat.id
-              AND sslc.id = sslfd.ssl_id
-              AND cc.user_id = '" . $this->user_id . "'";
+              AND sslc.id = sslfd.ssl_id";
+    }
+
+    /*
+     * The SQL for the list's total cost in the user's currency (grand_total), how many of its certificates have no fee
+     * (no_fee_count: fee_id 0, or a fee that no longer exists), and how many have a fee but no conversion rate for its
+     * currency (no_rate_count, no_currency_count of them because the currency no longer exists), the ones the total leaves
+     * out, read in one pass (add fromSql() and the filters)
+     */
+    public static function totalsSql()
+    {
+        return "SELECT SUM(sslc.total_cost * cc.conversion) AS grand_total,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NULL THEN 1 ELSE 0 END), 0) AS no_fee_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND cc.conversion IS NULL THEN 1 ELSE 0 END), 0) AS no_rate_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN 1 ELSE 0 END), 0) AS no_currency_count";
     }
 
     // The columns every row has, plus the current custom fields, and from the 4.28.0 update the name of the subdomain the

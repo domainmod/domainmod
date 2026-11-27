@@ -257,11 +257,11 @@ echo '</p>'; ?>
 // expiring in the next 30 days. The last counts the domains in the same 30 days that aren't at risk, with a link to the
 // report that lists every renewal (Greg's choice, 2026-11-27).
 $under_tiles = array();
-// The Domains list these lines count and link to leaves out a domain with no fee or rate, so the domains in the window
-// are counted the same way, from the tile's domains
+// The domains in the window, from the tile's domains. The Domains list these lines count and link to shows every domain,
+// with or without a fee or rate, so they're all counted.
 $in_list = function ($key) use ($at_risk, $row_reasons) {
     return count(array_filter($at_risk, function ($row) use ($key, $row_reasons) {
-        return $row->has_fee && $row->has_rate && in_array($key, $row_reasons($row), true);
+        return in_array($key, $row_reasons($row), true);
     }));
 };
 if ($manual_count > 0) {

@@ -159,24 +159,12 @@ if ($hosting_available && $_SERVER['REQUEST_METHOD'] == 'POST') {
                     $new_hosting_id = (int) $provider_account->hosting_id;
                     $new_owner_id = (int) $provider_account->owner_id;
 
-                    // The fee for the provider, service type, and billing term, or none (the service is then saved
-                    // with no cost, and the list shows "No fee" until one is added)
-                    $stmt = $pdo->prepare("
-                        SELECT id, (renewal_fee + misc_fee) AS total_cost
-                        FROM hosting_fees
-                        WHERE hosting_id = :new_hosting_id
-                          AND type_id = :new_type_id
-                          AND billing_term = :new_billing_term");
-                    $stmt->bindValue('new_hosting_id', $new_hosting_id, PDO::PARAM_INT);
-                    $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-                    $stmt->bindValue('new_billing_term', (int) $new_billing_term, PDO::PARAM_INT);
-                    $stmt->execute();
-                    $fee = $stmt->fetch();
-                    $stmt->closeCursor();
-
-                    $new_fee_id = $fee ? (int) $fee->id : 0;
-                    $new_total_cost = $fee ? (string) $fee->total_cost : '0';
-                    $new_fee_fixed = $fee ? 1 : 0;
+                    // The fee for the provider, service type, and billing term by the shared rules (see
+                    // DomainMOD\FeeAssign::itemFee()), or none (the service is then saved with no cost, and the list
+                    // shows "No fee" until one is added), with the cost worked out from the same fee row
+                    list($new_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'hosting',
+                        array('hosting_id' => $new_hosting_id, 'type_id' => $new_type_id, 'billing_term' => (int) $new_billing_term));
+                    $new_fee_fixed = $new_fee_id !== 0 ? 1 : 0;
 
                     $stmt = $pdo->prepare("
                         INSERT INTO hosting_services

@@ -20,62 +20,9 @@
  */
 ?>
 <?php
-// Read-only users can't add fees, zero them out, or update them, so they only get a link to see what's missing
-$fees_read_only = ($_SESSION['s_read_only'] ?? '') == '1';
-
-$missing_domain_fees = $_SESSION['s_missing_domain_fees'] ?? '';
-if ($missing_domain_fees == 1 && $fees_read_only) {
-
-    $message = _('Some of your Domains are missing fees. Until you enter the fees, the Domains will not be visible in DomainMOD.') . " <a href=\"" . $web_root . "/reporting/domains/registrar-fees.php?all=0#missing\">" . _('View the missing fees') . "</a>.";
-
-    echo $system->showMaintenanceTable($message);
-
-} elseif ($missing_domain_fees == 1) {
-
-    $message = _('Some of your Domains are missing fees. Until you enter the fees, the Domains will not be visible in DomainMOD.') . " <a href=\"" . $web_root . "/reporting/domains/registrar-fees.php?all=0#missing\">" . _('Click here to fix this') . "</a>.<BR>";
-    $message .= _('If you don\'t care about tracking Domain fees, ') . " <a href=\"" . $web_root . "/assets/zero-out-domain-fees.php?" . (new DomainMOD\Csrf())->query() . "\">" . _('click here to set all missing fees to 0') . "</a>.<BR>";
-    $message .= sprintf(_("If you've already updated all new fees, you should %supdate the Domain fees system-wide%s. This may take some time."), "<a href='" . $web_root . "/maintenance/update-domain-fees.php?" . (new DomainMOD\Csrf())->query() . "'>", '</a>');
-
-    echo $system->showMaintenanceTable($message);
-
-}
-
-$missing_ssl_fees = $_SESSION['s_missing_ssl_fees'] ?? '';
-if ($missing_ssl_fees == 1 && $fees_read_only) {
-
-    $message = _('Some of your SSL Certificates are missing fees. Until you enter the fees, the SSL Certificates will not be visible in DomainMOD.') . " <a href=\"" . $web_root . "/reporting/ssl/provider-fees.php?all=0#missing\">" . _('View the missing fees') . "</a>.";
-
-    echo $system->showMaintenanceTable($message);
-
-} elseif ($missing_ssl_fees == 1) {
-
-    $message = _('Some of your SSL Certificates are missing fees. Until you enter the fees, the SSL Certificates will not be visible in DomainMOD.') . " <a href=\"" . $web_root . "/reporting/ssl/provider-fees.php?all=0#missing\">" . _('Click here to fix this') . "</a>.<BR>";
-    $message .= _('If you don\'t care about tracking SSL Certificate fees, ') . " <a href=\"" . $web_root . "/assets/zero-out-ssl-fees.php?" . (new DomainMOD\Csrf())->query() . "\">" . _('click here to set all missing fees to 0') . "</a>.<BR>";
-    $message .= sprintf(_("If you've already updated all new fees, you should %supdate the SSL Certificate fees system-wide%s. This may take some time."), "<a href='" . $web_root . "/maintenance/update-ssl-fees.php?" . (new DomainMOD\Csrf())->query() . "'>", '</a>');
-
-    echo $system->showMaintenanceTable($message);
-
-}
-
-// Set only once the database update has added the hosting tables (checks.php). Unlike domains and SSL certificates,
-// hosting services without a fee are still listed (with "No fee"), so the message says they're left out of costs.
-$missing_hosting_fees = $_SESSION['s_missing_hosting_fees'] ?? '';
-if ($missing_hosting_fees == 1 && $fees_read_only) {
-
-    $message = _('Some of your Hosting Services are missing fees. Until you enter the fees, they show "No fee" and aren\'t counted in costs.') . " <a href=\"" . $web_root . "/reporting/hosting/provider-fees.php?all=0#missing\">" . _('View the missing fees') . "</a>.";
-
-    echo $system->showMaintenanceTable($message);
-
-} elseif ($missing_hosting_fees == 1) {
-
-    $message = _('Some of your Hosting Services are missing fees. Until you enter the fees, they show "No fee" and aren\'t counted in costs.') . " <a href=\"" . $web_root . "/reporting/hosting/provider-fees.php?all=0#missing\">" . _('Click here to fix this') . "</a>.<BR>";
-    $message .= sprintf(_("If you don't care about tracking Hosting Service fees, %sclick here to set all missing fees to 0%s."), "<a href=\"" . $web_root . "/assets/zero-out-hosting-fees.php?" . (new DomainMOD\Csrf())->query() . "\">", '</a>') . "<BR>";
-    $message .= sprintf(_("If you've already updated all new fees, you should %supdate the Hosting Service fees system-wide%s. This may take some time."), "<a href='" . $web_root . "/maintenance/update-hosting-fees.php?" . (new DomainMOD\Csrf())->query() . "'>", '</a>');
-
-    echo $system->showMaintenanceTable($message);
-
-}
-
+// Missing fees no longer have a banner on every page (Greg's choice, 2026-11-27): domains, SSL certificates, and hosting
+// services without a fee stay in their lists, with "No fee" and a line under the totals, and the Dashboard and the fees
+// reports' Missing Fees sections say what's missing, where administrators can set the missing fees to 0
 if (DEBUG_MODE == 1) {
 
     $message = _('Debugging mode is currently enabled.') . " <a href=\"" . $web_root . "/admin/debug-log/\">" . _('View Debug Log') . "</a><BR><BR>";

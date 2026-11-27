@@ -32,14 +32,23 @@ namespace DomainMOD;
  */
 class DomainList extends ListQuery
 {
-    // The columns every row has (see selectSql(), which adds the hosting service's once hosting is available)
-    const SELECT_COLUMNS = "d.id, d.domain, d.tld, d.expiry_date, d.total_cost, d.function, d.notes, d.autorenew, d.privacy, d.creation_type_id, d.created_by, d.active, d.insert_time, d.update_time, ra.id AS ra_id, ra.username, r.id AS r_id, r.name AS registrar_name, o.id AS o_id, o.name AS owner_name, cat.id AS pcid, cat.name AS category_name, cat.stakeholder, f.id AS f_id, f.initial_fee, f.renewal_fee, f.transfer_fee, f.privacy_fee, f.misc_fee, c.currency, cc.conversion, dns.id as dnsid, dns.name as dns_name, ip.id AS ipid, ip.ip AS ip, ip.name AS ip_name, ip.rdns";
+    // The columns every row has (see selectSql(), which adds the hosting service's once hosting is available). The
+    // domain's own registrar is also fee_registrar_id, the one its fee is matched by (see FeeAssign), for the "No fee"
+    // cell's link.
+    const SELECT_COLUMNS = "d.id, d.domain, d.registrar_id AS fee_registrar_id, d.tld, d.expiry_date, d.total_cost, d.function, d.notes, d.autorenew, d.privacy, d.creation_type_id, d.created_by, d.active, d.insert_time, d.update_time, ra.id AS ra_id, ra.username, r.id AS r_id, r.name AS registrar_name, o.id AS o_id, o.name AS owner_name, cat.id AS pcid, cat.name AS category_name, cat.stakeholder, f.id AS f_id, f.initial_fee, f.renewal_fee, f.transfer_fee, f.privacy_fee, f.misc_fee, c.currency, cc.conversion, dns.id as dnsid, dns.name as dns_name, ip.id AS ipid, ip.ip AS ip, ip.name AS ip_name, ip.rdns";
 
     // The custom field data table and its domain id column (see ListQuery::fixedJoinOrder())
     const FIELD_DATA_TABLE = 'domain_field_data';
     const FIELD_DATA_ID = 'domain_id';
 
-    // The fixed join order (see ListQuery::JOIN_ORDER)
+    /*
+     * The fixed join order (see ListQuery::JOIN_ORDER). The fee, its currency, and the user's conversion rate are LEFT
+     * JOINs, as the Hosting Services list's are (see HostingList::JOIN_ORDER), so a domain with no fee (fee_id 0, or the
+     * id of a fee that no longer exists) stays in the list with NULL fee columns, shown as "No fee", and one whose fee's
+     * currency has no rate (or no longer exists) stays with a NULL conversion, shown as "No rate". Both are left out of
+     * the total. The rate is joined on the currency row, so a fee whose currency is gone has no rate either. The
+     * conversion rate's condition here has no user: joinOrder() adds the signed-in user's id.
+     */
     const JOIN_ORDER = array(
         array('domains', 'd', ''),
         array('domain_field_data', 'dfd', ''),
@@ -47,9 +56,9 @@ class DomainList extends ListQuery
         array('registrars', 'r', 'PRIMARY'),
         array('owners', 'o', 'PRIMARY'),
         array('categories', 'cat', 'PRIMARY'),
-        array('fees', 'f', 'PRIMARY'),
-        array('currencies', 'c', 'PRIMARY'),
-        array('currency_conversions', 'cc', 'user_currency'),
+        array('fees', 'f', 'PRIMARY', 'f.id = d.fee_id'),
+        array('currencies', 'c', 'PRIMARY', 'c.id = f.currency_id'),
+        array('currency_conversions', 'cc', 'user_currency', 'cc.currency_id = c.id'),
         array('dns', 'dns', 'PRIMARY'),
         array('ip_addresses', 'ip', 'PRIMARY'));
 
@@ -515,30 +524,41 @@ class DomainList extends ListQuery
     }
 
     /*
-     * The fixed join order (see ListQuery::joinOrder()): JOIN_ORDER, then each domain's Live DNS check (for its current
-     * name), left joined through its primary key, only while the database has the table (see LiveDns::isAvailable()).
-     * A domain's hosting services aren't joined: they're read for each page's rows (see attachServices()).
+     * The fixed join order (see ListQuery::joinOrder()): JOIN_ORDER with the signed-in user's id in the conversion
+     * rate's condition, then each domain's Live DNS check (for its current name), left joined through its primary key,
+     * only while the database has the table (see LiveDns::isAvailable()). A domain's hosting services aren't joined:
+     * they're read for each page's rows (see attachServices()). The user's id is written into the SQL as a whole
+     * number, as fromSql() writes it, since the counts bind only the filters' values.
      */
     protected function joinOrder()
     {
         $order = static::JOIN_ORDER;
+        foreach ($order as $n => $table) {
+            if ($table[1] === 'cc') $order[$n][3] = $table[3] . " AND cc.user_id = '" . (int) $this->user_id . "'";
+        }
         if ($this->hasLiveDns()) $order[] = array('domain_dns_check', 'ldc', 'PRIMARY', self::LIVE_DNS_JOIN);
         return $order;
     }
 
-    // The tables the list joins, and the conditions that join them, for the signed-in user's currency conversions (see
-    // ListQuery::fromSql()). Without the fixed join order, the Live DNS check's LEFT JOIN is attached to domains in the
-    // comma list, since a LEFT JOIN's ON can only name the tables in its own operand.
+    /*
+     * The tables the list joins, and the conditions that join them (see ListQuery::fromSql()). Without the fixed join
+     * order, the LEFT JOINs (the fee, its currency, the user's conversion rate, and the Live DNS check, see JOIN_ORDER)
+     * are written next to domains, since a comma join binds more loosely than LEFT JOIN and a LEFT JOIN's ON can only
+     * name the tables in its own operand. Neither order has a WHERE condition on a LEFT JOINed table, which would drop
+     * the domains without a match.
+     */
     public function fromSql()
     {
         if ($this->fixedJoinOrder()) {
             $tables = $this->joinOrderTables();
         } else {
-            // A comma join binds more loosely than LEFT JOIN, so the Live DNS check is joined straight after domains,
-            // where d.id can be seen
-            $tables = "domains AS d"
-                . ($this->hasLiveDns() ? " LEFT JOIN domain_dns_check AS ldc ON " . self::LIVE_DNS_JOIN : "")
-                . ", registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, fees AS f, currencies AS c, currency_conversions AS cc, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd";
+            $tables = "domains AS d
+                 LEFT JOIN fees AS f ON f.id = d.fee_id
+                 LEFT JOIN currencies AS c ON c.id = f.currency_id
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = '" . (int) $this->user_id . "'"
+                . ($this->hasLiveDns() ? "
+                 LEFT JOIN domain_dns_check AS ldc ON " . self::LIVE_DNS_JOIN : "")
+                . ", registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd";
         }
 
         return "
@@ -547,13 +567,23 @@ class DomainList extends ListQuery
               AND ra.registrar_id = r.id
               AND ra.owner_id = o.id
               AND d.cat_id = cat.id
-              AND d.fee_id = f.id
               AND d.dns_id = dns.id
               AND d.ip_id = ip.id
-              AND f.currency_id = c.id
-              AND c.id = cc.currency_id
-              AND d.id = dfd.domain_id
-              AND cc.user_id = '" . $this->user_id . "'";
+              AND d.id = dfd.domain_id";
+    }
+
+    /*
+     * The SQL for the list's total cost in the user's currency (grand_total), how many of its domains have no fee
+     * (no_fee_count: fee_id 0, or a fee that no longer exists), and how many have a fee but no conversion rate for its
+     * currency (no_rate_count, no_currency_count of them because the currency no longer exists), the ones the total leaves
+     * out, read in one pass (add fromSql() and the filters)
+     */
+    public static function totalsSql()
+    {
+        return "SELECT SUM(d.total_cost * cc.conversion) AS grand_total,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NULL THEN 1 ELSE 0 END), 0) AS no_fee_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND cc.conversion IS NULL THEN 1 ELSE 0 END), 0) AS no_rate_count,"
+            . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN 1 ELSE 0 END), 0) AS no_currency_count";
     }
 
     // Whether the domains table has the registry status columns (see DomainStatus::isAvailable())

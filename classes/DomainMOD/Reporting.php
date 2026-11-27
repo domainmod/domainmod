@@ -108,7 +108,8 @@ class Reporting
             LEFT JOIN registrar_accounts AS ra ON d.account_id = ra.id
             LEFT JOIN owners AS o ON d.owner_id = o.id
             LEFT JOIN fees AS f ON d.fee_id = f.id
-            LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE d.active NOT IN ('0', '10')
               AND d.expiry_date < :end_date" . ($start_date !== '' ? "
               AND d.expiry_date >= :start_date" : "") . "
@@ -145,7 +146,8 @@ class Reporting
             LEFT JOIN ssl_cert_types AS sslcf ON sslc.type_id = sslcf.id
             LEFT JOIN domains AS d ON sslc.domain_id = d.id
             LEFT JOIN ssl_fees AS f ON sslc.fee_id = f.id
-            LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE sslc.active NOT IN ('0', '10')
               AND sslc.expiry_date < :end_date" . ($start_date !== '' ? "
               AND sslc.expiry_date >= :start_date" : "") . "
@@ -230,7 +232,8 @@ class Reporting
                 (cc.id IS NOT NULL) AS has_rate, hs.total_cost * cc.conversion AS converted_cost
             FROM hosting_services AS hs
             LEFT JOIN hosting_fees AS f ON hs.fee_id = f.id
-            LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE hs.active <> 0
               AND hs.expiry_date <= :end_date
             ORDER BY hs.id");
@@ -562,7 +565,8 @@ class Reporting
             FROM domains AS d
             LEFT JOIN registrars AS r ON d.registrar_id = r.id
             LEFT JOIN fees AS f ON d.fee_id = f.id
-            LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE d.active NOT IN ('0', '10')
             ORDER BY d.domain");
         $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);

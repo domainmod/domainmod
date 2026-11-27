@@ -2314,16 +2314,9 @@ class SslQueue
 
         }
 
-        $stmt = $pdo->prepare("
-            SELECT id, (renewal_fee + misc_fee) AS total_cost
-            FROM ssl_fees
-            WHERE ssl_provider_id = :provider_id
-              AND type_id = :type_id");
-        $stmt->bindValue('provider_id', $provider_id, \PDO::PARAM_INT);
-        $stmt->bindValue('type_id', (int) $row->type_id, \PDO::PARAM_INT);
-        $stmt->execute();
-        $fee = $stmt->fetch();
-        $stmt->closeCursor();
+        // The fee for the provider and type by the shared rules (see FeeAssign::itemFee()), or none, with the cost worked
+        // out from the same fee row
+        list($fee_id, $fee_cost) = FeeAssign::itemFee($pdo, 'ssl', array('ssl_provider_id' => $provider_id, 'type_id' => (int) $row->type_id));
 
         $stmt = $pdo->prepare("
             INSERT INTO ssl_certs
@@ -2341,11 +2334,11 @@ class SslQueue
         $stmt->bindValue('ip_id', $saved['ip_id'], \PDO::PARAM_INT);
         $stmt->bindValue('cat_id', $saved['cat_id'], \PDO::PARAM_INT);
         $stmt->bindValue('expiry_date', $details['expiry_date'], \PDO::PARAM_STR);
-        $stmt->bindValue('fee_id', $fee ? (int) $fee->id : 0, \PDO::PARAM_INT);
-        $stmt->bindValue('total_cost', strval($fee ? $fee->total_cost : 0), \PDO::PARAM_STR);
+        $stmt->bindValue('fee_id', $fee_id, \PDO::PARAM_INT);
+        $stmt->bindValue('total_cost', strval($fee_cost), \PDO::PARAM_STR);
         $stmt->bindValue('notes', $this->importNote($details, $code), \PDO::PARAM_LOB);
         $stmt->bindValue('active', $code === 'expired' ? 0 : 1, \PDO::PARAM_INT);
-        $stmt->bindValue('fee_fixed', $fee ? 1 : 0, \PDO::PARAM_INT);
+        $stmt->bindValue('fee_fixed', $fee_id !== 0 ? 1 : 0, \PDO::PARAM_INT);
         $stmt->bindValue('creation_type_id', $this->system->getCreationTypeId('Queue'), \PDO::PARAM_INT);
         $stmt->bindValue('created_by', (int) $row->created_by, \PDO::PARAM_INT);
         $stmt->bindValue('insert_time', $now, \PDO::PARAM_STR);

@@ -262,6 +262,8 @@ if ($export_data !== 1) {
     $list_totals = $stmt->fetch();
     $stmt->closeCursor();
     $no_fee_count = (int) $list_totals->no_fee_count;
+    $no_rate_count = (int) $list_totals->no_rate_count;
+    $no_currency_count = (int) $list_totals->no_currency_count;
 
     $grand_total = $currency->format($list_totals->grand_total, $_SESSION['s_default_currency_symbol'],
         $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
@@ -406,13 +408,16 @@ if ($export_data == 1) {
         }
         $hosting_list->exportPreflight($list_filter_sql . $table_search['sql'], $table_search['params'] + $list_filter_params);
 
-        // The export's count and total yearly cost, for the rows it holds (with a table search, the rows it matches)
-        $stmt = $pdo->prepare("SELECT count(*) AS total_rows, SUM(" . DomainMOD\Hosting::yearlyCostSql('hs', 'hs.total_cost * cc.conversion')
-            . ") AS grand_total" . $hosting_list->fromSql() . $list_filter_sql . $table_search['sql']);
+        // The export's count, total yearly cost, and how many of its services the total leaves out, for the rows it holds
+        // (with a table search, the rows it matches), so the file always agrees with its own rows
+        $stmt = $pdo->prepare(DomainMOD\HostingList::totalsSql() . ", count(*) AS total_rows" . $hosting_list->fromSql()
+            . $list_filter_sql . $table_search['sql']);
         $stmt->execute($table_search['params'] + $list_filter_params);
         $export_totals = $stmt->fetch();
         $stmt->closeCursor();
         $total_rows = (int) $export_totals->total_rows;
+        $no_fee_count = (int) $export_totals->no_fee_count;
+        $no_rate_count = (int) $export_totals->no_rate_count;
         $grand_total = $currency->format($export_totals->grand_total, $_SESSION['s_default_currency_symbol'],
             $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
         $average_monthly = $currency->format(DomainMOD\Hosting::averageMonthlyCost($export_totals->grand_total), $_SESSION['s_default_currency_symbol'],
@@ -434,6 +439,11 @@ if ($export_data == 1) {
         $export->writeRow($export_file, array(_('Number of Hosting Services') . ':', $total_rows));
         $export->writeRow($export_file, array(_('Total Yearly Cost') . ':', $grand_total, $_SESSION['s_default_currency']));
         $export->writeRow($export_file, array(_('Average Monthly Cost') . ':', $average_monthly, $_SESSION['s_default_currency']));
+        foreach (DomainMOD\Export::leftOutRows($no_fee_count, $no_rate_count, _('Hosting Services Without a Fee'), _('Hosting Services Without a Conversion Rate')) as $row_contents) {
+
+            $export->writeRow($export_file, $row_contents);
+
+        }
         $export->writeBlankRow($export_file);
 
         foreach ($search_filter_rows as $row_contents) {
@@ -500,8 +510,9 @@ if ($export_data == 1) {
 
                 // A service with no fee has empty fee cells, as the other exports show a missing value, and with a fee
                 // but no conversion rate, the amounts in the user's currency are empty (never the zero that multiplying
-                // by a missing rate would give), while the fee's own-currency amounts are kept
-                $has_fee = $row->f_id !== null;
+                // by a missing rate would give), while the fee's own-currency amounts are kept, unless the fee's
+                // currency no longer exists, which leaves nothing to label them with (as DomainMOD\Export::feeCells())
+                $has_fee = $row->f_id !== null && $row->fee_currency !== null;
                 $has_rate = $has_fee && $row->conversion !== null;
                 $converted = function ($amount) use ($money, $row, $has_rate) {
                     return $has_rate ? $money($amount * $row->conversion) : '';
@@ -997,16 +1008,11 @@ if ($total_rows > 0) {
     <strong><?php echo _('Total Yearly Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR>
     <strong><?php echo _('Average Monthly Cost'); ?>:</strong> <?php echo htmlentities($average_monthly, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
 
-    // The services with no fee are listed, with "No fee", but can't be costed, so the total leaves them out
-    if ($no_fee_count > 0) {
-
-        // Read-only users can't add fees, so their link only offers to show the missing ones
-        $missing_fees_label = ($_SESSION['s_read_only'] ?? '') == '1' ? _('View the missing fees') : _('Add the missing fees'); ?>
-        <BR><span class="domainmod-list-no-fee"><?php echo htmlspecialchars(sprintf(ngettext("%s hosting service has no fee and isn't in the total.",
-            "%s hosting services have no fee and aren't in the total.", $no_fee_count), number_format($no_fee_count)), ENT_QUOTES, 'UTF-8'); ?>
-        <a href="<?php echo htmlspecialchars($web_root . '/reporting/hosting/provider-fees.php?all=0#missing', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($missing_fees_label, ENT_QUOTES, 'UTF-8'); ?></a></span><BR><?php
-
-    } ?>
+    // The services with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed, so the
+    // total leaves them out (see DomainMOD\FeeNotes)
+    $list_left_out = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('hosting', $no_fee_count,
+        $no_rate_count, $no_currency_count);
+    if ($list_left_out !== '') echo '<BR>' . $list_left_out; ?>
     <BR><?php
 
     if ($total_rows) {

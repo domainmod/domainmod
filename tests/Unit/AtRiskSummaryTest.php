@@ -118,8 +118,10 @@ class AtRiskSummaryTest extends TestCase
         $this->assertStringContainsString('DomainMOD\AtRiskSummary::domainsRegistry($counts)', $domains);
         $this->assertStringContainsString("DomainMOD\AtRiskSummary::inWindow(\$manual_count, \$in_list('autorenew'), \$risk_days)", $domains);
         $this->assertStringContainsString("DomainMOD\AtRiskSummary::inWindow(\$unlocked_count, \$in_list('lock'), \$risk_days)", $domains);
-        // Like the Domains list they link to, the lines' window counts leave out domains with no fee or rate
-        $this->assertStringContainsString('return $row->has_fee && $row->has_rate && in_array($key, $row_reasons($row), true);', $domains);
+        // Like the Domains list they link to, the lines' window counts include domains with no fee or rate (Greg's choices,
+        // 2026-11-27: the list shows every domain)
+        $this->assertStringContainsString('return in_array($key, $row_reasons($row), true);', $domains);
+        $this->assertStringNotContainsString('$row->has_fee && $row->has_rate && in_array($key', $domains);
         $this->assertStringContainsString("\$renewing_normally = \$figures->renewingNormally('domains');", $domains);
         $this->assertStringContainsString("WEB_ROOT . '/reporting/domains/upcoming-renewals.php?days=' . \$risk_days . '#domain-list\">' . _('View on Upcoming Renewals')", $domains);
         $this->assertStringContainsString('DomainMOD\AtRiskSummary::certs($counts, $total_at_risk, $risk_days)', file_get_contents($root . '/reporting/ssl/at-risk.php'));

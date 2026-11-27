@@ -70,18 +70,21 @@ $cost_chart_rows = array();
 $cost_subtotals = array();
 $grand_total = null;
 $number_total = 0;
+$cost_left_out = array('no_fee' => 0, 'no_rate' => 0, 'no_currency' => 0);
 if ($submission_failed != 1) {
 
     // The rows, totals, chart rows, and subtotals are read in one read-only snapshot, so a fee changed between them can't
     // make the table, the chart, the summary card, and each group's share disagree
-    list($cost_rows, $cost_totals, $cost_chart_rows, $cost_subtotals) = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx,
+    // The items left out for having no fee or rate are counted in the same snapshot (see DomainMOD\CostReport::leftOut())
+    list($cost_rows, $cost_totals, $cost_chart_rows, $cost_subtotals, $cost_left_out) = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx,
         function () use ($cost_report, $cost_section, $cost_grouping, $new_start_date, $new_end_date) {
             $rows = $cost_report->rows($cost_section, $cost_grouping, $new_start_date, $new_end_date);
             $totals = $cost_report->totals($cost_section, $cost_grouping, $new_start_date, $new_end_date);
-            if (!$rows) return array($rows, $totals, array(), array());
+            $left_out = $cost_report->leftOut($cost_section, $cost_grouping, $new_start_date, $new_end_date);
+            if (!$rows) return array($rows, $totals, array(), array(), $left_out);
             return array($rows, $totals,
                 $cost_report->chartRows($cost_section, $cost_grouping, $new_start_date, $new_end_date),
-                $cost_report->subtotals($cost_section, $cost_grouping, $new_start_date, $new_end_date));
+                $cost_report->subtotals($cost_section, $cost_grouping, $new_start_date, $new_end_date), $left_out);
         });
     $grand_total = $cost_totals->grand_total;
     $number_total = $cost_totals->number_total;
@@ -337,9 +340,11 @@ if ($submission_failed != 1) {
     if ($report_section == 'domains' && $cost_key === 'service') {
         echo '<p class="domainmod-intro">' . _('A domain linked to several hosting services counts under each of them, with its full cost, so the rows can add up to more than the total.') . '</p>';
     }
-    // A report with each group's share says what the shares are out of (Hosting's intro below already says it)
+    // A report with each group's share says what the shares are out of (Hosting's intro below already says it), and
+    // that the lists its counts link to also show the items it leaves out
     if ($report_section != 'hosting' && DomainMOD\CostReport::hasShares($cost_grouping)) {
-        echo '<p class="domainmod-intro">' . _('Counts and costs include only items with a fee and a conversion rate.') . '</p>';
+        echo '<p class="domainmod-intro">' . _('Counts and costs include only items with a fee and a conversion rate.')
+            . ($cost_key !== 'month' ? ' ' . _('The lists they link to also show items without them.') : '') . '</p>';
     }
     if ($report_section == 'hosting') {
         echo '<p class="domainmod-intro">' . ($cost_key === 'month'
@@ -375,9 +380,9 @@ if ($submission_failed != 1) {
                 ? _('No hosting services with a fee and a conversion rate have a projected renewal between these dates.')
                 : _('No hosting services with a fee and a conversion rate renew between these dates.');
         } elseif ($report_section == 'domains') {
-            $report_empty_text = _('No live domains with a fee expire between these dates.');
+            $report_empty_text = _('No live domains with a fee and a conversion rate expire between these dates.');
         } else {
-            $report_empty_text = _('No live SSL certificates with a fee expire between these dates.');
+            $report_empty_text = _('No live SSL certificates with a fee and a conversion rate expire between these dates.');
         }
         // The link back to every date is left out when clearing the range would change nothing
         echo $layout->emptyState('bi-calendar-x', _('No costs in this date range'), $report_empty_text, '', '',
@@ -388,13 +393,19 @@ if ($submission_failed != 1) {
         if ($report_section == 'hosting') {
             $report_empty_text = _('Hosting services that aren\'t cancelled are counted here once they have a fee and a conversion rate.');
         } elseif ($report_section == 'domains') {
-            $report_empty_text = _('Live domains are counted here once they have a fee.');
+            $report_empty_text = _('Live domains are counted here once they have a fee and a conversion rate.');
         } else {
-            $report_empty_text = _('Live SSL certificates are counted here once they have a fee.');
+            $report_empty_text = _('Live SSL certificates are counted here once they have a fee and a conversion rate.');
         }
         echo $layout->emptyState('bi-cash-coin', _('No costs to report yet'), $report_empty_text);
 
     }
+
+    // The items the view leaves out for having no fee or rate (see DomainMOD\FeeNotes::reportLines()), under the summary,
+    // or under the empty state when every matching item was left out
+    $cost_left_out_lines = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->reportLines(
+        $report_section, $cost_left_out['no_fee'], $cost_left_out['no_rate'], $cost_left_out['no_currency']);
+    if ($cost_left_out_lines !== '') echo '<p class="mt-4">' . $cost_left_out_lines . '</p>';
 
 }
 

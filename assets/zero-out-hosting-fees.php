@@ -39,16 +39,37 @@ require_once DIR_INC . '/debug.inc.php';
 require_once DIR_INC . '/settings/assets-zero-out-hosting-fees.inc.php';
 
 $system->authCheck();
-$csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-$system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
+
+/*
+ * The Hosting Fees report's "Set All Missing Fees to 0" button posts here (Greg's choices, 2026-11-27). It changes
+ * everyone's data, so it's for administrators who can change data, read from the database (System::authFlags()), never
+ * the session's cached flags. Only a POST with the CSRF token in its body does anything, so an old banner link with the
+ * token in its address, opened again, changes nothing.
+ */
+// Back to the report's view the form was posted from (In Use or All Fees)
+$zero_out_report = WEB_ROOT . '/reporting/hosting/provider-fees.php?all=' . (($_POST['all'] ?? '') === '1' ? '1' : '0');
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+
+    header('Location: ' . $zero_out_report);
+    exit;
+
+}
+$csrf = new DomainMOD\Csrf();
+$csrf->check($zero_out_report);
+if ($system->authFlags()['admin'] !== 1 || $system->authFlags()['read_only'] !== 0) {
+
+    $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+    header('Location: ' . $zero_out_report);
+    exit;
+
+}
 
 // Before the database update there are no hosting fees to set
 if (!DomainMOD\Hosting::isAvailable($pdo)) {
 
     $_SESSION['s_message_danger'] .= DomainMOD\Hosting::unavailableMessage() . '<BR>';
-    header('Location: ' . $_SESSION['s_redirect']);
+    header('Location: ' . $zero_out_report);
     exit;
 
 }
@@ -60,7 +81,7 @@ if (!DomainMOD\Hosting::isAvailable($pdo)) {
 if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
 
     $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
-    header('Location: ' . $_SESSION['s_redirect']);
+    header('Location: ' . $zero_out_report);
     exit;
 
 }
@@ -73,73 +94,20 @@ try {
 
     /*
      * The change is one Change History action: every service's cost and fee currency is captured first (into a
-     * temporary table, see DomainMOD\ChangeHistoryOperation::captureCosts()), since a service can still point at a
-     * deleted fee whose id a new fee row reuses (it then had no prior currency)
+     * temporary table, see DomainMOD\ChangeHistoryOperation::captureCosts()), and each fee_id cleared because its fee no
+     * longer exists is recorded on its own (see DomainMOD\FeeAssign::recordCleared())
      */
     $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'zero_out_hosting_fees');
     $history_costs = $history_op->captureCosts('hosting');
 
-    // Each provider, service type, and billing term that has services without a fee (an invalid stored term is left alone,
-    // since no fee can be added for it)
-    $result = $pdo->query("
-        SELECT hosting_id, type_id, billing_term
-        FROM hosting_services
-        WHERE fee_id = '0'
-        GROUP BY hosting_id, type_id, billing_term
-        ORDER BY hosting_id, type_id, billing_term")->fetchAll();
-
-    $stmt1 = $pdo->prepare("
-        INSERT INTO hosting_fees
-        (hosting_id, type_id, billing_term, initial_fee, renewal_fee, misc_fee, currency_id, fee_fixed, insert_time)
-        VALUES
-        (:hosting_id, :type_id, :billing_term, '0.00', '0.00', '0.00', :currency_id, '1', :timestamp)");
-
-    // The services without a fee get the group's fee, with their cost (one term's renewal fee plus misc fee) and
-    // fee_fixed set together from it
-    $stmt2 = $pdo->prepare("
-        UPDATE hosting_services AS hs
-        JOIN hosting_fees AS hf ON hf.id = :fee_id
-        SET hs.fee_id = hf.id,
-            hs.total_cost = hf.renewal_fee + hf.misc_fee,
-            hs.fee_fixed = '1',
-            hs.revision = hs.revision + 1,
-            hs.update_time = :timestamp
-        WHERE hs.hosting_id = :hosting_id
-          AND hs.type_id = :type_id
-          AND hs.billing_term = :billing_term
-          AND hs.fee_id = '0'");
-
+    /*
+     * Only the services with no fee change (see DomainMOD\FeeAssign::repairMissing()): each gets the existing fee for
+     * its provider, type, and billing term when there is one, and a fee of 0 is added only where there's none. A
+     * service with a billing term no fee can use is left alone, since no fee can be added for it.
+     */
     $default_currency = $currency->getCurrencyId($user->getDefaultCurrency($_SESSION['s_user_id']));
-    $timestamp = $time->stamp();
-
-    foreach ($result as $row) {
-
-        if (!DomainMOD\Hosting::validTerm($row->billing_term)) continue;
-
-        // A fee that already exists for the group is used rather than adding a second one
-        $fee_id = DomainMOD\HostingFee::findId($pdo, $row->hosting_id, $row->type_id, $row->billing_term, 'FOR UPDATE');
-
-        if ($fee_id === 0) {
-
-            $stmt1->bindValue('hosting_id', $row->hosting_id, PDO::PARAM_INT);
-            $stmt1->bindValue('type_id', $row->type_id, PDO::PARAM_INT);
-            $stmt1->bindValue('billing_term', $row->billing_term, PDO::PARAM_INT);
-            $stmt1->bindValue('currency_id', $default_currency, PDO::PARAM_INT);
-            $stmt1->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt1->execute();
-
-            $fee_id = (int) $pdo->lastInsertId('id');
-
-        }
-
-        $stmt2->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-        $stmt2->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt2->bindValue('hosting_id', $row->hosting_id, PDO::PARAM_INT);
-        $stmt2->bindValue('type_id', $row->type_id, PDO::PARAM_INT);
-        $stmt2->bindValue('billing_term', $row->billing_term, PDO::PARAM_INT);
-        $stmt2->execute();
-
-    }
+    $repair = DomainMOD\FeeAssign::repairMissing($pdo, 'hosting', $default_currency, $time->stamp());
+    DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $repair['cleared']);
 
     $history_op->compareCosts($history_costs);
     $history_op->finish();
@@ -183,6 +151,6 @@ try {
     $log->warning('Unable to add a conversion rate after setting missing hosting fees to 0', array('Error' => $e->getMessage()));
 }
 
-$_SESSION['s_message_success'] .= _('Missing fees set to 0') . '<BR>';
-header('Location: ' . $_SESSION['s_redirect']);
+$_SESSION['s_message_success'] .= DomainMOD\FeeNotes::repairMessage('hosting', $repair) . '<BR>';
+header('Location: ' . $zero_out_report);
 exit;

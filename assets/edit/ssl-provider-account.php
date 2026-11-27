@@ -76,6 +76,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // definitions (see DomainMOD\ChangeHistory::start()) never holds the account, as the SSL Queue starts its
             // action first too
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'ssl_account_edit');
+            // A move to another provider gives the account's certificates that provider's fees (see below), so the
+            // fee-change lock comes first, before any certificate is locked, as every fee writer takes it
+            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
 
             // the record may have been deleted while the form was open; then nothing is saved
             $stmt = $pdo->prepare("
@@ -174,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 if (!$history_chunk) break;
                 $history_last = end($history_chunk);
 
-                $history_before = $history_op->capture('ssl', $history_chunk, array('account_id', 'owner_id', 'ssl_provider_id'), false);
+                $history_before = $history_op->capture('ssl', $history_chunk, array('account_id', 'owner_id', 'ssl_provider_id', 'total_cost'), false);
                 $stmt = $pdo->prepare("
                     UPDATE ssl_certs
                     SET owner_id = :new_owner_id,
@@ -185,6 +188,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
                 $stmt->bindValue('new_sslpaid', $new_sslpaid, PDO::PARAM_INT);
                 $stmt->execute();
+                // Each certificate's fee for its provider and type by the shared rules (see DomainMOD\FeeAssign::resolve()):
+                // one that stays with its provider keeps its valid fee, and one that moves gets the new provider's fee for
+                // its type, or none, with its cost worked out again
+                DomainMOD\FeeAssign::resolve($pdo, 'ssl', " AND account_id = :scope_sslpaid AND id IN (" . implode(',', $history_chunk) . ")",
+                    array('scope_sslpaid' => (int) $new_sslpaid));
                 $history_op->compare($history_before);
             } while (count($history_chunk) === 1000);
 

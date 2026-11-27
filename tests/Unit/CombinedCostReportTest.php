@@ -37,16 +37,21 @@ class CombinedCostReportTest extends TestCase
     const ALL = array('domains', 'hosting', 'ssl');
 
     // A CostReport that answers with the given rows, totals, and subtotals, each keyed by section
-    protected function costReport($rows, $totals = array(), $subtotals = array())
+    protected function costReport($rows, $totals = array(), $subtotals = array(), $left_out = array())
     {
-        return new class($rows, $totals, $subtotals) extends CostReport {
+        return new class($rows, $totals, $subtotals, $left_out) extends CostReport {
 
             public $asked = array();
             protected $answers;
 
-            public function __construct($rows, $totals, $subtotals)
+            public function __construct($rows, $totals, $subtotals, $left_out)
             {
-                $this->answers = array('rows' => $rows, 'totals' => $totals, 'subtotals' => $subtotals);
+                $this->answers = array('rows' => $rows, 'totals' => $totals, 'subtotals' => $subtotals, 'left_out' => $left_out);
+            }
+
+            public function leftOut($section, $grouping, $start_date, $end_date)
+            {
+                return $this->answers['left_out'][$section] ?? array('no_fee' => 0, 'no_rate' => 0, 'no_currency' => 0);
             }
 
             public function rows($section, $grouping, $start_date, $end_date)
@@ -206,15 +211,19 @@ class CombinedCostReportTest extends TestCase
     // The totals are the sections' own, not the rows added up
     public function testTheTotalsAreTheSectionsOwn()
     {
+        $none = array('no_fee' => 0, 'no_rate' => 0, 'no_currency' => 0);
+        $domains_left_out = array('no_fee' => 2, 'no_rate' => 1, 'no_currency' => 0);
         $cost_report = $this->costReport(array('domains' => array($this->row(1, 'A', '999.00', 9))), array(
             'domains' => (object) array('grand_total' => '10.25', 'number_total' => '3'),
-            'ssl' => (object) array('grand_total' => '1.50', 'number_total' => 1)));
+            'ssl' => (object) array('grand_total' => '1.50', 'number_total' => 1)), array(),
+            array('domains' => $domains_left_out));
         $totals = (new CombinedCostReport($cost_report, self::ALL))->totals('month', '2026-01-01', '2026-12-31');
 
+        // Each section carries its own items left out for having no fee or rate (CostReport::leftOut())
         $this->assertSame(array(
-            'domains' => array('cost' => 10.25, 'count' => 3),
-            'hosting' => array('cost' => 0.0, 'count' => 0),
-            'ssl' => array('cost' => 1.5, 'count' => 1)), $totals['sections']);
+            'domains' => array('cost' => 10.25, 'count' => 3, 'left_out' => $domains_left_out),
+            'hosting' => array('cost' => 0.0, 'count' => 0, 'left_out' => $none),
+            'ssl' => array('cost' => 1.5, 'count' => 1, 'left_out' => $none)), $totals['sections']);
         $this->assertSame(11.75, $totals['total']);
         $this->assertSame(4, $totals['count']);
         // Each section is asked once, for this grouping and range

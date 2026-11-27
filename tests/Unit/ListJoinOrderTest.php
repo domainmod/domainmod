@@ -37,38 +37,41 @@ use PHPUnit\Framework\TestCase;
  */
 class ListJoinOrderTest extends TestCase
 {
-    // The lists' FROM and WHERE before the fixed join order, which they must still give when the check doesn't pass. The
-    // SSL list's domain is a LEFT JOIN, since a certificate doesn't need a domain. The Domains list joins no hosting
-    // table (see testTheListJoinsNoHostingTable()).
+    /*
+     * The lists' FROM and WHERE before the fixed join order, which they must still give when the check doesn't pass. The
+     * SSL list's domain is a LEFT JOIN, since a certificate doesn't need a domain, and since 4.28.0 both lists' fee, its
+     * currency, and the user's conversion rate are LEFT JOINs too (OPTIONAL-FEES-PLAN.local.md), so an item with no fee
+     * or rate is listed, with no WHERE condition on any of them. The Domains list joins no hosting table (see
+     * testTheListJoinsNoHostingTable()).
+     */
     const DOMAINS_FROM = "
-            FROM domains AS d, registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, fees AS f, currencies AS c, currency_conversions AS cc, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
+            FROM domains AS d
+                 LEFT JOIN fees AS f ON f.id = d.fee_id
+                 LEFT JOIN currencies AS c ON c.id = f.currency_id
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = '7', registrar_accounts AS ra, registrars AS r, owners AS o, categories AS cat, dns AS dns, ip_addresses AS ip, domain_field_data AS dfd
             WHERE d.account_id = ra.id
               AND ra.registrar_id = r.id
               AND ra.owner_id = o.id
               AND d.cat_id = cat.id
-              AND d.fee_id = f.id
               AND d.dns_id = dns.id
               AND d.ip_id = ip.id
-              AND f.currency_id = c.id
-              AND c.id = cc.currency_id
-              AND d.id = dfd.domain_id
-              AND cc.user_id = '7'";
+              AND d.id = dfd.domain_id";
 
     const SSL_FROM = "
-            FROM ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id, ssl_accounts AS sslpa,
-                 ssl_providers AS sslp, owners AS o, ssl_fees AS f, currencies AS c, currency_conversions AS cc,
-                 ssl_cert_types AS sslcf, ip_addresses AS ip, categories AS cat, ssl_cert_field_data AS sslfd
+            FROM ssl_certs AS sslc
+                 LEFT JOIN domains AS d ON d.id = sslc.domain_id
+                 LEFT JOIN ssl_fees AS f ON f.id = sslc.fee_id
+                 LEFT JOIN currencies AS c ON c.id = f.currency_id
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = '7',
+                 ssl_accounts AS sslpa, ssl_providers AS sslp, owners AS o, ssl_cert_types AS sslcf, ip_addresses AS ip,
+                 categories AS cat, ssl_cert_field_data AS sslfd
             WHERE sslc.account_id = sslpa.id
               AND sslpa.ssl_provider_id = sslp.id
               AND sslpa.owner_id = o.id
-              AND sslc.fee_id = f.id
-              AND f.currency_id = c.id
-              AND c.id = cc.currency_id
               AND sslc.type_id = sslcf.id
               AND sslc.ip_id = ip.id
               AND sslc.cat_id = cat.id
-              AND sslc.id = sslfd.ssl_id
-              AND cc.user_id = '7'";
+              AND sslc.id = sslfd.ssl_id";
 
     // The check is kept for the request, so each test starts without it
     protected function setUp(): void
@@ -248,9 +251,9 @@ class ListJoinOrderTest extends TestCase
         $this->assertTrue($domains->fixedJoinOrder());
         $from = $domains->fromSql();
         $this->assertStringStartsWith("
-            FROM domains AS d STRAIGHT_JOIN domain_field_data AS dfd STRAIGHT_JOIN registrar_accounts AS ra FORCE INDEX (PRIMARY) STRAIGHT_JOIN registrars AS r FORCE INDEX (PRIMARY) STRAIGHT_JOIN owners AS o FORCE INDEX (PRIMARY) STRAIGHT_JOIN categories AS cat FORCE INDEX (PRIMARY) STRAIGHT_JOIN fees AS f FORCE INDEX (PRIMARY) STRAIGHT_JOIN currencies AS c FORCE INDEX (PRIMARY) STRAIGHT_JOIN currency_conversions AS cc FORCE INDEX (user_currency) STRAIGHT_JOIN dns AS dns FORCE INDEX (PRIMARY) STRAIGHT_JOIN ip_addresses AS ip FORCE INDEX (PRIMARY)
+            FROM domains AS d STRAIGHT_JOIN domain_field_data AS dfd STRAIGHT_JOIN registrar_accounts AS ra FORCE INDEX (PRIMARY) STRAIGHT_JOIN registrars AS r FORCE INDEX (PRIMARY) STRAIGHT_JOIN owners AS o FORCE INDEX (PRIMARY) STRAIGHT_JOIN categories AS cat FORCE INDEX (PRIMARY) LEFT JOIN fees AS f FORCE INDEX (PRIMARY) ON f.id = d.fee_id LEFT JOIN currencies AS c FORCE INDEX (PRIMARY) ON c.id = f.currency_id LEFT JOIN currency_conversions AS cc FORCE INDEX (user_currency) ON cc.currency_id = c.id AND cc.user_id = '7' STRAIGHT_JOIN dns AS dns FORCE INDEX (PRIMARY) STRAIGHT_JOIN ip_addresses AS ip FORCE INDEX (PRIMARY)
             WHERE ", $from);
-        $this->assertSameJoin(self::DOMAINS_FROM, $from, 10, 0);
+        $this->assertSameJoin(self::DOMAINS_FROM, $from, 7, 3);
     }
 
     /*
@@ -281,9 +284,9 @@ class ListJoinOrderTest extends TestCase
         $this->assertTrue($ssl->fixedJoinOrder());
         $from = $ssl->fromSql();
         $this->assertStringStartsWith("
-            FROM ssl_certs AS sslc STRAIGHT_JOIN ssl_cert_field_data AS sslfd STRAIGHT_JOIN ssl_accounts AS sslpa FORCE INDEX (PRIMARY) STRAIGHT_JOIN ssl_providers AS sslp FORCE INDEX (PRIMARY) STRAIGHT_JOIN owners AS o FORCE INDEX (PRIMARY) STRAIGHT_JOIN ssl_fees AS f FORCE INDEX (PRIMARY) STRAIGHT_JOIN currencies AS c FORCE INDEX (PRIMARY) STRAIGHT_JOIN currency_conversions AS cc FORCE INDEX (user_currency) LEFT JOIN domains AS d FORCE INDEX (PRIMARY) ON d.id = sslc.domain_id STRAIGHT_JOIN ssl_cert_types AS sslcf FORCE INDEX (PRIMARY) STRAIGHT_JOIN ip_addresses AS ip FORCE INDEX (PRIMARY) STRAIGHT_JOIN categories AS cat FORCE INDEX (PRIMARY)
+            FROM ssl_certs AS sslc STRAIGHT_JOIN ssl_cert_field_data AS sslfd STRAIGHT_JOIN ssl_accounts AS sslpa FORCE INDEX (PRIMARY) STRAIGHT_JOIN ssl_providers AS sslp FORCE INDEX (PRIMARY) STRAIGHT_JOIN owners AS o FORCE INDEX (PRIMARY) LEFT JOIN ssl_fees AS f FORCE INDEX (PRIMARY) ON f.id = sslc.fee_id LEFT JOIN currencies AS c FORCE INDEX (PRIMARY) ON c.id = f.currency_id LEFT JOIN currency_conversions AS cc FORCE INDEX (user_currency) ON cc.currency_id = c.id AND cc.user_id = '7' LEFT JOIN domains AS d FORCE INDEX (PRIMARY) ON d.id = sslc.domain_id STRAIGHT_JOIN ssl_cert_types AS sslcf FORCE INDEX (PRIMARY) STRAIGHT_JOIN ip_addresses AS ip FORCE INDEX (PRIMARY) STRAIGHT_JOIN categories AS cat FORCE INDEX (PRIMARY)
             WHERE ", $from);
-        $this->assertSameJoin(self::SSL_FROM, $from, 10, 1);
+        $this->assertSameJoin(self::SSL_FROM, $from, 7, 4);
     }
 
     /*

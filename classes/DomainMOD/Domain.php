@@ -362,47 +362,17 @@ class Domain
         }
     }
 
-    public function getFeeIdAndTotalCost($privacy, $tld, $registrar_id)
+    /*
+     * A domain's fee and cost for its registrar and TLD, by the shared rules (see FeeAssign::itemFee()): its current fee
+     * ($current_fee_id) when that's still valid, otherwise the group's fee (or none), with the cost worked out from that
+     * same fee row (its privacy fee included when $privacy is 1). Returns array(fee id, cost).
+     */
+    public function getFeeIdAndTotalCost($privacy, $tld, $registrar_id, $current_fee_id = 0)
     {
-        $pdo = $this->deeb->cnxx;
-
-        if ($privacy === 1) {
-            $fee_string = 'renewal_fee + privacy_fee + misc_fee';
-        } else {
-            $fee_string = 'renewal_fee + misc_fee';
-        }
-
-        $stmt = $pdo->prepare("
-                    SELECT id, (" . $fee_string . ") AS total_cost
-                    FROM fees
-                    WHERE registrar_id = :registrar_id
-                      AND tld = :tld");
-        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
-        $stmt->bindValue('tld', $tld, \PDO::PARAM_STR);
-        $stmt->execute();
-        $result = $stmt->fetch();
-        $stmt->closeCursor();
-
-        if ($result) {
-
-            $fee_id = $result->id;
-            $total_cost = $result->total_cost;
-
-        } else {
-
-            $fee_id = 0;
-            $total_cost = 0;
-
-        }
-
-        return array($fee_id, $total_cost);
+        return FeeAssign::itemFee($this->deeb->cnxx, 'domain', array('registrar_id' => (int) $registrar_id, 'tld' => (string) $tld),
+            (int) $current_fee_id, (int) $privacy);
     }
 
-    /*
-     * Adds a domain (the CSV importer, through DomainAdd), with no hosting service: service_id keeps its default of 0.
-     * Before the update, the old hosting_id column is still there, and is written as 0 so it doesn't take its old
-     * default of 1 (a real provider on some installs).
-     */
     public function addDomain($oid, $rid, $raid, $domain, $tld, $expiry_date, $cat_id, $dns_id, $ip_id, $fee_id,
                               $total_cost, $function, $notes, $autorenew, $privacy, $creation_type_id, $created_by,
                               $status)

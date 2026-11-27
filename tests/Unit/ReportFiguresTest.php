@@ -216,20 +216,28 @@ class ReportFiguresTest extends TestCase
         $pdo->exec("CREATE TABLE ssl_providers (id INTEGER, name TEXT)");
         $pdo->exec("CREATE TABLE ssl_cert_types (id INTEGER, type TEXT)");
         $pdo->exec("CREATE TABLE ssl_certs (id INTEGER, ssl_provider_id INTEGER, type_id INTEGER, fee_id TEXT)");
+        $pdo->exec("CREATE TABLE fees (id INTEGER)");
+        $pdo->exec("CREATE TABLE ssl_fees (id INTEGER)");
         $pdo->exec("INSERT INTO registrars VALUES (1, 'Alpha'), (2, 'Beta')");
-        // Three domains with no fee on two registrar and TLD pairs, and one with a fee
-        $pdo->exec("INSERT INTO domains VALUES (1, 1, 'com', '0'), (2, 1, 'com', '0'), (3, 2, 'net', '0'), (4, 2, 'org', '7')");
+        // Three domains with no fee on two registrar and TLD pairs, one with a fee, and two whose fee no longer exists
+        // (one on a pair that already has a domain with no fee, so it's still one missing fee there)
+        $pdo->exec("INSERT INTO domains VALUES (1, 1, 'com', '0'), (2, 1, 'com', '0'), (3, 2, 'net', '0'), (4, 2, 'org', '7'),
+            (5, 2, 'net', '42'), (6, 1, 'biz', '43')");
+        $pdo->exec("INSERT INTO fees VALUES (7)");
         $pdo->exec("INSERT INTO ssl_providers VALUES (1, 'Gamma')");
         $pdo->exec("INSERT INTO ssl_cert_types VALUES (1, 'Wildcard')");
         $pdo->exec("INSERT INTO ssl_certs VALUES (1, 1, 1, '3')");
+        $pdo->exec("INSERT INTO ssl_fees VALUES (3)");
 
         $figures = $this->figures(array(), array(), $pdo);
         $missing = $figures->missingFees();
         $items = $figures->missingItems();
 
-        $this->assertSame(array('domains' => 2, 'ssl' => 0), $missing);
+        // A fee_id whose fee is gone counts as missing, as the lists' "No fee" does (see FeeAssign::missingSql()): the
+        // fee groups (Alpha .biz, Alpha .com, Beta .net) and the items (five) both include it
+        $this->assertSame(array('domains' => 3, 'ssl' => 0), $missing);
         $this->assertSame(count(ReportFigures::missingFeeRows($pdo, 'domains')), $missing['domains']);
-        $this->assertSame(array('domains' => 3, 'ssl' => 0), $items);
+        $this->assertSame(array('domains' => 5, 'ssl' => 0), $items);
         $this->assertSame(array(), ReportFigures::missingFeeRows($pdo, 'unknown'));
     }
 
@@ -243,6 +251,7 @@ class ReportFiguresTest extends TestCase
             "CREATE TABLE ssl_certs (id INTEGER, ssl_provider_id INTEGER, type_id INTEGER, fee_id TEXT)",
             "CREATE TABLE hosting (id INTEGER, name TEXT)", "CREATE TABLE hosting_types (id INTEGER, type TEXT)",
             "CREATE TABLE hosting_services (id INTEGER, hosting_id INTEGER, type_id INTEGER, billing_term INTEGER, fee_id TEXT)",
+            "CREATE TABLE fees (id INTEGER)", "CREATE TABLE ssl_fees (id INTEGER)", "CREATE TABLE hosting_fees (id INTEGER)",
             "INSERT INTO hosting VALUES (1, 'Delta')", "INSERT INTO hosting_types VALUES (1, 'VPS')",
             // Two monthly services and one yearly one, all without a fee, at the same provider and type
             "INSERT INTO hosting_services VALUES (1, 1, 1, 1, '0'), (2, 1, 1, 1, '0'), (3, 1, 1, 12, '0')") as $sql) {

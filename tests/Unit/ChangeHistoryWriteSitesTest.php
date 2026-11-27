@@ -57,7 +57,10 @@ class ChangeHistoryWriteSitesTest extends TestCase
         // A hosting service delete's unlink of its domains (each domain's Hosting Services change is recorded)
         'classes/DomainMOD/HostingServiceDelete.php',
         // Subdomains (4.28.0): a move takes its certificates' domain with it, and a delete keeps them with no subdomain
-        'classes/DomainMOD/Subdomains.php');
+        'classes/DomainMOD/Subdomains.php',
+        // The shared fee rules (4.28.0, OPTIONAL-FEES-PLAN.local.md): its callers capture and compare the costs, and its
+        // fee_id resets are recorded through recordCleared() (see FeeAssignCallersTest)
+        'classes/DomainMOD/FeeAssign.php');
 
     // The comment on a domain insert's pre-update form (see HostingNamesTest)
     const LEGACY_MARKER = '// Legacy: domains.hosting_id before 4.27.0';

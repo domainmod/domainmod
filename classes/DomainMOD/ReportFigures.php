@@ -35,27 +35,33 @@ class ReportFigures
     const UPCOMING_DAYS = 30; // The Upcoming Renewals report's shortest window, which the Reporting page's card shows
     const SAVINGS_MAX_DOMAINS = 20000; // Above this many live domains, the landing page skips the savings figure
 
+    // An item with no usable fee: fee_id 0, or the id of a fee that no longer exists (as FeeAssign::missingSql() writes
+    // it, kept here as constants so MISSING_FEES can name them)
+    const MISSING_DOMAINS = "(d.fee_id = '0' OR NOT EXISTS (SELECT 1 FROM fees AS mf WHERE mf.id = d.fee_id))";
+    const MISSING_SSL = "(sslc.fee_id = '0' OR NOT EXISTS (SELECT 1 FROM ssl_fees AS mf WHERE mf.id = sslc.fee_id))";
+    const MISSING_HOSTING = "(hs.fee_id = '0' OR NOT EXISTS (SELECT 1 FROM hosting_fees AS mf WHERE mf.id = hs.fee_id))";
+
     // Each type's Missing Fees rows: what the report lists (one row per registrar or provider and TLD, certificate
     // type, or service type and billing term), the items with no fee they come from, and the joins both use
     const MISSING_FEES = array(
         'domains' => array(
             'select' => 'r.id, r.name AS registrar, d.tld',
             'from' => 'domains AS d JOIN registrars AS r ON d.registrar_id = r.id',
-            'where' => "d.fee_id = '0'",
+            'where' => self::MISSING_DOMAINS,
             'group' => 'r.id, r.name, d.tld',
             'order' => 'r.name, r.id, d.tld'),
         'ssl' => array(
             'select' => 'sslp.id, sslp.name AS ssl_provider, sslt.id AS type_id, sslt.type',
             'from' => 'ssl_certs AS sslc JOIN ssl_providers AS sslp ON sslc.ssl_provider_id = sslp.id
                 JOIN ssl_cert_types AS sslt ON sslc.type_id = sslt.id',
-            'where' => "sslc.fee_id = '0'",
+            'where' => self::MISSING_SSL,
             'group' => 'sslp.id, sslp.name, sslt.id, sslt.type',
             'order' => 'sslp.name, sslp.id, sslt.type'),
         'hosting' => array(
             'select' => 'h.id, h.name AS provider_name, ht.id AS type_id, ht.type, hs.billing_term',
             'from' => 'hosting_services AS hs JOIN hosting AS h ON hs.hosting_id = h.id
                 JOIN hosting_types AS ht ON hs.type_id = ht.id',
-            'where' => "hs.fee_id = '0'",
+            'where' => self::MISSING_HOSTING,
             'group' => 'h.id, h.name, ht.id, ht.type, hs.billing_term',
             'order' => 'h.name, h.id, ht.type, ht.id, hs.billing_term'));
 

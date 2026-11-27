@@ -56,16 +56,21 @@ class SslListColumns extends ListColumns
     // Whether the 4.28.0 update's subdomains are there (see the constructor)
     protected $subdomains = false;
 
+    // The installation's base path, for the "No fee" cell's Add Fee link (see noCostCell())
+    protected $web_root;
+
     /*
      * $settings is sessionCopy()'s array. $fields is the list's custom fields as they exist now
      * (CustomField::getFilterFields('ssl_cert_fields')), which give each custom field column its title and type: the
      * session's list (s_csf_data) only says which ones are shown, and can still list a field that's since been deleted
      * or replaced. $subdomains is whether the 4.28.0 update's subdomains are there (Subdomains::isAvailable()), so the
-     * Domain column's search also matches the subdomain it shows.
+     * Domain column's search also matches the subdomain it shows. $web_root is the installation's base path, WEB_ROOT
+     * when it's left out, for the "No fee" cell's Add Fee link.
      */
-    public function __construct(array $settings, array $fields, $subdomains = false)
+    public function __construct(array $settings, array $fields, $subdomains = false, $web_root = null)
     {
         $this->settings = $settings;
+        $this->web_root = $web_root ?? (defined('WEB_ROOT') ? WEB_ROOT : '');
         $this->subdomains = (bool) $subdomains;
         $this->layout = new Layout();
         $this->currency = new Currency();
@@ -164,8 +169,9 @@ class SslListColumns extends ListColumns
                 return '<a href="edit.php?sslcid=' . $row->id . '"' . $expired . '>' . $row->expiry_date . '</a>';
 
             // The fee links to the certificate's fee, except for read-only users, who can't edit it (as on the SSL Fees
-            // report)
+            // report). A certificate with no fee, or no conversion rate, can't be costed (see noCostCell()).
             case 'fee':
+                if ($row->f_id === null || $row->conversion === null) return $this->noCostCell($row);
                 $amount = $this->currency->format($row->total_cost * $row->conversion, $s['s_default_currency_symbol'],
                     $s['s_default_currency_symbol_order'], $s['s_default_currency_symbol_space']);
                 if (($s['s_read_only'] ?? '') == '1') return htmlentities($amount, ENT_QUOTES, 'UTF-8');
@@ -207,6 +213,27 @@ class SslListColumns extends ListColumns
                 return $this->customFieldCell($column['field'], $row);
 
         }
+    }
+
+    /*
+     * The fee cell of a certificate that can't be costed, as the Hosting Services list shows it (see
+     * HostingListColumns::noCostCell()): "No fee" when it has no fee, linked to Add Fee for its provider with its type
+     * chosen, or "No rate" when the fee's currency has no conversion rate (or no longer exists), linked to the fee, as
+     * the cost is, where its currency can be changed. Read-only users, who can't add or edit fees, get plain text.
+     */
+    protected function noCostCell($row)
+    {
+        $read_only = ($this->settings['s_read_only'] ?? '') == '1';
+        if ($row->f_id !== null) {
+            $text = htmlspecialchars(_('No rate'), ENT_QUOTES, 'UTF-8');
+            if ($read_only) return $text;
+            return '<a href="../assets/edit/ssl-provider-fee.php?sslpid=' . $row->sslp_id . '&fee_id=' . $row->f_id . '">' . $text . '</a>';
+        }
+        $text = htmlspecialchars(_('No fee'), ENT_QUOTES, 'UTF-8');
+        if ($read_only) return $text;
+        $fee_row = (object) array('provider_id' => $row->fee_provider_id ?? $row->sslp_id, 'type_id' => $row->type_id);
+        return '<a href="' . htmlspecialchars($this->web_root . FeeStatus::addSslFeeUrl($fee_row), ENT_QUOTES, 'UTF-8') . '">'
+            . $text . '</a>';
     }
 
 } //@formatter:on

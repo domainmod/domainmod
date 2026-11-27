@@ -54,10 +54,10 @@ class FeePageIdTest extends TestCase
             'edit registrar fee' => array('assets/edit/registrar-fee.php', 'fees', 'domains',
                 array('fee_id', 'new_currency_id', 'new_initial_fee', 'new_misc_fee', 'new_privacy_fee', 'new_renewal_fee',
                     'new_transfer_fee'),
-                '../registrars.php', array('rid' => 'registrar_id', 'new_tld' => 'tld'), 4),
+                '../registrars.php', array('rid' => 'registrar_id', 'new_tld' => 'tld'), 1),
             'edit SSL provider fee' => array('assets/edit/ssl-provider-fee.php', 'ssl_fees', 'ssl_certs',
                 array('fee_id', 'new_currency_id', 'new_initial_fee', 'new_misc_fee', 'new_renewal_fee'),
-                '../ssl-providers.php', array('sslpid' => 'ssl_provider_id', 'new_type_id' => 'type_id'), 3),
+                '../ssl-providers.php', array('sslpid' => 'ssl_provider_id', 'new_type_id' => 'type_id'), 1),
         );
     }
 
@@ -257,23 +257,18 @@ class FeePageIdTest extends TestCase
             $this->assertBoundByName($source, $update[1], array('fee_id'));
         }
 
-        // and so does the relink, which points the items at that ID
-        $this->assertSame(1, preg_match('/UPDATE\s+' . $item_table . '\s+SET\s+fee_id\s*=\s*:fee_id[^"]*"/', $source, $relink,
+        // and so does the relink, which gives that ID to the items with no fee in the locked row's group, and works out
+        // the costs of the items using it, by the shared rules (see DomainMOD\FeeAssign::feeSaved(), which reads the
+        // group from the fee row itself, so it can't relink by anything else), never moving an item off another valid fee
+        $section = $item_table === 'domains' ? 'domain' : 'ssl';
+        $this->assertSame(0, preg_match('/UPDATE\s+' . $item_table . '\s+SET\s+fee_id/', $source));
+        $this->assertSame(1, preg_match('/DomainMOD\\\\FeeAssign::feeSaved\(\$pdo, \'' . $section . '\', \$fee_id, \$timestamp\)/', $source, $relink,
             PREG_OFFSET_CAPTURE));
         $this->assertGreaterThan($branch_at, $relink[0][1]);
-        // after those are set from the locked row, and with nothing changing them in between
-        foreach ($sets as $variable => $set_end) {
+        foreach ($sets as $set_end) {
             $this->assertLessThan($relink[0][1], $set_end);
-            $between = substr($source, $set_end, self::executeAfter($source, $relink[0][1]) - $set_end);
-            $this->assertSame(0, preg_match_all('/\$' . $variable . '\s*=(?!=)/', $between));
         }
-        $where = array();
-        foreach ($columns as $variable => $column) {
-            $where[] = $column . '\s*=\s*:' . $variable;
-        }
-        $this->assertMatchesRegularExpression('/\sWHERE\s+' . implode('\s+AND\s+', $where) . '\s*"$/', $relink[0][0]);
-        // with each placeholder bound to the variable of the same name
-        $this->assertBoundByName($source, $relink[0][1], array_merge(array('fee_id'), array_keys($columns)));
+        $this->assertSame(0, preg_match_all('/\$fee_id\s*=(?!=)/', substr($source, $branch_at, $relink[0][1] - $branch_at)));
 
         // The page commits once, after every write has run, so the lock holds until the fee and its items are all
         // saved
@@ -284,16 +279,11 @@ class FeePageIdTest extends TestCase
         foreach ($writes[0] as $write) {
             $this->assertGreaterThan(self::executeAfter($source, $write[1]), $commit);
         }
-        // The totals are worked out after the relink, so items that had no fee get theirs too
-        preg_match_all('/UPDATE\s+' . $item_table . '\s+\w+\s+JOIN\s/', $source, $totals, PREG_OFFSET_CAPTURE);
-        $this->assertCount($update_count - 2, $totals[0]);
-        foreach ($totals[0] as $total) {
-            $this->assertBoundByName($source, $total[1], array('fee_id'));
-            // and after the fee itself is saved, so they use its new amounts
-            foreach ($updates[0] as $update) {
-                $this->assertGreaterThan(self::executeAfter($source, $update[1]), $total[1]);
-            }
-            $this->assertGreaterThan(self::executeAfter($source, $relink[0][1]), $total[1]);
+        // The totals are worked out by the relink itself (FeeAssign::feeSaved() gives the fee to the items with none, then
+        // works out the costs of every item using it), after the fee itself is saved, so they use its new amounts
+        $this->assertSame(0, preg_match('/UPDATE\s+' . $item_table . '\s+\w+\s+JOIN\s/', $source));
+        foreach ($updates[0] as $update) {
+            $this->assertGreaterThan(self::executeAfter($source, $update[1]), $relink[0][1]);
         }
         $rates = strpos($source, '$conversion->updateRates(');
         $this->assertNotFalse($rates);
@@ -475,15 +465,27 @@ class FeePageIdTest extends TestCase
     }
 
     // The add page's relink finds the items by the columns, each bound to the variable the fee was added with
+    /*
+     * The new fee goes to the items with no fee in the group the fee was added for (the checked variables, as
+     * DomainMOD\FeeAssign::captureMissing()'s group, fixed before the insert), never relinked by an UPDATE of its own
+     */
     private function assertAddRelink($source, $item_table, $columns)
     {
-        $where = array();
+        $section = $item_table === 'domains' ? 'domain' : 'ssl';
+        $this->assertSame(0, preg_match('/UPDATE\s+' . $item_table . '\s+SET\s+fee_id/', $source));
+        $pairs = array();
         foreach ($columns as $variable => $column) {
-            $where[] = $column . '\s*=\s*:' . $variable;
+            $pairs[] = "'" . $column . "' => \\$" . $variable;
         }
-        $this->assertSame(1, preg_match('/UPDATE\s+' . $item_table . '\s+SET\s+fee_id\s*=\s*:new_fee_id[^"]*\sWHERE\s+' .
-            implode('\s+AND\s+', $where) . '\s*"/', $source, $relink, PREG_OFFSET_CAPTURE));
-        $this->assertBoundByName($source, $relink[0][1], array_keys($columns));
+        $this->assertSame(1, preg_match('/\$fee_group = array\(' . implode(', ', $pairs) . '\);/', $source, $group, PREG_OFFSET_CAPTURE));
+        $insert = strpos($source, 'INSERT INTO ' . ($section === 'domain' ? 'fees' : 'ssl_fees'));
+        $capture = strpos($source, "DomainMOD\\FeeAssign::captureMissing(\$pdo, '" . $section . "', \$fee_group);");
+        $assign = strpos($source, "DomainMOD\\FeeAssign::assignCaptured(\$pdo, '" . $section . "', \$new_fee_id, \$fee_group, \$timestamp);");
+        $this->assertNotFalse($capture);
+        $this->assertNotFalse($assign);
+        $this->assertLessThan($capture, $group[0][1]);
+        $this->assertLessThan($insert, $capture);
+        $this->assertGreaterThan($insert, $assign);
     }
 
     // The INSERT into the table puts each placeholder in its column
@@ -597,7 +599,9 @@ class FeePageIdTest extends TestCase
     private function assertSaveInside($source, $open, $fee_table, $write)
     {
         $close = self::blockEnd($source, $open);
-        $offsets = array(strpos($source, '$pdo->beginTransaction();'), strpos($source, '$pdo->commit()'));
+        // (searched from the block, since an Add Fee page's "Use the Existing Fee" request has its own transaction
+        // before it, see FeeAssign::attach())
+        $offsets = array(strpos($source, '$pdo->beginTransaction();', $open), strpos($source, '$pdo->commit()', $open));
         $this->assertSame(1, preg_match_all('/' . $write . '\s+' . $fee_table . '\s/', $source, $writes, PREG_OFFSET_CAPTURE));
         $offsets[] = $writes[0][0][1];
         foreach ($offsets as $offset) {

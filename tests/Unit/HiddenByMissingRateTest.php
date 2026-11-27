@@ -24,52 +24,65 @@ namespace DomainMOD\Tests\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/*
+ * Since 4.28.0 the Domains and SSL Certificates lists show every item, with or without a fee or a conversion rate (Greg's
+ * choices, 2026-11-27), so the empty states that said items were hidden until they had a fee or a rate are gone. A
+ * list that shows nothing while items match gets a plain fallback instead, and the rate's recovery link is in the line
+ * under the totals (see DomainMOD\FeeNotes and FeeNotesTest).
+ */
 class HiddenByMissingRateTest extends TestCase
 {
     public static function lists(): array
     {
         return array(
-            'domains' => array('domains/index.php', 'fees', 'd', 'Some domains are hidden until they have a fee'),
-            'SSL certificates' => array('ssl/index.php', 'ssl_fees', 'sslc', 'Some SSL certificates are hidden until they have a fee'),
+            'domains' => array('domains/index.php', 'DomainList', 'domains AS d', "Some domains can't be listed"),
+            'SSL certificates' => array('ssl/index.php', 'SslList', 'ssl_certs AS sslc', "Some SSL certificates can't be listed"),
         );
     }
 
-    private function hiddenState(string $page): string
+    private function source(string $page): string
     {
-        $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
-        $start = strpos($source, '$hidden_empty_state = function ()');
-        $this->assertNotFalse($start, $page . ' builds its hidden state in one place');
-        return substr($source, $start, strpos($source, '};', $start) - $start);
+        return file_get_contents(dirname(__DIR__, 2) . '/' . $page);
     }
 
-    // A list joins each fee's exchange rate, so a fee whose currency has no rate (such as while the rate service is
-    // down) hides its items just as a missing fee does. The hidden state says the rate is missing only when every
-    // hidden item has a fee.
+    // Nothing is hidden for having no fee or rate any more, so neither hidden state is left
     #[DataProvider('lists')]
-    public function testTheHiddenStateTellsAMissingRateFromAMissingFee(string $page, string $fee_table, string $alias, string $fee_title): void
+    public function testTheHiddenStatesAreGone(string $page): void
     {
-        $state = $this->hiddenState($page);
-        $this->assertStringContainsString('SUM(NOT EXISTS (SELECT 1 FROM ' . $fee_table . ' AS f WHERE f.id = ' . $alias . '.fee_id)) AS without_fee', $state);
-        $this->assertStringContainsString('FROM ' . $fee_table . ' AS f, currency_conversions AS cc', $state);
-        $this->assertStringContainsString("AND cc.user_id = '\" . (int) \$_SESSION['s_user_id'] . \"'", $state);
-        $this->assertStringContainsString("if ((int) (\$hidden->without_fee ?? 0) > 0 || (int) (\$hidden->without_rate ?? 0) === 0) {", $state);
-        $this->assertStringContainsString("_('" . $fee_title . "')", $state);
-        $this->assertStringContainsString("currency has an exchange rate')", $state);
+        $source = $this->source($page);
+        $this->assertStringNotContainsString('hidden until they have a fee', $source);
+        $this->assertStringNotContainsString("currency has an exchange rate'", $source);
+        $this->assertStringNotContainsString('$hidden_empty_state', $source);
     }
 
-    // Read-only users can't update the rates, so the link is marked as changing data and left out for them
+    // Both places that used to show a hidden state (no filters, and filters on) show the fallback, which tells
+    // administrators a backup can bring the missing details back and everyone else to ask an administrator
     #[DataProvider('lists')]
-    public function testTheUpdateRatesLinkIsLeftOutForReadOnlyUsers(string $page): void
+    public function testBothBranchesShowTheFallback(string $page, string $class, string $from, string $title): void
     {
-        $this->assertStringContainsString("'/maintenance/update-conversions.php?' . (new DomainMOD\\Csrf())->query(), _('Update Conversion Rates'), 2, true, true);", $this->hiddenState($page));
+        $source = $this->source($page);
+        $this->assertSame(2, substr_count($source, 'echo $unlisted_empty_state();'));
+        $start = strpos($source, '$unlisted_empty_state = function ()');
+        $this->assertNotFalse($start);
+        $state = substr($source, $start, strpos($source, '};', $start) - $start);
+        $this->assertStringContainsString('_("' . $title . '")', $state);
+        $this->assertStringContainsString("(\$_SESSION['s_is_admin'] ?? 0) == 1", $state);
+        $this->assertStringContainsString('Restoring a backup can bring them back.', $state);
+        $this->assertStringContainsString('Ask your administrator to look into it.', $state);
     }
 
-    // Both places the list shows a hidden state use the one that checks
+    /*
+     * The filtered branch counts the matching items from the asset's own table alone, with the filter menus' conditions
+     * (written on its own columns, see menuParts()) and the custom field filters as a subquery, so an item whose IP
+     * address or custom field data row is gone still counts, and the page doesn't say nothing matches
+     */
     #[DataProvider('lists')]
-    public function testBothHiddenStatesCheckTheRate(string $page, string $fee_table, string $alias, string $fee_title): void
+    public function testTheFilteredCountReadsTheAssetTableAlone(string $page, string $class, string $from): void
     {
-        $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
-        $this->assertSame(2, substr_count($source, 'echo $hidden_empty_state();'));
-        $this->assertSame(1, substr_count($source, "_('" . $fee_title . "')"));
+        $source = $this->source($page);
+        $this->assertSame(1, preg_match('/without_list_joins = "\s*FROM ' . preg_quote($from, '/') . '\s*WHERE 1 = 1";/', $source));
+        $this->assertStringContainsString('without_list_joins . DomainMOD\\' . $class . "::filterSql(\$menu_parts) . \$cf_menu['sql']);", $source);
+        $this->assertStringContainsString("->execute(\$cf_menu['params']);", $source);
+        $this->assertStringNotContainsString('without_list_joins . $list_filter_sql', $source);
     }
 }

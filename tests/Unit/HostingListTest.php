@@ -134,7 +134,7 @@ class HostingListTest extends TestCase
         $this->assertStringContainsString('hosting_services AS hs
                  LEFT JOIN hosting_fees AS f ON f.id = hs.fee_id
                  LEFT JOIN currencies AS c ON c.id = f.currency_id
-                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = \'7\'
+                 LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = \'7\'
                  LEFT JOIN ip_addresses AS ip ON ip.id = hs.ip_id,', $from);
         $this->assertStringContainsString('AND hs.id = hsfd.service_id', $from);
         self::assertNoWhereOnLeftJoins($this, $from);
@@ -143,7 +143,7 @@ class HostingListTest extends TestCase
         $from = $list->fromSql();
         $this->assertStringContainsString(' LEFT JOIN hosting_fees AS f FORCE INDEX (PRIMARY) ON f.id = hs.fee_id ', $from);
         $this->assertStringContainsString(' LEFT JOIN currencies AS c FORCE INDEX (PRIMARY) ON c.id = f.currency_id ', $from);
-        $this->assertStringContainsString(" LEFT JOIN currency_conversions AS cc FORCE INDEX (user_currency) ON cc.currency_id = f.currency_id AND cc.user_id = '7' ", $from);
+        $this->assertStringContainsString(" LEFT JOIN currency_conversions AS cc FORCE INDEX (user_currency) ON cc.currency_id = c.id AND cc.user_id = '7' ", $from);
         $this->assertStringContainsString(' LEFT JOIN ip_addresses AS ip FORCE INDEX (PRIMARY) ON ip.id = hs.ip_id ', $from);
         $this->assertStringContainsString(' STRAIGHT_JOIN hosting_types AS ht FORCE INDEX (PRIMARY)', $from);
         $this->assertSame(1, substr_count($from, 'cc.user_id'));
@@ -160,8 +160,9 @@ class HostingListTest extends TestCase
         (new \ReflectionProperty(HostingList::class, 'user_id'))->setValue($list, '12; DROP');
         $this->assertStringContainsString("cc.user_id = '12'", $list->fromSql());
         $this->assertStringNotContainsString(':user', $list->fromSql());
-        // The constant itself is left as written
-        $this->assertSame('cc.currency_id = f.currency_id', HostingList::JOIN_ORDER[7][3]);
+        // The constant itself is left as written: the rate joins the currency row, so a fee whose currency is gone has no
+        // rate (OPTIONAL-FEES-PLAN.local.md)
+        $this->assertSame('cc.currency_id = c.id', HostingList::JOIN_ORDER[7][3]);
     }
 
     // The fixed join order is used only once the database has the hosting tables (4.27.0), which the SSL and Domains

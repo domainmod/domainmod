@@ -829,6 +829,19 @@ abstract class ListQuery
     }
 
     /*
+     * Whether a Raw List query saved by the Domains or SSL Certificates list ($type 'domains' or 'ssl-certs') joins its
+     * fee the way the list does now, as a LEFT JOIN, so a domain or certificate with no fee or no rate is listed (see
+     * DomainList::fromSql() and SslList::fromSql()). One saved before 4.28.0, in a tab left open across the upgrade,
+     * joined the fees as a required table, so raw.php treats it as a list that has changed. Every other type is current.
+     */
+    public static function savedFeeJoinCurrent($type, $saved_from_sql)
+    {
+        $joins = array('domains' => 'LEFT JOIN fees AS f ', 'ssl-certs' => 'LEFT JOIN ssl_fees AS f ');
+        if (!isset($joins[$type])) return true;
+        return strpos((string) $saved_from_sql, $joins[$type]) !== false;
+    }
+
+    /*
      * A short key for the Raw List's saved query (its FROM and filters) and the filters' bound values, so the Raw List
      * is never run on a list another tab saved since
      */

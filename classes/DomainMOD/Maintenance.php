@@ -66,6 +66,12 @@ class Maintenance
             $history_domain_costs = $history_op->captureCosts('domain');
             $history_ssl_costs = $history_op->captureCosts('ssl');
 
+            // A fee_id whose fee no longer exists is cleared before anything else is done with fees, and recorded, so a
+            // fee added later with the same id can't price the item (see FeeAssign::clearDangling()). Hosting's is done
+            // in updateHostingFees(), under the hosting lock.
+            FeeAssign::recordCleared($history_op, 'domain', FeeAssign::clearDangling($pdo, 'domain'));
+            FeeAssign::recordCleared($history_op, 'ssl', FeeAssign::clearDangling($pdo, 'ssl'));
+
             $this->lowercaseDomains();
             $this->lowercaseTlds();
             $this->updateTlds();
@@ -254,87 +260,23 @@ class Maintenance
         $this->updateSslFees();
     }
 
+    /*
+     * Every domain's fee and cost, by the shared rules (see FeeAssign): a domain keeps a fee that's valid for its
+     * registrar and TLD, a domain without one gets its group's fee (or none), and every cost is worked out again from its
+     * fee. Each fee is marked as worked through, as it always has been. The caller owns the transaction.
+     */
     public function updateDomainFees()
     {
         $pdo = $this->deeb->cnxx;
 
-        $pdo->query("UPDATE domains SET fee_fixed = '0'");
+        FeeAssign::resolve($pdo, 'domain');
 
         $stmt = $pdo->prepare("
             UPDATE fees
-            SET fee_fixed = '0',
+            SET fee_fixed = '1',
                 update_time = :update_time");
-        $timestamp = $this->time->stamp();
-        $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
         $stmt->execute();
-
-        $result = $pdo->query("
-            SELECT id, registrar_id, tld
-            FROM fees
-            WHERE fee_fixed = '0'")->fetchAll();
-
-        if ($result) {
-
-            $stmt = $pdo->prepare("
-                UPDATE domains
-                SET fee_id = :fee_id
-                WHERE registrar_id = :registrar_id
-                  AND tld = :tld
-                  AND fee_fixed = '0'");
-            $stmt->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-            $stmt->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt2 = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.fee_fixed = '1',
-                    d.total_cost = f.renewal_fee + f.privacy_fee + f.misc_fee
-                WHERE d.registrar_id = :registrar_id
-                  AND d.tld = :tld
-                  AND d.privacy = '1'");
-            $stmt2->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt2->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt3 = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.fee_fixed = '1',
-                    d.total_cost = f.renewal_fee + f.misc_fee
-                WHERE d.registrar_id = :registrar_id
-                  AND d.tld = :tld
-                  AND d.privacy = '0'");
-            $stmt3->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt3->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt4 = $pdo->prepare("
-                UPDATE fees
-                SET fee_fixed = '1',
-                    update_time = :update_time
-                WHERE registrar_id = :registrar_id
-                  AND tld = :tld");
-            $timestamp = $this->time->stamp();
-            $stmt4->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
-            $stmt4->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt4->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            foreach ($result as $row) {
-
-                $bind_fee_id = $row->id;
-                $bind_registrar_id = $row->registrar_id;
-                $bind_tld = $row->tld;
-
-                $stmt->execute();
-
-                $stmt2->execute();
-
-                $stmt3->execute();
-
-                $stmt4->execute();
-
-            }
-
-        }
     }
 
     /*
@@ -359,9 +301,11 @@ class Maintenance
     }
 
     /*
-     * Gives a domain its fee and cost, and recalculates the cost of every domain with the same registrar and TLD. With
-     * $peers (from captureFeePeers()), the other domains' cost changes are recorded in the same action, marked as a side
-     * effect (the group's domains were locked by the capture, so the updates reach only those and this one).
+     * Gives a domain its fee and cost, and recalculates the cost of every domain with the same registrar and TLD, by the
+     * shared rules (see FeeAssign): a domain with a valid fee keeps it, so adding a domain never moves another priced
+     * domain onto a different fee in the same group. With $peers (from captureFeePeers()), the other domains' cost
+     * changes are recorded in the same action, marked as a side effect (the group's domains were locked by the capture,
+     * so the updates reach only those and this one).
      */
     public function updateDomainFee($domain_id, $peers = null)
     {
@@ -379,173 +323,40 @@ class Maintenance
         // nothing to recalculate for a domain that no longer exists
         if (!$result) return;
 
-        $registrar_id = $result->registrar_id;
-        $tld = $result->tld;
-
-        $stmt = $pdo->prepare("
-            UPDATE domains
-            SET fee_fixed = '0'
-            WHERE id = :domain_id");
-        $stmt->bindValue('domain_id', $domain_id, \PDO::PARAM_INT);
-        $stmt->execute();
+        $group = array('registrar_id' => (int) $result->registrar_id, 'tld' => (string) $result->tld);
+        FeeAssign::resolve($pdo, 'domain', " AND registrar_id = :scope_registrar_id AND tld = :scope_tld",
+            array('scope_registrar_id' => $group['registrar_id'], 'scope_tld' => $group['tld']));
 
         $stmt = $pdo->prepare("
             UPDATE fees
-            SET fee_fixed = '0',
+            SET fee_fixed = '1',
                 update_time = :update_time
             WHERE registrar_id = :registrar_id
               AND tld = :tld");
-        $timestamp = $this->time->stamp();
-        $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
-        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
-        $stmt->bindValue('tld', $tld, \PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
+        $stmt->bindValue('registrar_id', $group['registrar_id'], \PDO::PARAM_INT);
+        $stmt->bindValue('tld', $group['tld'], \PDO::PARAM_STR);
         $stmt->execute();
-
-        $stmt = $pdo->prepare("
-            SELECT id, registrar_id, tld
-            FROM fees
-            WHERE fee_fixed = '0'
-              AND registrar_id = :registrar_id
-              AND tld = :tld");
-        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
-        $stmt->bindValue('tld', $tld, \PDO::PARAM_STR);
-        $stmt->execute();
-
-        $result = $stmt->fetchAll();
-
-        if ($result) {
-
-            $stmt = $pdo->prepare("
-                UPDATE domains
-                SET fee_id = :fee_id
-                WHERE registrar_id = :registrar_id
-                  AND tld = :tld
-                  AND fee_fixed = '0'");
-            $stmt->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-            $stmt->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt2 = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.fee_fixed = '1',
-                    d.total_cost = f.renewal_fee + f.privacy_fee + f.misc_fee
-                WHERE d.registrar_id = :registrar_id
-                  AND d.tld = :tld
-                  AND d.privacy = '1'");
-            $stmt2->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt2->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt3 = $pdo->prepare("
-                UPDATE domains d
-                JOIN fees f ON d.fee_id = f.id
-                SET d.fee_fixed = '1',
-                    d.total_cost = f.renewal_fee + f.misc_fee
-                WHERE d.registrar_id = :registrar_id
-                  AND d.tld = :tld
-                  AND d.privacy = '0'");
-            $stmt3->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt3->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            $stmt4 = $pdo->prepare("
-                UPDATE fees
-                SET fee_fixed = '1',
-                    update_time = :update_time
-                WHERE registrar_id = :registrar_id
-                  AND tld = :tld");
-            $timestamp = $this->time->stamp();
-            $stmt4->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
-            $stmt4->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
-            $stmt4->bindParam('tld', $bind_tld, \PDO::PARAM_STR);
-
-            foreach ($result as $row) {
-
-                $bind_fee_id = $row->id;
-                $bind_registrar_id = $row->registrar_id;
-                $bind_tld = $row->tld;
-
-                $stmt->execute();
-
-                $stmt2->execute();
-
-                $stmt3->execute();
-
-                $stmt4->execute();
-
-            }
-
-        }
 
         if ($peers !== null) $peers['op']->compareCosts($peers['costs'], 'side_effect');
     }
 
+    /*
+     * Every SSL certificate's fee and cost, by the shared rules (see FeeAssign and updateDomainFees()). The caller owns
+     * the transaction.
+     */
     public function updateSslFees()
     {
         $pdo = $this->deeb->cnxx;
 
-        $pdo->query("UPDATE ssl_certs SET fee_fixed = '0'");
+        FeeAssign::resolve($pdo, 'ssl');
 
         $stmt = $pdo->prepare("
             UPDATE ssl_fees
-            SET fee_fixed = '0',
+            SET fee_fixed = '1',
                 update_time = :update_time");
-        $timestamp = $this->time->stamp();
-        $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
         $stmt->execute();
-
-        $result = $pdo->query("
-            SELECT id, ssl_provider_id, type_id
-            FROM ssl_fees
-            WHERE fee_fixed = '0'")->fetchAll();
-
-        if ($result) {
-
-            $stmt = $pdo->prepare("
-                UPDATE ssl_certs
-                SET fee_id = :fee_id
-                WHERE ssl_provider_id = :ssl_provider_id
-                  AND type_id = :type_id
-                  AND fee_fixed = '0'");
-            $stmt->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-            $stmt->bindParam('ssl_provider_id', $bind_ssl_provider_id, \PDO::PARAM_INT);
-            $stmt->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-
-            $stmt2 = $pdo->prepare("
-                UPDATE ssl_certs sslc
-                JOIN ssl_fees sslf ON sslc.fee_id = sslf.id
-                SET sslc.fee_fixed = '1',
-                    sslc.total_cost = sslf.renewal_fee + sslf.misc_fee
-                WHERE sslc.ssl_provider_id = :ssl_provider_id
-                  AND sslc.type_id = :type_id");
-            $stmt2->bindParam('ssl_provider_id', $bind_ssl_provider_id, \PDO::PARAM_INT);
-            $stmt2->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-
-            $stmt3 = $pdo->prepare("
-                UPDATE ssl_fees
-                SET fee_fixed = '1',
-                    update_time = :update_time
-                WHERE ssl_provider_id = :ssl_provider_id
-                  AND type_id = :type_id");
-            $timestamp = $this->time->stamp();
-            $stmt3->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
-            $stmt3->bindParam('ssl_provider_id', $bind_ssl_provider_id, \PDO::PARAM_INT);
-            $stmt3->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-
-            foreach ($result as $row) {
-
-                $bind_fee_id = $row->id;
-                $bind_ssl_provider_id = $row->ssl_provider_id;
-                $bind_type_id = $row->type_id;
-
-                $stmt->execute();
-
-                $stmt2->execute();
-
-                $stmt3->execute();
-
-            }
-
-        }
     }
 
     /*
@@ -575,96 +386,20 @@ class Maintenance
                 $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'update_hosting_fees');
                 $history_costs = $history_op->captureCosts('hosting');
 
-                $pdo->query("UPDATE hosting_services SET fee_fixed = '0'");
+                // A fee_id whose fee no longer exists is cleared first, and recorded, so a fee added later with the same
+                // id can't price the service (see FeeAssign::clearDangling())
+                FeeAssign::recordCleared($history_op, 'hosting', FeeAssign::clearDangling($pdo, 'hosting'));
+
+                // The shared rules (see FeeAssign): a service keeps a valid fee, one without gets its group's fee, and
+                // every cost (and the revision of a service whose fee or cost changes) is worked out again
+                FeeAssign::resolve($pdo, 'hosting');
 
                 $stmt = $pdo->prepare("
                     UPDATE hosting_fees
-                    SET fee_fixed = '0',
+                    SET fee_fixed = '1',
                         update_time = :update_time");
-                $timestamp = $this->time->stamp();
-                $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
+                $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
                 $stmt->execute();
-
-                // In id order, so if a provider, service type, and billing term ever had more than one fee, the lowest id wins
-                $result = $pdo->query("
-                    SELECT id, hosting_id, type_id, billing_term
-                    FROM hosting_fees
-                    WHERE fee_fixed = '0'
-                    ORDER BY id")->fetchAll();
-
-                if ($result) {
-
-                    $stmt = $pdo->prepare("
-                        UPDATE hosting_services
-                        SET revision = revision + (fee_id <> :fee_id_check),
-                            fee_id = :fee_id
-                        WHERE hosting_id = :hosting_id
-                          AND type_id = :type_id
-                          AND billing_term = :billing_term
-                          AND fee_fixed = '0'");
-                    $stmt->bindParam('fee_id_check', $bind_fee_id, \PDO::PARAM_INT);
-                    $stmt->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-                    $stmt->bindParam('hosting_id', $bind_hosting_id, \PDO::PARAM_INT);
-                    $stmt->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-                    $stmt->bindParam('billing_term', $bind_billing_term, \PDO::PARAM_INT);
-
-                    // A repriced service's revision goes up first, in its own statement, since a joined UPDATE doesn't
-                    // promise the order of its assignments (so a form opened before the new cost is refused)
-                    $stmt_revision = $pdo->prepare("
-                        UPDATE hosting_services hs
-                        JOIN hosting_fees hf ON hs.fee_id = hf.id
-                        SET hs.revision = hs.revision + 1
-                        WHERE hs.hosting_id = :hosting_id
-                          AND hs.type_id = :type_id
-                          AND hs.billing_term = :billing_term
-                          AND hs.fee_id = :fee_id
-                          AND hs.total_cost <> hf.renewal_fee + hf.misc_fee");
-                    $stmt_revision->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-                    $stmt_revision->bindParam('hosting_id', $bind_hosting_id, \PDO::PARAM_INT);
-                    $stmt_revision->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-                    $stmt_revision->bindParam('billing_term', $bind_billing_term, \PDO::PARAM_INT);
-
-                    $stmt2 = $pdo->prepare("
-                        UPDATE hosting_services hs
-                        JOIN hosting_fees hf ON hs.fee_id = hf.id
-                        SET hs.fee_fixed = '1',
-                            hs.total_cost = hf.renewal_fee + hf.misc_fee
-                        WHERE hs.hosting_id = :hosting_id
-                          AND hs.type_id = :type_id
-                          AND hs.billing_term = :billing_term
-                          AND hs.fee_id = :fee_id");
-                    $stmt2->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-                    $stmt2->bindParam('hosting_id', $bind_hosting_id, \PDO::PARAM_INT);
-                    $stmt2->bindParam('type_id', $bind_type_id, \PDO::PARAM_INT);
-                    $stmt2->bindParam('billing_term', $bind_billing_term, \PDO::PARAM_INT);
-
-                    $stmt3 = $pdo->prepare("
-                        UPDATE hosting_fees
-                        SET fee_fixed = '1',
-                            update_time = :update_time
-                        WHERE id = :fee_id");
-                    $timestamp = $this->time->stamp();
-                    $stmt3->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
-                    $stmt3->bindParam('fee_id', $bind_fee_id, \PDO::PARAM_INT);
-
-                    foreach ($result as $row) {
-
-                        $bind_fee_id = $row->id;
-                        $bind_hosting_id = $row->hosting_id;
-                        $bind_type_id = $row->type_id;
-                        $bind_billing_term = $row->billing_term;
-
-                        $stmt->execute();
-
-                        $stmt_revision->execute();
-
-                        $stmt2->execute();
-
-                        $stmt3->execute();
-
-                    }
-
-                }
 
                 $history_op->compareCosts($history_costs);
                 $history_op->finish();

@@ -189,6 +189,16 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'ssl-certs
     }
 }
 
+// The same for a Domains or SSL Certificates list saved before 4.28.0 listed items with no fee: its query joined the fees
+// as a required table, so it would leave out the domains or certificates the list now shows with "No fee" or "No rate"
+// (see DomainMOD\ListQuery::savedFeeJoinCurrent())
+if ($raw_list_message === '' && $raw_list_known && is_string($raw_list_from_sql)
+    && !DomainMOD\ListQuery::savedFeeJoinCurrent($raw_list_type, $raw_list_from_sql)) {
+
+    $raw_list_message = $raw_list_mismatch;
+
+}
+
 // The same for a Hosting Services list saved with a Linked Domains filter, when the 4.28.0 link table has gone since
 if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'hosting' && is_string($raw_list_from_sql)
     && strpos($raw_list_from_sql, DomainMOD\HostingFilters::LINKED_TABLE) !== false

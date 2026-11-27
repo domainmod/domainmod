@@ -205,13 +205,21 @@ class HostingListColumnsTest extends TestCase
         $this->assertSame('No fee', $cells[4]);
     }
 
-    // With a fee but no conversion rate for the user, the cells say so, never a zero cost
+    // With a fee but no conversion rate for the user, the cells say so, never a zero cost, linked to the fee (where its
+    // currency can be changed, such as one that no longer exists) for users who can edit fees, and plain for read-only
+    // users
     public function testAFeeWithNoConversionRateShowsNoRate()
     {
         $row = $this->row();
         $row->conversion = null;
         $cells = (new HostingListColumns(array('s_display_hosting_fee' => '1'), array(), '/dm'))->cells($row, '2026-11-15');
+        $link = '<a href="../assets/edit/hosting-fee.php?hosting_id=' . $row->h_id . '&fee_id=' . $row->f_id . '">No rate</a>';
 
+        $this->assertSame($link, $cells[3]);
+        $this->assertSame($link, $cells[4]);
+
+        $cells = (new HostingListColumns(array('s_display_hosting_fee' => '1', 's_read_only' => '1'), array(), '/dm'))
+            ->cells($row, '2026-11-15');
         $this->assertSame('No rate', $cells[3]);
         $this->assertSame('No rate', $cells[4]);
     }

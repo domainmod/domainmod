@@ -310,7 +310,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
         try {
 
             $timestamp = $time->stamp();
-            $total_cost = DomainMOD\HostingFee::fromCents($renewal_cents + $misc_cents);
 
             // The fee's keys as they are now (a plain read is enough, since the hosting lock keeps them from changing)
             $stmt = $pdo->prepare("
@@ -370,41 +369,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
                 $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
                 $stmt->execute();
 
-                // Every service with this provider, service type, and billing term is linked to the fee (including ones that
-                // had none), with its cost set together
-                $stmt = $pdo->prepare("
-                    UPDATE hosting_services
-                    SET fee_id = :fee_id,
-                        total_cost = :total_cost,
-                        fee_fixed = '1',
-                        revision = revision + 1,
-                        update_time = :timestamp
-                    WHERE hosting_id = :hosting_id
-                      AND type_id = :type_id
-                      AND billing_term = :billing_term");
-                $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-                $stmt->bindValue('total_cost', $total_cost, PDO::PARAM_STR);
-                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                $stmt->bindValue('hosting_id', $hosting_id, PDO::PARAM_INT);
-                $stmt->bindValue('type_id', $type_id, PDO::PARAM_INT);
-                $stmt->bindValue('billing_term', $billing_term, PDO::PARAM_INT);
-                $stmt->execute();
-
-                // Any other service on this fee takes its new cost too, as on the SSL fee page
-                $stmt = $pdo->prepare("
-                    UPDATE hosting_services
-                    SET total_cost = :total_cost,
-                        revision = revision + 1,
-                        update_time = :timestamp
-                    WHERE fee_id = :fee_id
-                      AND (hosting_id <> :hosting_id OR type_id <> :type_id OR billing_term <> :billing_term)");
-                $stmt->bindValue('total_cost', $total_cost, PDO::PARAM_STR);
-                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
-                $stmt->bindValue('hosting_id', $hosting_id, PDO::PARAM_INT);
-                $stmt->bindValue('type_id', $type_id, PDO::PARAM_INT);
-                $stmt->bindValue('billing_term', $billing_term, PDO::PARAM_INT);
-                $stmt->execute();
+                /*
+                 * The services using this fee get their cost worked out again from it (and their revision moved on), and
+                 * the services with this provider, service type, and billing term that have no fee are given it (see
+                 * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and recorded.
+                 */
+                DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', DomainMOD\FeeAssign::feeSaved($pdo, 'hosting', $fee_id, $timestamp));
 
                 $history_op->compareCosts($history_costs);
                 $history_op->finish();
@@ -444,8 +414,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
 
         }
 
-        // The save links every service with this provider, service type, and billing term, including ones that had no fee,
-        // so the missing fees warning goes once the last one is linked
+        // The save gives the fee to every service with this provider, service type, and billing term that had none, so the
+        // missing fees flag is read again (the Add Fee pages read it to decide where to go back to)
         $queryB = new DomainMOD\QueryBuild();
 
         $sql = $queryB->missingFees('hosting_services');

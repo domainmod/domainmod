@@ -152,7 +152,12 @@ class LiveDnsListTest extends TestCase
         $this->assertStringContainsString('ip_addresses AS ip FORCE INDEX (PRIMARY) LEFT JOIN domain_dns_check AS ldc FORCE INDEX (PRIMARY) ON ldc.domain_id = d.id AND ldc.domain = d.domain', $fixed);
 
         $fallback = $this->domainList(true, false)->fromSql();
-        $this->assertStringContainsString('FROM domains AS d LEFT JOIN domain_dns_check AS ldc ON ldc.domain_id = d.id AND ldc.domain = d.domain, registrar_accounts AS ra', $fallback);
+        // (in the comma list's first operand, with the fee's LEFT JOINs, OPTIONAL-FEES-PLAN.local.md)
+        $this->assertStringContainsString("
+                 LEFT JOIN domain_dns_check AS ldc ON ldc.domain_id = d.id AND ldc.domain = d.domain, registrar_accounts AS ra", $fallback);
+        $this->assertStringStartsWith("
+            FROM domains AS d
+                 LEFT JOIN fees AS f", $fallback);
         $this->assertStringNotContainsString('ldc.', preg_replace('/LEFT JOIN domain_dns_check AS ldc ON [^,]+,/', '', $fallback));
 
         foreach (array(true, false) as $mode) {

@@ -167,7 +167,8 @@ class SslListTest extends TestCase
         };
 
         $from = $list->fromSql();
-        $this->assertStringContainsString('ssl_certs AS sslc LEFT JOIN domains AS d ON d.id = sslc.domain_id', $from);
+        $this->assertStringContainsString("ssl_certs AS sslc
+                 LEFT JOIN domains AS d ON d.id = sslc.domain_id", $from);
         $this->assertStringNotContainsString('sslc.domain_id = d.id', $from);
 
         $list->fixed = true;

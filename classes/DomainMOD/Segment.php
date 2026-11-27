@@ -91,7 +91,7 @@ class Segment
     protected static function resultsSelectSql($hosting = false)
     {
         return "
-            SELECT d.id, d.domain, d.tld, d.expiry_date, d.function, d.notes, d.autorenew, d.privacy, d.active, d.insert_time, d.update_time, ra.username, r.name AS registrar_name, o.name AS owner_name, f.initial_fee, f.renewal_fee, cc.conversion, cat.name AS category_name, cat.stakeholder AS category_stakeholder, dns.name AS dns_profile, ip.name, ip.ip, ip.rdns"
+            SELECT d.id, d.domain, d.tld, d.expiry_date, d.function, d.notes, d.autorenew, d.privacy, d.active, d.insert_time, d.update_time, ra.username, r.name AS registrar_name, o.name AS owner_name, f.id AS f_id, f.initial_fee, f.renewal_fee, c.currency AS fee_currency, cc.conversion, cat.name AS category_name, cat.stakeholder AS category_stakeholder, dns.name AS dns_profile, ip.name, ip.ip, ip.rdns"
             . (DomainStatus::isAvailable() ? DomainStatus::selectSql('d') : '');
     }
 
@@ -110,7 +110,11 @@ class Segment
             WHERE d.domain IN (SELECT domain FROM segment_data WHERE segment_id = :segid AND " . $flag . " = '1')";
     }
 
-    // The tables resultsSql() reads from (bind user_id)
+    /*
+     * The tables resultsSql() reads from (bind user_id). The fee is the one the domain is saved with (its fee_id), as
+     * the Domains list reads it, so a domain with no fee has empty fee columns rather than one borrowed from its
+     * registrar and TLD, and the rate is joined on the fee's currency row, so a fee whose currency is gone has no rate.
+     */
     protected static function resultsJoinSql($hosting = false)
     {
         return "
@@ -118,8 +122,9 @@ class Segment
             LEFT JOIN registrar_accounts AS ra ON d.account_id = ra.id
             LEFT JOIN registrars AS r ON ra.registrar_id = r.id
             LEFT JOIN owners AS o ON ra.owner_id = o.id
-            LEFT JOIN fees AS f ON d.registrar_id = f.registrar_id AND d.tld = f.tld
-            LEFT JOIN currency_conversions AS cc ON f.currency_id = cc.currency_id AND cc.user_id = :user_id
+            LEFT JOIN fees AS f ON f.id = d.fee_id
+            LEFT JOIN currencies AS c ON c.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = c.id AND cc.user_id = :user_id
             LEFT JOIN categories AS cat ON d.cat_id = cat.id
             LEFT JOIN dns ON d.dns_id = dns.id
             LEFT JOIN ip_addresses AS ip ON d.ip_id = ip.id";
@@ -127,8 +132,7 @@ class Segment
 
     /*
      * How many rows the segment results export of $type ('inactive', 'filtered', or 'missing') writes: the rows
-     * resultsChunks() reads, counted with the same joins, so a domain that a damaged fees table joins twice is counted
-     * twice, as it's written twice
+     * resultsChunks() reads, counted with the same joins, so the count always matches the rows written
      */
     public static function resultsCount(\PDO $pdo, $type, $user_id, $seg_id)
     {

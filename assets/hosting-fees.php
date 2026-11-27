@@ -97,7 +97,7 @@ $stmt = $pdo->prepare("
     FROM hosting_services AS hs, hosting_types AS t
     WHERE hs.type_id = t.id
       AND hs.hosting_id = :hosting_id
-      AND hs.fee_id = '0'
+      AND " . DomainMOD\FeeAssign::missingSql('hosting', 'hs') . "
     GROUP BY t.id, t.type, hs.billing_term
     ORDER BY t.type ASC, hs.billing_term ASC");
 $stmt->bindValue('hosting_id', $hosting_id, PDO::PARAM_INT);

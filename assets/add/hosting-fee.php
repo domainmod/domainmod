@@ -106,7 +106,106 @@ $exists_message = function ($fee_id) use ($hosting_id) {
         '\'>' . DomainMOD\Format::toLower(_('Edit Fee')) . '</a>]<BR>';
 };
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+/*
+ * When this provider already has a fee for the service type and billing term and some of its services with them have no
+ * fee (such as after a restore that left them pointing at a deleted fee), the page offers to give them the existing fee
+ * (Greg's choices, 2026-11-27). It's a POST form, so only a POST with the page's security token (checked for every
+ * signed-in POST) does it, and the write permission is read from the database, not the session's cached flag.
+ */
+$attach_fee_id = 0;
+$attach_missing = 0;
+$attach_group = array('hosting_id' => $hosting_id, 'type_id' => $new_type_id, 'billing_term' => $new_billing_term);
+if ($new_type_id !== 0 && DomainMOD\Hosting::validTerm((string) $new_billing_term)) {
+    $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'hosting', $attach_group);
+    if ($attach_fee_id !== 0) $attach_missing = DomainMOD\FeeAssign::missingInGroup($pdo, 'hosting', $attach_group);
+}
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1') {
+
+    if ((int) ($system->authFlags()['read_only'] ?? 1) !== 0) {
+
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+        header("Location: ../hosting-fees.php?hosting_id=" . $hosting_id);
+        exit;
+
+    }
+
+    if ($attach_fee_id === 0) {
+
+        $_SESSION['s_message_danger'] .= _('That fee no longer exists.') . '<BR>';
+
+    } elseif (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+
+        $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
+
+    } else {
+
+        try {
+
+            // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+            $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $pdo->beginTransaction();
+
+            // One Change History action, under the hosting lock (see the add below)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
+                $_SESSION['s_user_id'], 'hosting_fee_attach', DomainMOD\ChangeHistory::feeNote($pdo, 'hosting', $hosting_id, $new_type_id, $new_billing_term), 'fee');
+            $history_costs = $history_op->captureCosts('hosting', " AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term",
+                array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term));
+
+            // Picked again under the lock, then given to the group's services with no fee (see DomainMOD\FeeAssign::attach())
+            $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'hosting', $attach_group);
+            $attached = $attach_fee_id !== 0 ? DomainMOD\FeeAssign::attach($pdo, 'hosting', $attach_fee_id, $time->stamp()) : false;
+            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $attached['cleared']);
+
+            $history_op->compareCosts($history_costs);
+            $history_op->finish();
+
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to give the existing hosting fee to services without one';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        } finally {
+
+            // The action goes (and lets go of anything it holds) before the hosting lock does
+            $history_op = null;
+            DomainMOD\Hosting::unlock($pdo);
+
+        }
+
+        $_SESSION['s_missing_hosting_fees'] = $system->checkForRows((new DomainMOD\QueryBuild())->missingFees('hosting_services'));
+
+        // The fee can be deleted while the request waits for the lock
+        if ($attached === false) {
+            $_SESSION['s_message_danger'] .= _('That fee no longer exists.') . '<BR>';
+        } else {
+            $attached_count = (int) $attached['repaired'];
+            $_SESSION['s_message_success'] .= sprintf(ngettext('The existing fee for %1$s was given to %2$s hosting service.',
+                'The existing fee for %1$s was given to %2$s hosting services.', $attached_count),
+                sprintf(_('%1$s (%2$s)'), $assets->getHostingType($new_type_id), DomainMOD\Hosting::termLabel($new_billing_term)),
+                number_format($attached_count)) . '<BR>';
+        }
+
+        if ($return === 'missing') {
+            header("Location: ../../reporting/hosting/provider-fees.php?all=0" . ($_SESSION['s_missing_hosting_fees'] == 1 ? '#missing' : ''));
+        } else {
+            header("Location: ../hosting-fees.php?hosting_id=" . $hosting_id);
+        }
+        exit;
+
+    }
+
+} elseif ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     // Initial and Renewal are required (marked with an asterisk), Misc is optional
     $fee_fields = array('new_initial_fee' => array($new_initial_fee, true), 'new_renewal_fee' => array($new_renewal_fee, true),
@@ -233,7 +332,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                     } else {
 
-                        $total_cost = DomainMOD\HostingFee::fromCents($renewal_cents + $misc_cents);
+                        /*
+                         * A fee_id whose fee no longer exists is cleared first, and recorded, so the new fee can't take
+                         * its id and price a service it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()).
+                         * Then the services with this provider, service type, and billing term that have no fee are
+                         * fixed, and their costs captured, before the insert: they're the only ones the new fee is given
+                         * to.
+                         */
+                        DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', DomainMOD\FeeAssign::clearDangling($pdo, 'hosting'));
+                        $fee_group = array('hosting_id' => $hosting_id, 'type_id' => $new_type_id, 'billing_term' => $new_billing_term);
+                        DomainMOD\FeeAssign::captureMissing($pdo, 'hosting', $fee_group);
+                        $history_costs = $history_op->captureCosts('hosting', " AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term AND i.fee_id = '0'",
+                            array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term));
 
                         $stmt = $pdo->prepare("
                             INSERT INTO hosting_fees
@@ -253,49 +363,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                         $new_fee_id = (int) $pdo->lastInsertId('id');
 
-                        /*
-                         * The change is one Change History action (see DomainMOD\ChangeHistory::feeScope()): the services the
-                         * new fee is given to (its provider, service type, and billing term), and any old service still pointing
-                         * at a deleted fee whose id the new row reuses, captured and locked now. No fee row had this id before
-                         * the insert, so its services had no prior currency.
-                         */
-                        $history_op->setFeeCurrencies('hosting', array($new_fee_id => ''));
-                        $history_costs = $history_op->captureCosts('hosting', DomainMOD\ChangeHistory::feeScope('hosting', $hosting_id, $new_type_id, $new_fee_id, $new_billing_term));
-
-                        // The fee's services get it, with their cost (one term's renewal fee plus misc fee) set together
-                        $stmt = $pdo->prepare("
-                            UPDATE hosting_services
-                            SET fee_id = :new_fee_id,
-                                total_cost = :total_cost,
-                                fee_fixed = '1',
-                                revision = revision + 1,
-                                update_time = :timestamp
-                            WHERE hosting_id = :hosting_id
-                              AND type_id = :new_type_id
-                              AND billing_term = :new_billing_term");
-                        $stmt->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-                        $stmt->bindValue('total_cost', $total_cost, PDO::PARAM_STR);
-                        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                        $stmt->bindValue('hosting_id', $hosting_id, PDO::PARAM_INT);
-                        $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-                        $stmt->bindValue('new_billing_term', $new_billing_term, PDO::PARAM_INT);
-                        $stmt->execute();
-
-                        // Any other service already on this fee's id takes its cost too, as on the SSL fee page
-                        $stmt = $pdo->prepare("
-                            UPDATE hosting_services
-                            SET total_cost = :total_cost,
-                                revision = revision + 1,
-                                update_time = :timestamp
-                            WHERE fee_id = :new_fee_id
-                              AND (hosting_id <> :hosting_id OR type_id <> :new_type_id OR billing_term <> :new_billing_term)");
-                        $stmt->bindValue('total_cost', $total_cost, PDO::PARAM_STR);
-                        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-                        $stmt->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-                        $stmt->bindValue('hosting_id', $hosting_id, PDO::PARAM_INT);
-                        $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-                        $stmt->bindValue('new_billing_term', $new_billing_term, PDO::PARAM_INT);
-                        $stmt->execute();
+                        // The new fee goes to the services fixed above, with their cost (one term's renewal fee plus
+                        // misc fee) worked out from it and their revision moved on
+                        DomainMOD\FeeAssign::assignCaptured($pdo, 'hosting', $new_fee_id, $fee_group, $timestamp);
+                        DomainMOD\FeeAssign::releaseCaptured($pdo, 'hosting');
 
                         $history_op->compareCosts($history_costs);
                         $history_op->finish();
@@ -416,6 +487,30 @@ $provider_name = $assets->getHost($hosting_id);
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php
+// The provider already has a fee for this service type and billing term, and some of its services with them have none:
+// offer to give them the existing fee (see the attach request above)
+if ($attach_fee_id !== 0 && $attach_missing > 0) { ?>
+
+    <div class="alert alert-warning" role="status">
+        <p><?php echo htmlspecialchars(sprintf(ngettext('This provider already has a fee for %1$s, but %2$s hosting service with this type and billing term has no fee.',
+            'This provider already has a fee for %1$s, but %2$s hosting services with this type and billing term have no fee.', $attach_missing),
+            sprintf(_('%1$s (%2$s)'), html_entity_decode((string) $assets->getHostingType($new_type_id), ENT_QUOTES, 'UTF-8'),
+                DomainMOD\Hosting::termLabel($new_billing_term)),
+            number_format($attach_missing)), ENT_QUOTES, 'UTF-8'); ?></p>
+        <form method="post" class="d-inline">
+            <?php echo $form->showCsrfField();
+            echo $form->showInputHidden('attach_fee', '1');
+            echo $form->showInputHidden('hosting_id', $hosting_id);
+            echo $form->showInputHidden('new_type_id', $new_type_id);
+            echo $form->showInputHidden('new_billing_term', $new_billing_term);
+            if ($return !== '') echo $form->showInputHidden('return', $return); ?>
+            <button type="submit" class="btn btn-outline-secondary"><?php echo _('Use the Existing Fee'); ?></button>
+        </form>
+        <a class="btn btn-outline-secondary" href="<?php echo htmlspecialchars('../edit/hosting-fee.php?hosting_id=' . $hosting_id . '&fee_id=' . $attach_fee_id, ENT_QUOTES, 'UTF-8'); ?>"><?php echo _('Edit Fee'); ?></a>
+    </div><?php
+
+}
+
 echo $form->showFormTop('');
 echo $layout->factList(array(
     array('label' => _('Hosting Provider'), 'value' => $unsanitize->text($provider_name))));

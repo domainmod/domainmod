@@ -172,28 +172,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             }
 
-            $stmt = $pdo->prepare("
-                SELECT id, (renewal_fee + misc_fee) AS total_cost
-                FROM ssl_fees
-                WHERE ssl_provider_id = :new_ssl_provider_id
-                  AND type_id = :new_type_id");
-            $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
-            $stmt->execute();
-            $result = $stmt->fetch();
-            $stmt->closeCursor();
-
-            if ($result) {
-
-                $new_fee_id = $result->id;
-                $new_total_cost = $result->total_cost;
-
-            } else {
-
-                $new_fee_id = 0;
-                $new_total_cost = 0;
-
-            }
+            // The fee for the provider and type by the shared rules (see DomainMOD\FeeAssign::itemFee()), or none, with the
+            // cost worked out from the same fee row
+            list($new_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'ssl',
+                array('ssl_provider_id' => (int) $new_ssl_provider_id, 'type_id' => (int) $new_type_id));
 
             $stmt = $pdo->prepare("
                 INSERT INTO ssl_certs
@@ -281,7 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // The certificate links to its edit page, and the form stays here for the next one
             $_SESSION['s_message_success'] .= sprintf(_('SSL Certificate %s added'), '<a href="edit.php?sslcid=' . $temp_ssl_id . '">' . $layout->ltr($unsanitize->text($new_name)) . '</a>') . '<BR>';
 
-            // A certificate added without a fee is hidden from the list, so the add says so (DomainMOD\FeeStatus)
+            // A certificate added without a fee can't be costed, so the add says so (DomainMOD\FeeStatus)
             $fee_status = new DomainMOD\FeeStatus();
             $fee_row = $fee_status->sslFee($temp_ssl_id);
             if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->sslWarning($fee_row, true) . '<BR>';

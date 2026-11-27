@@ -228,7 +228,7 @@ if ($missing_fees) {
     } ?>
 
     <h2 class="h4" id="missing"><?php echo _('Missing Fees'); ?></h2>
-    <p><?php echo _('Some SSL certificates have no fee yet, so they can\'t be costed and are hidden from the SSL Certificates list. Each type below needs a fee at its provider.'); ?></p>
+    <p><?php echo _('Some SSL certificates have no fee yet, so they\'re saved without a cost and left out of cost totals. Each type below needs a fee at its provider.'); ?></p>
     <div class="table-responsive mb-4"><table id="<?php echo $slug; ?>-missing" class="table table-sm table-striped mb-0 domainmod-table-start">
         <thead>
         <tr>
@@ -248,6 +248,11 @@ if ($missing_fees) {
 
         </tbody>
     </table></div><?php
+
+    // Setting every missing fee at once changes everyone's data, so it's for administrators only
+    if (DomainMOD\FeeNotes::canZeroOut($_SESSION)) {
+        echo (new DomainMOD\FeeNotes(false))->zeroOutForm('ssl', '/assets/zero-out-ssl-fees.php', $all);
+    }
 
 }
 

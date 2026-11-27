@@ -300,19 +300,35 @@ if ($_SESSION['s_version_error'] != '1') {
 
     $queryB = new DomainMOD\QueryBuild();
 
-    // Check for missing domain fees
-    $sql = $queryB->missingFees('domains');
-    $_SESSION['s_missing_domain_fees'] = $system->checkForRows($sql);
-
-    // Check for missing ssl fees
-    $sql = $queryB->missingFees('ssl_certs');
-    $_SESSION['s_missing_ssl_fees'] = $system->checkForRows($sql);
-
-    // Check for missing hosting fees (only once the database update has added the hosting tables)
+    /*
+     * The missing-fee flags. They read the fee tables too (a fee_id whose fee is gone counts as missing), so a fee table
+     * that a restore which stopped part-way left out (see RestoreRecovery::feeCleanup(), which skips that section) only
+     * leaves its flag at 0, instead of stopping the sign-in.
+     */
+    $_SESSION['s_missing_domain_fees'] = '0';
+    $_SESSION['s_missing_ssl_fees'] = '0';
     $_SESSION['s_missing_hosting_fees'] = '0';
-    if (DomainMOD\Hosting::isAvailable()) {
-        $sql = (new DomainMOD\QueryBuild())->missingFees('hosting_services');
-        $_SESSION['s_missing_hosting_fees'] = $system->checkForRows($sql);
+    try {
+
+        // Check for missing domain fees
+        $sql = $queryB->missingFees('domains');
+        $_SESSION['s_missing_domain_fees'] = $system->checkForRows($sql);
+
+        // Check for missing ssl fees
+        $sql = $queryB->missingFees('ssl_certs');
+        $_SESSION['s_missing_ssl_fees'] = $system->checkForRows($sql);
+
+        // Check for missing hosting fees (only once the database update has added the hosting tables)
+        if (DomainMOD\Hosting::isAvailable()) {
+            $sql = (new DomainMOD\QueryBuild())->missingFees('hosting_services');
+            $_SESSION['s_missing_hosting_fees'] = $system->checkForRows($sql);
+        }
+
+    } catch (PDOException $e) {
+
+        // PHP's error log, which works without the log table too
+        error_log('DomainMOD: unable to check for missing fees at sign-in: ' . $e->getMessage());
+
     }
 
     // If it's a new password ask the user to change it

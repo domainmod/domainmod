@@ -260,7 +260,7 @@ class Dashboard
                 $esc(sprintf(_('With its API details, %s can fetch your domains and their expiry dates for you.'), SOFTWARE_TITLE)),
                 '/assets/add/registrar-account.php', _('Add Registrar Account'), array()),
             array($has_fee, _('Add your fees'),
-                $esc(sprintf(_("Optional. With what your registrar charges for each TLD, %s can work out your costs. A domain whose TLD has no fee is hidden from the Domains list until one is added."), SOFTWARE_TITLE)),
+                $esc(sprintf(_("Optional. Enter what your registrar charges for each TLD so %s can work out your costs. Domains without a fee stay in your lists and are left out of cost totals until one is added."), SOFTWARE_TITLE)),
                 '/reporting/domains/registrar-fees.php?all=1', _('Domain Fees'), array(), true),
             array(false, _('Add your domains'), $domains_text, '/domains/add.php', _('Add Domain'),
                 array(array('/queue/intro.php', _('Add Domains Automatically')),

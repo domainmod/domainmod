@@ -101,7 +101,9 @@ class FeeStatusTest extends TestCase
         $html = $this->feeStatus()->domainSection($this->domainRow(false), true);
 
         $this->assertStringContainsString('No fee for <bdi dir="ltr">.co.uk</bdi> at R &amp; Co', $html);
-        $this->assertStringContainsString('hidden from the Domains list', $html);
+        // A domain with no fee stays in the Domains list (Greg's choices, 2026-11-27), saved without a cost
+        $this->assertStringContainsString('The domain is saved without a cost and left out of cost totals until its TLD has a fee at this registrar.', $html);
+        $this->assertStringNotContainsString('hidden from', $html);
         $this->assertStringContainsString('href="/dm/assets/add/registrar-fee.php?rid=3&amp;tld=co.uk"', $html);
         $this->assertStringContainsString('Add Fee', $html);
     }
@@ -133,7 +135,8 @@ class FeeStatusTest extends TestCase
         $this->assertStringContainsString('a fee for <bdi dir="ltr">.co.uk</bdi> at R &amp; Co is added.', $domain);
         $this->assertStringEndsWith(' <a href="/dm/assets/add/registrar-fee.php?rid=3&amp;tld=co.uk">Add Fee</a>', $domain);
         $this->assertStringStartsWith('Shop &lt;cert&gt; has no fee yet', $ssl);
-        $this->assertStringContainsString('hidden from the SSL Certificates list until a fee for Wildcard at Prov is added.', $ssl);
+        $this->assertStringContainsString("so it's saved without a cost until a fee for Wildcard at Prov is added.", $ssl);
+        $this->assertStringNotContainsString('hidden from', $domain . $ssl);
         $this->assertStringEndsWith(' <a href="/dm/assets/add/ssl-provider-fee.php?sslpid=6&amp;type_id=8">Add Fee</a>', $ssl);
     }
 

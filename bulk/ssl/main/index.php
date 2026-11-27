@@ -334,8 +334,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $step === 'preview') {
 
                 $no_fee = (int) ($details['no_fee'] ?? 0);
                 if ($no_fee > 0) {
-                    $_SESSION['s_message_danger'] .= $esc(sprintf(ngettext('%s of these SSL certificates now has no fee, so it won\'t appear in the SSL Certificates list until its fee is added.',
-                        '%s of these SSL certificates now have no fee, so they won\'t appear in the SSL Certificates list until their fees are added.', $no_fee), number_format($no_fee)))
+                    $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . $esc(sprintf(ngettext('%s of these SSL certificates now has no fee, so it\'s saved without a cost and left out of cost totals until its fee is added.',
+                        '%s of these SSL certificates now have no fee, so they\'re saved without a cost and left out of cost totals until their fees are added.', $no_fee), number_format($no_fee)))
                         . ' <a href="' . $esc(WEB_ROOT . '/reporting/ssl/provider-fees.php?all=0#missing') . '">' . $esc(_('View the missing fees')) . '</a>.<BR>';
                 }
 

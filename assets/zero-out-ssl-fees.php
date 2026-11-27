@@ -39,10 +39,31 @@ require_once DIR_INC . '/debug.inc.php';
 require_once DIR_INC . '/settings/assets-zero-out-ssl-fees.inc.php';
 
 $system->authCheck();
-$csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-$system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
+
+/*
+ * The fees report's "Set All Missing Fees to 0" button posts here (Greg's choices, 2026-11-27). It changes everyone's
+ * data, so it's for administrators who can change data, read from the database (System::authFlags()), never the
+ * session's cached flags. Only a POST with the CSRF token in its body does anything, so an old banner link with the
+ * token in its address, opened again, changes nothing.
+ */
+// Back to the report's view the form was posted from (In Use or All Fees)
+$zero_out_report = WEB_ROOT . '/reporting/ssl/provider-fees.php?all=' . (($_POST['all'] ?? '') === '1' ? '1' : '0');
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+
+    header('Location: ' . $zero_out_report);
+    exit;
+
+}
+$csrf = new DomainMOD\Csrf();
+$csrf->check($zero_out_report);
+if ($system->authFlags()['admin'] !== 1 || $system->authFlags()['read_only'] !== 0) {
+
+    $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+    header('Location: ' . $zero_out_report);
+    exit;
+
+}
 
 try {
 
@@ -52,63 +73,22 @@ try {
 
     /*
      * The change is one Change History action: every item's cost and fee currency is captured first (into a temporary
-     * table, see DomainMOD\ChangeHistoryOperation::captureCosts()), since a group's items are all given its new fee,
-     * and an old item can still point at a deleted fee whose id a new fee row reuses (it then had no prior currency)
+     * table, see DomainMOD\ChangeHistoryOperation::captureCosts()), and each fee_id cleared because its fee no longer
+     * exists is recorded on its own (see DomainMOD\FeeAssign::recordCleared())
      */
     $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'zero_out_ssl_fees');
     // One fee change at a time, so two fee pages never deadlock over items in each other's groups
     $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
     $history_costs = $history_op->captureCosts('ssl');
 
-
-    $result = $pdo->query("
-    SELECT ssl_provider_id, type_id
-    FROM ssl_certs
-    WHERE fee_id = '0'")->fetchAll();
-
-    $pid_tid_pairs = array();
-    foreach ($result as $row) {
-        $key = $row->ssl_provider_id . '_' . $row->type_id;  // Create a unique key
-        $pid_tid_pairs[$key] = array('pid' => $row->ssl_provider_id, 'tid' => $row->type_id);
-    }
-
-    $unique_pid_tid_pairs = array_values($pid_tid_pairs);
-
-    $stmt1 = $pdo->prepare("
-    INSERT INTO ssl_fees
-    (ssl_provider_id, type_id, initial_fee, renewal_fee, misc_fee, currency_id, fee_fixed, insert_time) 
-    VALUES
-    (:pid, :tid, '0.0', '0.0', '0.0', :currency_id, '1', :timestamp)");
-
-    $stmt2 = $pdo->prepare("
-    UPDATE ssl_certs
-    SET fee_id = :new_fee_id,
-        update_time = :timestamp,
-        total_cost = '0.0',
-        fee_fixed = '1'
-    WHERE ssl_provider_id = :pid
-      AND type_id = :tid");
-
+    /*
+     * Only the items with no fee change (see DomainMOD\FeeAssign::repairMissing()): each gets its group's existing fee
+     * when there is one, and a fee of 0 is added only for a group that has none, so a priced item is never set to 0 and
+     * no group gets a second fee
+     */
     $default_currency = $currency->getCurrencyId($user->getDefaultCurrency($_SESSION['s_user_id']));
-    $timestamp = $time->stamp();
-
-    foreach ($unique_pid_tid_pairs as $pair) {
-
-        $stmt1->bindValue('pid', $pair['pid'], PDO::PARAM_INT);
-        $stmt1->bindValue('tid', $pair['tid'], PDO::PARAM_STR);
-        $stmt1->bindValue('currency_id', $default_currency, PDO::PARAM_INT);
-        $stmt1->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt1->execute();
-
-        $new_fee_id = $pdo->lastInsertId('id');
-
-        $stmt2->bindValue('new_fee_id', $new_fee_id, PDO::PARAM_INT);
-        $stmt2->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt2->bindValue('pid', $pair['pid'], PDO::PARAM_INT);
-        $stmt2->bindValue('tid', $pair['tid'], PDO::PARAM_STR);
-        $stmt2->execute();
-
-    }
+    $repair = DomainMOD\FeeAssign::repairMissing($pdo, 'ssl', $default_currency, $time->stamp());
+    DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', $repair['cleared']);
 
     $queryB = new DomainMOD\QueryBuild();
 
@@ -123,8 +103,8 @@ try {
 
     if ($pdo->InTransaction()) $pdo->commit();
 
-    $_SESSION['s_message_success'] .= _('Missing fees set to 0') . '<BR>';
-    header('Location: ' . $_SESSION['s_redirect']);
+    $_SESSION['s_message_success'] .= DomainMOD\FeeNotes::repairMessage('ssl', $repair) . '<BR>';
+    header('Location: ' . $zero_out_report);
     exit;
 
 } catch (Exception $e) {

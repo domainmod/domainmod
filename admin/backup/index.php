@@ -349,11 +349,12 @@ if ($restore_post && isset($_POST['finish_restore'])) {
 
                 if ($restore['error'] === '') {
 
-                    // The sign-in page then says the restore finished (see logout.php). The lock goes first, so
-                    // waiting for the session (another tab may hold it while it waits for the lock) can't hold both up.
+                    // The sign-in page then says the restore finished (see logout.php), with the clean-up's own notices
+                    // (such as the fees it set again, see DomainMOD\RestoreRecovery::feeCleanup()). The lock goes first,
+                    // so waiting for the session (another tab may hold it while it waits for the lock) can't hold both up.
                     domainmod_restore_unlock();
                     if (session_status() !== PHP_SESSION_ACTIVE) @session_start();
-                    $_SESSION['s_restore_signin'] = array('danger' => array(),
+                    $_SESSION['s_restore_signin'] = array('danger' => array_values((array) ($restore['notices'] ?? array())),
                         'success' => array(_('The restore finished. Please sign in again.')));
                     header("Location: " . WEB_ROOT . "/logout.php");
                     exit;
