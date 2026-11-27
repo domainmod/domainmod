@@ -107,6 +107,10 @@ if ($installation_currency === 'RM') $installation_currency = 'MYR';
 if (is_string($installation_timezone) && isset(DomainMOD\Time::LEGACY_ZONES[$installation_timezone])) {
     $installation_timezone = DomainMOD\Time::LEGACY_ZONES[$installation_timezone];
 }
+// The language goes into the settings table's definition as text, so only one of the installer's languages is used, and
+// anything else (such as a session from an older installer, or the server's own language) is English (US)
+require_once DIR_INC . '/install-languages.inc.php';
+if (!in_array($installation_language, array_keys($installer_language_names), true)) $installation_language = 'en_US.UTF-8';
 
 $system->installCheck();
 

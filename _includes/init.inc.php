@@ -77,8 +77,8 @@ if (($_SESSION['s_is_logged_in'] ?? '') == 1 && isset($_SESSION['s_default_langu
 }
 const DEFAULT_ENCODING_TYPE = 'UTF-8';
 const LOCALES_DOMAIN = 'main';
-putenv("LANG=DEFAULT_LANGUAGE");
-putenv("LC_ALL=DEFAULT_LANGUAGE");
+putenv('LANG=' . DEFAULT_LANGUAGE);
+putenv('LC_ALL=' . DEFAULT_LANGUAGE);
 setlocale(LC_ALL, DEFAULT_LANGUAGE);
 bindtextdomain(LOCALES_DOMAIN, DIR_LOCALES);
 bind_textdomain_codeset(LOCALES_DOMAIN, DEFAULT_ENCODING_TYPE);

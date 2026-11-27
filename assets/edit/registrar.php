@@ -36,6 +36,7 @@ $sanitize = new DomainMOD\Sanitize();
 $unsanitize = new DomainMOD\Unsanitize();
 $validate = new DomainMOD\Validate();
 $queue = new DomainMOD\DomainQueue();
+$api = new DomainMOD\Api();
 
 require_once DIR_INC . '/head.inc.php';
 require_once DIR_INC . '/debug.inc.php';
@@ -60,24 +61,66 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_registrar)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE registrars
-            SET `name` = :new_registrar,
-                url = :new_url,
-                api_registrar_id = :new_api_registrar_id,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :rid");
-        $stmt->bindValue('new_registrar', $new_registrar, PDO::PARAM_STR);
-        $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
-        $stmt->bindValue('new_api_registrar_id', $new_api_registrar_id, PDO::PARAM_INT);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+
+            /*
+             * Whether the accounts keep a secret in their Account ID under the registrar's API, read with the
+             * registrar's row locked before the API changes, so the accounts can be cleared if the new API doesn't (see
+             * Api::clearSecretAccountIds())
+             */
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM registrars
+                WHERE id = :rid
+                FOR UPDATE");
+            $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt->closeCursor();
+            $account_id_was_secret = $api->accountIdIsSecret($rid);
+
+            $stmt = $pdo->prepare("
+                UPDATE registrars
+                SET `name` = :new_registrar,
+                    url = :new_url,
+                    api_registrar_id = :new_api_registrar_id,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :rid");
+            $stmt->bindValue('new_registrar', $new_registrar, PDO::PARAM_STR);
+            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
+            $stmt->bindValue('new_api_registrar_id', $new_api_registrar_id, PDO::PARAM_INT);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $cleared_accounts = $api->clearSecretAccountIds($rid, $account_id_was_secret);
+
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update registrar';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $_SESSION['s_message_success'] .= sprintf(_('Registrar %s updated'), $new_registrar) . '<BR>';
+        if ($cleared_accounts > 0) {
+            $_SESSION['s_message_success'] .= sprintf(ngettext("The saved Account ID of %s account was cleared, since it held a secret for the registrar's old API.",
+                "The saved Account IDs of %s accounts were cleared, since they held secrets for the registrar's old API.", $cleared_accounts), number_format($cleared_accounts)) . '<BR>';
+        }
 
         header("Location: ../registrars.php");
         exit;
@@ -286,7 +329,13 @@ $result = $pdo->query("
 
 if ($result) {
 
-    echo $form->showDropdownTop('new_api_registrar_id', _('API Support'), _("If you have access to the registrar's API, select it from the list below."), '', '');
+    // A registrar whose API keeps a secret in its accounts' Account ID (OVH's consumer key) says beforehand that changing
+    // the API clears those saved values (see Api::clearSecretAccountIds())
+    $api_support_help = _("If you have access to the registrar's API, select it from the list below.");
+    if ($api->accountIdIsSecret($rid)) {
+        $api_support_help .= ' ' . _("Saving a change away from OVH clears the Account IDs saved in this registrar's accounts, where OVH keeps its consumer keys. If you switch back to OVH, you'll need to enter the keys again.");
+    }
+    echo $form->showDropdownTop('new_api_registrar_id', _('API Support'), $api_support_help, '', '');
 
     echo $form->showDropdownOption('0', 'n/a', '0');
 

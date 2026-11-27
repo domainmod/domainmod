@@ -435,6 +435,27 @@ class System
     }
 
     /*
+     * Whether the Check For New Version task is on. Sign-in checks GitHub for a new version only while it is, so
+     * turning the task off stops every automatic call to GitHub. A task row that's missing or can't be read counts as
+     * off.
+     */
+    public function versionCheckIsOn()
+    {
+        try {
+            $stmt = $this->deeb->cnxx->prepare("
+                SELECT active
+                FROM scheduler
+                WHERE slug = 'check-new-version'");
+            $stmt->execute();
+            $active = $stmt->fetchColumn();
+            $stmt->closeCursor();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return (string) $active === '1';
+    }
+
+    /*
      * Checks GitHub for the newest release and saves the answer (see checkLatestVersion()). Returns the administrators'
      * upgrade message when a newer version is available, otherwise 'No Upgrade Available'. A failed check changes
      * nothing, so it answers from what was saved before.

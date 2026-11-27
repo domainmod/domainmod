@@ -57,7 +57,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $csrf = new DomainMOD\Csrf();
     $csrf->check($_SERVER['REQUEST_URI'] ?? '');
 
-    $_SESSION['s_installation_language'] = $sanitize->text($_POST['new_language']);
+    // Only one of the listed languages is saved (install/go.php puts it in the settings table's definition), and
+    // anything else keeps the pre-selected one
+    $posted_language = $_POST['new_language'] ?? '';
+    $_SESSION['s_installation_language'] = in_array($posted_language, $installer_languages, true) ? $posted_language : $selected_language;
 
     header("Location: ../requirements/");
     exit;

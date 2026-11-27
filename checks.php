@@ -171,6 +171,13 @@ $_SESSION['s_system_local_php_log'] = $result->local_php_log;
 $result = $login->getUserSettings($_SESSION['s_user_id']);
 $_SESSION['s_default_language'] = $result->default_language;
 $_SESSION['s_default_language_name'] = $result->language_name;
+// init.inc.php set up gettext before the user's language was known, so it's switched here, and this sign-in's own
+// messages (such as the password change and MFA notices) are in the user's language
+if ($_SESSION['s_default_language'] != DEFAULT_LANGUAGE) {
+    putenv('LANG=' . $_SESSION['s_default_language']);
+    putenv('LC_ALL=' . $_SESSION['s_default_language']);
+    setlocale(LC_ALL, $_SESSION['s_default_language']);
+}
 $_SESSION['s_default_currency'] = $result->default_currency;
 $_SESSION['s_default_timezone'] = $result->default_timezone;
 $_SESSION['s_expiration_emails'] = $result->expiration_emails;
@@ -354,8 +361,9 @@ if ($two_factor->isAvailableNow()) {
 
 }
 
-// Check GitHub to see if a newer version is available
-$system->checkVersion(SOFTWARE_VERSION);
+// Check GitHub to see if a newer version is available, only while the Check For New Version task is on, so turning it
+// off stops the calls to GitHub (the saved answer still shows the upgrade notice)
+if ($system->versionCheckIsOn()) $system->checkVersion(SOFTWARE_VERSION);
 
 unset($_SESSION['s_running_login_checks']);
 

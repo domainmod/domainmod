@@ -315,7 +315,13 @@ class Api
         $result = $stmt->fetchColumn();
         $stmt->closeCursor();
 
-        return is_string($result) && in_array($result, self::SECRET_ACCOUNT_ID_APIS, true);
+        return self::isSecretAccountIdApi($result);
+    }
+
+    // Whether an API (by its name in api_registrars) keeps a secret in its accounts' Account ID
+    public static function isSecretAccountIdApi($api_name)
+    {
+        return is_string($api_name) && in_array($api_name, self::SECRET_ACCOUNT_ID_APIS, true);
     }
 
     /*
@@ -330,6 +336,66 @@ class Api
 
         $to_store = Form::savedSecretToStore($typed, $remove);
         return ($to_store === null && !$new_registrar_is_secret) ? '' : $to_store;
+    }
+
+    /*
+     * For a registrar account's save, inside its transaction: locks the registrars' rows, in id order, and returns
+     * whether each one's accounts keep a secret in the Account ID (as accountIdIsSecret() does), read from the locked
+     * rows. The registrar's edit page locks its row before it changes the API and clears the accounts' Account IDs (see
+     * clearSecretAccountIds()), so an account save can't use a classification an API switch has just changed, and write
+     * a consumer key back into a plain Account ID. Returns registrar id => true or false.
+     */
+    public function lockedAccountIdSecrets(array $registrar_ids)
+    {
+        $pdo = $this->deeb->cnxx;
+        $ids = array_values(array_unique(array_filter(array_map('intval', $registrar_ids))));
+        sort($ids);
+
+        $secrets = array();
+        foreach ($ids as $id) {
+            $stmt = $pdo->prepare("
+                SELECT api_registrar_id
+                FROM registrars
+                WHERE id = :registrar_id
+                FOR UPDATE");
+            $stmt->bindValue('registrar_id', $id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $api_registrar_id = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            $name = false;
+            if ($api_registrar_id > 0) {
+                $stmt = $pdo->prepare("
+                    SELECT `name`
+                    FROM api_registrars
+                    WHERE id = :api_registrar_id");
+                $stmt->bindValue('api_registrar_id', $api_registrar_id, \PDO::PARAM_INT);
+                $stmt->execute();
+                $name = $stmt->fetchColumn();
+                $stmt->closeCursor();
+            }
+            $secrets[$id] = self::isSecretAccountIdApi($name);
+        }
+        return $secrets;
+    }
+
+    /*
+     * Run by the registrar's edit page after it saves the registrar's API: when the accounts kept a secret in their
+     * Account ID under the old API ($was_secret) and don't under the new one, their Account IDs are blanked, so an OVH
+     * consumer key can't turn up in the plain Account ID field. Returns how many accounts it blanked.
+     */
+    public function clearSecretAccountIds($registrar_id, $was_secret)
+    {
+        if (!$was_secret || $this->accountIdIsSecret($registrar_id)) return 0;
+
+        $stmt = $this->deeb->cnxx->prepare("
+            UPDATE registrar_accounts
+            SET account_id = ''
+            WHERE registrar_id = :registrar_id
+              AND account_id <> ''");
+        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->rowCount();
     }
 
 } //@formatter:on

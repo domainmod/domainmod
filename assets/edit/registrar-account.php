@@ -67,6 +67,8 @@ $new_api_secret_remove = (int) ($_POST['new_api_secret_remove'] ?? 0) === 1 && $
 $new_api_ip_id = (int) ($_POST['new_api_ip_id'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_raid = (int) ($_POST['new_raid'] ?? 0);
+// Whether the form showed the Account ID as a secret, so a key typed there isn't saved as a plain one (see the save)
+$form_account_id_secret = ($_POST['account_id_secret'] ?? '') === '1';
 
 // OVH keeps its API consumer key in the Account ID, so for a registrar whose API does that, the field works like the
 // API Key: the saved value is never put in the page, an empty field keeps it, and its Remove box blanks it. It follows
@@ -99,17 +101,27 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // action first too
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'registrar_account_edit');
 
-            // the record may have been deleted while the form was open; then nothing is saved
+            /*
+             * The account's registrars are locked before its own row, the order the registrar's edit page uses when it
+             * changes an API and clears the accounts' Account IDs, and whether the Account ID is a secret is read again
+             * from them (see Api::lockedAccountIdSecrets()), so this save can't write a consumer key back after an API
+             * switch has cleared it. An account moved to another registrar meanwhile isn't saved, since locking that
+             * registrar now would reverse the order, and the page asks for the change again.
+             */
+            $account_id_secrets = $api->lockedAccountIdSecrets(array($saved_registrar_id, $new_registrar_id));
             $stmt = $pdo->prepare("
-                SELECT id
+                SELECT registrar_id
                 FROM registrar_accounts
-                WHERE id = :record_id");
+                WHERE id = :record_id
+                FOR UPDATE");
             $stmt->bindValue('record_id', $new_raid, PDO::PARAM_INT);
             $stmt->execute();
-            $record_exists = $stmt->fetchColumn();
+            $locked_registrar_id = $stmt->fetchColumn();
             $stmt->closeCursor();
 
-            if (!$record_exists) {
+            // the record may have been deleted while the form was open; then nothing is saved (read by the locking read
+            // above, since a plain read can still see the transaction's earlier snapshot)
+            if ($locked_registrar_id === false) {
 
                 if ($pdo->InTransaction()) $pdo->rollback();
                 $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That registrar account no longer exists.') . '<BR>';
@@ -117,6 +129,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 exit;
 
             }
+            $locked_registrar_id = (int) $locked_registrar_id;
+
+            if (!isset($account_id_secrets[$locked_registrar_id])) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('This registrar account was changed while you were editing it, so your changes weren\'t saved. Please make them again.') . '<BR>';
+                header("Location: registrar-account.php?raid=" . urlencode($new_raid));
+                exit;
+
+            }
+            $locked_account_id_is_secret = $account_id_secrets[$locked_registrar_id] ?? false;
+
+            // A value typed into a secret Account ID field whose registrar no longer keeps a secret there (its API was
+            // switched while the form was open) would be saved, and then shown, as a plain Account ID, so it isn't
+            // saved
+            if ($form_account_id_secret && $new_account_id !== '' && !$locked_account_id_is_secret) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('This registrar account was changed while you were editing it, so your changes weren\'t saved. Please make them again.') . '<BR>';
+                header("Location: registrar-account.php?raid=" . urlencode($new_raid));
+                exit;
+
+            }
+
 
 
             // An empty Password, API Key, or API Secret field keeps the saved value, so each column is only set when
@@ -124,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // Api::accountIdToStore()).
             $password_to_store = DomainMOD\Form::savedSecretToStore($new_password, $new_password_remove);
             $account_id_to_store = DomainMOD\Api::accountIdToStore($new_account_id, $new_account_id_remove,
-                $account_id_is_secret, $account_id_is_secret && $api->accountIdIsSecret($new_registrar_id));
+                $locked_account_id_is_secret, $locked_account_id_is_secret && ($account_id_secrets[$new_registrar_id] ?? false));
             $api_key_to_store = DomainMOD\Form::savedSecretToStore($new_api_key, $new_api_key_remove);
             $api_secret_to_store = DomainMOD\Form::savedSecretToStore($new_api_secret, $new_api_secret_remove);
             $password_column = $password_to_store !== null ? '`password` = :new_password,' : '';
@@ -255,8 +291,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         // A typed password, API key, API secret, or secret Account ID isn't put back in the field, so it has to be
         // typed again. The Account ID counts as secret when the saved registrar's API or the chosen one's keeps a
-        // secret in it, so a consumer key typed while moving an account to OVH isn't shown in the plain field either.
-        $typed_account_id_is_secret = $account_id_is_secret || $api->accountIdIsSecret($new_registrar_id);
+        // secret in it, so a consumer key typed while moving an account to OVH isn't shown in the plain field either,
+        // and when the form showed it as secret, so a key typed there isn't shown after an API switch.
+        $typed_account_id_is_secret = $account_id_is_secret || $form_account_id_secret || $api->accountIdIsSecret($new_registrar_id);
         $typed_secrets = array('new_password' => $new_password, 'new_api_key' => $new_api_key,
             'new_api_secret' => $new_api_secret);
         if ($typed_account_id_is_secret) $typed_secrets['new_account_id'] = $new_account_id;
@@ -271,11 +308,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 } else {
 
+    // The account's registrar's API is read in the same query as its Account ID, so the two always match, even while
+    // the account moves or its registrar's API is switched
     $stmt = $pdo->prepare("
-        SELECT owner_id, registrar_id, email_address, username, account_id, reseller, reseller_id,
-               api_app_name, api_ip_id, notes
-        FROM registrar_accounts
-        WHERE id = :raid");
+        SELECT ra.owner_id, ra.registrar_id, ra.email_address, ra.username, ra.account_id, ra.reseller, ra.reseller_id,
+               ra.api_app_name, ra.api_ip_id, ra.notes, apir.name AS api_name
+        FROM registrar_accounts AS ra
+        LEFT JOIN registrars AS r ON r.id = ra.registrar_id
+        LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+        WHERE ra.id = :raid");
     $stmt->bindValue('raid', $raid, PDO::PARAM_INT);
     $stmt->execute();
     $result = $stmt->fetch();
@@ -288,8 +329,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_email_address = $result->email_address;
         $new_username = $result->username;
         // A secret Account ID never goes into the page (see $account_id_is_secret), worked out again from this row's own
-        // registrar, so an account moved to OVH since the check above is still covered.
-        $account_id_is_secret = $account_id_is_secret || $api->accountIdIsSecret($result->registrar_id);
+        // registrar, read with it, so an account moved to OVH since the check above is still covered.
+        $account_id_is_secret = $account_id_is_secret || DomainMOD\Api::isSecretAccountIdApi($result->api_name);
         $new_account_id = $account_id_is_secret ? '' : $result->account_id;
         $new_reseller = $result->reseller;
         $new_reseller_id = $result->reseller_id;
@@ -591,6 +632,7 @@ echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($ne
 echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
 
 echo $form->showInputHidden('new_raid', $raid);
+echo $form->showInputHidden('account_id_secret', $account_id_is_secret ? '1' : '0');
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 

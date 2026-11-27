@@ -58,6 +58,12 @@ class RegistrarAccountIdSecretTest extends TestCase
         $this->assertCount(1, $pdo->queriesWith('api_registrars'));
     }
 
+    public function testOnlyOvhsApiNameKeepsASecret()
+    {
+        $this->assertTrue(Api::isSecretAccountIdApi('OVH'));
+        foreach (array('Cloudflare', 'ovh', '', null, false) as $name) $this->assertFalse(Api::isSecretAccountIdApi($name));
+    }
+
     public function testOvhsNotesSayItsConsumerKeyGoesInTheAccountId()
     {
         $install = file_get_contents(dirname(__DIR__, 2) . '/install/go.php');
@@ -98,10 +104,13 @@ class RegistrarAccountIdSecretTest extends TestCase
         $this->assertSame(2, substr_count($source, '$result->account_id'));
         $this->assertStringContainsString("\$has_saved_account_id = \$result && (string) \$result->account_id !== '';", $source);
         // worked out again from the row it renders, so a move to OVH between the two reads can't show the key
-        $this->assertStringContainsString("\$account_id_is_secret = \$account_id_is_secret || \$api->accountIdIsSecret(\$result->registrar_id);", $source);
+        $this->assertStringContainsString("\$account_id_is_secret = \$account_id_is_secret || DomainMOD\\Api::isSecretAccountIdApi(\$result->api_name);", $source);
+        // The registrar's API comes from the same query as the Account ID, so the two always match
+        $this->assertStringContainsString("ra.api_app_name, ra.api_ip_id, ra.notes, apir.name AS api_name", $source);
+        $this->assertStringContainsString("LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id", $source);
         $this->assertStringContainsString("\$account_id_is_secret ? !\$has_saved_account_id : \$new_account_id == ''", $source);
         // a typed one isn't put back after a failed save, including one typed while moving the account to OVH
-        $this->assertStringContainsString("\$typed_account_id_is_secret = \$account_id_is_secret || \$api->accountIdIsSecret(\$new_registrar_id);", $source);
+        $this->assertStringContainsString("\$typed_account_id_is_secret = \$account_id_is_secret || \$form_account_id_secret || \$api->accountIdIsSecret(\$new_registrar_id);", $source);
         $this->assertStringContainsString("if (\$typed_account_id_is_secret) \$typed_secrets['new_account_id'] = \$new_account_id;", $source);
         $this->assertStringContainsString("if (\$typed_account_id_is_secret) \$new_account_id = '';", $source);
     }
