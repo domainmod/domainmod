@@ -105,7 +105,7 @@ class ChartColoursTest extends TestCase
         $report = $this->source('_includes/layout/cost-report.inc.php');
         $this->assertStringContainsString("\$chart_colour = \$cost_section;", $report);
         $this->assertStringContainsString("\$chart_values, false, '', true, \$chart_colour);", $report);
-        $this->assertStringContainsString("\$chart_values, \$chart_colour);", $report);
+        $this->assertStringContainsString("\$chart_values, \$chart_colour, \$cost_share_whole);", $report);
     }
 
     // The Overdue bar is hatched in its own colour with a red label, and the legend and tooltips show the solid colours

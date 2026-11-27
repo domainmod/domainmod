@@ -45,7 +45,11 @@ $system->authCheck();
 
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
-$prices = $reporting->tldPrices();
+// The fees and the domains are read in one read-only snapshot, so a fee changed between the two reads can't give a
+// saving whose percentage disagrees with its prices
+$prices = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx, function () use ($reporting) {
+    return $reporting->tldPrices();
+});
 $overview = $reporting->tldOverview($prices);
 $savings = $reporting->tldSavings($prices);
 
@@ -164,7 +168,8 @@ if ($export_data === 1 && $overview['rows']) {
         _('Current Yearly Price'),
         _('Cheapest Registrar'),
         _('Cheapest Yearly Price'),
-        _('Yearly Saving')
+        _('Yearly Saving'),
+        _('% Saved')
     );
     $export->writeRow($export_file, $row_contents);
 
@@ -176,7 +181,8 @@ if ($export_data === 1 && $overview['rows']) {
             $money($row['current']),
             $row['destination']->registrar_name,
             $money($row['destination_cost']),
-            $money($row['saving'])
+            $money($row['saving']),
+            DomainMOD\Reporting::savedShare($row)['text']
         );
         $export->writeRow($export_file, $row_contents);
     }
@@ -402,6 +408,7 @@ if (!$overview['rows']) {
                 <th><?php echo _('Cheapest Registrar'); ?></th>
                 <th><?php echo _('Cheapest Yearly Price'); ?></th>
                 <th><?php echo _('Yearly Saving'); ?></th>
+                <th><?php echo _('% Saved'); ?></th>
             </tr>
             </thead>
             <tbody><?php
@@ -416,7 +423,9 @@ if (!$overview['rows']) {
                     <td data-order="<?php echo round($row['current'], 2); ?>"><?php echo $money($row['current']); ?></td>
                     <td><?php echo $row['destination']->registrar_name; ?></td>
                     <td data-order="<?php echo round($row['destination_cost'], 2); ?>"><?php echo $money($row['destination_cost']); ?></td>
-                    <td data-order="<?php echo round($row['saving'], 2); ?>"><?php echo $money($row['saving']); ?></td>
+                    <td data-order="<?php echo round($row['saving'], 2); ?>"><?php echo $money($row['saving']); ?></td><?php
+                    $saved = DomainMOD\Reporting::savedShare($row); ?>
+                    <td data-order="<?php echo $saved['order']; ?>"><?php echo $layout->ltr($saved['text']); ?></td>
                 </tr><?php
 
             } ?>

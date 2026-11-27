@@ -95,4 +95,60 @@ class Format
         }
         return strtolower($input);
     }
+
+    /*
+     * A share as a percentage with one decimal place, such as "23.4%", for the reports' "% of Total" and "% Saved"
+     * columns, their exports, and their charts, which show this same text, so they always agree. The share is
+     * $part / $whole * 100, and its tenths are floor(share * 10 + 0.5), never PHP's round() or JavaScript's toFixed(),
+     * which round ties differently. js/charts.js's percent() uses exactly the same steps for a stacked chart's segment's
+     * share of its bar, so those are written and rounded the same way. A share above 0 whose tenths come to 0
+     * is "<0.1%", an exact zero is "0%", and 1,000 tenths is "100%". Every other share keeps its decimal, such as
+     * "23.0%". It's "-" when there's no share to give: a whole that isn't above zero, or a negative part. The number is
+     * written en-US style, like every other amount, inside the translated format, so a translator can move the sign.
+     * $format is that format, which only the tests pass (such as a sign-first one).
+     */
+    public static function percent($part, $whole, $format = null)
+    {
+        $share = self::share($part, $whole);
+        if ($share === null) return '-';
+
+        // TRANSLATORS: A percentage. %s is the number, such as "23.4", and %% is the percent sign, so a translation can
+        // add a space ("23.4 %") or put the sign first ("%23.4").
+        if ($format === null) $format = _('%s%%');
+        if ($share == 0) return sprintf($format, '0');
+        $tenths = (int) floor($share * 10 + 0.5);
+        if ($tenths === 0) return '<' . sprintf($format, '0.1');
+        if ($tenths === 1000) return sprintf($format, '100');
+        return sprintf($format, intdiv($tenths, 10) . '.' . ($tenths % 10));
+    }
+
+    // A percentage's sort value: the unrounded share, or '' when percent() gives "-", for a cell's data-order
+    public static function percentOrder($part, $whole)
+    {
+        $share = self::share($part, $whole);
+        return $share === null ? '' : $share;
+    }
+
+    /*
+     * Whether a report's figures can be shown as shares of $whole: only when the whole is above zero and none of the
+     * figures that get a share ($parts) is negative, since a credit would make the others' shares add up to more than
+     * 100%
+     */
+    public static function sharesShown($whole, $parts)
+    {
+        if (!((float) $whole > 0)) return false;
+        foreach ($parts as $part) {
+            if ((float) $part < 0) return false;
+        }
+        return true;
+    }
+
+    // The unrounded share, in percent, or null when there's none
+    protected static function share($part, $whole)
+    {
+        $part = (float) $part;
+        $whole = (float) $whole;
+        if (!($whole > 0) || $part < 0) return null;
+        return $part / $whole * 100;
+    }
 } //@formatter:on

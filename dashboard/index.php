@@ -403,9 +403,10 @@ if ($renewal_rows || $renewal_cert_rows || $renewal_hosting_months) {
         $renewal_series[] = array('name' => _('Hosting'), 'values' => array_column(array_column($renewal_months, 'hosting'), 'cost'), 'colour' => 'hosting');
     }
     $renewal_series[] = array('name' => _('SSL Certificates'), 'values' => array_column(array_column($renewal_months, 'certs'), 'cost'), 'colour' => 'ssl');
-    // The chart's own card title is its heading, as the blocks above have theirs
+    // The chart's own card title is its heading, as the blocks above have theirs. Its tooltip gives each type's share of
+    // the month (the Overdue bar's too).
     echo $chart->stackedMonthBars('dashboard-renewal-costs', _('Renewal Costs, Next 12 Months'), array_column($renewal_months, 'label'),
-        $renewal_series, !empty($renewal_months[0]['overdue']), $after);
+        $renewal_series, !empty($renewal_months[0]['overdue']), $after, true, true);
 
     // The chart's card ends the page, so the footer skips its usual gap above it
     $footer_no_gap = true;

@@ -80,7 +80,8 @@ class CostReport
      *   columns       the table's columns after the control column, in order. Each has its heading, its export heading
      *                 ('csv', when it differs), and its 'value': 'field' (the row's 'field', with 'tld' for a TLD),
      *                 'cost', 'count', or 'per' (the row's cost, number, and cost per asset), 'group_cost',
-     *                 'group_count', or 'group_per' (the same for the row's registrar or provider), 'account' (owner and
+     *                 'group_count', or 'group_per' (the same for the row's registrar or provider), 'share' or
+     *                 'group_share' (the row's or its group's share of the report, see withShares()), 'account' (owner and
      *                 username), or 'year', 'month', 'month_cost', and 'year_cost' (Month). 'link' is a count's link to
      *                 the list, as its parameter and the row's id field. 'group_only' cells show only on a group's
      *                 first row in the table (every row in the export). With a left_join, a field's 'null_label' is
@@ -106,11 +107,11 @@ class CostReport
             return array('heading' => _('SSL Certs'), 'value' => 'count', 'link' => array($param, 'id'));
         };
 
-        if ($section === 'hosting') return self::hostingGroupings();
+        if ($section === 'hosting') return self::withShares(self::hostingGroupings());
 
         if ($section === 'ssl') {
 
-            return array(
+            return self::withShares(array(
                 'category' => array('key' => 'category', 'label' => _('Category'),
                     'title' => _('SSL Cost by Category Report'), 'name' => _('SSL Cost by Category'),
                     'export' => _('ssl_cost_by_category_report'), 'export_all' => _('ssl_cost_by_category_report_all'),
@@ -182,7 +183,7 @@ class CostReport
                     'columns' => array(array('heading' => _('Type'), 'value' => 'field', 'field' => 'type'), $cost,
                         array('heading' => _('Certs'), 'value' => 'count', 'link' => array('ssltid', 'id')), $per_cert),
                     'chart' => array('type' => 'doughnut', 'label' => 'field', 'field' => 'type'), 'ordering' => true),
-            );
+            ));
 
         }
 
@@ -285,7 +286,59 @@ class CostReport
                 'ordering' => true);
         }
 
+        return self::withShares($groupings);
+    }
+
+    /*
+     * Each group's share of the report, as a "% of Total" column after its cost, in the groupings whose chart is a
+     * doughnut (shares of a whole). Month has none, since a month isn't a slice people compare, and neither has Domains
+     * by Hosting Service, whose groups overlap, so its shares would add up to more than 100%. Registrar and Provider put
+     * it after the group's cost, shown on the group's first row like the group's other cells, and their accounts get
+     * none, since the chart is by registrar or provider.
+     */
+    protected static function withShares($groupings)
+    {
+        foreach ($groupings as $key => $grouping) {
+            if ($grouping['chart']['type'] !== 'doughnut') continue;
+            $values = array_column($grouping['columns'], 'value');
+            $after = array_search('group_cost', $values, true);
+            $column = array('heading' => _('% of Total'), 'value' => 'group_share', 'group_only' => true);
+            if ($after === false) {
+                $after = array_search('cost', $values, true);
+                $column = array('heading' => _('% of Total'), 'value' => 'share');
+            }
+            array_splice($groupings[$key]['columns'], $after + 1, 0, array($column));
+        }
         return $groupings;
+    }
+
+    // Whether the grouping shows each group's share of the report (see withShares())
+    public static function hasShares($grouping)
+    {
+        return (bool) array_intersect(array('share', 'group_share'), array_column($grouping['columns'], 'value'));
+    }
+
+    /*
+     * The whole that the grouping's shares are out of, or null when it shows none: the sum of the table's own rows'
+     * unrounded costs, which is the report's total, as long as it's above zero and none of the figures that get a share
+     * is negative (each registrar's or provider's total, or each row's cost, see Format::sharesShown()). The page works
+     * this out once and hands it to the table, the export, and the chart, so they always agree.
+     */
+    public static function shareWhole($grouping, $rows, $subtotals)
+    {
+        if (!self::hasShares($grouping)) return null;
+
+        $whole = 0.0;
+        foreach ($rows as $row) $whole += (float) $row->total_cost;
+        $parts = isset($grouping['subtotal']['id'])
+            ? array_map(function ($group) {
+                return $group->total_cost;
+            }, $subtotals['group'] ?? array())
+            : array_map(function ($row) {
+                return $row->total_cost;
+            }, $rows);
+
+        return Format::sharesShown($whole, $parts) ? $whole : null;
     }
 
     // Whether the database has a domain's hosting links (see DomainHostingLinks::isAvailable()). A database that can't

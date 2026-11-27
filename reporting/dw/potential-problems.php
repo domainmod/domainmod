@@ -220,13 +220,14 @@ if (!$dw_built) {
 
         $servers_table = ob_get_clean();
 
+        // Its tooltip gives each health state's share of the server's accounts
         echo $chart->stackedBars('dw-server-health-chart', _('Accounts by Server'),
             array_map(function ($server) { return $server->name; }, $result_servers),
             array(
                 array('name' => _('Healthy'), 'values' => array_column($result_servers, 'healthy'), 'colour' => '3'),
                 array('name' => _('No DNS Zone'), 'values' => array_map('intval', array_column($result_servers, 'no_zone')), 'colour' => '4'),
                 array('name' => _('Suspended'), 'values' => array_map('intval', array_column($result_servers, 'suspended')), 'colour' => '2')),
-            $servers_table);
+            $servers_table, false, true);
 
     }
 

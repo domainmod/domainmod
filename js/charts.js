@@ -160,6 +160,56 @@
         return rtl ? '\u2066' + text + '\u2069' : text;
     }
 
+    /*
+     * A translated template filled in by placeholder: %s takes the next value, %1$s and %2$s their own, and %% is a
+     * percent sign, so a translation that reorders the placeholders still works (Chart passes the templates in its JSON,
+     * since this file has no gettext)
+     */
+    function fill(template, values) {
+        var next = 0;
+        return String(template).replace(/%(?:(\d+)\$)?([s%])/g, function (match, number, kind) {
+            if (kind === '%') return '%';
+            var index = number ? Number(number) - 1 : next++;
+            return values[index] === undefined ? '' : values[index];
+        });
+    }
+
+    /*
+     * A stacked segment's share of its bar, worked out with exactly the same steps as Format::percent() in PHP, so it's
+     * written and rounded the way every other share is: the share is part / whole * 100, and its tenths are
+     * floor(share * 10 + 0.5). A share above 0 whose tenths come to 0 is "<0.1%", an exact zero is "0%", and 1,000 tenths
+     * is "100%". It's only for the stacked charts' segments (such as Domains' share of a category's bar). A group's share
+     * of the report, as the table shows it (a doughnut's slices, a cost report's bars, and All Costs' Share of Total
+     * line), comes from PHP as text.
+     */
+    function percent(part, whole, data) {
+        var share = Number(part) / Number(whole) * 100;
+        if (share === 0) return fill(data.percentTemplate, ['0']);
+        var tenths = Math.floor(share * 10 + 0.5);
+        if (tenths === 0) return '<' + fill(data.percentTemplate, ['0.1']);
+        if (tenths === 1000) return fill(data.percentTemplate, ['100']);
+        return fill(data.percentTemplate, [Math.floor(tenths / 10) + '.' + (tenths % 10)]);
+    }
+
+    /*
+     * A stacked chart's segment's share of its bar, out of the series still shown (what the bar's total adds up), or ''
+     * when PHP marked the bar as not allowing shares or what's shown isn't above zero (see Chart::stackedShares())
+     */
+    function stackShare(chart, data, index, value) {
+        if (!data.allowed || !data.allowed[index]) return '';
+        var whole = 0;
+        chart.data.datasets.forEach(function (dataset, dataset_index) {
+            if (chart.isDatasetVisible(dataset_index)) whole += Number(dataset.data[index] || 0);
+        });
+        if (!(whole > 0) || Number(value) < 0) return '';
+        return percent(value, whole, data);
+    }
+
+    // An amount or a name followed by its share, such as $1,234.56 (23.4%), or alone when there's no share ('' or "-")
+    function withShare(text, share, data) {
+        return share === '' || share === undefined || share === '-' ? text : fill(data.shareTemplate, [text, isolate(share)]);
+    }
+
     // A value as the chart shows it: a whole number for counts, and otherwise an amount in the user's currency
     function amount(value, data) {
         return data.format === 'count' ? Number(value).toLocaleString('en-US', {maximumFractionDigits: 0}) : money(value, data.currency);
@@ -322,7 +372,11 @@
                     var horizontal = data.type === 'hbar' || data.type === 'pricebar' || data.type === 'stacked';
                     var value = data.type === 'doughnut' ? context.parsed : (horizontal ? context.parsed.x : context.parsed.y);
                     var prefix = data.type === 'stacked' || data.series ? context.dataset.label + ': ' : '';
-                    return ' ' + prefix + isolate(amount(value, data));
+                    // A group's share of the report comes from PHP (a doughnut or a cost report's bars), and a stacked
+                    // segment's share of its bar is worked out here
+                    var share = data.shares ? data.shares[context.dataIndex]
+                        : (data.series ? stackShare(context.chart, data, context.dataIndex, value) : '');
+                    return ' ' + prefix + withShare(isolate(amount(value, data)), share, data);
                 }
             }
         };
@@ -342,7 +396,8 @@
                 return data.totalLabel + ': ' + isolate(money(total, data.currency));
             };
         }
-        // A stacked chart of amounts lists every series of the group, then their total
+        // A stacked chart of amounts lists every series of the group, then their total, and on All Costs, the group's
+        // share of the whole report on a line of its own, which hiding a series doesn't change
         if (data.type === 'stacked' && data.format === 'money') {
             tooltip.mode = 'index';
             tooltip.axis = 'y';
@@ -350,7 +405,10 @@
                 var total = items.reduce(function (sum, item) {
                     return sum + item.parsed.x;
                 }, 0);
-                return data.totalLabel + ': ' + isolate(money(total, data.currency));
+                var lines = [data.totalLabel + ': ' + isolate(money(total, data.currency))];
+                var report_share = data.reportShares && items.length ? data.reportShares[items[0].dataIndex] : '';
+                if (report_share && report_share !== '-') lines.push(fill(data.reportShareLabel, [isolate(report_share)]));
+                return lines;
             };
         }
         // A one-colour bar chart's tooltip swatch is that solid colour, the Overdue bar's too
@@ -378,6 +436,17 @@
                 textDirection: rtl ? 'rtl' : 'ltr',
                 labels: {color: text}
             };
+            // Each name with its share, such as "Personal (23.4%)", so a phone shows it without a tap. Chart.js's own
+            // doughnut labels are kept, so clicking one still hides and shows its slice.
+            if (data.shares) {
+                common.plugins.legend.labels.generateLabels = function (chart) {
+                    var items = Chart.overrides.doughnut.plugins.legend.labels.generateLabels(chart);
+                    items.forEach(function (legend_item) {
+                        legend_item.text = withShare(legend_item.text, data.shares[legend_item.index], data);
+                    });
+                    return items;
+                };
+            }
             return common;
         }
         common.plugins.legend = data.type === 'stacked' || data.series

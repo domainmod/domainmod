@@ -28,8 +28,8 @@ $software_section = "reporting";
 $slug = "reporting-all-costs";
 $report_filename = 'costs.php';
 $datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
-// The columns a narrow screen keeps: the group's (for Month, its year and month) and the total, which is the last one, or
-// the one before it for Month
+// The columns a narrow screen keeps: the group's (for Month, its year and month) and the total, which is the one before
+// the last (By Year follows it in Month, and "% of Total" in the others, which goes into the details row on a phone)
 if ($cost_grouping['key'] === 'month') {
     $first_columns = '[ 1, 2 ]';
     $total_column = '-2';
@@ -42,7 +42,7 @@ if ($cost_grouping['key'] === 'month') {
                           "ordering": false,';
 } else {
     $first_columns = '1';
-    $total_column = '-1';
+    $total_column = '-2';
     // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
     // in order with the others
     $page_length = (int) ($_SESSION['s_number_of_domains'] ?? 0);

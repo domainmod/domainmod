@@ -53,8 +53,14 @@ class Chart
      * Groups with no cost are left out first (the table still lists them, and a note under the chart says so), so
      * they're not counted in the choice or in "Other", and when every group's cost is zero, no chart is drawn. $colour
      * is the bar chart's colour name (see bar()), while a doughnut's slices keep the palette's colours.
+     *
+     * $share_whole is the report's whole when the page shows each group's share of it (see Format::sharesShown()), or
+     * null when it doesn't. The page fixes it from the table's own rows, so it doesn't change when the chart sorts the
+     * values or forms "Other". Each slice's or bar's share is then its own value over that whole, the same figures the
+     * table uses, so a group shows exactly the table's share, and Other's share is its added-up value over the whole too.
+     * The doughnut's legend and tooltip and the bar chart's tooltip show them, and hiding a slice doesn't change them.
      */
-    public function doughnut($id, $title, $labels, $values, $colour = '')
+    public function doughnut($id, $title, $labels, $values, $colour = '', $share_whole = null)
     {
         $labels = array_values($labels);
         $values = array_map('floatval', array_values($values));
@@ -72,8 +78,14 @@ class Chart
             if ($value < 0) $negative = true;
         }
 
+        $shares = function ($values) use ($share_whole) {
+            return $share_whole === null ? array() : $this->shareData(array_map(function ($value) use ($share_whole) {
+                return Format::percent($value, $share_whole);
+            }, array_values($values)));
+        };
+
         if (!$negative && count($values) <= self::MAX_SLICES) {
-            return $this->card($id, 'doughnut', $title, $labels, $values, false, false, $note);
+            return $this->card($id, 'doughnut', $title, $labels, $values, false, false, $note, $shares($values));
         }
 
         // Largest first, then the 15 largest and the rest together as "Other"
@@ -91,7 +103,58 @@ class Chart
             $new_values[] = array_sum(array_slice($values, self::MAX_BARS, null, true));
         }
 
-        return $this->card($id, 'hbar', $title, $new_labels, $new_values, false, $has_other, $note, $this->colourExtra($colour));
+        return $this->card($id, 'hbar', $title, $new_labels, $new_values, false, $has_other, $note,
+            $this->colourExtra($colour) + $shares($new_values));
+    }
+
+    /*
+     * The share data for js/charts.js: the shares, as text (see Format::percent()), and the two translated templates it
+     * fills in by placeholder number, so a translation that reorders them still works. An empty list adds only the
+     * templates, for a chart whose shares js/charts.js works out itself (see stackedShares()).
+     */
+    protected function shareData($shares = array())
+    {
+        $data = array(
+            // TRANSLATORS: A percentage. %s is the number, such as "23.4", and %% is the percent sign, so a translation can
+            // add a space ("23.4 %") or put the sign first ("%23.4").
+            'percentTemplate' => _('%s%%'),
+            // TRANSLATORS: A chart's name or amount followed by its share, such as "Personal (23.4%)" or "$1,234.56 (23.4%)".
+            // %1$s is the name or amount, and %2$s the share.
+            'shareTemplate' => _('%1$s (%2$s)'));
+        if ($shares) $data['shares'] = array_values($shares);
+        return $data;
+    }
+
+    /*
+     * A stacked chart's share settings, for stackedMonthBars() and stackedBars(): js/charts.js shows each segment's share
+     * of its bar, out of the series still shown, but only on bars marked as allowing it. $shares is false (no shares),
+     * true (a bar allows them when its total is above zero and none of its values is negative), or an array with
+     * 'allowed' (one flag per bar, from the page, such as All Costs, whose "Other" bar has to check the groups it adds
+     * together) and, optionally, 'report' (each bar's share of the report, as text, which its tooltip shows as a
+     * separate "Share of Total" line).
+     */
+    protected function stackedShares($shares, $series, $count)
+    {
+        if ($shares === false || $shares === null) return array();
+
+        $allowed = is_array($shares) && isset($shares['allowed']) ? array_values(array_map('boolval', $shares['allowed'])) : null;
+        if ($allowed === null) {
+            $allowed = array();
+            for ($index = 0; $index < $count; $index++) {
+                $values = array();
+                foreach ($series as $item) $values[] = $item['values'][$index] ?? 0;
+                $allowed[] = Format::sharesShown(array_sum($values), $values);
+            }
+        }
+
+        $data = $this->shareData() + array('allowed' => $allowed);
+        if (is_array($shares) && isset($shares['report'])) {
+            $data['reportShares'] = array_values($shares['report']);
+            // TRANSLATORS: A line in an All Costs chart's tooltip. %s is the group's share of the whole report, such as
+            // "12.5%".
+            $data['reportShareLabel'] = _('Share of Total: %s');
+        }
+        return $data;
     }
 
     // The note under a chart of groups that leaves out the groups with no cost
@@ -130,8 +193,9 @@ class Chart
      * 'values' => one amount per label, in the user's currency, 'colour' => a colour name, such as 'domains' (see
      * SERIES_COLOURS) or a palette number). The legend shows the series names in their solid colours. $first_is_overdue,
      * $after, and $card_title work as in bar(), and each of the Overdue bar's stacks is hatched in its series' colour.
+     * $shares turns on each segment's share of its bar in the tooltip (see stackedShares()).
      */
-    public function stackedMonthBars($id, $title, $labels, $series, $first_is_overdue = false, $after = '', $card_title = true)
+    public function stackedMonthBars($id, $title, $labels, $series, $first_is_overdue = false, $after = '', $card_title = true, $shares = false)
     {
         $labels = array_values($labels);
         if (!$labels || !$series) return '';
@@ -150,7 +214,8 @@ class Chart
         }
 
         return $this->card($id, 'bar', $title, $labels, $totals, $first_is_overdue, false, $after,
-            array('card_title' => $card_title, 'series' => $clean, 'totalLabel' => _('Total Cost')));
+            array('card_title' => $card_title, 'series' => $clean, 'totalLabel' => _('Total Cost'))
+                + $this->stackedShares($shares, $clean, count($labels)));
     }
 
     /*
@@ -174,8 +239,9 @@ class Chart
      * each array('name' => ..., 'values' => one count per label, 'colour' => a palette colour name, such as '3' for
      * green or 'other' for grey). The legend shows the series names, and the amounts are whole numbers, not money. With
      * $money, they're amounts in the user's currency instead (such as a group's costs), and a bar's tooltip has its total.
+     * $shares turns on each segment's share of its bar in the tooltip (see stackedShares()).
      */
-    public function stackedBars($id, $title, $labels, $series, $after = '', $money = false)
+    public function stackedBars($id, $title, $labels, $series, $after = '', $money = false, $shares = false)
     {
         $labels = array_values($labels);
         if (!$labels || !$series) return '';
@@ -189,7 +255,8 @@ class Chart
         }
 
         return $this->card($id, 'stacked', $title, $labels, array_fill(0, count($labels), 0), false, false, $after,
-            array('series' => $clean) + ($money ? array('format' => 'money', 'totalLabel' => _('Total Cost')) : array('format' => 'count')));
+            array('series' => $clean) + ($money ? array('format' => 'money', 'totalLabel' => _('Total Cost')) : array('format' => 'count'))
+                + $this->stackedShares($shares, $clean, count($labels)));
     }
 
     private function card($id, $type, $title, $labels, $values, $first_is_overdue, $has_other, $after = '', $extra = array())

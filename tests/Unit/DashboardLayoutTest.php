@@ -239,7 +239,8 @@ class DashboardLayoutTest extends TestCase
         $source = $this->source();
         $chart = substr($source, strpos($source, 'if ($renewal_rows || $renewal_cert_rows || $renewal_hosting_months) {'));
         $this->assertStringContainsString("<summary><?php echo _('Show the figures'); ?></summary>", $chart);
-        $this->assertStringContainsString("\$renewal_series, !empty(\$renewal_months[0]['overdue']), \$after);", $chart);
+        // Its tooltip gives each type's share of the month (see Chart::stackedShares())
+        $this->assertStringContainsString("\$renewal_series, !empty(\$renewal_months[0]['overdue']), \$after, true, true);", $chart);
         $this->assertStringNotContainsString('<h2 class="h4', $chart);
         $this->assertStringContainsString('$footer_no_gap = true;', $chart);
     }

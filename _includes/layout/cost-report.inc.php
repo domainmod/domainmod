@@ -72,17 +72,26 @@ $grand_total = null;
 $number_total = 0;
 if ($submission_failed != 1) {
 
-    $cost_rows = $cost_report->rows($cost_section, $cost_grouping, $new_start_date, $new_end_date);
-    $cost_totals = $cost_report->totals($cost_section, $cost_grouping, $new_start_date, $new_end_date);
+    // The rows, totals, chart rows, and subtotals are read in one read-only snapshot, so a fee changed between them can't
+    // make the table, the chart, the summary card, and each group's share disagree
+    list($cost_rows, $cost_totals, $cost_chart_rows, $cost_subtotals) = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx,
+        function () use ($cost_report, $cost_section, $cost_grouping, $new_start_date, $new_end_date) {
+            $rows = $cost_report->rows($cost_section, $cost_grouping, $new_start_date, $new_end_date);
+            $totals = $cost_report->totals($cost_section, $cost_grouping, $new_start_date, $new_end_date);
+            if (!$rows) return array($rows, $totals, array(), array());
+            return array($rows, $totals,
+                $cost_report->chartRows($cost_section, $cost_grouping, $new_start_date, $new_end_date),
+                $cost_report->subtotals($cost_section, $cost_grouping, $new_start_date, $new_end_date));
+        });
     $grand_total = $cost_totals->grand_total;
     $number_total = $cost_totals->number_total;
-    if ($cost_rows) {
-        $cost_chart_rows = $cost_report->chartRows($cost_section, $cost_grouping, $new_start_date, $new_end_date);
-        $cost_subtotals = $cost_report->subtotals($cost_section, $cost_grouping, $new_start_date, $new_end_date);
-    }
 
 }
 $total_rows = count($cost_rows);
+
+// What each group's share is out of, or null when the grouping shows none or they can't be shown (a negative cost, or
+// nothing to share), worked out once for the table, the export, and the chart (see DomainMOD\CostReport::shareWhole())
+$cost_share_whole = $total_rows > 0 ? DomainMOD\CostReport::shareWhole($cost_grouping, $cost_rows, $cost_subtotals) : null;
 
 $money = function ($amount) use ($currency) {
     return $currency->format($amount, $_SESSION['s_default_currency_symbol'],
@@ -93,11 +102,15 @@ $grand_total = $money($grand_total);
 
 /*
  * One cell of a row: its text (for the export), its HTML (for the table, with stored names echoed as they're saved,
- * already escaped), and its data-order (the raw number, for a cost, count, or cost per asset), or null
+ * already escaped), and its data-order (the raw number, for a cost, count, or cost per asset, and the unrounded share
+ * for a share, empty for "-"), or null
  */
 $reporting_months = new DomainMOD\Reporting();
 $cost_list = DomainMOD\CostReport::SECTIONS[$cost_section]['list'];
-$cost_cell = function ($column, $row) use ($cost_list, $cost_subtotals, $money, $reporting_months) {
+$cost_share = function ($amount) use ($cost_share_whole, $layout) {
+    return $layout->shareCell($amount, $cost_share_whole);
+};
+$cost_cell = function ($column, $row) use ($cost_list, $cost_subtotals, $money, $reporting_months, $cost_share) {
     $order = null;
     $link = '';
     switch ($column['value']) {
@@ -121,6 +134,10 @@ $cost_cell = function ($column, $row) use ($cost_list, $cost_subtotals, $money, 
             $text = $money($amount);
             $order = round($amount, 2);
             break;
+        case 'share':
+            return $cost_share($row->total_cost);
+        case 'group_share':
+            return $cost_share($cost_subtotals['group'][$row->id]->total_cost ?? 0);
         case 'group_cost':
         case 'group_count':
         case 'group_per':
@@ -318,6 +335,10 @@ if ($submission_failed != 1) {
     if ($report_section == 'domains' && $cost_key === 'service') {
         echo '<p class="domainmod-intro">' . _('A domain linked to several hosting services counts under each of them, with its full cost, so the rows can add up to more than the total.') . '</p>';
     }
+    // A report with each group's share says what the shares are out of (Hosting's intro below already says it)
+    if ($report_section != 'hosting' && DomainMOD\CostReport::hasShares($cost_grouping)) {
+        echo '<p class="domainmod-intro">' . _('Counts and costs include only items with a fee and a conversion rate.') . '</p>';
+    }
     if ($report_section == 'hosting') {
         echo '<p class="domainmod-intro">' . ($cost_key === 'month'
             ? _('This shows projected renewals: every renewal of each hosting service in the date range, one billing term\'s cost at a time, in the month it falls in. The range is at most 36 months and opens at the 12 months starting this month.')
@@ -407,7 +428,7 @@ if ($total_rows > 0) {
         echo $chart->stackedBars($slug . '-chart', $report_name, $bar_labels,
             array(array('name' => _('Domains'), 'colour' => $chart_colour, 'values' => $bar_amounts)), '', true);
     } else {
-        echo $chart->doughnut($slug . '-chart', $report_name, $chart_labels, $chart_values, $chart_colour);
+        echo $chart->doughnut($slug . '-chart', $report_name, $chart_labels, $chart_values, $chart_colour, $cost_share_whole);
     }
 
     // Month's table has only four short columns, so it stops at half the page on wide screens
@@ -442,7 +463,7 @@ if ($total_rows > 0) {
                 foreach ($cost_grouping['columns'] as $column) {
                     if (!empty($column['group_only']) && !$first_of_group) {
                         // A number column's blank cell still has a (blank) sort value, as DataTables expects
-                        $blank_order = in_array($column['value'], array('group_cost', 'group_count', 'group_per', 'year_cost'), true) ? ' data-order=""' : ''; ?>
+                        $blank_order = in_array($column['value'], array('group_cost', 'group_share', 'group_count', 'group_per', 'year_cost'), true) ? ' data-order=""' : ''; ?>
                 <td<?php echo $blank_order; ?>><?php echo $cost_grouping['subtotal']['blank']; ?></td><?php
                         continue;
                     }

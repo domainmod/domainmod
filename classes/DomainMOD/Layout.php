@@ -822,6 +822,18 @@ class Layout
     }
 
     /*
+     * A report table's percentage cell, as the report pages build their cells: its text (for the export, such as "23.4%"
+     * or "-"), its HTML (isolated, see ltr()), and its sort value (the unrounded share, or '' for "-"). $whole is what the
+     * share is out of, or null when the report shows no shares, which makes the cell "-" (see Format::percent()).
+     */
+    public function shareCell($part, $whole)
+    {
+        $text = $whole === null ? '-' : Format::percent($part, $whole);
+        return array('text' => $text, 'html' => $this->ltr($text),
+            'order' => $whole === null ? '' : Format::percentOrder($part, $whole));
+    }
+
+    /*
      * The page's opening <body> tag. 'main' is a page with the sidebar and header, 'login' the sign-in and password
      * reset pages, 'install' the installer, and 'raw' a bare page (such as the Raw List). Like htmlTag(), it ends with a
      * line break.

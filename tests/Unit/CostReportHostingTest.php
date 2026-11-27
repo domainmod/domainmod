@@ -105,7 +105,9 @@ class CostReportHostingTest extends TestCase
         $this->assertSame(array('table' => 'ip_addresses', 'alias' => 'ip', 'on' => 'ip.id = hs.ip_id'), $grouping['left_join']);
         $this->assertSame(array(), $grouping['from']);
         $this->assertSame(array(), $grouping['where']);
-        $count = $grouping['columns'][4];
+        // After the name, IP address, rDNS, cost, and its share
+        $this->assertSame('share', $grouping['columns'][4]['value']);
+        $count = $grouping['columns'][5];
         $this->assertSame('count', $count['value']);
         $this->assertSame(HostingList::NO_IP, $count['null_link']);
         $this->assertSame(-1, $count['null_link']);

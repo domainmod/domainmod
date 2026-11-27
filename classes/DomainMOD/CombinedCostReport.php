@@ -213,11 +213,31 @@ class CombinedCostReport
     }
 
     /*
+     * What Category's, IP Address's, or Owner's shares are out of: the sum of the rows' unrounded totals, which is the
+     * report's total, or null when the shares can't be shown (a total that isn't above zero, or a group whose total is
+     * negative, see Format::sharesShown())
+     */
+    public static function shareWhole($rows)
+    {
+        $totals = array_map(function ($row) {
+            return (float) $row->total;
+        }, $rows);
+        $whole = 0.0;
+        foreach ($totals as $total) $whole += $total;
+        return Format::sharesShown($whole, $totals) ? $whole : null;
+    }
+
+    /*
      * The groups' chart: the labels, and each section's costs for them, keyed by section. The groups with a cost are
      * listed largest first, and those after the first 15 are added together as "Other". Empty arrays when no group has
      * a cost. 'left_out' is whether any group with no cost was left out.
+     *
+     * For the tooltip's shares, 'allowed' says, per bar, whether its sections' shares of the bar can be shown (its total
+     * is above zero and none of its costs is negative, checked across every group "Other" adds together, so a credit
+     * hidden in it turns them off), and 'shares' is each bar's share of the report as text, out of $share_whole (see
+     * shareWhole()), or "-" when that's null.
      */
-    public function chartData($rows)
+    public function chartData($rows, $share_whole = null)
     {
         $shown = array_values(array_filter($rows, function ($row) {
             return array_filter($row->costs, function ($cost) {
@@ -228,11 +248,19 @@ class CombinedCostReport
             return $b->total <=> $a->total;
         });
 
+        $share = function ($amount) use ($share_whole) {
+            return $share_whole === null ? '-' : Format::percent($amount, $share_whole);
+        };
+
         $labels = array();
         $series = array_fill_keys($this->sections, array());
+        $allowed = array();
+        $shares = array();
         foreach (array_slice($shown, 0, self::MAX_BARS) as $row) {
             $labels[] = $row->ip !== '' ? $row->name . ' (' . $row->ip . ')' : $row->name;
             foreach ($this->sections as $section) $series[$section][] = $row->costs[$section];
+            $allowed[] = Format::sharesShown($row->total, $row->costs);
+            $shares[] = $share($row->total);
         }
         $others = array_slice($shown, self::MAX_BARS);
         if ($others) {
@@ -242,8 +270,19 @@ class CombinedCostReport
                     return $row->costs[$section];
                 }, $others));
             }
+            $other_total = 0.0;
+            $other_credit = false;
+            foreach ($others as $row) {
+                $other_total += $row->total;
+                foreach ($row->costs as $cost) {
+                    if ($cost < 0) $other_credit = true;
+                }
+            }
+            $allowed[] = !$other_credit && $other_total > 0;
+            $shares[] = $share($other_total);
         }
-        return array('labels' => $labels, 'series' => $series, 'left_out' => count($shown) < count($rows));
+        return array('labels' => $labels, 'series' => $series, 'left_out' => count($shown) < count($rows),
+            'allowed' => $allowed, 'shares' => $shares);
     }
 
     /*

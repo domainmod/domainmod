@@ -80,19 +80,23 @@ if ($is_month) {
 
 }
 
-$cost_totals = $cost_report->totals($cost_key, $new_start_date, $new_end_date);
-$cost_rows = array();
-$cost_years = array();
-if ($cost_totals['count'] > 0) {
-    if ($is_month) {
-        $month_figures = $cost_report->monthRows($new_start_date, $new_end_date);
-        $cost_rows = $month_figures['rows'];
-        $cost_years = $month_figures['years'];
-    } else {
-        $cost_rows = $cost_report->rows($cost_key);
-    }
-}
+// The totals and the rows are read in one read-only snapshot, so a fee changed between them can't make the table, the
+// chart, the cards, and each group's share disagree
+list($cost_totals, $cost_rows, $cost_years) = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx,
+    function () use ($cost_report, $cost_key, $is_month, $new_start_date, $new_end_date) {
+        $totals = $cost_report->totals($cost_key, $new_start_date, $new_end_date);
+        if ($totals['count'] <= 0) return array($totals, array(), array());
+        if ($is_month) {
+            $month_figures = $cost_report->monthRows($new_start_date, $new_end_date);
+            return array($totals, $month_figures['rows'], $month_figures['years']);
+        }
+        return array($totals, $cost_report->rows($cost_key), array());
+    });
 $total_rows = count($cost_rows);
+
+// What each group's share is out of (Category, IP Address, and Owner), or null when there are none to show (see
+// DomainMOD\CombinedCostReport::shareWhole()), worked out once for the table, the export, and the chart
+$cost_share_whole = $is_month ? null : DomainMOD\CombinedCostReport::shareWhole($cost_rows);
 
 $money = function ($amount) use ($currency) {
     return $currency->format($amount, $_SESSION['s_default_currency_symbol'],
@@ -163,6 +167,13 @@ foreach ($cost_sections as $section) {
 $columns[] = array('heading' => _('Total'), 'total' => $money($cost_totals['total']), 'cell' => function ($row) use ($money_cell) {
     return $money_cell($row->total);
 });
+// Each group's share of the report, after its total, with 100% in the totals row ("-" throughout when there's no share)
+if (!$is_month) {
+    $columns[] = array('heading' => _('% of Total'), 'total' => $layout->shareCell($cost_share_whole, $cost_share_whole)['html'],
+        'cell' => function ($row) use ($cost_share_whole, $layout) {
+            return $layout->shareCell($row->total, $cost_share_whole);
+        });
+}
 if ($is_month) {
     $columns[] = array('heading' => _('By Year'), 'year' => true, 'total' => '', 'cell' => function ($row) use ($money_cell, $cost_years) {
         return $money_cell($cost_years[$row->year]['total']);
@@ -345,16 +356,19 @@ if ($total_rows > 0) {
                     return $row->costs[$section];
                 }, $cost_rows));
         }
+        // Each section's share of its month in the tooltip
         echo $chart->stackedMonthBars($slug . '-chart', $report_name, array_map(function ($row) use ($reporting) {
             return $reporting->monthName($row->month) . ' ' . $row->year;
-        }, $cost_rows), $series);
+        }, $cost_rows), $series, false, '', true, true);
     } else {
-        $chart_data = $cost_report->chartData($cost_rows);
+        $chart_data = $cost_report->chartData($cost_rows, $cost_share_whole);
         foreach ($cost_sections as $section) {
             $series[] = array('name' => $section_text[$section]['name'], 'colour' => $section, 'values' => $chart_data['series'][$section]);
         }
+        // Each section's share of its group in the tooltip, and the group's share of the report on its own line
         echo $chart->stackedBars($slug . '-chart', $report_name, $chart_data['labels'], $series,
-            $chart_data['left_out'] ? $chart->noCostNote() : '', true);
+            $chart_data['left_out'] ? $chart->noCostNote() : '', true,
+            array('allowed' => $chart_data['allowed'], 'report' => $chart_data['shares']));
     }
     ?>
 

@@ -248,7 +248,8 @@ class CostReportTest extends TestCase
         $none = (object) array('id' => null, 'domain' => null, 'total_cost' => '4.00', 'number_of_assets' => 2);
         $linked = (object) array('id' => 3, 'domain' => 'example.com', 'total_cost' => '6.00', 'number_of_assets' => 1);
         $field = $grouping['columns'][0];
-        $count = $grouping['columns'][2];
+        // After the domain, the cost, and its share
+        $count = $grouping['columns'][3];
         $this->assertSame('None', CostReport::fieldText($field, $none));
         $this->assertSame('example.com', CostReport::fieldText($field, $linked));
         $this->assertSame(array('did', 'id'), $count['link']);

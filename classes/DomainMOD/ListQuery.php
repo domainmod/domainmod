@@ -281,14 +281,47 @@ abstract class ListQuery
      */
     public function beginSnapshot()
     {
-        $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-        $this->pdo->exec("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+        self::beginSnapshotOn($this->pdo);
     }
 
     // Ends the snapshot beginSnapshot() started, with COMMIT or, after an error, ROLLBACK
     public function endSnapshot($commit)
     {
-        $this->pdo->exec($commit ? "COMMIT" : "ROLLBACK");
+        self::endSnapshotOn($this->pdo, $commit);
+    }
+
+    /*
+     * The same snapshot on any connection, for a page whose reads must agree with each other without a list, such as a
+     * cost report's rows, totals, and chart (see readInSnapshot())
+     */
+    public static function beginSnapshotOn($pdo)
+    {
+        $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        $pdo->exec("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    }
+
+    public static function endSnapshotOn($pdo, $commit)
+    {
+        $pdo->exec($commit ? "COMMIT" : "ROLLBACK");
+    }
+
+    /*
+     * Runs $read (a function that only reads) inside one read-only snapshot on $pdo, and returns what it returns, so
+     * figures read by separate queries (such as a report's table, chart, and totals) always agree. It's committed when
+     * $read finishes and rolled back if it throws. Nothing can write inside it, so a page calls it after its writes
+     * (such as Conversion::ensureRates()).
+     */
+    public static function readInSnapshot($pdo, callable $read)
+    {
+        self::beginSnapshotOn($pdo);
+        try {
+            $result = $read();
+        } catch (\Throwable $e) {
+            self::endSnapshotOn($pdo, false);
+            throw $e;
+        }
+        self::endSnapshotOn($pdo, true);
+        return $result;
     }
 
     /*
