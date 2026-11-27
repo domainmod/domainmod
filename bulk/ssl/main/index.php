@@ -537,7 +537,7 @@ if ($preview !== null) {
             . '<div class="domainmod-message-text">' . $esc(_("Deleting these SSL certificates also deletes their custom field data. If you don't want to remove them completely, you may be better off marking them as expired instead.")) . '</div></div>';
     }
     echo $form->showInputTextarea('raw_list', _('SSL certificates to update (one per line)'),
-        $esc(_('Enter each certificate\'s Host / Label, or a domain to update every certificate linked to it. Each line matches a whole name, whatever its capitals, and a domain never matches its subdomains.')),
+        $esc(_('Enter each certificate\'s Host / Label, or a domain to update every certificate linked to it. Each line has to match a whole name, and capital letters don\'t matter. Enter a subdomain separately to select the certificates linked to it.')),
         is_string($f['list']) ? $f['list'] : '', '1', $before_list, '');
 
     if ($action === 'FR' || $action === 'CED') {
