@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-domain-tld-pricing";
 $report_section = 'domains';
 $report_filename = 'tld-pricing.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
 // in order with the others
 $page_length = (int) ($_SESSION['s_number_of_domains'] ?? 0);
@@ -45,20 +45,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-overview\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 2, "desc" ]],
+                          "order": [[ 1, "desc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");
@@ -75,20 +65,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-overview\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 7, "desc" ]],
+                          "order": [[ 6, "desc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");

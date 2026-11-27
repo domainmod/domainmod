@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-ssl-fees";
 $report_section = 'ssl';
 $report_filename = 'provider-fees.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": false,
                           "lengthChange": false,
@@ -35,30 +35,17 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "info": false,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
                           "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
+                                           orderData: [ 0, 1 ],
                                            targets:   0
-                                           }, {
-                                           responsivePriority: 1,
-                                           orderData: [ 1, 2 ],
-                                           targets:   1
-                                           }, {
-                                           responsivePriority: 2,
-                                           targets:   2
                                            } ],
                           "ordering": true,
-                          "order": [ [ 1, "asc" ], [ 2, "asc" ] ],
+                          "order": [ [ 0, "asc" ], [ 1, "asc" ] ],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function () {
-                            // The repeated names in the Provider column (column 1) are muted only while it\'s the sort column
-                            domainmodMuteRepeats(this.api(), 1);
+                            // The repeated names in the Provider column (column 0) are muted only while it\'s the sort column
+                            domainmodMuteRepeats(this.api(), 0);
                           }
                       });
 

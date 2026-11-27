@@ -266,10 +266,11 @@ if (!$overview['rows']) {
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php
     } ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('TLDs'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>-overview" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('TLD'); ?></th>
             <th><?php echo _('Your Domains'); ?></th>
             <th><?php echo _('Cheapest'); ?></th>
@@ -283,7 +284,6 @@ if (!$overview['rows']) {
         foreach ($overview['rows'] as $row) { ?>
 
             <tr>
-                <td></td>
                 <td><a href="<?php echo $report_filename; ?>?<?php echo htmlspecialchars(http_build_query(array('tld' => $row['tld'], 'price' => $price_type)), ENT_QUOTES, 'UTF-8'); ?>#tld-view"><bdi dir="ltr">.<?php echo $row['tld']; ?></bdi></a></td>
                 <td data-order="<?php echo (int) $row['domains']; ?>"><?php echo number_format($row['domains']); ?></td>
                 <td data-order="<?php echo $row['low']; ?>"><?php echo $registrar_names($row, $row['cheapest']); ?> (<?php echo $money($row['low']); ?>)</td>
@@ -301,6 +301,7 @@ if (!$overview['rows']) {
 
         </tbody>
     </table>
+    </div>
 
     <h2 class="h4 mt-5" id="tld-view"><?php echo _('Compare a TLD'); ?></h2><?php
 
@@ -398,10 +399,11 @@ if (!$overview['rows']) {
             array('label' => _('Total Yearly Saving'), 'value' => html_entity_decode($money($total_saving), ENT_QUOTES, 'UTF-8'), 'ltr' => true),
             array('label' => _('Number of Domains'), 'value' => number_format(count($savings['rows']))))); ?>
 
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Potential Savings'), ENT_QUOTES, 'UTF-8'); ?>">
         <table id="<?php echo $slug; ?>-savings" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
-                <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
                 <th><?php echo _('Domain'); ?></th>
                 <th><?php echo _('TLD'); ?></th>
                 <th><?php echo _('Current Registrar'); ?></th>
@@ -417,7 +419,6 @@ if (!$overview['rows']) {
             foreach ($savings['rows'] as $row) { ?>
 
                 <tr>
-                    <td></td>
                     <td><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row['domain']->id; ?>"><?php echo $row['domain']->domain; ?></a></td>
                     <td><bdi dir="ltr">.<?php echo $row['domain']->tld; ?></bdi></td>
                     <td><?php echo $row['domain']->registrar_name; ?></td>
@@ -432,7 +433,8 @@ if (!$overview['rows']) {
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
     } else {
 

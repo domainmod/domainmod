@@ -165,10 +165,11 @@ if ($has_servers == 1) {
         array('label' => _('Build Status'), 'value' => $full_status === '' ? '-' : $status_labels[$full_status][0]))); ?>
 
     <h2 class="h4 mt-4"><?php echo _('Servers'); ?></h2>
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Servers'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>-servers" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Server'); ?></th>
             <th><?php echo _('Accounts'); ?></th>
             <th><?php echo _('DNS Zones'); ?></th>
@@ -186,7 +187,6 @@ if ($has_servers == 1) {
                 $server->has_ever_been_built, false); ?>
 
             <tr>
-                <td></td>
                 <td><?php echo $server->name; ?></td>
                 <?php echo $count_cell($server->dw_accounts, 'list-accounts.php?server=' . (int) $server->id); ?>
                 <?php echo $count_cell($server->dw_dns_zones, 'list-zones.php?server=' . (int) $server->id); ?>
@@ -209,7 +209,6 @@ if ($has_servers == 1) {
 
             <tfoot>
             <tr>
-                <td></td>
                 <th scope="row"><em><?php echo _('All servers'); ?></em></th>
                 <?php echo $count_cell(array_sum(array_column($servers, 'dw_accounts')), 'list-accounts.php?server=all'); ?>
                 <?php echo $count_cell(array_sum(array_column($servers, 'dw_dns_zones')), 'list-zones.php?server=all'); ?>
@@ -221,7 +220,8 @@ if ($has_servers == 1) {
             </tfoot><?php
 
         } ?>
-    </table><?php
+    </table>
+    </div><?php
 
 }
 ?>

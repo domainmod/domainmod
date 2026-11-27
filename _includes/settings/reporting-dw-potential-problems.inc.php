@@ -26,7 +26,7 @@ $software_section = "reporting";
 $slug = "reporting-dw-potential-problems";
 $report_section = 'dw';
 $report_filename = 'potential-problems.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
 // in order with the others
 $page_length = (int) ($_SESSION['s_number_of_domains'] ?? 0);
@@ -43,20 +43,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "info": false,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       }, { scrollOnPage: false });
 
                       domainmodTable(\'#' . $slug . '-no-zone\', {
@@ -68,20 +58,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");
@@ -98,20 +78,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");
@@ -128,20 +98,10 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\',
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\',
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");

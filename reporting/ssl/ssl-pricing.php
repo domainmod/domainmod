@@ -214,10 +214,11 @@ if (!$overview['rows']) {
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php
     } ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Certificate Types'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>-overview" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Certificate Type'); ?></th>
             <th><?php echo _('Your Certificates'); ?></th>
             <th><?php echo _('Cheapest'); ?></th>
@@ -231,7 +232,6 @@ if (!$overview['rows']) {
         foreach ($overview['rows'] as $row) { ?>
 
             <tr>
-                <td></td>
                 <td><a href="<?php echo $report_filename; ?>?<?php echo htmlspecialchars(http_build_query(array('type' => $row['type_id'], 'price' => $price_type)), ENT_QUOTES, 'UTF-8'); ?>#type-view"><?php echo $row['type']; ?></a></td>
                 <td data-order="<?php echo (int) $row['certs']; ?>"><?php echo number_format($row['certs']); ?></td>
                 <td data-order="<?php echo $row['low']; ?>"><?php echo $provider_names($row, $row['cheapest']); ?> (<?php echo $money($row['low']); ?>)</td>
@@ -246,6 +246,7 @@ if (!$overview['rows']) {
 
         </tbody>
     </table>
+    </div>
 
     <h2 class="h4 mt-5" id="type-view"><?php echo _('Compare a Certificate Type'); ?></h2><?php
 

@@ -233,10 +233,11 @@ if ($list) { ?>
     } ?>
     <BR>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('SSL Renewals Report'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th width="20px"><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Certificate'); ?></th>
             <th><?php echo _('Domain'); ?></th>
             <th><?php echo _('Expiry Date'); ?></th>
@@ -252,7 +253,6 @@ if ($list) { ?>
         foreach ($list as $row) { ?>
 
             <tr>
-                <td></td>
                 <td><a href="<?php echo WEB_ROOT; ?>/ssl/edit.php?sslcid=<?php echo (int) $row->id; ?>"><?php echo $row->name; ?></a></td>
                 <td><?php if ($row->domain_id !== null) { ?><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row->domain_id; ?>"><?php echo $row->domain; ?></a><?php } ?></td>
                 <td data-order="<?php echo $row->expiry_date; ?>"><?php echo $row->expiry_date; ?></td>
@@ -266,7 +266,8 @@ if ($list) { ?>
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } else {
 

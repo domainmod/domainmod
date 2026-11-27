@@ -393,9 +393,12 @@ class Reporting
     public function renewalMonthsTable($months, $item = 'domains')
     {
         $currency = new Currency();
+        $name = $item == 'certs' ? _('SSL Renewal Costs, Next 12 Months') : _('Renewal Costs, Next 12 Months');
         ob_start(); ?>
 
-        <table class="table table-sm table-striped mb-0">
+        <?php // The dense list style (see css/base.css), without DataTables: the months stay in order, Overdue first ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>">
+        <table class="table domainmod-dense-table domainmod-table-start">
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
@@ -423,7 +426,8 @@ class Reporting
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
         return ob_get_clean();
     }
@@ -442,7 +446,9 @@ class Reporting
         $with_hosting = isset($months[0]['hosting']);
         ob_start(); ?>
 
-        <table class="table table-sm table-striped mb-0">
+        <?php // The dense list style (see css/base.css), without DataTables: the months stay in order, Overdue first ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Renewal Costs, Next 12 Months'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table class="table domainmod-dense-table domainmod-table-start">
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
@@ -458,7 +464,7 @@ class Reporting
             foreach ($months as $month) { ?>
 
                 <tr>
-                    <th scope="row" class="fw-normal"><?php echo $month['label']; ?></th>
+                    <th scope="row"><?php echo $month['label']; ?></th>
                     <td><?php echo $format($month['domains']['cost']); ?><?php
                     if ($month['domains']['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['domains']['missing']), number_format($month['domains']['missing'])); ?></span><?php
@@ -479,7 +485,8 @@ class Reporting
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
         return ob_get_clean();
     }

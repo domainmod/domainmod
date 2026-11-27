@@ -160,10 +160,11 @@ if ($result) {
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
     $shown = 0;
     ob_start(); ?>
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('SSL Certificate Types'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Type'); ?></th>
             <th><?php echo _('SSL Certs'); ?></th>
         </tr>
@@ -183,7 +184,6 @@ if ($result) {
                 $shown++; ?>
 
                 <tr>
-                <td></td>
                 <td>
                     <a href="edit/ssl-type.php?ssltid=<?php echo $row->id; ?>"><?php echo $row->type; ?></a><?php if ($_SESSION['s_default_ssl_type'] == $row->id) echo $default_marker; ?>
                 </td>
@@ -207,7 +207,8 @@ if ($result) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
     if ($shown === 0) {
 

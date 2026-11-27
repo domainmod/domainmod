@@ -24,7 +24,7 @@ $page_title = _('Account Owners');
 $breadcrumb = $page_title;
 $software_section = "assets";
 $slug = "assets-owners";
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,
@@ -33,18 +33,8 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       });';

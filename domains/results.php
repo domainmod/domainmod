@@ -333,10 +333,11 @@ if (!$result) {
     } ?>
     </p>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(html_entity_decode(strip_tags($page_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Domain'); ?></th><?php
             if ($type != "missing") { ?>
             <th><?php echo _('Status'); ?></th>
@@ -349,8 +350,7 @@ if (!$result) {
 
         foreach ($result as $row) { ?>
 
-            <tr>
-                <td></td><?php
+            <tr><?php
                 if ($type == "missing") { ?>
                 <td><?php echo $layout->ltr($row->domain); ?></td><?php
                 } else { ?>
@@ -364,7 +364,8 @@ if (!$result) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 }
 ?>

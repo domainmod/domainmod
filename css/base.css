@@ -997,6 +997,11 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     outline: 2px solid var(--bs-focus-ring-color, var(--bs-primary));
     outline-offset: -2px;
 }
+/* The renewal chart's figures, once shown, take the card's whole width, with the report links on the row below, since
+   their table's scroll box (see the dense list style, below) has no width of its own to claim a share of the row */
+.domainmod-dashboard-figures[open] {
+    flex-basis: 100%;
+}
 /* The rest of the Dashboard (layout F, Greg's choice, 2026-11-21): blocks with a heading and a note at the end side of
    the header (Needs Attention's item count, Coming Up's "Renewals due"). Every colour is a theme variable, so light and
    dark (Nord) modes follow, and logical properties mirror it in right-to-left languages. */
@@ -1576,8 +1581,9 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     white-space: nowrap;
 }
 /* Bootstrap's stripe is drawn as a shadow inside each cell, so it's turned off, and each cell has its own background
-   instead, which the pinned first column needs, so the rows don't show through it as they scroll under it. */
-.domainmod-dense-table > tbody > tr > td {
+   instead, which the pinned first column needs, so the rows don't show through it as they scroll under it. A row's
+   heading cell (such as the Dashboard's renewal figures' month) is styled like the others. */
+.domainmod-dense-table > tbody > tr > :is(td, th) {
     padding: .3125rem .5rem;
     border: 0;
     border-block-end: 1px solid var(--bs-border-color-translucent);
@@ -1586,10 +1592,10 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     vertical-align: middle;
     white-space: nowrap;
 }
-.domainmod-dense-table > tbody > tr:nth-of-type(even) > td {
+.domainmod-dense-table > tbody > tr:nth-of-type(even) > :is(td, th) {
     background: color-mix(in srgb, var(--bs-tertiary-bg) 60%, var(--bs-body-bg));
 }
-.domainmod-dense-table > tbody > tr:hover > td {
+.domainmod-dense-table > tbody > tr:hover > :is(td, th) {
     background: var(--bs-secondary-bg);
 }
 /* The box has the same border all round as the dividers between columns, so the table is boxed in wherever it's
@@ -1598,23 +1604,35 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .domainmod-list-scroll:has(> .domainmod-dense-table) {
     border: 1px solid var(--bs-border-color-translucent);
 }
-.domainmod-list-scroll:has(> .domainmod-dense-table) > .domainmod-dense-table > tbody > tr:last-child > td {
+.domainmod-list-scroll:has(> .domainmod-dense-table) > .domainmod-dense-table > tbody > tr:last-child > :is(td, th) {
     border-block-end: 0;
 }
+/* A totals row (such as All Costs' Total, or the Data Warehouse's All servers) sits in the table's footer, so sorting
+   never moves it. It's set off from the rows above by a line and the headings' background, in bold. */
+.domainmod-dense-table > tfoot > tr > :is(th, td) {
+    padding: .3125rem .5rem;
+    border: 0;
+    border-block-start: 1px solid var(--bs-border-color);
+    background: var(--bs-tertiary-bg);
+    box-shadow: none;
+    font-weight: 600;
+    text-align: start;
+    white-space: nowrap;
+}
 /* A divider between columns, none after the last */
-.domainmod-dense-table > :is(thead, tbody) > tr > :not(:last-child) {
+.domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :not(:last-child) {
     border-inline-end: 1px solid var(--bs-border-color-translucent);
 }
 /* The first column stays in view at the start as the box scrolls. Like the Domains list's, it's at most 18rem wide,
    and on a phone at most 45vw, so it never covers the columns scrolling under it. Its values wrap to fit, and like the
    Domains list's domains, they're in bold (a link in the cell too), while its heading stays like the others. */
-.domainmod-dense-table > :is(thead, tbody) > tr > :first-child {
+.domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :first-child {
     position: sticky;
     inset-inline-start: 0;
     z-index: 1;
     max-inline-size: min(18rem, 45vw);
 }
-.domainmod-dense-table > tbody > tr > td:first-child {
+.domainmod-dense-table > tbody > tr > :is(td, th):first-child {
     overflow-wrap: anywhere;
     white-space: normal;
     font-weight: 600;
@@ -1626,6 +1644,25 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     position: static;
     text-align: start;
     font-weight: inherit;
+}
+
+/* On paper (printing, or saving as a PDF) nothing scrolls, so the box lets the table fit the page instead: every value
+   may wrap, and the first column is no longer pinned */
+@media print {
+    .domainmod-list-scroll:has(> .domainmod-dense-table) {
+        inline-size: auto;
+        overflow: visible;
+    }
+    .domainmod-dense-table {
+        inline-size: 100%;
+    }
+    /* :nth-child(n) matches every cell, and makes this rule win over the screen rules above (the pinned first column's
+       included) */
+    .domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :is(td, th):nth-child(n) {
+        position: static;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
 }
 
 /* A real grid that's too wide for a phone (the TLD Price Comparison and SSL Price Comparison tables): its box scrolls

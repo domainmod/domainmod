@@ -1,4 +1,2 @@
-#assets-hosting-accounts thead th { padding: 4px 6px; border: 0; white-space: nowrap; }
-#assets-hosting-accounts tbody tr:hover { background-color: #cccccc; }
-#assets-hosting-accounts tbody td { padding: 4px 6px; border: 0; white-space: nowrap; }
-[data-bs-theme="dark"] #assets-hosting-accounts tbody tr:hover { background-color: #343a40; }
+/* This page's tables have the dense list style (domainmod-dense-table, see css/base.css), so they have no rules of
+   their own: the padding, lines, stripes, hover, and totals row all come from the shared style. */

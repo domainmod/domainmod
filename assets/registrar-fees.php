@@ -194,17 +194,18 @@ if (!$result) {
 
     // Each fee cell sorts by its amount (a dash, for no fee, as 0), so every fee column sorts as numbers, even one
     // with no fees in it ?>
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(html_entity_decode(strip_tags($page_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('TLD'); ?></th>
             <th><?php echo _('Initial'); ?></th>
             <th><?php echo _('Renewal'); ?></th>
             <th><?php echo _('Transfer'); ?></th>
             <th><?php echo _('Privacy'); ?></th>
             <th><?php echo _('Misc'); ?></th>
-            <th class="ps-4"><?php echo _('Currency'); ?></th>
+            <th><?php echo _('Currency'); ?></th>
         </tr>
         </thead>
         <tbody><?php
@@ -212,7 +213,6 @@ if (!$result) {
         foreach ($result as $row) { ?>
 
             <tr>
-            <td></td>
             <td>
                 <?php
                 if ($can_edit) { ?>
@@ -276,14 +276,15 @@ if (!$result) {
 
                 } ?>
             </td>
-            <td class="ps-4"><?php echo $row->currency; ?>
+            <td><?php echo $row->currency; ?>
             </td>
             </tr><?php
 
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 }
 require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

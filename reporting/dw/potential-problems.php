@@ -188,10 +188,12 @@ if (!$dw_built) {
 
         ob_start(); ?>
 
-        <table id="<?php echo $slug; ?>-servers" class="<?php echo $datatable_class; ?> mt-3">
+        <?php // The space above the table, outside its scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own box) ?>
+        <div class="mt-3">
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Servers'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table id="<?php echo $slug; ?>-servers" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
-                <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
                 <th><?php echo _('Server'); ?></th>
                 <th><?php echo _('Accounts'); ?></th>
                 <th><?php echo _('Healthy'); ?></th>
@@ -204,7 +206,6 @@ if (!$dw_built) {
             foreach ($result_servers as $server) { ?>
 
                 <tr>
-                    <td></td>
                     <td><?php echo $server->name; ?></td>
                     <td><?php echo number_format((int) $server->accounts); ?></td>
                     <td><?php echo number_format($server->healthy); ?></td>
@@ -216,7 +217,9 @@ if (!$dw_built) {
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div>
+        </div><?php
 
         $servers_table = ob_get_clean();
 
@@ -234,10 +237,11 @@ if (!$dw_built) {
     if ($temp_accounts_without_a_dns_zone != 0) { ?>
 
         <h2 class="h4 mt-4" id="no-zone"><?php echo sprintf(_('Accounts without a DNS Zone (%s)'), $temp_accounts_without_a_dns_zone); ?></h2>
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(sprintf(_('Accounts without a DNS Zone (%s)'), $temp_accounts_without_a_dns_zone), ENT_QUOTES, 'UTF-8'); ?>">
         <table id="<?php echo $slug; ?>-no-zone" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
-                <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
                 <th><?php echo _('Domain'); ?></th>
                 <th><?php echo _('Server'); ?></th>
                 <th><?php echo _('cPanel User'); ?></th>
@@ -247,7 +251,6 @@ if (!$dw_built) {
             foreach ($result_accounts_without_a_dns_zone as $row) { ?>
 
                 <tr>
-                    <td></td>
                     <td data-order="<?php echo $escape($row->domain); ?>"><?php echo $domain_cell($row); ?></td>
                     <td><?php echo $row->server_name; ?></td>
                     <td><?php echo $escape($row->user); ?></td>
@@ -256,17 +259,19 @@ if (!$dw_built) {
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
     }
 
     if ($temp_dns_zones_without_an_account != 0) { ?>
 
         <h2 class="h4 mt-4" id="no-account"><?php echo sprintf(_('DNS Zones without an Account (%s)'), $temp_dns_zones_without_an_account); ?></h2>
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(sprintf(_('DNS Zones without an Account (%s)'), $temp_dns_zones_without_an_account), ENT_QUOTES, 'UTF-8'); ?>">
         <table id="<?php echo $slug; ?>-no-account" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
-                <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
                 <th><?php echo _('Domain'); ?></th>
                 <th><?php echo _('Server'); ?></th>
                 <th><?php echo _('Zone File'); ?></th>
@@ -276,7 +281,6 @@ if (!$dw_built) {
             foreach ($result_dns_zones_without_an_account as $row) { ?>
 
                 <tr>
-                    <td></td>
                     <td data-order="<?php echo $escape($row->domain); ?>"><?php echo $domain_cell($row); ?></td>
                     <td><?php echo $row->server_name; ?></td>
                     <td><?php echo $escape($row->zonefile); ?></td>
@@ -285,17 +289,19 @@ if (!$dw_built) {
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
     }
 
     if ($temp_suspended_accounts != 0) { ?>
 
         <h2 class="h4 mt-4" id="suspended"><?php echo sprintf(_('Suspended Accounts (%s)'), $temp_suspended_accounts); ?></h2>
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(sprintf(_('Suspended Accounts (%s)'), $temp_suspended_accounts), ENT_QUOTES, 'UTF-8'); ?>">
         <table id="<?php echo $slug; ?>-suspended" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
-                <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
                 <th><?php echo _('Domain'); ?></th>
                 <th><?php echo _('Server'); ?></th>
                 <th><?php echo _('cPanel User'); ?></th>
@@ -307,7 +313,6 @@ if (!$dw_built) {
             foreach ($result_suspended_accounts as $row) { ?>
 
                 <tr>
-                    <td></td>
                     <td data-order="<?php echo $escape($row->domain); ?>"><?php echo $domain_cell($row); ?></td>
                     <td><?php echo $row->server_name; ?></td>
                     <td><?php echo $escape($row->user); ?></td>
@@ -318,7 +323,8 @@ if (!$dw_built) {
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
     }
 

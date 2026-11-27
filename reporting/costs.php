@@ -372,10 +372,11 @@ if ($total_rows > 0) {
     }
     ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(html_entity_decode(strip_tags($page_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
-        <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th><?php
+        <tr><?php
             foreach ($columns as $column) { ?>
             <th><?php echo $column['heading']; ?></th><?php
             } ?>
@@ -390,8 +391,7 @@ if ($total_rows > 0) {
             $first_of_year = !$is_month || $row->year !== $last_year;
             if ($is_month) $last_year = $row->year; ?>
 
-            <tr>
-                <td></td><?php
+            <tr><?php
                 foreach ($columns as $column) {
                     if (!empty($column['year']) && !$first_of_year) {
                         // A number column's blank cell still has a (blank) sort value, as DataTables expects
@@ -408,8 +408,7 @@ if ($total_rows > 0) {
 
         </tbody>
         <tfoot>
-        <tr>
-            <td></td><?php
+        <tr><?php
             foreach ($columns as $index => $column) {
                 // The first one names the row
                 $tag = $index === 0 ? 'th' : 'td'; ?>
@@ -417,7 +416,8 @@ if ($total_rows > 0) {
             } ?>
         </tr>
         </tfoot>
-    </table><?php
+    </table>
+    </div><?php
 
 }
 ?>

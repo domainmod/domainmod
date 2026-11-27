@@ -92,20 +92,20 @@ class DenseListTableTest extends TestCase
     {
         $rules = $this->rules();
         $this->assertSame(self::LINE, $this->value($rules, '.domainmod-list-scroll:has(> .domainmod-dense-table)', 'border'));
-        $this->assertSame(self::LINE, $this->value($rules, '.domainmod-dense-table > :is(thead, tbody) > tr > :not(:last-child)', 'border-inline-end'));
-        $this->assertSame(self::LINE, $this->value($rules, '.domainmod-dense-table > tbody > tr > td', 'border-block-end'));
-        $this->assertSame('0', $this->value($rules, '.domainmod-list-scroll:has(> .domainmod-dense-table) > .domainmod-dense-table > tbody > tr:last-child > td', 'border-block-end'));
+        $this->assertSame(self::LINE, $this->value($rules, '.domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :not(:last-child)', 'border-inline-end'));
+        $this->assertSame(self::LINE, $this->value($rules, '.domainmod-dense-table > tbody > tr > :is(td, th)', 'border-block-end'));
+        $this->assertSame('0', $this->value($rules, '.domainmod-list-scroll:has(> .domainmod-dense-table) > .domainmod-dense-table > tbody > tr:last-child > :is(td, th)', 'border-block-end'));
     }
 
     public function testTheSharedStyleHasDenseRowsAHoverAndAPinnedFirstColumn()
     {
         $rules = $this->rules();
-        $cell = '.domainmod-dense-table > tbody > tr > td';
+        $cell = '.domainmod-dense-table > tbody > tr > :is(td, th)';
         $this->assertSame('.3125rem .5rem', $this->value($rules, $cell, 'padding'));
         $this->assertSame('none', $this->value($rules, $cell, 'box-shadow'));
         $this->assertSame('middle', $this->value($rules, $cell, 'vertical-align'));
-        $this->assertSame('var(--bs-secondary-bg)', $this->value($rules, '.domainmod-dense-table > tbody > tr:hover > td', 'background'));
-        $first = '.domainmod-dense-table > :is(thead, tbody) > tr > :first-child';
+        $this->assertSame('var(--bs-secondary-bg)', $this->value($rules, '.domainmod-dense-table > tbody > tr:hover > :is(td, th)', 'background'));
+        $first = '.domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :first-child';
         $this->assertSame('sticky', $this->value($rules, $first, 'position'));
         $this->assertSame('0', $this->value($rules, $first, 'inset-inline-start'));
         $this->assertSame('min(18rem, 45vw)', $this->value($rules, $first, 'max-inline-size'));
@@ -120,23 +120,26 @@ class DenseListTableTest extends TestCase
         $this->assertSame('600', $this->value($domains, '#domains-main > thead > tr > th', 'font-weight'));
 
         $rules = $this->rules();
-        $this->assertSame('600', $this->value($rules, '.domainmod-dense-table > tbody > tr > td:first-child', 'font-weight'));
+        $this->assertSame('600', $this->value($rules, '.domainmod-dense-table > tbody > tr > :is(td, th):first-child', 'font-weight'));
         $this->assertSame('600', $this->value($rules, '.domainmod-dense-table > thead > tr > th', 'font-weight'));
-        $this->assertNull($this->value($rules, '.domainmod-dense-table > :is(thead, tbody) > tr > :first-child', 'font-weight'));
-        $this->assertNull($this->value($rules, '.domainmod-dense-table > tbody > tr > td', 'font-weight'));
+        $this->assertNull($this->value($rules, '.domainmod-dense-table > :is(thead, tbody, tfoot) > tr > :first-child', 'font-weight'));
+        $this->assertNull($this->value($rules, '.domainmod-dense-table > tbody > tr > :is(td, th)', 'font-weight'));
         $this->assertSame('inherit', $this->value($rules, '.domainmod-dense-table > tbody > tr > td.dt-empty', 'font-weight'));
         // The message's cell is also the row's first, and both selectors weigh the same, so its weight has to be set
         // after the first column's
-        $this->assertGreaterThan($this->lastSetting($rules, '.domainmod-dense-table > tbody > tr > td:first-child', 'font-weight'),
+        $this->assertGreaterThan($this->lastSetting($rules, '.domainmod-dense-table > tbody > tr > :is(td, th):first-child', 'font-weight'),
             $this->lastSetting($rules, '.domainmod-dense-table > tbody > tr > td.dt-empty', 'font-weight'));
 
         // No other rule for these tables sets a weight, so the bold reaches only the first column's cells (and any link
-        // in them, which takes the cell's weight), and the queue's own stylesheet leaves it to the shared style
+        // in them, which takes the cell's weight) and a totals row, and the queue's own stylesheet leaves it to the
+        // shared style
         foreach ($rules as $rule) {
             if (strpos($rule['selector'], 'domainmod-dense-table') === false || stripos($rule['body'], 'font-weight') === false) continue;
             $this->assertContains($rule['selector'], array('.domainmod-dense-table > thead > tr > th',
-                '.domainmod-dense-table > tbody > tr > td:first-child', '.domainmod-dense-table > tbody > tr > td.dt-empty'));
+                '.domainmod-dense-table > tbody > tr > :is(td, th):first-child', '.domainmod-dense-table > tbody > tr > td.dt-empty',
+                '.domainmod-dense-table > tfoot > tr > :is(th, td)'));
         }
+        $this->assertSame('600', $this->value($rules, '.domainmod-dense-table > tfoot > tr > :is(th, td)', 'font-weight'));
         foreach ($this->rules('/css/datatables/queue-main.css') as $rule) {
             $this->assertStringNotContainsStringIgnoringCase('font-weight', $rule['body'], $rule['selector']);
         }
@@ -168,6 +171,186 @@ class DenseListTableTest extends TestCase
         $this->assertSame(0, preg_match('#<td>\s*</td>#', $page));
         $this->assertStringNotContainsString("_('Date Added')", $page);
         $this->assertSame(3, substr_count($page, 'class="domainmod-col-delete"'));
+    }
+
+    // The Registrars list, the sample for the asset tables (Greg's choice, 2026-11-27), uses the style the same way: no
+    // Responsive or details column, its own box for when JavaScript is off, and a DataTable box around the table alone
+    public function testTheRegistrarsSampleUsesTheSharedStyle()
+    {
+        $settings = file_get_contents($this->root() . '/_includes/settings/assets-registrars.inc.php');
+        $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table domainmod-table-start';", $settings);
+        $this->assertStringNotContainsString('"responsive"', $settings);
+        $this->assertStringNotContainsString('"control"', $settings);
+        $this->assertStringContainsString('"dom": \\\'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\\\'', $settings);
+        $this->assertStringContainsString('"order": [[ 0, "asc" ]],', $settings);
+        $this->assertMatchesRegularExpression('/orderable: false,\s+targets: +-1/', $settings);
+
+        $page = file_get_contents($this->root() . '/assets/registrars.php');
+        $box_then_table = '#<div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<\?php echo '
+            . 'htmlspecialchars\(_\(\'Domain Registrars\'\), ENT_QUOTES, \'UTF-8\'\); \?>">\n\s*'
+            . '<table id="<\?php echo \$slug; \?>" class="<\?php echo \$datatable_class; \?>">#';
+        $this->assertMatchesRegularExpression($box_then_table, $page);
+        $this->assertStringNotContainsString("_('Details')", $page);
+        $this->assertSame(0, preg_match('#<td>\s*</td>#', $page));
+        $this->assertStringContainsString("</table>\n    </div><?php", $page);
+    }
+
+    // Every older-style table has the style too (Greg's choice, 2026-11-27), each page as the Registrars sample does:
+    // its settings without Responsive or the details column, and each table in a named box for when JavaScript is off.
+    // The pages' own stylesheets leave it all to the shared style.
+    const ROLLOUT = array(
+        'admin-custom-domain-fields' => array('admin/domain-fields/index.php' => array('')),
+        'admin-custom-hosting-fields' => array('admin/hosting-fields/index.php' => array('')),
+        'admin-custom-ssl-fields' => array('admin/ssl-fields/index.php' => array('')),
+        'admin-users-main' => array('admin/users/index.php' => array('')),
+        'assets-categories' => array('assets/categories.php' => array('')),
+        'assets-dns' => array('assets/dns.php' => array('')),
+        'assets-hosting' => array('assets/hosting.php' => array('')),
+        'assets-hosting-accounts' => array('assets/hosting-accounts.php' => array('')),
+        'assets-hosting-fees' => array('assets/hosting-fees.php' => array('')),
+        'assets-hosting-types' => array('assets/hosting-types.php' => array('')),
+        'assets-ip-addresses' => array('assets/ip-addresses.php' => array('')),
+        'assets-owners' => array('assets/account-owners.php' => array('')),
+        'assets-registrar-accounts' => array('assets/registrar-accounts.php' => array('')),
+        'assets-registrar-fees' => array('assets/registrar-fees.php' => array('')),
+        'assets-registrars' => array('assets/registrars.php' => array('')),
+        'assets-ssl-accounts' => array('assets/ssl-accounts.php' => array('')),
+        'assets-ssl-provider-fees' => array('assets/ssl-provider-fees.php' => array('')),
+        'assets-ssl-providers' => array('assets/ssl-providers.php' => array('')),
+        'assets-ssl-types' => array('assets/ssl-types.php' => array('')),
+        'domains-results' => array('domains/results.php' => array('')),
+        'dw-list-zones' => array('admin/dw/list-zones.php' => array('')),
+        'dw-main' => array('admin/dw/dw.php' => array('-servers')),
+        'dw-servers' => array('admin/dw/servers.php' => array('')),
+        'reporting-all-costs' => array('reporting/costs.php' => array('')),
+        'reporting-domain-at-risk' => array('reporting/domains/at-risk.php' => array('')),
+        'reporting-domain-costs' => array('_includes/layout/cost-report.inc.php' => array('')),
+        'reporting-domain-fees' => array('reporting/domains/registrar-fees.php' => array('')),
+        'reporting-domain-tld-pricing' => array('reporting/domains/tld-pricing.php' => array('-overview', '-savings')),
+        'reporting-domain-upcoming-renewals' => array('reporting/domains/upcoming-renewals.php' => array('')),
+        'reporting-dw-potential-problems' => array('reporting/dw/potential-problems.php' => array('-servers', '-no-zone', '-no-account', '-suspended')),
+        'reporting-hosting-at-risk' => array('reporting/hosting/at-risk.php' => array('')),
+        'reporting-hosting-costs' => array('_includes/layout/cost-report.inc.php' => array('')),
+        'reporting-hosting-fees' => array('reporting/hosting/provider-fees.php' => array('')),
+        'reporting-hosting-upcoming-renewals' => array('reporting/hosting/upcoming-renewals.php' => array('')),
+        'reporting-ssl-at-risk' => array('reporting/ssl/at-risk.php' => array('')),
+        'reporting-ssl-costs' => array('_includes/layout/cost-report.inc.php' => array('')),
+        'reporting-ssl-fees' => array('reporting/ssl/provider-fees.php' => array('')),
+        'reporting-ssl-pricing' => array('reporting/ssl/ssl-pricing.php' => array('-overview')),
+        'reporting-ssl-upcoming-renewals' => array('reporting/ssl/upcoming-renewals.php' => array('')),
+        'segments-main' => array('segments/index.php' => array('')));
+
+    // Each table's opening sort, in the order the settings start the tables, counted from column 0 now that the details
+    // column is gone, so a column number that slipped by one shows up here (the cost reports' comes from
+    // CostReport::groupedSortOptions(), see GroupedCostSortTest)
+    const OPENING_ORDER = array(
+        'admin-custom-domain-fields' => array('[[ 0, "asc" ]]'),
+        'admin-custom-hosting-fields' => array('[[ 0, "asc" ]]'),
+        'admin-custom-ssl-fields' => array('[[ 0, "asc" ]]'),
+        'admin-users-main' => array('[[ 0, "asc" ]]'),
+        'assets-categories' => array('[[ 0, "asc" ]]'),
+        'assets-dns' => array('[[ 0, "asc" ]]'),
+        'assets-hosting' => array('[[ 0, "asc" ]]'),
+        'assets-hosting-accounts' => array('[[ 0, "asc" ]]'),
+        'assets-hosting-fees' => array('[[ 0, "asc" ]]', '[ [ 0, "asc" ], [ 1, "asc" ] ]'),
+        'assets-hosting-types' => array('[[ 0, "asc" ]]'),
+        'assets-ip-addresses' => array('[[ 0, "asc" ]]'),
+        'assets-owners' => array('[[ 0, "asc" ]]'),
+        'assets-registrar-accounts' => array('[[ 0, "asc" ]]'),
+        'assets-registrar-fees' => array('[[ 0, "asc" ]]'),
+        'assets-registrars' => array('[[ 0, "asc" ]]'),
+        'assets-ssl-accounts' => array('[[ 0, "asc" ]]'),
+        'assets-ssl-provider-fees' => array('[[ 0, "asc" ]]'),
+        'assets-ssl-providers' => array('[[ 0, "asc" ]]'),
+        'assets-ssl-types' => array('[[ 0, "asc" ]]'),
+        'domains-results' => array('[[ 0, "asc" ]]'),
+        'dw-list-zones' => array('[[ 0, "asc" ]]'),
+        'dw-main' => array('[[ 0, "asc" ]]'),
+        'dw-servers' => array('[[ 0, "asc" ]]'),
+        'reporting-all-costs' => array('[[ 0, "asc" ]]'),
+        'reporting-domain-at-risk' => array('[[ 2, "asc" ]]'),
+        'reporting-domain-costs' => array('\' . $grouped_options[\'order\'] . \''),
+        'reporting-domain-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ] ]', '[ [ 0, "asc" ] ]'),
+        'reporting-domain-tld-pricing' => array('[[ 1, "desc" ]]', '[[ 6, "desc" ]]', '[ [ 1, "asc" ] ]'),
+        'reporting-domain-upcoming-renewals' => array('[[ 1, "asc" ]]'),
+        'reporting-dw-potential-problems' => array('[[ 0, "asc" ]]', '[[ 0, "asc" ]]', '[[ 0, "asc" ]]', '[[ 0, "asc" ]]'),
+        'reporting-hosting-at-risk' => array('[[ 2, "asc" ]]'),
+        'reporting-hosting-costs' => array('\' . $grouped_options[\'order\'] . \''),
+        'reporting-hosting-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ], [ 2, "asc" ] ]', '[ [ 0, "asc" ], [ 1, "asc" ], [ 2, "asc" ] ]'),
+        'reporting-hosting-upcoming-renewals' => array('[[ 1, "asc" ]]'),
+        'reporting-ssl-at-risk' => array('[[ 4, "asc" ]]'),
+        'reporting-ssl-costs' => array('\' . $grouped_options[\'order\'] . \''),
+        'reporting-ssl-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ] ]', '[ [ 0, "asc" ] ]'),
+        'reporting-ssl-pricing' => array('[[ 1, "desc" ]]', '[ [ 1, "asc" ] ]'),
+        'reporting-ssl-upcoming-renewals' => array('[[ 2, "asc" ]]'),
+        'segments-main' => array('[[ 0, "asc" ]]'),
+    );
+
+    public function testEveryOlderStyleTableUsesTheSharedStyle()
+    {
+        foreach (self::ROLLOUT as $slug => $pages) {
+            $settings = file_get_contents($this->root() . '/_includes/settings/' . $slug . '.inc.php');
+            $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table domainmod-table-start';", $settings, $slug);
+            $this->assertStringNotContainsString('dt-responsive', $settings, $slug);
+            // No Responsive option in any form (quoted or not, with the quotes escaped inside the PHP string or not)
+            $this->assertDoesNotMatchRegularExpression('/\\\\?["\']?responsive(Priority)?\\\\?["\']?\s*:/i', $settings, $slug);
+            $this->assertStringNotContainsString('"control"', $settings, $slug);
+            preg_match_all('/"order": (\[.*?\]\s*\]|\' \. \$grouped_options\[\'order\'\] \. \')/', $settings, $orders);
+            $this->assertSame(self::OPENING_ORDER[$slug], $orders[1], $slug . ': opening sort');
+            // Each dense table's DataTable box is around the table alone (a short table on the same page, such as a
+            // Missing Fees list, keeps its own setup)
+            $this->assertGreaterThanOrEqual(array_sum(array_map('count', $pages)), substr_count($settings, 'r<"domainmod-list-scroll"t>'), $slug);
+
+            foreach ($pages as $page => $suffixes) {
+                $source = file_get_contents($this->root() . '/' . $page);
+                $this->assertSame(0, preg_match('#<th[^>]*><span class="visually-hidden"><\?php echo _\(\'Details\'\); \?></span></th>#', $source), $page);
+                foreach ($suffixes as $suffix) {
+                    $box_then_table = '#<div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<\?php echo htmlspecialchars\([^\n]+, ENT_QUOTES, \'UTF-8\'\); \?>">\n\s*'
+                        . '<table id="<\?php echo \$slug; \?>' . preg_quote($suffix, '#') . '" class="<\?php echo \$datatable_class; \?>">#';
+                    $this->assertMatchesRegularExpression($box_then_table, $source, $page . $suffix);
+                }
+            }
+
+            $css = $this->root() . '/css/datatables/' . $slug . '.css';
+            if (is_file($css)) {
+                $this->assertSame(array(), $this->rules('/css/datatables/' . $slug . '.css'), $slug . '.css');
+            }
+        }
+    }
+
+    // A table that keeps some columns only in Responsive's details row (the Data Warehouse's accounts, on its accounts
+    // list and Edit Domain, and the Debug Log) stays as it is until Greg decides how it should look
+    public function testTablesWithDetailsOnlyColumnsKeepResponsive()
+    {
+        foreach (array('dw-list-accounts', 'domains-edit', 'admin-debug-log-main') as $slug) {
+            $settings = file_get_contents($this->root() . '/_includes/settings/' . $slug . '.inc.php');
+            $this->assertStringContainsString('dt-responsive', $settings, $slug);
+            $this->assertStringContainsString('"responsive"', $settings, $slug);
+        }
+    }
+
+    // The renewal charts' figure tables (the Dashboard's and the three Upcoming Renewals reports') have the style
+    // without DataTables, so their months stay in order, Overdue first, and don't sort
+    public function testTheRenewalFigureTablesUseTheStyleWithoutSorting()
+    {
+        $tables = array(
+            array('classes/DomainMOD/Reporting.php', 'public function renewalMonthsTable(', "htmlspecialchars(\$name, ENT_QUOTES, 'UTF-8')"),
+            array('classes/DomainMOD/Reporting.php', 'public function renewalMonthsBothTable(', "htmlspecialchars(_('Renewal Costs, Next 12 Months'), ENT_QUOTES, 'UTF-8')"),
+            array('classes/DomainMOD/HostingReport.php', 'public static function renewalMonthsTable(', "htmlspecialchars(_('Hosting Renewal Costs, Next 12 Months'), ENT_QUOTES, 'UTF-8')"));
+        foreach ($tables as $table) {
+            list($file, $start, $name) = $table;
+            $source = file_get_contents($this->root() . '/' . $file);
+            $at = strpos($source, $start);
+            $this->assertNotFalse($at, $file . ' ' . $start);
+            $method = substr($source, $at, strpos($source, 'return ob_get_clean();', $at) - $at);
+            $this->assertStringContainsString('<div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo ' . $name . '; ?>">', $method, $start);
+            $this->assertStringContainsString('<table class="table domainmod-dense-table domainmod-table-start">', $method, $start);
+            $this->assertStringContainsString("</table>\n        </div><?php", $method, $start);
+            $this->assertStringNotContainsString('table-striped', $method, $start);
+            $this->assertStringNotContainsString(' id="', $method, $start . ' (no DataTable)');
+        }
+        $dashboard = file_get_contents($this->root() . '/dashboard/index.php');
+        $this->assertStringContainsString("            <summary><?php echo _('Show the figures'); ?></summary>\n            <?php echo \$reporting->renewalMonthsBothTable(\$renewal_months); ?>", $dashboard);
     }
 
     // Each table's headings in order, from its <table> to its </thead>
@@ -220,7 +403,7 @@ class DenseListTableTest extends TestCase
         $this->assertSame('anywhere', $this->value($queue_rules, $status, 'overflow-wrap'));
         $this->assertSame('13rem', $this->value($queue_rules, $status, 'max-width'));
         $this->assertStringNotContainsString('domainmod-queue-host', file_get_contents($this->root() . '/css/datatables/queue-main.css') . $page);
-        $this->assertSame('anywhere', $this->value($this->rules(), '.domainmod-dense-table > tbody > tr > td:first-child', 'overflow-wrap'));
+        $this->assertSame('anywhere', $this->value($this->rules(), '.domainmod-dense-table > tbody > tr > :is(td, th):first-child', 'overflow-wrap'));
     }
 
     // The exports' headings use the page's words for the same things

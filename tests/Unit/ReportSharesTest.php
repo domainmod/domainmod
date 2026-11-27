@@ -344,7 +344,7 @@ class ReportSharesTest extends TestCase
         $this->assertSame(_('Share of Total: %s'), $chart['reportShareLabel']);
     }
 
-    // All Costs' page: the column after Total, with 100% in the totals row, and Total kept on phones
+    // All Costs' page: the column after Total, with 100% in the totals row, and every column shown on phones
     public function testTheAllCostsPage()
     {
         $page = $this->source('reporting/costs.php');
@@ -354,8 +354,10 @@ class ReportSharesTest extends TestCase
         $this->assertLessThan(strpos($page, "'heading' => _('% of Total')"), strpos($page, "\$columns[] = array('heading' => _('Total')"));
         $this->assertStringContainsString("array('allowed' => \$chart_data['allowed'], 'report' => \$chart_data['shares'])", $page);
         $this->assertStringContainsString("}, \$cost_rows), \$series, false, '', true, true);", $page);
+        // The dense list style shows every column, Total and "% of Total" included, on phones too
         $settings = $this->source('_includes/settings/reporting-all-costs.inc.php');
-        $this->assertSame(2, substr_count($settings, "\$total_column = '-2';"));
+        $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table domainmod-table-start';", $settings);
+        $this->assertStringNotContainsString('"responsive"', $settings);
     }
 
     // The cost reports' layout: the share cells, the blank sort value on a group's later rows, and the chart's whole

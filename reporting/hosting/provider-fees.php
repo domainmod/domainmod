@@ -245,10 +245,11 @@ if ($missing_fees) { ?>
 
 if ($total_rows > 0) { ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Hosting Fees'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Provider'); ?></th>
             <th><?php echo _('Service Type'); ?></th>
             <th><?php echo _('Billing Term'); ?></th>
@@ -272,13 +273,12 @@ if ($total_rows > 0) { ?>
             $last_updated_order = DomainMOD\Time::isUnset($row->update_time) ? $row->insert_time : $row->update_time;
             $last_updated_order = DomainMOD\Time::isUnset($last_updated_order) ? 0 : (int) strtotime($last_updated_order . ' UTC');
 
-            // Every row names its provider, so a row collapsed on a phone still says whose fee it is, and the rows
-            // after a provider's first are muted, so its fees still read as a group
+            // Every row names its provider, so a row still says whose fee it is when the table is sorted another way,
+            // and the rows after a provider's first are muted, so its fees still read as a group
             $first_of_provider = $row->id != $last_provider;
             $service_count = $service_counts[(int) $row->fee_id] ?? 0; ?>
 
             <tr>
-                <td></td>
                 <td data-group="<?php echo (int) $row->id; ?>"><?php echo $provider_name($row, $first_of_provider); ?></td>
                 <td><?php
                     if ($can_edit) { ?>
@@ -313,7 +313,8 @@ if ($total_rows > 0) { ?>
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } elseif ($all == "1" || (int) $pdo->query("SELECT count(*) FROM hosting_fees")->fetchColumn() === 0) {
 

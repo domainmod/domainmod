@@ -172,10 +172,11 @@ $layout->addPageAction(_('Export'), 'index.php?export_data=1', 'bi-download');
 
 if ($result) { ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Users'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('User'); ?></th>
             <th><?php echo _('Username'); ?></th>
             <th><?php echo _('Email'); ?></th><?php
@@ -189,7 +190,6 @@ if ($result) { ?>
         foreach ($result as $row) { ?>
 
             <tr>
-            <td></td>
             <td>
                 <a href="edit.php?uid=<?php echo $row->id; ?>"><?php echo $row->first_name; ?> <?php echo $row->last_name; ?></a><?php
                 // An admin and a read-only user get an icon, with its meaning in the tooltip and as hidden text (so the
@@ -212,7 +212,8 @@ if ($result) { ?>
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

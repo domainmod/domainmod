@@ -280,10 +280,11 @@ if (!$result) {
 
     $dwdisplay = new DomainMOD\DwDisplay(); ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(html_entity_decode(strip_tags($page_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Zone'); ?></th>
             <th><?php echo _('Server'); ?></th>
             <th><?php echo _('Records'); ?></th>
@@ -294,7 +295,6 @@ if (!$result) {
         foreach ($result as $row) { ?>
 
             <tr>
-                <td></td>
                 <td data-order="<?php echo DomainMOD\DwDisplay::escape($row->zonefile); ?>">
                     <?php echo $layout->ltr($row->zonefile); ?>
                     <a class="text-decoration-underline" href="list-accounts.php?domain=<?php echo DomainMOD\DwDisplay::escape(rawurlencode((string) $row->domain)); ?>"><?php echo _('Account'); ?></a>
@@ -306,7 +306,8 @@ if (!$result) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

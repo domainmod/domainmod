@@ -131,10 +131,11 @@ if ($result) {
 
     $layout->addPageAction(_('Export'), 'servers.php?export_data=1', 'bi-download'); ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Manage DW Servers'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th width="20px"><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Name'); ?></th>
             <th><?php echo _('Host'); ?></th>
             <th><?php echo _('Port'); ?></th>
@@ -148,7 +149,6 @@ if ($result) {
     foreach ($result as $row) { ?>
 
         <tr>
-            <td></td>
             <td>
                 <a href="edit-server.php?dwsid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a>
             </td>
@@ -172,7 +172,8 @@ if ($result) {
     } ?>
 
     </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } else {
 

@@ -261,10 +261,11 @@ if ($list) { ?>
 
     <strong><?php echo _('Number of Domains'); ?>:</strong> <?php echo number_format(count($list)); ?><BR><BR>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('At-Risk Domains Report'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th width="20px"><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Domain'); ?></th>
             <th><?php echo _('Reasons'); ?></th>
             <th><?php echo _('Expiry Date'); ?></th>
@@ -280,7 +281,6 @@ if ($list) { ?>
         foreach ($list as $row) { ?>
 
             <tr>
-                <td></td>
                 <td><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row->id; ?>"><?php echo $row->domain; ?></a></td>
                 <td data-order="<?php echo htmlspecialchars(implode(', ', array_map(function ($key) use ($reasons) { return $reasons[$key][0]; }, $row_reasons($row))), ENT_QUOTES, 'UTF-8'); ?>"><?php
                     foreach ($row_reasons($row) as $key) {
@@ -297,7 +297,8 @@ if ($list) { ?>
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } else {
 

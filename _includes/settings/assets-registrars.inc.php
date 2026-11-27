@@ -24,8 +24,10 @@ $page_title = _('Domain Registrars');
 $breadcrumb = $page_title;
 $software_section = "assets";
 $slug = "assets-registrars";
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
-// The last column, Options, holds only links, so it can't be sorted
+// The table has the dense list style (see css/base.css), the sample for the asset tables (Greg's choice, 2026-11-27):
+// every column in a box that scrolls sideways, so it doesn't use Responsive, and DataTables puts just the table in a
+// box of its own (js/datatables.js). The last column, Options, holds only links, so it can't be sorted.
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "paging": true,
                           "lengthChange": true,
@@ -34,21 +36,12 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "info": true,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
                           "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           }, {
                                            orderable: false,
                                            targets:   -1
                                            } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       });';

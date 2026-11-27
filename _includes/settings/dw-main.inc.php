@@ -24,7 +24,7 @@ $page_title = _('Data Warehouse');
 $breadcrumb = $page_title;
 $software_section = "dw";
 $slug = "dw-main";
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 // The Servers table (a short list, sorted by server to start, with the All servers totals in its footer)
 $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "paging": false,
@@ -34,18 +34,8 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-servers\', {
                           "info": false,
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           } ],
                           "ordering": true,
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       }, { scrollOnPage: false });';

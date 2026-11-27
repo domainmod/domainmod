@@ -1,6 +1,2 @@
-#reporting-all-costs thead th { padding: 4px 6px; border: 0; white-space: nowrap; }
-#reporting-all-costs tbody tr:hover { background-color: #cccccc; }
-#reporting-all-costs tbody td { padding: 4px 6px; border: 0; white-space: nowrap; }
-[data-bs-theme="dark"] #reporting-all-costs tbody tr:hover { background-color: #343a40; }
-#reporting-all-costs tfoot th, #reporting-all-costs tfoot td { padding: 4px 6px; border: 0; white-space: nowrap; font-weight: 600; }
-#reporting-all-costs tfoot th { text-align: start; }
+/* This page's tables have the dense list style (domainmod-dense-table, see css/base.css), so they have no rules of
+   their own: the padding, lines, stripes, hover, and totals row all come from the shared style. */

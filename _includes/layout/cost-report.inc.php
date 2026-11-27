@@ -435,10 +435,11 @@ if ($total_rows > 0) {
     $narrow_table = $cost_key === 'month';
     if ($narrow_table) echo '<div class="row"><div class="col-lg-8 col-xl-6">'; ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(html_entity_decode(strip_tags($page_title), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
-        <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th><?php
+        <tr><?php
             foreach ($cost_grouping['columns'] as $column) { ?>
             <th><?php echo $column['heading']; ?></th><?php
             } ?>
@@ -468,8 +469,7 @@ if ($total_rows > 0) {
                 if ($first_of_group) $group_place++;
             } ?>
 
-            <tr<?php if ($grouped_sort) echo ' data-group="' . $group_place . '"'; ?>>
-                <td></td><?php
+            <tr<?php if ($grouped_sort) echo ' data-group="' . $group_place . '"'; ?>><?php
                 foreach ($cost_grouping['columns'] as $column) {
                     if ($grouped_sort) {
                         $cell = $cost_cell($column, $row);
@@ -477,7 +477,7 @@ if ($total_rows > 0) {
                         $cell_order = $cell['order'] ?? html_entity_decode(strip_tags($cell['text']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
                         $cell_order = htmlspecialchars((string) $cell_order, ENT_QUOTES, 'UTF-8');
                         if (!empty($column['group_only'])) { ?>
-                <td class="domainmod-group-cell<?php if (!$first_of_group) echo ' invisible'; ?>" data-order="<?php echo $cell_order . '|' . sprintf('%06d', $row_place); ?>"><?php echo $cell['html']; ?></td><?php
+                <td class="domainmod-group-cell" data-order="<?php echo $cell_order . '|' . sprintf('%06d', $row_place); ?>"><span class="domainmod-group-value<?php if (!$first_of_group) echo ' invisible'; ?>"><?php echo $cell['html']; ?></span></td><?php
                         } else { ?>
                 <td data-order="<?php echo sprintf('%06d', $group_place) . '|' . $cell_order; ?>"><?php echo $cell['html']; ?></td><?php
                         }
@@ -497,7 +497,8 @@ if ($total_rows > 0) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
     if ($narrow_table) echo '</div></div>';
 

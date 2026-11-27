@@ -256,10 +256,11 @@ if ($missing_fees) {
 
 if ($total_rows > 0) { ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Domain Fees'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Registrar'); ?></th>
             <th><?php echo _('TLD'); ?></th>
             <th><?php echo _('Initial'); ?></th>
@@ -284,13 +285,12 @@ if ($total_rows > 0) { ?>
             $last_updated_order = DomainMOD\Time::isUnset($row->update_time) ? $row->insert_time : $row->update_time;
             $last_updated_order = DomainMOD\Time::isUnset($last_updated_order) ? 0 : (int) strtotime($last_updated_order . ' UTC');
 
-            // Every row names its registrar, so a row collapsed on a phone still says whose fee it is, and the rows
-            // after a registrar's first are muted, so its fees still read as a group
+            // Every row names its registrar, so a row still says whose fee it is when the table is sorted another way,
+            // and the rows after a registrar's first are muted, so its fees still read as a group
             $first_of_registrar = $row->registrar != $last_registrar || $row->registrar == "";
             $result_domain_count = $fee_counts[(int) $row->id . ':' . (int) $row->fee_id] ?? 0; ?>
 
             <tr>
-                <td></td>
                 <td data-group="<?php echo (int) $row->id; ?>"><?php echo $registrar_name($row, $first_of_registrar); ?></td>
                 <td><?php
                     if ($can_edit) { ?>
@@ -326,7 +326,8 @@ if ($total_rows > 0) { ?>
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } elseif ($all == "1" || (int) $pdo->query("SELECT count(*) FROM fees")->fetchColumn() === 0) {
 

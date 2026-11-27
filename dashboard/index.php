@@ -378,13 +378,11 @@ if ($renewal_rows || $renewal_cert_rows || $renewal_hosting_months) {
         $hosting_available ? $renewal_hosting_months : null);
     ob_start(); ?>
 
-    <?php // The figures toggle and the report links share one row, so the card doesn't end with a gap under the toggle (on a phone, open figures can push the links below them, at the end side) ?>
+    <?php // The figures toggle and the report links share one row, so the card doesn't end with a gap under the toggle. Open figures take the whole row, and the links move below them, at the end side. ?>
     <div class="d-flex flex-wrap align-items-start gap-2 mt-3">
-        <details class="flex-grow-1">
+        <details class="flex-grow-1 domainmod-dashboard-figures">
             <summary><?php echo _('Show the figures'); ?></summary>
-            <div class="table-responsive">
-                <?php echo $reporting->renewalMonthsBothTable($renewal_months); ?>
-            </div>
+            <?php echo $reporting->renewalMonthsBothTable($renewal_months); ?>
         </details>
         <div class="ms-auto d-flex flex-wrap column-gap-3">
             <a href="<?php echo WEB_ROOT; ?>/reporting/domains/upcoming-renewals.php" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('Domain Renewals'); ?> <i class="bi bi-arrow-right" aria-hidden="true"></i></a><?php

@@ -77,7 +77,7 @@ class CostReport
      *                 the grouped query's own columns, extra tables, their join conditions, grouping, and order
      *   left_join     (optional) a table joined with LEFT JOIN instead, as its table, alias, and ON condition, so assets
      *                 without a match are kept, as one row whose columns from that table are NULL
-     *   columns       the table's columns after the control column, in order. Each has its heading, its export heading
+     *   columns       the table's columns, in order from column 0. Each has its heading, its export heading
      *                 ('csv', when it differs), and its 'value': 'field' (the row's 'field', with 'tld' for a TLD),
      *                 'cost', 'count', or 'per' (the row's cost, number, and cost per asset), 'group_cost',
      *                 'group_count', or 'group_per' (the same for the row's registrar or provider), 'share' or
@@ -469,7 +469,7 @@ class CostReport
     /*
      * How a grouping with a group per row id (Registrar and Provider) sorts (Greg's choice, 2026-11-27): the group's
      * columns sort whole groups, and the other columns sort the rows inside each group, so a group and its accounts
-     * always stay together. It returns the table's column numbers (counted after the control column) in 'group' (the
+     * always stay together. It returns the table's column numbers (counting from 0) in 'group' (the
      * group's own columns) and 'member' (the others), or null for a grouping that doesn't sort this way.
      */
     public static function groupedSort($grouping)
@@ -477,7 +477,7 @@ class CostReport
         if (!isset($grouping['subtotal']['id'])) return null;
         $columns = array('group' => array(), 'member' => array());
         foreach (array_values($grouping['columns']) as $index => $column) {
-            $columns[empty($column['group_only']) ? 'member' : 'group'][] = $index + 1;
+            $columns[empty($column['group_only']) ? 'member' : 'group'][] = $index;
         }
         return $columns;
     }
@@ -486,21 +486,18 @@ class CostReport
      * The parts of a cost report's DataTables options that depend on groupedSort(), for the three cost reports'
      * settings files: 'order' (Registrar and Provider open unsorted, in the order the database gives, since sorting
      * their names in the browser could order them differently, such as "Provider 10" and "Provider 2", and every other
-     * grouping that sorts opens by column 1, while Month keeps its date order since it doesn't sort), and, for
-     * Registrar and Provider only, 'renderer' (the Responsive details leave out a row's hidden group cells), 'defs'
-     * (each column's sort type), and 'table' (no Shift-click sorting by a second column, since a group's rows already
-     * sort by their place within it, and the redraw of the group cells)
+     * grouping that sorts opens by its first column, while Month keeps its date order since it doesn't sort), and, for
+     * Registrar and Provider only, 'defs' (each column's sort type) and 'table' (no Shift-click sorting by a second
+     * column, since a group's rows already sort by their place within it, and the redraw of the group cells)
      */
     public static function groupedSortOptions($grouping)
     {
         $columns = self::groupedSort($grouping);
-        if ($columns === null) return array('order' => '[[ 1, "asc" ]]', 'renderer' => '', 'defs' => '', 'table' => '');
+        if ($columns === null) return array('order' => '[[ 0, "asc" ]]', 'defs' => '', 'table' => '');
         $group = implode(', ', $columns['group']);
         return array(
             'order' => '[]',
-            'renderer' => ',
-                                         renderer: domainmodGroupDetails([ ' . $group . ' ])',
-            'defs' => ', {
+            'defs' => '{
                                            type: "domainmod-group-first",
                                            targets: [ ' . $group . ' ]
                                            }, {

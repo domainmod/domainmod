@@ -132,10 +132,11 @@ if (!$result) {
     $layout->setPageAddAction(_('Add Custom Field'), 'add.php');
     $layout->addPageAction(_('Export'), 'index.php?export_data=1', 'bi-download'); ?>
 
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Custom Domain Fields'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th width="20px"><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Name'); ?></th>
             <th><?php echo _('DB Fields'); ?></th>
             <th><?php echo _('Data Type'); ?></th>
@@ -148,7 +149,6 @@ if (!$result) {
         foreach ($result as $row) { ?>
 
             <tr>
-            <td></td>
             <td>
                 <a href="edit.php?cdfid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a>
             </td>
@@ -169,7 +169,8 @@ if (!$result) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

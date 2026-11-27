@@ -226,10 +226,11 @@ if ($result) {
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
     $shown = 0;
     ob_start(); ?>
+    <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+    <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Domain Registrar Accounts'), ENT_QUOTES, 'UTF-8'); ?>">
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
         <thead>
         <tr>
-            <th><span class="visually-hidden"><?php echo _('Details'); ?></span></th>
             <th><?php echo _('Registrar'); ?></th>
             <th><?php echo _('Account'); ?></th>
             <th><?php echo _('Owner'); ?></th>
@@ -252,7 +253,6 @@ if ($result) {
                 $shown++; ?>
 
                 <tr>
-                <td></td>
                 <td>
                     <a href="edit/registrar.php?rid=<?php echo $row->rid; ?>"><?php echo $row->rname; ?></a>
                 </td>
@@ -284,7 +284,8 @@ if ($result) {
         } ?>
 
         </tbody>
-    </table><?php
+    </table>
+    </div><?php
 
     if ($shown === 0) {
 

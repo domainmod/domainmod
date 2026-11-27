@@ -28,7 +28,7 @@ $software_section = "reporting";
 $slug = "reporting-domain-costs";
 $report_section = 'domains';
 $report_filename = 'costs.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
 if (isset($cost_grouping['page_length'])) {
     // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
     // in order with the others
@@ -56,18 +56,9 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           ' . $datatable_paging . '
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"' . $grouped_options['renderer'] . '
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           }' . $grouped_options['defs'] . ' ],
+                          "columnDefs": [ ' . $grouped_options['defs'] . ' ],
                           "ordering": ' . ($cost_grouping['ordering'] ? 'true' : 'false') . ',
                           "order": ' . $grouped_options['order'] . ',
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'' . $grouped_options['table'] . '
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'' . $grouped_options['table'] . '
                       });';

@@ -343,7 +343,9 @@ class HostingReport
         $currency = new Currency();
         ob_start(); ?>
 
-        <table class="table table-sm table-striped mb-0">
+        <?php // The dense list style (see css/base.css), without DataTables: the months stay in order, Overdue first ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Hosting Renewal Costs, Next 12 Months'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table class="table domainmod-dense-table domainmod-table-start">
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Month'); ?></th>
@@ -366,7 +368,8 @@ class HostingReport
             } ?>
 
             </tbody>
-        </table><?php
+        </table>
+        </div><?php
 
         return ob_get_clean();
     }

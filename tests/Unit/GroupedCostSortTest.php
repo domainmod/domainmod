@@ -50,14 +50,14 @@ class GroupedCostSortTest extends TestCase
                     continue;
                 }
                 $this->assertTrue($grouping['ordering'], $section . ' ' . $key);
-                // After the control column: the group's four or five columns, then the account's
+                // From column 0: the group's four or five columns, then the account's
                 $count = count($grouping['columns']);
-                $this->assertSame(range(1, $count), array_merge($columns['group'], $columns['member']), $section);
+                $this->assertSame(range(0, $count - 1), array_merge($columns['group'], $columns['member']), $section);
                 foreach (array_values($grouping['columns']) as $index => $column) {
                     $kind = empty($column['group_only']) ? 'member' : 'group';
-                    $this->assertContains($index + 1, $columns[$kind], $section . ' ' . $column['heading']);
+                    $this->assertContains($index, $columns[$kind], $section . ' ' . $column['heading']);
                 }
-                $this->assertSame(1, $columns['group'][0], $section . ': the group name comes first');
+                $this->assertSame(0, $columns['group'][0], $section . ': the group name comes first');
                 $this->assertNotEmpty($columns['member'], $section);
             }
             $month = CostReport::grouping($section, 'month');
@@ -73,8 +73,8 @@ class GroupedCostSortTest extends TestCase
                 $options = $this->datatableOptions($grouped[1], $grouping);
                 $columns = CostReport::groupedSort($grouping);
                 if ($columns === null) {
-                    // Every other grouping opens by column 1, with no group sorting
-                    $this->assertStringContainsString('"order": [[ 1, "asc" ]],', $options, $section . ' ' . $key);
+                    // Every other grouping opens by its first column, with no group sorting
+                    $this->assertStringContainsString('"order": [[ 0, "asc" ]],', $options, $section . ' ' . $key);
                     $this->assertStringNotContainsString('domainmod-group-first', $options, $section . ' ' . $key);
                     $this->assertStringNotContainsString('domainmodShowGroupCells', $options, $section . ' ' . $key);
                     $this->assertStringNotContainsString('orderMulti', $options, $section . ' ' . $key);
@@ -86,8 +86,8 @@ class GroupedCostSortTest extends TestCase
                 $this->assertStringContainsString('"order": [],', $options, $section);
                 $this->assertMatchesRegularExpression('/type: "domainmod-group-first",\s+targets: \[ ' . $group . ' \]/', $options, $section);
                 $this->assertMatchesRegularExpression('/type: "domainmod-in-group",\s+targets: \[ ' . implode(', ', $columns['member']) . ' \]/', $options, $section);
-                // A row's collapsed columns leave out its hidden group cells, and each sort redraws the group cells
-                $this->assertMatchesRegularExpression('/type: "column",\s+renderer: domainmodGroupDetails\(\[ ' . $group . ' \]\)/', $options, $section);
+                // The dense list style has no Responsive details, and each sort redraws the group cells
+                $this->assertStringNotContainsString('"responsive"', $options, $section);
                 $this->assertStringContainsString('domainmodShowGroupCells(this.api());', $options, $section);
                 // No Shift-click second sort, which a group's own order would ignore
                 $this->assertStringContainsString('"orderMulti": false,', $options, $section);
@@ -100,8 +100,9 @@ class GroupedCostSortTest extends TestCase
         $source = $this->read('_includes/layout/cost-report.inc.php');
         // data-group is the group's place, so a row with no group key is its own group
         $this->assertStringContainsString('<tr<?php if ($grouped_sort) echo \' data-group="\' . $group_place . \'"\'; ?>>', $source);
-        // A group's cell: "value|place", hidden after the group's first row for when JavaScript is off
-        $this->assertStringContainsString('<td class="domainmod-group-cell<?php if (!$first_of_group) echo \' invisible\'; ?>" data-order="<?php echo $cell_order . \'|\' . sprintf(\'%06d\', $row_place); ?>">', $source);
+        // A group's cell: "value|place", its value hidden after the group's first row for when JavaScript is off (the
+        // cell itself stays, so the pinned first column keeps its background)
+        $this->assertStringContainsString('<td class="domainmod-group-cell" data-order="<?php echo $cell_order . \'|\' . sprintf(\'%06d\', $row_place); ?>"><span class="domainmod-group-value<?php if (!$first_of_group) echo \' invisible\'; ?>"><?php echo $cell[\'html\']; ?></span></td>', $source);
         // Any other cell: "place|value"
         $this->assertStringContainsString('<td data-order="<?php echo sprintf(\'%06d\', $group_place) . \'|\' . $cell_order; ?>">', $source);
         // A name sorts by the text it shows, and the sort value is escaped for the attribute
@@ -120,12 +121,10 @@ class GroupedCostSortTest extends TestCase
         $this->assertStringContainsString("DataTable.type('domainmod-group-first', {", $script);
         $this->assertStringContainsString("DataTable.type('domainmod-in-group', {", $script);
         $this->assertStringContainsString('function domainmodShowGroupCells(api) {', $script);
-        $this->assertStringContainsString("cell.classList.toggle('invisible', repeat);", $script);
-        $this->assertStringContainsString('function domainmodGroupDetails(columns) {', $script);
-        // The Responsive script is checked for before its renderer is read, and the renderer then does nothing
-        $this->assertStringContainsString('var list = DataTable.Responsive && DataTable.Responsive.renderer ? DataTable.Responsive.renderer.listHidden() : null;', $script);
-        $this->assertStringNotContainsString('var list = DataTable.Responsive.renderer', $script);
-        $this->assertStringContainsString('if (!list) return false;', $script);
+        $this->assertStringContainsString("row.querySelectorAll('td.domainmod-group-cell > .domainmod-group-value')", $script);
+        $this->assertStringContainsString("value.classList.toggle('invisible', repeat);", $script);
+        // The dense list style's tables have no Responsive details, so there's no details renderer
+        $this->assertStringNotContainsString('domainmodGroupDetails', $script);
         // Numbers sort before text, so the order doesn't depend on which pairs are compared
         $this->assertStringContainsString('if (xn !== null || yn !== null) return xn !== null ? -1 : 1;', $script);
         // The place always sorts in the table's opening order, whatever the direction

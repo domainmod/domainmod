@@ -1,4 +1,2 @@
-#assets-registrars thead th { padding: 4px 6px; border: 0; white-space: nowrap; }
-#assets-registrars tbody tr:hover { background-color: #cccccc; }
-#assets-registrars tbody td { padding: 4px 6px; border: 0; white-space: nowrap; }
-[data-bs-theme="dark"] #assets-registrars tbody tr:hover { background-color: #343a40; }
+/* The Registrars table has the dense list style (domainmod-dense-table, see css/base.css), the sample for the asset
+   tables, so it has no rules of its own: the padding, lines, stripes, and hover all come from the shared style. */

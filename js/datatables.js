@@ -156,31 +156,17 @@ function domainmodTable(selector, options, settings) {
     });
 }());
 
-// Those tables' Responsive details (a row's collapsed columns, on a narrow screen) leave out a group's cells on a row
-// where they're hidden, as the blank cells were left out before. The columns argument lists the group's own column
-// numbers, and it returns the renderer for the table's responsive.details option.
-function domainmodGroupDetails(columns) {
-    // Without the Responsive script, the option is never used, so the table still sorts
-    var list = DataTable.Responsive && DataTable.Responsive.renderer ? DataTable.Responsive.renderer.listHidden() : null;
-    return function (api, rowIdx, details) {
-        if (!list) return false;
-        var row = api.row(rowIdx).node();
-        var repeat = !!(row && row.querySelector('td.domainmod-group-cell.invisible'));
-        return list(api, rowIdx, details.map(function (detail) {
-            return repeat && columns.indexOf(detail.columnIndex) !== -1 ? Object.assign({}, detail, {hidden: false}) : detail;
-        }));
-    };
-}
-
-// After each draw of those tables, a group's own cells show only on its first row as sorted (on each page), as they
-// did before the tables sorted. The others are hidden, the same as the blank cells were.
+// After each draw of those tables, a group's own values show only on its first row as sorted (on each page), as they
+// did before the tables sorted. The others are hidden, the same as the blank cells were. Only the value inside each
+// cell is hidden, so the cell keeps its background, which the pinned first column needs, so the columns scrolling under
+// it don't show through on a repeated row.
 function domainmodShowGroupCells(api) {
     var last = null;
     api.rows({order: 'applied', search: 'applied', page: 'current'}).nodes().toArray().forEach(function (row) {
         var group = row.getAttribute('data-group');
         var repeat = group !== null && group === last;
-        row.querySelectorAll('td.domainmod-group-cell').forEach(function (cell) {
-            cell.classList.toggle('invisible', repeat);
+        row.querySelectorAll('td.domainmod-group-cell > .domainmod-group-value').forEach(function (value) {
+            value.classList.toggle('invisible', repeat);
         });
         last = group;
     });

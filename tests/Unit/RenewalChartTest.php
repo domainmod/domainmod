@@ -139,7 +139,7 @@ class RenewalChartTest extends TestCase
         $this->assertStringContainsString('<th scope="col">Domains</th>', $html);
         $this->assertStringContainsString('<th scope="col">SSL Certificates</th>', $html);
         $this->assertStringContainsString('<th scope="col">Total Cost</th>', $html);
-        $this->assertStringContainsString('<th scope="row" class="fw-normal">November 2026</th>', $html);
+        $this->assertStringContainsString('<th scope="row">November 2026</th>', $html);
         $this->assertStringContainsString('$1,234.50', $html);
         $this->assertStringContainsString('$10.00', $html);
         $this->assertStringContainsString('$1,244.50', $html);

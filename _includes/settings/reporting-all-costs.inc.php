@@ -27,12 +27,10 @@ $report_name = $cost_grouping['name'];
 $software_section = "reporting";
 $slug = "reporting-all-costs";
 $report_filename = 'costs.php';
-$datatable_class = 'table table-striped dt-responsive cell-border compact domainmod-table-start';
-// The columns a narrow screen keeps: the group's (for Month, its year and month) and the total, which is the one before
-// the last (By Year follows it in Month, and "% of Total" in the others, which goes into the details row on a phone)
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
+// The table has the dense list style (see css/base.css), so every column shows, in a box that scrolls sideways on a
+// narrow screen, with the group's name kept in view
 if ($cost_grouping['key'] === 'month') {
-    $first_columns = '[ 1, 2 ]';
-    $total_column = '-2';
     // Every month in the range, in order, with each year's total on its first row
     $datatable_paging = '"paging": false,
                           "lengthChange": true,
@@ -41,8 +39,6 @@ if ($cost_grouping['key'] === 'month') {
                           "info": false,
                           "ordering": false,';
 } else {
-    $first_columns = '1';
-    $total_column = '-2';
     // The list opens at the user's number of domains per page, and the page-length menu lists that number once,
     // in order with the others
     $page_length = (int) ($_SESSION['s_number_of_domains'] ?? 0);
@@ -61,25 +57,7 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           ' . $datatable_paging . '
                           "autoWidth": true,
                           "bAutoWidth": false,
-                          "responsive": {
-                               details: {
-                                         type: "column"
-                                        }
-                                        },
-                          "columnDefs": [ {
-                                           className: "control",
-                                           orderable: false,
-                                           targets:   0
-                                           },
-                                           {
-                                           responsivePriority: 1,
-                                           targets: ' . $first_columns . '
-                                           },
-                                           {
-                                           responsivePriority: 2,
-                                           targets: ' . $total_column . '
-                                           } ],
-                          "order": [[ 1, "asc" ]],
+                          "order": [[ 0, "asc" ]],
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       });';

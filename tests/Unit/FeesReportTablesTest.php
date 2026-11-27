@@ -32,11 +32,11 @@ use PHPUnit\Framework\TestCase;
  */
 class FeesReportTablesTest extends TestCase
 {
-    // Each report's page and its slug, with the columns its Registrar or Provider column (column 1) sorts by
+    // Each report's page and its slug, with the columns its Registrar or Provider column (column 0) sorts by
     const REPORTS = array(
-        'reporting/domains/registrar-fees.php' => array('reporting-domain-fees', '1, 2'),
-        'reporting/hosting/provider-fees.php' => array('reporting-hosting-fees', '1, 2, 3'),
-        'reporting/ssl/provider-fees.php' => array('reporting-ssl-fees', '1, 2'));
+        'reporting/domains/registrar-fees.php' => array('reporting-domain-fees', '0, 1'),
+        'reporting/hosting/provider-fees.php' => array('reporting-hosting-fees', '0, 1, 2'),
+        'reporting/ssl/provider-fees.php' => array('reporting-ssl-fees', '0, 1'));
 
     protected function read($path)
     {
@@ -50,14 +50,15 @@ class FeesReportTablesTest extends TestCase
             $settings = $this->read('_includes/settings/' . $slug . '.inc.php');
             $this->assertStringContainsString('"ordering": true', $settings, $slug);
             $this->assertStringNotContainsString('"ordering": false', $settings, $slug);
-            $this->assertStringContainsString('orderData: [ ' . $columns . ' ]', $settings, $slug);
+            // The name column (column 0) sorts by the name, then the next columns
+            $this->assertMatchesRegularExpression('/orderData: \[ ' . preg_quote($columns, '/') . ' \],\s+targets:\s+0\s/', $settings, $slug);
             $order = implode(', ', array_map(function ($column) {
                 return '[ ' . trim($column) . ', "asc" ]';
             }, explode(',', $columns)));
             $this->assertStringContainsString('"order": [ ' . $order . ' ]', $settings, $slug);
-            // The details column stays unsortable
-            $this->assertMatchesRegularExpression('/className: "control",\s+orderable: false,\s+targets:\s+0/', $settings, $slug);
-            $this->assertStringContainsString('domainmodMuteRepeats(this.api(), 1);', $settings, $slug);
+            // The dense list style has no details column, so the group's name is column 0
+            $this->assertStringNotContainsString('"control"', $settings, $slug);
+            $this->assertStringContainsString('domainmodMuteRepeats(this.api(), 0);', $settings, $slug);
             // The page names each row's group for the muting, and still mutes the repeats itself for when JavaScript is off
             $source = $this->read($page);
             $this->assertStringContainsString('<td data-group="<?php echo (int) $row->id; ?>">', $source, $page);
