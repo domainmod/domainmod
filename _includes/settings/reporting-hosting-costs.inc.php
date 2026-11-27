@@ -49,22 +49,25 @@ if (isset($cost_grouping['page_length'])) {
                           "searching": false,
                           "info": false,';
 }
+// Registrar and Provider sort their own columns as whole groups and the rest inside each group, so a group never
+// splits (DomainMOD\CostReport::groupedSortOptions())
+$grouped_options = DomainMOD\CostReport::groupedSortOptions($cost_grouping);
 $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           ' . $datatable_paging . '
                           "autoWidth": true,
                           "bAutoWidth": false,
                           "responsive": {
                                details: {
-                                         type: "column"
+                                         type: "column"' . $grouped_options['renderer'] . '
                                         }
                                         },
                           "columnDefs": [ {
                                            className: "control",
                                            orderable: false,
                                            targets:   0
-                                           } ],
+                                           }' . $grouped_options['defs'] . ' ],
                           "ordering": ' . ($cost_grouping['ordering'] ? 'true' : 'false') . ',
-                          "order": [[ 1, "asc" ]],
+                          "order": ' . $grouped_options['order'] . ',
                           "bSortClasses": false,
-                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'' . $grouped_options['table'] . '
                       });';

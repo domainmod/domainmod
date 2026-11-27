@@ -103,6 +103,89 @@ function domainmodTable(selector, options, settings) {
     return api;
 }
 
+// The cost reports' Registrar and Provider tables (CostReport::groupedSort()) sort a group's own columns as whole
+// groups, and the other columns inside each group. A group's cells have data-order "value|place": the value in the
+// chosen direction, then the row's place in the table as it opens, always in that order, so a group's rows stay
+// together and in order. The other cells have "place|value": the group's place as the table opens, always first and
+// in that order, then the value in the chosen direction. Numbers come before text when ascending and after it when
+// descending, numbers by value and text alphabetically, so the order doesn't depend on which pairs are compared.
+(function () {
+    if (typeof DataTable === 'undefined' || typeof DataTable.type !== 'function') return;
+    var split = function (data) {
+        var text = String(data);
+        var bar = text.indexOf('|');
+        return bar === -1 ? [0, text] : [parseInt(text.slice(0, bar), 10) || 0, text.slice(bar + 1)];
+    };
+    var number = function (text) {
+        return text.trim() !== '' && isFinite(Number(text)) ? Number(text) : null;
+    };
+    var value = function (x, y) {
+        var xn = number(x);
+        var yn = number(y);
+        if (xn !== null && yn !== null) return xn - yn;
+        if (xn !== null || yn !== null) return xn !== null ? -1 : 1;
+        return x.localeCompare(y, undefined, {numeric: true, sensitivity: 'base'});
+    };
+    var place = function (text) {
+        var bar = text.lastIndexOf('|');
+        return bar === -1 ? [text, 0] : [text.slice(0, bar), parseInt(text.slice(bar + 1), 10) || 0];
+    };
+    // A group's cell: "value|place"
+    var groupFirst = function (a, b, direction) {
+        var x = place(String(a));
+        var y = place(String(b));
+        return direction * value(x[0], y[0]) || x[1] - y[1];
+    };
+    // Any other cell: "place|value"
+    var inGroup = function (a, b, direction) {
+        var x = split(a);
+        var y = split(b);
+        return x[0] - y[0] || direction * value(x[1], y[1]);
+    };
+    DataTable.type('domainmod-group-first', {
+        order: {
+            asc: function (a, b) { return groupFirst(a, b, 1); },
+            desc: function (a, b) { return groupFirst(a, b, -1); }
+        }
+    });
+    DataTable.type('domainmod-in-group', {
+        order: {
+            asc: function (a, b) { return inGroup(a, b, 1); },
+            desc: function (a, b) { return inGroup(a, b, -1); }
+        }
+    });
+}());
+
+// Those tables' Responsive details (a row's collapsed columns, on a narrow screen) leave out a group's cells on a row
+// where they're hidden, as the blank cells were left out before. The columns argument lists the group's own column
+// numbers, and it returns the renderer for the table's responsive.details option.
+function domainmodGroupDetails(columns) {
+    // Without the Responsive script, the option is never used, so the table still sorts
+    var list = DataTable.Responsive && DataTable.Responsive.renderer ? DataTable.Responsive.renderer.listHidden() : null;
+    return function (api, rowIdx, details) {
+        if (!list) return false;
+        var row = api.row(rowIdx).node();
+        var repeat = !!(row && row.querySelector('td.domainmod-group-cell.invisible'));
+        return list(api, rowIdx, details.map(function (detail) {
+            return repeat && columns.indexOf(detail.columnIndex) !== -1 ? Object.assign({}, detail, {hidden: false}) : detail;
+        }));
+    };
+}
+
+// After each draw of those tables, a group's own cells show only on its first row as sorted (on each page), as they
+// did before the tables sorted. The others are hidden, the same as the blank cells were.
+function domainmodShowGroupCells(api) {
+    var last = null;
+    api.rows({order: 'applied', search: 'applied', page: 'current'}).nodes().toArray().forEach(function (row) {
+        var group = row.getAttribute('data-group');
+        var repeat = group !== null && group === last;
+        row.querySelectorAll('td.domainmod-group-cell').forEach(function (cell) {
+            cell.classList.toggle('invisible', repeat);
+        });
+        last = group;
+    });
+}
+
 // Mutes the name in a grouped column after its group's first row, so the rows read as groups (such as a registrar's
 // fees on the fees reports), but only while the table is sorted by that column. Sorted by anything else, the groups
 // are split up, so every name shows in full. Each cell in the column carries its group in data-group (such as the

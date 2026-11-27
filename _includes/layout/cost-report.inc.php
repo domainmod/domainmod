@@ -447,20 +447,42 @@ if ($total_rows > 0) {
         <tbody><?php
 
         // Registrar, Provider, and Month show their group's cells (such as the registrar and its totals) only on the
-        // group's first row
+        // group's first row. Registrar and Provider sort (CostReport::groupedSort()): every row carries its group's
+        // cells, hidden after the group's first row here (for when JavaScript is off) and by js/datatables.js after
+        // each sort. A group's cells sort by their value, then the row's place as the table opens ("value|place"), so
+        // its rows stay together and in order, and the other cells sort inside the group, by the group's place as the
+        // table opens ("place|value"). data-group is the group's place, so a row with no group key is its own group.
+        $grouped_sort = DomainMOD\CostReport::groupedSort($cost_grouping);
         $last_group = '';
+        $group_value = '';
+        $group_place = -1;
+        $row_place = -1;
         foreach ($cost_rows as $row) {
+            $row_place++;
 
             $first_of_group = true;
             if (isset($cost_grouping['subtotal'])) {
                 $group_value = DomainMOD\CostReport::groupKey($cost_grouping, $row);
                 $first_of_group = $group_value != $last_group || $group_value == '';
                 $last_group = $group_value;
+                if ($first_of_group) $group_place++;
             } ?>
 
-            <tr>
+            <tr<?php if ($grouped_sort) echo ' data-group="' . $group_place . '"'; ?>>
                 <td></td><?php
                 foreach ($cost_grouping['columns'] as $column) {
+                    if ($grouped_sort) {
+                        $cell = $cost_cell($column, $row);
+                        // A name sorts by the text it shows, not its stored HTML escaping
+                        $cell_order = $cell['order'] ?? html_entity_decode(strip_tags($cell['text']), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                        $cell_order = htmlspecialchars((string) $cell_order, ENT_QUOTES, 'UTF-8');
+                        if (!empty($column['group_only'])) { ?>
+                <td class="domainmod-group-cell<?php if (!$first_of_group) echo ' invisible'; ?>" data-order="<?php echo $cell_order . '|' . sprintf('%06d', $row_place); ?>"><?php echo $cell['html']; ?></td><?php
+                        } else { ?>
+                <td data-order="<?php echo sprintf('%06d', $group_place) . '|' . $cell_order; ?>"><?php echo $cell['html']; ?></td><?php
+                        }
+                        continue;
+                    }
                     if (!empty($column['group_only']) && !$first_of_group) {
                         // A number column's blank cell still has a (blank) sort value, as DataTables expects
                         $blank_order = in_array($column['value'], array('group_cost', 'group_share', 'group_count', 'group_per', 'year_cost'), true) ? ' data-order=""' : ''; ?>

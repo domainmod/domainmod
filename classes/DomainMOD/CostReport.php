@@ -174,7 +174,7 @@ class CostReport
                         $per_cert),
                     'chart' => array('type' => 'doughnut', 'label' => 'field', 'field' => 'provider_name',
                         'select' => 'sslp.name AS provider_name', 'group_by' => 'sslp.id, sslp.name', 'order_by' => 'sslp.name, sslp.id'),
-                    'subtotal' => array('id' => 'sslp.id', 'name' => 'provider_name', 'blank' => ''), 'ordering' => false),
+                    'subtotal' => array('id' => 'sslp.id', 'name' => 'provider_name', 'blank' => ''), 'ordering' => true),
                 'type' => array('key' => 'type', 'label' => _('Type'),
                     'title' => _('SSL Cost by Type Report'), 'name' => _('SSL Cost by Type'),
                     'export' => _('ssl_cost_by_type_report'), 'export_all' => _('ssl_cost_by_type_report_all'),
@@ -245,7 +245,7 @@ class CostReport
                     $per_domain),
                 'chart' => array('type' => 'doughnut', 'label' => 'field', 'field' => 'registrar_name',
                     'select' => 'r.name AS registrar_name', 'group_by' => 'r.id, r.name', 'order_by' => 'r.name, r.id'),
-                'subtotal' => array('id' => 'r.id', 'name' => 'registrar_name', 'blank' => ''), 'ordering' => false),
+                'subtotal' => array('id' => 'r.id', 'name' => 'registrar_name', 'blank' => ''), 'ordering' => true),
             'tld' => array('key' => 'tld', 'label' => _('TLD'),
                 'title' => _('Domain Cost by TLD Report'), 'name' => _('Domain Cost by TLD'),
                 'export' => _('domain_cost_by_tld_report'), 'export_all' => _('domain_cost_by_tld_report_all'),
@@ -418,7 +418,7 @@ class CostReport
                     $cost, $services('hpaid', 'account_id'), $per_service),
                 'chart' => array('type' => 'doughnut', 'label' => 'field', 'field' => 'provider_name',
                     'select' => 'h.name AS provider_name', 'group_by' => 'h.id, h.name', 'order_by' => 'h.name, h.id'),
-                'subtotal' => array('id' => 'h.id', 'name' => 'provider_name', 'blank' => ''), 'ordering' => false),
+                'subtotal' => array('id' => 'h.id', 'name' => 'provider_name', 'blank' => ''), 'ordering' => true),
             'type' => array('key' => 'type', 'label' => _('Service Type'),
                 'title' => _('Hosting Cost by Service Type Report'), 'name' => _('Hosting Cost by Service Type'),
                 'export' => _('hosting_cost_by_type_report'), 'export_all' => _('hosting_cost_by_type_report_all'),
@@ -464,6 +464,54 @@ class CostReport
         if (!isset($grouping['subtotal'])) return null;
         if (isset($grouping['subtotal']['id'])) return $row->id;
         return $row->{$grouping['subtotal']['name']};
+    }
+
+    /*
+     * How a grouping with a group per row id (Registrar and Provider) sorts (Greg's choice, 2026-11-27): the group's
+     * columns sort whole groups, and the other columns sort the rows inside each group, so a group and its accounts
+     * always stay together. It returns the table's column numbers (counted after the control column) in 'group' (the
+     * group's own columns) and 'member' (the others), or null for a grouping that doesn't sort this way.
+     */
+    public static function groupedSort($grouping)
+    {
+        if (!isset($grouping['subtotal']['id'])) return null;
+        $columns = array('group' => array(), 'member' => array());
+        foreach (array_values($grouping['columns']) as $index => $column) {
+            $columns[empty($column['group_only']) ? 'member' : 'group'][] = $index + 1;
+        }
+        return $columns;
+    }
+
+    /*
+     * The parts of a cost report's DataTables options that depend on groupedSort(), for the three cost reports'
+     * settings files: 'order' (Registrar and Provider open unsorted, in the order the database gives, since sorting
+     * their names in the browser could order them differently, such as "Provider 10" and "Provider 2", and every other
+     * grouping that sorts opens by column 1, while Month keeps its date order since it doesn't sort), and, for
+     * Registrar and Provider only, 'renderer' (the Responsive details leave out a row's hidden group cells), 'defs'
+     * (each column's sort type), and 'table' (no Shift-click sorting by a second column, since a group's rows already
+     * sort by their place within it, and the redraw of the group cells)
+     */
+    public static function groupedSortOptions($grouping)
+    {
+        $columns = self::groupedSort($grouping);
+        if ($columns === null) return array('order' => '[[ 1, "asc" ]]', 'renderer' => '', 'defs' => '', 'table' => '');
+        $group = implode(', ', $columns['group']);
+        return array(
+            'order' => '[]',
+            'renderer' => ',
+                                         renderer: domainmodGroupDetails([ ' . $group . ' ])',
+            'defs' => ', {
+                                           type: "domainmod-group-first",
+                                           targets: [ ' . $group . ' ]
+                                           }, {
+                                           type: "domainmod-in-group",
+                                           targets: [ ' . implode(', ', $columns['member']) . ' ]
+                                           }',
+            'table' => ',
+                          "orderMulti": false,
+                          "drawCallback": function () {
+                            domainmodShowGroupCells(this.api());
+                          }');
     }
 
     // One grouping of the section, or the section's default when $key isn't one of its groupings (or isn't text)
