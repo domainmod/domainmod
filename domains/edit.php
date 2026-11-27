@@ -175,7 +175,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
         if ((int) ($_SESSION['s_refresh_result']['did'] ?? 0) === (int) $did) unset($_SESSION['s_refresh_result']);
 
         $before = $refresh_values($pdo, $did);
-        list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($did, (int) $_SESSION['s_user_id']);
+        // The session is let go of during the lookup, once the refresh is allowed, so the user's other pages aren't
+        // held up behind it, and taken back before the result is sent, even when the refresh throws (see
+        // DomainMOD\SessionLock)
+        try {
+            list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($did, (int) $_SESSION['s_user_id'],
+                array(DomainMOD\SessionLock::class, 'release'));
+        } finally {
+            DomainMOD\SessionLock::reacquire();
+        }
 
         header('X-DomainMOD-Result: 1');
         echo '<div data-domainmod-focus>';
@@ -226,7 +234,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
 
     }
 
-    list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($did, (int) $_SESSION['s_user_id']);
+    // As above, the session is let go of during the lookup, and taken back before the result is saved in it
+    try {
+        list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($did, (int) $_SESSION['s_user_id'],
+            array(DomainMOD\SessionLock::class, 'release'));
+    } finally {
+        DomainMOD\SessionLock::reacquire();
+    }
 
     // The result is shown under the Refresh button after the redirect, on this domain's page only (see below)
     $_SESSION['s_refresh_result'] = array('did' => (int) $did, 'type' => $refreshed ? 'success' : 'danger', 'parts' => $refresh_parts);

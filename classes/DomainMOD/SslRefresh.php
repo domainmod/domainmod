@@ -57,9 +57,10 @@ class SslRefresh
      * up the message for the user, and the parts (a summary, reasons, changes, and notes) are the edit page's compact
      * result (System::showMessageResult()), all translated and escaped for HTML. $expected_name (plain text) and
      * $expected_domain_id are the name and domain the page was drawn with, so a change made in another window since
-     * then stops the refresh.
+     * then stops the refresh. $before_lookup, if given, is called once the refresh is allowed and recorded and before the
+     * lookup starts, such as to let go of the session's lock (see DomainMOD\SessionLock).
      */
-    public function refresh($ssl_id, $user_id, $expected_name, $expected_domain_id)
+    public function refresh($ssl_id, $user_id, $expected_name, $expected_domain_id, ?callable $before_lookup = null)
     {
         // Who the Change History says refreshed it (see apply())
         $this->history_user_id = (int) $user_id;
@@ -109,6 +110,10 @@ class SslRefresh
             // after the lock, so a refresh that couldn't start doesn't count toward the wait
             $wait = $this->throttle($ssl_id);
             if ($wait !== '') return $this->result(false, $failed, array($wait), array(), array());
+
+            // Called once the refresh is allowed and recorded, before the lookup, such as to let go of the session's lock
+            // (see DomainMOD\SessionLock)
+            if ($before_lookup !== null) $before_lookup();
 
             list($code, $details) = $this->lookup->fetch($host, $this->lookup->now() + self::DEADLINE, false);
 

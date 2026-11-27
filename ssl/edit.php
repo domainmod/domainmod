@@ -96,7 +96,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_ssl'] ?? '') === '1
         if ((int) ($_SESSION['s_ssl_refresh_result']['sslcid'] ?? 0) === $sslcid) unset($_SESSION['s_ssl_refresh_result']);
 
         $before = $refresh_values($pdo, $sslcid);
-        list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($sslcid, (int) $_SESSION['s_user_id'], $expected_name, $expected_domain_id);
+        // The session is let go of during the lookup, once the refresh is allowed, so the user's other pages aren't
+        // held up behind it, and taken back before the result is sent, even when the refresh throws (see
+        // DomainMOD\SessionLock)
+        try {
+            list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($sslcid, (int) $_SESSION['s_user_id'], $expected_name,
+                $expected_domain_id, array(DomainMOD\SessionLock::class, 'release'));
+        } finally {
+            DomainMOD\SessionLock::reacquire();
+        }
 
         header('X-DomainMOD-Result: 1');
         echo '<div data-domainmod-focus>';
@@ -136,7 +144,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_ssl'] ?? '') === '1
 
     }
 
-    list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($sslcid, (int) $_SESSION['s_user_id'], $expected_name, $expected_domain_id);
+    // As above, the session is let go of during the lookup, and taken back before the result is saved in it
+    try {
+        list($refreshed, $refresh_lines, $refresh_parts) = $refresh->refresh($sslcid, (int) $_SESSION['s_user_id'], $expected_name,
+            $expected_domain_id, array(DomainMOD\SessionLock::class, 'release'));
+    } finally {
+        DomainMOD\SessionLock::reacquire();
+    }
 
     $stmt = $pdo->prepare("
         SELECT id

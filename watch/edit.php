@@ -174,7 +174,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $entry) {
 
         if ($action === 'check') {
 
-            list($type, $message) = $watch_check->checkNow($wid, (int) $_SESSION['s_user_id']);
+            // The session is let go of during the lookup, once the check is allowed, so the user's other pages aren't held
+            // up behind it, and taken back before the result is sent or saved in it, even when the check fails, since the
+            // errors below are saved in the session too (see DomainMOD\SessionLock)
+            try {
+                list($type, $message) = $watch_check->checkNow($wid, (int) $_SESSION['s_user_id'],
+                    array(DomainMOD\SessionLock::class, 'release'));
+            } finally {
+                DomainMOD\SessionLock::reacquire();
+            }
             if ($system->isHtmxRequest()) {
                 // The result in place, with the Current State and Change History sections redrawn (out-of-band swaps)
                 $entry = $watch_list->entry($wid);

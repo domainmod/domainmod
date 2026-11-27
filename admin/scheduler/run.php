@@ -70,6 +70,10 @@ if (DEMO_INSTALLATION == false) {
 
     } else {
 
+        // The session is let go of while the task runs, so the user's other pages aren't held up behind it, and taken
+        // back once it finishes, before the result is shown (see DomainMOD\SessionLock)
+        DomainMOD\SessionLock::release();
+
         try {
 
             $started = $time->stamp();
@@ -290,7 +294,12 @@ if (DEMO_INSTALLATION == false) {
 
         } finally {
 
-            $schedule->releaseTaskLock($id);
+            // The session is taken back even if letting go of the task's lock throws
+            try {
+                $schedule->releaseTaskLock($id);
+            } finally {
+                DomainMOD\SessionLock::reacquire();
+            }
 
         }
 

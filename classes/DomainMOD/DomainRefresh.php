@@ -143,10 +143,12 @@ class DomainRefresh
     }
 
     /*
-     * Refreshes a domain and returns array(success, lines): the lines make up the message for the user, already
-     * translated and escaped for HTML.
+     * Refreshes a domain and returns array(success, lines, parts): the lines make up the message for the user, and the
+     * parts (a summary, reasons, changes, and notes) are the edit page's compact result, all translated and escaped for
+     * HTML. $before_lookup, if given, is called once the refresh is allowed and recorded and before the lookup starts,
+     * such as to let go of the session's lock (see DomainMOD\SessionLock).
      */
-    public function refresh($domain_id, $user_id)
+    public function refresh($domain_id, $user_id, ?callable $before_lookup = null)
     {
         $row = $this->getDomainRow($domain_id, false);
         // Each return also gives the result in parts (a summary, reasons, changes, and notes), all translated and
@@ -158,6 +160,8 @@ class DomainRefresh
 
         $wait = $this->throttle((int) $row->id);
         if ($wait !== '') return array(false, array($wait), array('summary' => $wait, 'reasons' => array(), 'changes' => array(), 'notes' => array()));
+
+        if ($before_lookup !== null) $before_lookup();
 
         $outcome = $this->refreshDomain($row, $user_id, microtime(true) + self::DEADLINE, null);
 

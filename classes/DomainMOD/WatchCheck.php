@@ -1026,8 +1026,10 @@ class WatchCheck
      * while it's held, within CHECK_NOW_GAP of its last answer (once its watching period has a baseline), or before a
      * pending change's confirming lookup is due, and otherwise looks it up once (within the session's limits, and only
      * one Check Now at a time on the install). Returns array(message type: success, info, warning, or danger, message).
+     * $before_lookup, if given, is called once the check is allowed and recorded and before the lookup starts, such as to
+     * let go of the session's lock (see DomainMOD\SessionLock).
      */
-    public function checkNow($id, $user_id)
+    public function checkNow($id, $user_id, ?callable $before_lookup = null)
     {
         $row = $this->entry($id);
         if (!$row) return array('danger', _('That watched domain no longer exists.'));
@@ -1075,6 +1077,7 @@ class WatchCheck
         if (!$got) return array('warning', _('Another check is running. Please try again in a moment.'));
 
         try {
+            if ($before_lookup !== null) $before_lookup();
             $state = array();
             $answer = $this->lookup($row, microtime(true) + self::CHECK_NOW_BUDGET, $state);
             if ($answer['kind'] === 'skipped') return array('danger', _('The lookup ran out of time. Please try again later.'));
@@ -1082,7 +1085,7 @@ class WatchCheck
             $fast = isset(self::fastSlots($this->activeRows(), $this->movedCandidates(), $now)[(int) $row['id']]);
             $decision = $this->decide($row, $answer, $this->now(), $fast);
             // The save's lock waits are short, as the run's are, so a row another request holds isn't waited on while
-            // this request holds the session and its locks: the answer is dropped, and the user tries again
+            // this request holds its locks: the answer is dropped, and the user tries again
             $previous_wait = $this->setLockWait(self::LOCK_WAIT);
             try {
                 $saved = $this->save($row, $decision, $user_id, 'watch_check_now');
