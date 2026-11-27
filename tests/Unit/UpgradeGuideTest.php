@@ -72,77 +72,59 @@ class UpgradeGuideTest extends TestCase
         $this->assertStringNotContainsString('<pre', $html);
     }
 
-    public function testACloneReadyToPullGetsGitPull()
-    {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => array('kind' => 'folder', 'branch' => 'master', 'pull_ready' => true))));
-
-        $this->assertStringContainsString(">cd /var/www/html/dm &amp;&amp; git pull</code>", $html);
-        $this->assertStringNotContainsString('git checkout', $html);
-        $this->assertStringContainsString('the user who owns', $html);
-    }
-
-    public function testAnyOtherCloneGetsAnExampleWithTheNewestVersion()
-    {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => array('kind' => 'folder', 'branch' => 'dev', 'pull_ready' => false))));
-
-        $this->assertStringContainsString(">cd /var/www/html/dm &amp;&amp; git fetch --tags &amp;&amp; git checkout --detach refs/tags/v4.28.0</code>", $html);
-        $this->assertStringContainsString('only an example', $html);
-        $this->assertStringNotContainsString('X.Y.Z', $html);
-    }
-
-    public static function notNewer()
+    public static function gitEntries()
     {
         return array(
-            'the installed version' => array('4.27.0'),
-            'an older version' => array('4.26.0'),
+            'a .git folder' => array(array('kind' => 'folder')),
+            'a .git file (a worktree or submodule)' => array(array('kind' => 'file')),
+            'no .git entry (chosen, not detected)' => array(null),
         );
     }
 
-    // A saved version from before a manual upgrade would check out older code
-    #[DataProvider('notNewer')]
-    public function testTheExampleNeverChecksOutAVersionThatIsntNewer($version)
+    // Git installs follow master (git clone, then git pull), so every Git install gets the one command, whatever its
+    // .git entry, and never an example to adapt or a release tag to check out (Greg's choice, 2026-11-27)
+    #[DataProvider('gitEntries')]
+    public function testEveryGitInstallGetsGitPull($git)
     {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('version' => $version, 'git' => array('kind' => 'folder', 'branch' => '', 'pull_ready' => false))));
+        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => $git)));
 
-        $this->assertStringContainsString('git checkout --detach refs/tags/vX.Y.Z</code>', $html);
-        $this->assertStringNotContainsString('git checkout --detach refs/tags/v' . $version, $html);
+        $this->assertSame(1, preg_match_all('#<code id="domainmod-command-\d+">([^<]*)</code>#', $html, $matches));
+        $this->assertSame('cd /var/www/html/dm &amp;&amp; git pull', $matches[1][0]);
+        $this->assertStringContainsString('Run this command as the user who owns the DomainMOD files:', $html);
+        $this->assertStringNotContainsString('git checkout', $html);
+        $this->assertStringNotContainsString('git fetch', $html);
+        $this->assertStringNotContainsString('X.Y.Z', $html);
+        $this->assertStringNotContainsString('example', $html);
     }
 
-    // Joined with &&, a cd to a path that isn't there stops the git commands running in another folder
-    public function testTheGitCommandsOnlyRunAfterTheCdWorks()
+    // The command doesn't depend on the newest release, so a missing or odd version changes nothing
+    public function testTheGitStepIgnoresTheVersion()
     {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => array('kind' => 'folder', 'branch' => 'dev', 'pull_ready' => false))));
+        $guide = new UpgradeGuide();
+        $with = $guide->steps('git', $this->context());
+        $this->assertSame(preg_replace('#domainmod-command-\d+#', '', $with),
+            preg_replace('#domainmod-command-\d+#', '', $guide->steps('git', $this->context(array('version' => '')))));
+        $this->assertStringNotContainsString('4.28.0', $with);
+    }
+
+    // Joined with &&, a cd to a path that isn't there stops git pull running in another folder
+    public function testTheGitCommandOnlyRunsAfterTheCdWorks()
+    {
+        $html = (new UpgradeGuide())->steps('git', $this->context(array('root' => "/srv/greg's site")));
 
         $this->assertSame(1, preg_match('#<code id="domainmod-command-\d+">([^<]*)</code>#', $html, $matches));
         $this->assertStringNotContainsString("\n", $matches[1]);
-        $this->assertStringStartsWith('cd /var/www/html/dm &amp;&amp; ', $matches[1]);
+        $this->assertSame('cd &#039;/srv/greg&#039;\\&#039;&#039;s site&#039; &amp;&amp; git pull', $matches[1]);
     }
 
     public function testTheTagStepComesBeforeTheDockerCommands()
     {
         $html = (new UpgradeGuide())->steps('docker', $this->context());
 
-        $tag = strpos($html, 'before you pull');
+        $tag = strpos($html, 'The official Compose file uses the');
         $this->assertNotFalse($tag);
         $this->assertLessThan(strpos($html, 'docker compose pull'), $tag);
         $this->assertLessThan(strpos($html, 'docker pull domainmod'), $tag);
-    }
-
-    public function testWithoutTheNewestVersionTheExampleHasAPlaceholder()
-    {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('version' => '', 'git' => array('kind' => 'file', 'branch' => null, 'pull_ready' => false))));
-
-        $this->assertStringContainsString('git checkout --detach refs/tags/vX.Y.Z</code>', $html);
-        $this->assertStringContainsString('Replace <bdi dir="ltr"><code>X.Y.Z</code></bdi> with the newest version.', $html);
-    }
-
-    // When HEAD or the config can't be read, the clone may well be on master, so it isn't told it's set up another way
-    public function testAnUnreadableCloneGetsThePlainPull()
-    {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => array('kind' => 'folder', 'branch' => null, 'pull_ready' => null))));
-
-        $this->assertStringContainsString('&amp;&amp; git pull</code>', $html);
-        $this->assertStringNotContainsString('only an example', $html);
     }
 
     public function testTheTagExampleIsTheInstalledVersion()
@@ -152,22 +134,17 @@ class UpgradeGuideTest extends TestCase
         $this->assertStringContainsString('(such as <bdi dir="ltr"><code>4.27.0</code></bdi> or <bdi dir="ltr"><code>4.27</code></bdi>)', $html);
     }
 
-    public function testAChosenGitTypeWithoutAGitFolderGetsThePlainPull()
-    {
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('git' => null)));
-
-        $this->assertStringContainsString("git pull</code>", $html);
-    }
-
     public function testTheDockerStepsListTheCommandsAndTagsWithoutAPhpRestart()
     {
         $html = (new UpgradeGuide())->steps('docker', $this->context());
 
-        $this->assertStringContainsString(">docker compose pull SERVICE &amp;&amp; docker compose up -d --no-deps SERVICE</code>", $html);
+        $this->assertStringContainsString(">docker compose pull app &amp;&amp; docker compose up -d --no-deps app</code>", $html);
+        $this->assertStringContainsString('It updates only DomainMOD\'s <bdi dir="ltr"><code>app</code></bdi> service, so the database keeps running:', $html);
+        $this->assertStringNotContainsString('SERVICE', $html);
+        $this->assertStringNotContainsString('docker-compose', $html);
         $this->assertStringContainsString('>docker pull domainmod/domainmod:latest</code>', $html);
         $this->assertStringContainsString('<code>latest</code></bdi>, <bdi dir="ltr"><code>4</code></bdi>, <bdi dir="ltr"><code>4.28</code></bdi>, <bdi dir="ltr"><code>4.28.0</code></bdi>', $html);
         $this->assertStringContainsString('Restarting the same container', $html);
-        $this->assertStringContainsString('while the rest of the stack is running', $html);
         $this->assertStringContainsString('<code>docker exec CONTAINER php update.php</code>', $html);
         $this->assertStringContainsString('stop and remove your container', $html);
         $this->assertStringNotContainsString('Restart PHP', $html);
@@ -188,11 +165,14 @@ class UpgradeGuideTest extends TestCase
         $this->assertStringContainsString('<code>4.27.0</code></bdi>.', $html);
     }
 
-    public function testTheDockerPullUsesTheSameTagAsTheRunCommand()
+    // The tag step covers Compose files, so a docker run container pinned to a version moves to the new version's tag
+    // in the pull and when it's created again, as the User Guide's Docker page says
+    public function testAPinnedDockerRunMovesToTheNewVersionsTag()
     {
         $html = (new UpgradeGuide())->steps('docker', $this->context());
 
-        $this->assertStringContainsString('use that tag in place of', $html);
+        $this->assertStringContainsString('use the new version\'s tag in place of', $html);
+        $this->assertStringNotContainsString('use that tag', $html);
     }
 
     public function testWithoutTheNewestVersionDockerLeavesTheTagsOut()
@@ -210,19 +190,35 @@ class UpgradeGuideTest extends TestCase
         $this->assertStringContainsString('Restart PHP', $html);
     }
 
-    public function testAnUnknownTypeShowsEveryTypeUnderItsOwnHeading()
+    // When the type isn't known, the page asks the admin to choose one, so there are no steps for it
+    public function testAnUnknownTypeHasNoSteps()
     {
-        $html = (new UpgradeGuide())->steps('unknown', $this->context());
+        $guide = new UpgradeGuide();
 
-        foreach (array('Zip File', 'Git', 'Docker', 'Softaculous') as $name) {
-            $this->assertStringContainsString('<h3 class="h6 mt-3">' . $name . '</h3>', $html);
-        }
-        $this->assertSame(4, substr_count($html, '<ol'));
+        $this->assertSame('', $guide->steps('unknown', $this->context()));
+        $this->assertSame('', $guide->steps('something else', $this->context()));
+    }
+
+    // The page's menu lists only the four types, with a "Choose one" placeholder only when the type isn't known, and a
+    // type that isn't one of them (such as ?type=unknown) falls back to the detected type, Check Now's redirect included
+    public function testThePageOffersOnlyTheFourTypes()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/admin/upgrade/index.php');
+
+        $this->assertStringNotContainsString("array('unknown')", $source);
+        $this->assertSame(2, substr_count($source, 'in_array($shown, DomainMOD\\UpgradeGuide::TYPES, true)')
+            + substr_count($source, 'in_array($chosen, DomainMOD\\UpgradeGuide::TYPES, true)'));
+        $this->assertStringContainsString("if (\$shown_type === 'unknown') echo \$form->showDropdownOption('', _('Choose one'), '');", $source);
+        $this->assertStringContainsString("foreach (DomainMOD\\UpgradeGuide::TYPES as \$type) {", $source);
+        $this->assertStringContainsString("_('Choose how %s was installed, above, to see its steps.')", $source);
+        // Check Now goes back to the chosen type's steps
+        $this->assertStringContainsString("\$query = in_array(\$shown, DomainMOD\\UpgradeGuide::TYPES, true) ? '?type=' . \$shown : '';\n    header('Location: ' . WEB_ROOT . '/admin/upgrade/' . \$query);", $source);
     }
 
     public function testEveryCommandBlockHasItsOwnCopyButton()
     {
-        $html = (new UpgradeGuide())->steps('unknown', $this->context());
+        $guide = new UpgradeGuide();
+        $html = $guide->steps('git', $this->context()) . $guide->steps('docker', $this->context());
 
         // Git has one block and Docker two
         $this->assertSame(3, preg_match_all('/<code id="(domainmod-command-\d+)">/', $html, $ids));
@@ -249,11 +245,11 @@ class UpgradeGuideTest extends TestCase
 
     public function testTheVersionIsEscapedWhereverItsUsed()
     {
-        // Only a release's version is used, so anything else falls back to the placeholder
-        $html = (new UpgradeGuide())->steps('git', $this->context(array('version' => '4.28.0<script>', 'git' => array('kind' => 'folder', 'branch' => '', 'pull_ready' => false))));
+        // Only a release's version is used, so anything else is left out of the newest image's tags
+        $html = (new UpgradeGuide())->steps('docker', $this->context(array('version' => '4.28.0<script>')));
 
         $this->assertStringNotContainsString('<script>', $html);
-        $this->assertStringContainsString('git checkout --detach refs/tags/vX.Y.Z', $html);
+        $this->assertStringNotContainsString('4.28.0', $html);
     }
 
     public static function signals()
@@ -281,14 +277,14 @@ class UpgradeGuideTest extends TestCase
 
         $this->assertSame('Zip File', $guide->typeName('zip'));
         $this->assertSame('Softaculous', $guide->typeName('softaculous'));
-        $this->assertSame('Not Sure', $guide->typeName('unknown'));
-        $this->assertSame('Not Sure', $guide->typeName('something else'));
+        $this->assertSame("Couldn't tell", $guide->typeName('unknown'));
+        $this->assertSame("Couldn't tell", $guide->typeName('something else'));
     }
 
     private function context($changes = array())
     {
-        return array_merge(array('root' => '/var/www/html/dm', 'version' => '4.28.0', 'git' => null,
-                                 'backup_url' => '/dm/admin/backup/'), $changes);
+        return array_merge(array('root' => '/var/www/html/dm', 'version' => '4.28.0', 'backup_url' => '/dm/admin/backup/'),
+            $changes);
     }
 
 } //@formatter:on

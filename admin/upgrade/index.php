@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     // Back to the steps that were shown, so a type the admin chose stays chosen
     $shown = $_GET['type'] ?? '';
-    $query = in_array($shown, array_merge(DomainMOD\UpgradeGuide::TYPES, array('unknown')), true) ? '?type=' . $shown : '';
+    $query = in_array($shown, DomainMOD\UpgradeGuide::TYPES, true) ? '?type=' . $shown : '';
     header('Location: ' . WEB_ROOT . '/admin/upgrade/' . $query);
     exit;
 
@@ -78,14 +78,14 @@ if ($latest_version !== '') {
     $upgrade_available = ($_SESSION['s_system_upgrade_available'] ?? '') == '1';
 }
 
-// How DomainMOD was installed, and the type whose steps are shown: the detected one, unless the admin chose another
+// How DomainMOD was installed, and the type whose steps are shown: the detected one, unless the admin chose another.
+// When it can't tell ('unknown'), no steps show until the admin chooses a type.
 $install_type = new DomainMOD\InstallType();
 $detected = $install_type->detect(INSTALL_TYPE);
 $chosen = $_GET['type'] ?? '';
-$shown_type = in_array($chosen, array_merge(DomainMOD\UpgradeGuide::TYPES, array('unknown')), true) ? $chosen : $detected['type'];
+$shown_type = in_array($chosen, DomainMOD\UpgradeGuide::TYPES, true) ? $chosen : $detected['type'];
 
-$context = array('root' => DIR_ROOT, 'version' => $latest_version, 'git' => $detected['git'],
-                 'backup_url' => WEB_ROOT . '/admin/backup/');
+$context = array('root' => DIR_ROOT, 'version' => $latest_version, 'backup_url' => WEB_ROOT . '/admin/backup/');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -148,7 +148,8 @@ ob_start(); ?>
 <form action="" method="get" class="domainmod-span-all">
 <?php
 echo $form->showDropdownTop('type', _('Not right? Choose yours'), '', '', '');
-foreach (array_merge(DomainMOD\UpgradeGuide::TYPES, array('unknown')) as $type) {
+if ($shown_type === 'unknown') echo $form->showDropdownOption('', _('Choose one'), '');
+foreach (DomainMOD\UpgradeGuide::TYPES as $type) {
     echo $form->showDropdownOption($type, htmlspecialchars($guide->typeName($type), ENT_QUOTES, 'UTF-8'), $shown_type);
 }
 echo $form->showDropdownBottom('');
@@ -160,11 +161,16 @@ echo $layout->showButton('submit', _('Show Steps')); ?>
         $guide->code("\$install_type = 'zip';"), $guide->code('config.inc.php')); ?></p><?php
 echo '<div class="domainmod-form">' . $layout->formSection(_('Your Installation'), 'installation', ob_get_clean()) . '</div>';
 
-// The steps for the type shown, then the note about the downloads appearing after the release
+// The steps for the type shown, then the note about the downloads appearing after the release, or, when the type isn't
+// known, a request to choose it
 ob_start(); ?>
-<div class="domainmod-span-all mb-3">
+<div class="domainmod-span-all mb-3"><?php
+if ($shown_type === 'unknown') { ?>
+<p class="mb-0"><?php echo sprintf(_('Choose how %s was installed, above, to see its steps.'), SOFTWARE_TITLE); ?></p><?php
+} else { ?>
 <?php echo $guide->steps($shown_type, $context); ?>
-<p class="form-text mt-3 mb-0"><?php echo _('The zip file on domainmod.org and the Docker images can take an hour or two to appear after a new release is published on GitHub. If a download still offers the older version, please try again later.'); ?></p>
+<p class="form-text mt-3 mb-0"><?php echo _('The zip file on domainmod.org and the Docker images can take an hour or two to appear after a new release is published on GitHub. If a download still offers the older version, please try again later.'); ?></p><?php
+} ?>
 </div><?php
 $steps_title = $shown_type === 'unknown' ? _('How to Upgrade') : sprintf(_('How to Upgrade (%s)'), $guide->typeName($shown_type));
 echo '<div class="domainmod-form">' . $layout->formSection($steps_title, 'steps', ob_get_clean()) . '</div>';

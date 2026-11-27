@@ -33,7 +33,6 @@ use PHPUnit\Framework\TestCase;
 class InstallTypeTest extends TestCase
 {
     private const COMMIT = '0123456789abcdef0123456789abcdef01234567';
-    private const OFFICIAL_CONFIG = "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/domainmod/domainmod.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"master\"]\n\tremote = origin\n\tmerge = refs/heads/master\n";
 
     private $base;
 
@@ -104,115 +103,44 @@ class InstallTypeTest extends TestCase
     public function testAGitFolderIsAGitInstallEvenWithTheMarker()
     {
         $this->marker(self::COMMIT);
-        $this->gitFolder("ref: refs/heads/master\n", self::OFFICIAL_CONFIG);
+        $this->gitFolder();
         $result = $this->detector()->detect();
 
         $this->assertSame('git', $result['type']);
         $this->assertSame(array('git_folder'), $result['signals']);
-        $this->assertSame(array('kind' => 'folder', 'branch' => 'master', 'pull_ready' => true), $result['git']);
+        $this->assertSame(array('kind' => 'folder'), $result['git']);
     }
 
-    public static function officialUrls()
+    public static function gitHeads()
     {
         return array(
-            'HTTPS with .git' => array('https://github.com/domainmod/domainmod.git'),
-            'HTTPS without .git' => array('https://github.com/domainmod/domainmod'),
-            'HTTPS with a slash at the end' => array('https://github.com/domainmod/domainmod/'),
-            'HTTPS with a user name' => array('https://greg@github.com/domainmod/domainmod.git'),
-            'another case' => array('https://GitHub.com/DomainMOD/DomainMOD.git'),
-            'SSH' => array('git@github.com:domainmod/domainmod.git'),
-            'SSH URL' => array('ssh://git@github.com/domainmod/domainmod.git'),
+            'master' => array("ref: refs/heads/master\n"),
+            'another branch' => array("ref: refs/heads/dev\n"),
+            'a release tag (detached)' => array(self::COMMIT . "\n"),
+            'an unreadable HEAD' => array(null),
         );
     }
 
-    #[DataProvider('officialUrls')]
-    public function testRecognisesTheOfficialRepository($url)
+    // Any .git folder is a Git install, whatever it's on: the Upgrade page gives every Git install git pull
+    #[DataProvider('gitHeads')]
+    public function testAnyGitFolderIsAGitInstall($head)
     {
-        $this->assertTrue(InstallType::isOfficialRepository($url));
-    }
-
-    public static function otherUrls()
-    {
-        return array(
-            'a fork' => array('https://github.com/someone/domainmod.git'),
-            'another repository' => array('https://github.com/domainmod/userguide.git'),
-            'a longer name' => array('https://github.com/domainmod/domainmod-fork.git'),
-            'another host' => array('https://gitlab.com/domainmod/domainmod.git'),
-            'a look-alike host' => array('https://github.com.example.com/domainmod/domainmod.git'),
-            'plain HTTP' => array('http://github.com/domainmod/domainmod.git'),
-            'a local copy' => array('/srv/git/domainmod.git'),
-            'a space at the end (kept from quotes)' => array('https://github.com/domainmod/domainmod.git '),
-            'a newline at the end (kept from quotes)' => array("https://github.com/domainmod/domainmod.git\n"),
-            'empty' => array(''),
-        );
-    }
-
-    #[DataProvider('otherUrls')]
-    public function testOtherRemotesAreNotTheOfficialRepository($url)
-    {
-        $this->assertFalse(InstallType::isOfficialRepository($url));
-    }
-
-    public static function notPullReady()
-    {
-        $fork = str_replace('domainmod/domainmod.git', 'someone/domainmod.git', self::OFFICIAL_CONFIG);
-        $other_merge = str_replace('merge = refs/heads/master', 'merge = refs/heads/dev', self::OFFICIAL_CONFIG);
-        $no_upstream = "[remote \"origin\"]\n\turl = https://github.com/domainmod/domainmod.git\n";
-        $other_remote = str_replace('remote = origin', 'remote = upstream', self::OFFICIAL_CONFIG);
-
-        return array(
-            'another branch' => array("ref: refs/heads/dev\n", self::OFFICIAL_CONFIG, 'dev'),
-            'a release tag (detached)' => array(self::COMMIT . "\n", self::OFFICIAL_CONFIG, ''),
-            'a fork' => array("ref: refs/heads/master\n", $fork, 'master'),
-            'master tracking another branch' => array("ref: refs/heads/master\n", $other_merge, 'master'),
-            'no upstream' => array("ref: refs/heads/master\n", $no_upstream, 'master'),
-            'an upstream remote that isn\'t set up' => array("ref: refs/heads/master\n", $other_remote, 'master'),
-        );
-    }
-
-    #[DataProvider('notPullReady')]
-    public function testOnlyMasterTrackingTheOfficialRepositoryIsReadyToPull($head, $config, $branch)
-    {
-        $this->gitFolder($head, $config);
+        $this->gitFolder($head);
         $result = $this->detector()->detect();
 
         $this->assertSame('git', $result['type']);
-        $this->assertSame($branch, $result['git']['branch']);
-        $this->assertFalse($result['git']['pull_ready']);
+        $this->assertSame(array('git_folder'), $result['signals']);
+        $this->assertSame(array('kind' => 'folder'), $result['git']);
     }
 
-    public function testAnUnreadableHeadHasNoBranchAndMightBeReadyToPull()
-    {
-        $this->gitFolder(null, self::OFFICIAL_CONFIG);
-        $result = $this->detector()->detect();
-
-        $this->assertSame('git', $result['type']);
-        $this->assertNull($result['git']['branch']);
-        $this->assertNull($result['git']['pull_ready']);
-    }
-
-    public function testMasterWithAnUnreadableConfigMightBeReadyToPull()
-    {
-        $this->gitFolder("ref: refs/heads/master\n", null);
-
-        $this->assertNull($this->detector()->detect()['git']['pull_ready']);
-    }
-
-    public function testAnotherBranchWithAnUnreadableConfigIsNotReadyToPull()
-    {
-        $this->gitFolder("ref: refs/heads/dev\n", null);
-
-        $this->assertFalse($this->detector()->detect()['git']['pull_ready']);
-    }
-
-    public function testAGitFileIsAWorktreeWithoutABranch()
+    public function testAGitFileIsAWorktreeOrSubmodule()
     {
         file_put_contents($this->base . '/install/.git', "gitdir: /somewhere/else/.git/worktrees/install\n");
         $result = $this->detector()->detect();
 
         $this->assertSame('git', $result['type']);
         $this->assertSame(array('git_file'), $result['signals']);
-        $this->assertSame(array('kind' => 'file', 'branch' => null, 'pull_ready' => false), $result['git']);
+        $this->assertSame(array('kind' => 'file'), $result['git']);
     }
 
     public function testOnlyTheInstallFolderItselfCounts()
@@ -227,7 +155,7 @@ class InstallTypeTest extends TestCase
 
     public function testTheDockerVariableMakesItDocker()
     {
-        $this->gitFolder("ref: refs/heads/master\n", self::OFFICIAL_CONFIG);
+        $this->gitFolder();
         $result = $this->detector('docker')->detect();
 
         $this->assertSame('docker', $result['type']);
@@ -281,13 +209,13 @@ class InstallTypeTest extends TestCase
     #[DataProvider('overrides')]
     public function testTheOverrideWinsOverEverySignal($override, $expected)
     {
-        $this->gitFolder("ref: refs/heads/master\n", self::OFFICIAL_CONFIG);
+        $this->gitFolder();
         $result = $this->detector('docker')->detect($override);
 
         $this->assertSame($expected, $result['type']);
         $this->assertSame(array('override'), $result['signals']);
-        // The Git details are still there, so a Git override knows whether git pull fits
-        $this->assertTrue($result['git']['pull_ready']);
+        // The .git entry is still reported, whatever the override
+        $this->assertSame(array('kind' => 'folder'), $result['git']);
     }
 
     public static function ignoredOverrides()
@@ -314,71 +242,6 @@ class InstallTypeTest extends TestCase
         $detector = new InstallType($this->base . '/missing', $this->base . '/.dockerenv', $this->base . '/entrypoint.sh', $this->base . '/missing');
 
         $this->assertSame('unknown', $detector->detect()['type']);
-    }
-
-    public function testParsesGitConfigSections()
-    {
-        $sections = InstallType::parseGitConfig("# a comment\n[Branch \"Master\"]\n\tRemote = origin\n; another\n[remote \"origin\"]\n\turl = \"https://github.com/domainmod/domainmod.git\"\n[core]\nbare=false\n");
-
-        $this->assertSame(array(
-            'branch "Master"' => array('remote' => 'origin'),
-            'remote "origin"' => array('url' => 'https://github.com/domainmod/domainmod.git'),
-            'core' => array('bare' => 'false'),
-        ), $sections);
-    }
-
-    public static function configValues()
-    {
-        return array(
-            'plain' => array('https://github.com/domainmod/domainmod.git', 'https://github.com/domainmod/domainmod.git'),
-            'a # comment' => array('https://github.com/domainmod/domainmod.git # upstream', 'https://github.com/domainmod/domainmod.git'),
-            'a ; comment' => array('origin ; the main remote', 'origin'),
-            'quoted' => array('"https://github.com/domainmod/domainmod.git"', 'https://github.com/domainmod/domainmod.git'),
-            'a # inside quotes' => array('"a # b" # comment', 'a # b'),
-            'an escaped quote' => array('a\\"b', 'a"b'),
-            'an escaped backslash' => array('a\\\\b', 'a\\b'),
-            'an escape Git refuses' => array('a\\#b', ''),
-            'only a comment' => array('# nothing', ''),
-            'spaces inside quotes are kept' => array('" origin " # comment', ' origin '),
-            'spaces outside quotes are left out' => array('origin   ', 'origin'),
-        );
-    }
-
-    #[DataProvider('configValues')]
-    public function testReadsSettingValuesAsGitDoes($raw, $expected)
-    {
-        $this->assertSame($expected, InstallType::gitConfigValue($raw));
-    }
-
-    // Git fetches from a remote's first url, so a fork listed first isn't the official repository
-    public static function remoteUrls()
-    {
-        return array(
-            'the fork first' => array("\turl = https://github.com/someone/domainmod.git\n\turl = https://github.com/domainmod/domainmod.git\n", false),
-            'the official repository first' => array("\turl = https://github.com/domainmod/domainmod.git\n\turl = https://github.com/someone/domainmod.git\n", true),
-        );
-    }
-
-    public function testMasterMergingMoreThanOneBranchIsNotReadyToPull()
-    {
-        $this->gitFolder("ref: refs/heads/master\n", self::OFFICIAL_CONFIG . "\tmerge = refs/heads/dev\n");
-
-        $this->assertFalse($this->detector()->detect()['git']['pull_ready']);
-    }
-
-    #[DataProvider('remoteUrls')]
-    public function testOnlyTheFirstRemoteUrlCounts($urls, $expected)
-    {
-        $this->gitFolder("ref: refs/heads/master\n", "[remote \"origin\"]\n" . $urls . "[branch \"master\"]\n\tremote = origin\n\tmerge = refs/heads/master\n");
-
-        $this->assertSame($expected, $this->detector()->detect()['git']['pull_ready']);
-    }
-
-    public function testAnOfficialCloneWithCommentsIsStillReadyToPull()
-    {
-        $this->gitFolder("ref: refs/heads/master\n", "[remote \"origin\"] # the official one\n\turl = https://github.com/domainmod/domainmod.git # upstream\n[branch \"master\"]\n\tremote = origin ; tracked\n\tmerge = refs/heads/master # master\n");
-
-        $this->assertTrue($this->detector()->detect()['git']['pull_ready']);
     }
 
     public function testFilesAreWritableOnlyWhenEveryPathIs()
@@ -445,12 +308,11 @@ class InstallTypeTest extends TestCase
         file_put_contents($this->base . '/install/' . InstallType::MARKER_FILE, $contents);
     }
 
-    // A .git folder with HEAD and config (either left out when null)
-    private function gitFolder($head, $config)
+    // A .git folder with HEAD (left out when null)
+    private function gitFolder($head = "ref: refs/heads/master\n")
     {
         mkdir($this->base . '/install/.git');
         if ($head !== null) file_put_contents($this->base . '/install/.git/HEAD', $head);
-        if ($config !== null) file_put_contents($this->base . '/install/.git/config', $config);
     }
 
     private function dockerFiles($dockerenv, $entrypoint)

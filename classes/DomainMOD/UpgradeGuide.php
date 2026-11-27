@@ -45,12 +45,11 @@ class UpgradeGuide
         $this->layout = new Layout();
     }
 
-    // A type's name, as shown on the page
+    // A type's name, as shown on the page, or "Couldn't tell" for an installation whose type isn't known
     public function typeName($type)
     {
-        $names = array('zip' => _('Zip File'), 'git' => _('Git'), 'docker' => _('Docker'),
-                       'softaculous' => 'Softaculous', 'unknown' => _('Not Sure'));
-        return $names[$type] ?? $names['unknown'];
+        $names = array('zip' => _('Zip File'), 'git' => _('Git'), 'docker' => _('Docker'), 'softaculous' => 'Softaculous');
+        return $names[$type] ?? _("Couldn't tell");
     }
 
     // Why InstallType::detect() chose its type, one sentence per signal (HTML)
@@ -80,16 +79,15 @@ class UpgradeGuide
     }
 
     /*
-     * The steps for one type ('zip', 'git', 'docker', or 'softaculous') as a numbered list, or every type's, each under
-     * its own heading, for 'unknown'. $context has:
+     * The steps for one type ('zip', 'git', 'docker', or 'softaculous') as a numbered list, or '' for any other type (the
+     * page asks the admin to choose one instead). $context has:
      *   'root'        the installation folder (DIR_ROOT)
      *   'version'     the newest release ('' when it isn't known)
-     *   'git'         InstallType::detect()'s Git details, or null
      *   'backup_url'  the Backup & Restore page
      */
     public function steps($type, $context)
     {
-        if (!in_array($type, self::TYPES, true)) return $this->allSteps($context);
+        if (!in_array($type, self::TYPES, true)) return '';
 
         $steps = array();
         $steps[] = $type === 'docker' ? $this->backupDatabaseStep($context) : $this->backupStep($context);
@@ -139,17 +137,6 @@ class UpgradeGuide
         }, $steps)) . '</ol>';
     }
 
-    // Every type's steps, each under its own heading, for an installation whose type isn't known
-    public function allSteps($context)
-    {
-        $html = '';
-        foreach (self::TYPES as $type) {
-            $html .= '<h3 class="h6 mt-3">' . htmlspecialchars($this->typeName($type), ENT_QUOTES, 'UTF-8') . '</h3>'
-                . $this->steps($type, $context);
-        }
-        return $html;
-    }
-
     /*
      * A value quoted for a POSIX shell, so a path with spaces or other special characters can be pasted as it is. A
      * value of only safe characters is left as it is, so the usual paths stay easy to read.
@@ -186,17 +173,6 @@ class UpgradeGuide
         return System::isReleaseVersion($context['version'] ?? '') ? $context['version'] : 'X.Y.Z';
     }
 
-    /*
-     * The newest release's version when it's newer than this installation, or the placeholder. A saved version can be
-     * older than the code (checked before a manual upgrade), and a command that checks it out would go backwards.
-     */
-    private function newerVersionOrPlaceholder($context)
-    {
-        $version = $this->versionOrPlaceholder($context);
-        if ($version === 'X.Y.Z' || version_compare($version, SOFTWARE_VERSION, '>')) return $version;
-        return 'X.Y.Z';
-    }
-
     private function backupStep($context)
     {
         return sprintf(_('Back up your %1$s files and database. You can back up the database on the %2$sBackup & Restore%3$s page.'),
@@ -210,34 +186,16 @@ class UpgradeGuide
     }
 
     /*
-     * A clone on master that tracks master of the official repository gets git pull. Anything else (another branch, a
-     * release tag, a fork, no upstream, or a worktree) gets an example to adapt, since its setup can't be known. A Git
-     * type with no .git entry (chosen, not detected), or a clone whose HEAD or config can't be read, gets the plain git
-     * pull, as the User Guide gives it, rather than being told it's set up another way. The commands
-     * are joined with &&, so if the cd fails (the path is wrong on the server they're pasted into), nothing else runs.
+     * Git installs follow the master branch, as the README and the User Guide set them up (git clone, then git pull), so
+     * the step is always git pull (Greg's choice, 2026-11-27). git pull updates whatever the current branch tracks, so
+     * someone who moved to a release tag or another branch set that up themselves and knows to adapt it. The commands
+     * are joined with &&, so if the cd fails (the path is wrong on the server they're pasted into), git pull doesn't run
+     * in another folder.
      */
     private function gitSteps($context)
     {
-        $cd = 'cd ' . self::shellQuote($context['root']);
-        $git = $context['git'] ?? null;
-
-        if ($git === null || ($git['pull_ready'] ?? null) !== false) {
-
-            return array(sprintf(_('Run this command as the user who owns the %s files:'), SOFTWARE_TITLE)
-                . $this->commandBlock(array($cd . ' && git pull')));
-
-        }
-
-        $version = $this->newerVersionOrPlaceholder($context);
-        // TRANSLATORS: %1$s is a branch name (master). Don't translate it.
-        $step = sprintf(_('Upgrades follow the %1$s branch and the release tags. This clone isn\'t on %1$s tracking the official repository (it could be on another branch or a release tag, a fork, or a worktree), so these commands are only an example. Adjust them to fit your setup, and run them as the user who owns the %2$s files:'),
-            $this->code('master'), SOFTWARE_TITLE)
-            . $this->commandBlock(array($cd . ' && git fetch --tags && git checkout --detach refs/tags/v' . $version));
-
-        // TRANSLATORS: %s is a placeholder for a version number (X.Y.Z). Don't translate it.
-        if ($version === 'X.Y.Z') $step .= sprintf(_('Replace %s with the newest version.'), $this->code('X.Y.Z'));
-
-        return array($step);
+        return array(sprintf(_('Run this command as the user who owns the %s files:'), SOFTWARE_TITLE)
+            . $this->commandBlock(array('cd ' . self::shellQuote($context['root']) . ' && git pull')));
     }
 
     private function dockerSteps($context)
@@ -246,21 +204,21 @@ class UpgradeGuide
         $steps = array();
 
         // The tag comes first, since pulling a tag the new release isn't under gets the same image again. The examples
-        // are the installed version's exact and minor version tags, the ones a compose file pinned to it would name.
+        // are the installed version's exact and minor version tags, the ones a Compose file pinned to it would name.
         $installed = explode('.', SOFTWARE_VERSION);
-        // TRANSLATORS: %1$s and %2$s are version tags (such as 4.26.0 and 4.26) and %3$s the tag latest. Don't translate them or docker run.
-        $steps[] = sprintf(_('If your compose file or docker run command names a version tag that the new version isn\'t under (such as %1$s or %2$s), change it to the new version, or to %3$s, before you pull.'),
-            $this->code(SOFTWARE_VERSION), $this->code($installed[0] . '.' . ($installed[1] ?? '0')), $this->code('latest'));
-        // Only DomainMOD's service, so a database in the same compose file isn't pulled or recreated with it
-        // TRANSLATORS: %s is a placeholder in the commands (SERVICE). Don't translate it.
-        $steps[] = sprintf(_('If you use Docker Compose, run these commands in the folder that has your compose file, with your DomainMOD service\'s name in place of %s:'),
-                $this->code('SERVICE'))
-            . $this->commandBlock(array('docker compose pull SERVICE && docker compose up -d --no-deps SERVICE'))
-            // TRANSLATORS: %1$s and %2$s are command options (-p and -f) and %3$s a command (docker-compose). Don't translate them.
-            . sprintf(_('Run them the way you usually run Compose for this stack, with the same options (such as %1$s or %2$s), or with %3$s if that\'s what you use, while the rest of the stack is running.'),
-                $this->code('-p'), $this->code('-f'), $this->code('docker-compose'));
-        // TRANSLATORS: %1$s is the tag latest. Don't translate it.
-        $steps[] = sprintf(_('Otherwise, pull the new image, then stop and remove your container and create it again with the same settings. If your docker run command names a tag other than %1$s, use that tag in place of %1$s here:'),
+        // TRANSLATORS: %1$s is the tag latest, and %2$s and %3$s are version tags (such as 4.27.0 and 4.27). Don't translate them.
+        $steps[] = sprintf(_('The official Compose file uses the %1$s image. If yours names a version tag instead (such as %2$s or %3$s), change it to the new version, or back to %1$s.'),
+            $this->code('latest'), $this->code(SOFTWARE_VERSION), $this->code($installed[0] . '.' . ($installed[1] ?? '0')));
+        // Only DomainMOD's app service, as the User Guide's Docker page gives it, so the database isn't pulled or
+        // recreated with it. Anyone who renamed the service knows to change the command.
+        // TRANSLATORS: %2$s is the service's name in the official Compose file (app). Don't translate it.
+        $steps[] = sprintf(_('If you use Docker Compose, run this in the folder with your Compose file. It updates only %1$s\'s %2$s service, so the database keeps running:'),
+                SOFTWARE_TITLE, $this->code('app'))
+            . $this->commandBlock(array('docker compose pull app && docker compose up -d --no-deps app'));
+        // A docker run container pinned to a version tag moves to the new version's tag, as the User Guide's Docker page
+        // says, since the Compose step above doesn't cover it
+        // TRANSLATORS: %1$s is the tag latest. Don't translate it or docker run.
+        $steps[] = sprintf(_('Otherwise, pull the new image, then stop and remove your container and create it again with the same settings. If your docker run command names a version tag instead of %1$s, use the new version\'s tag in place of %1$s, both here and when you create the container again:'),
                 $this->code('latest'))
             . $this->commandBlock(array('docker pull ' . self::DOCKER_IMAGE . ':latest'));
 

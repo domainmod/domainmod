@@ -66,10 +66,8 @@ class InstallType
      *   'signals'  what was found, in the order checked: 'override', 'docker_marker' (the image's variable),
      *              'docker_files' (an older image's files), 'git_folder', 'git_file' (a worktree or submodule), and
      *              'archive_marker'
-     *   'git'      for a .git entry: 'kind' (folder or file), 'branch' (the branch name, '' when HEAD isn't on a branch,
-     *              or null when it can't be read), and 'pull_ready' (true on master tracking master of the official
-     *              repository, so git pull is all it needs, false when it's set up another way, or null when HEAD or
-     *              .git/config can't be read). 'git' is null when there's no .git entry.
+     *   'git'      for a .git entry, its 'kind' (folder, or file for a worktree or submodule), or null when there's no
+     *              .git entry
      * The first match wins, in this order: the override, Docker, Git, then the zip.
      */
     public function detect($override = '')
@@ -170,149 +168,14 @@ class InstallType
 
     /*
      * The install folder's own .git entry, or null without one. Only the install folder itself is checked, so a zip
-     * install inside a bigger repository isn't mistaken for a clone. A .git file (a worktree or submodule) points
-     * outside the install folder, so its branch isn't read.
+     * install inside a bigger repository isn't mistaken for a clone.
      */
     protected function gitDetails()
     {
         $git_path = $this->root . '/.git';
-
-        if (@is_dir($git_path)) {
-
-            // Unknown (null) when HEAD can't be read, or when it's on master and the config can't be read
-            $branch = $this->gitBranch($git_path);
-            $pull_ready = $branch === null ? null : ($branch === 'master' ? $this->tracksOfficialMaster($git_path) : false);
-            return array('kind' => 'folder', 'branch' => $branch, 'pull_ready' => $pull_ready);
-
-        }
-
-        if (@is_file($git_path)) {
-
-            return array('kind' => 'file', 'branch' => null, 'pull_ready' => false);
-
-        }
-
+        if (@is_dir($git_path)) return array('kind' => 'folder');
+        if (@is_file($git_path)) return array('kind' => 'file');
         return null;
-    }
-
-    // The branch HEAD names, '' when HEAD isn't on a branch (such as a release tag), or null when it can't be read
-    protected function gitBranch($git_path)
-    {
-        $head = $this->readFile($git_path . '/HEAD');
-        if ($head === null) return null;
-
-        if (preg_match('#^ref:\s*refs/heads/(\S+)\s*$#', trim($head), $matches)) return $matches[1];
-
-        return '';
-    }
-
-    // Whether .git/config says master tracks the master branch of a remote whose URL is the official repository, or
-    // null when the config can't be read
-    protected function tracksOfficialMaster($git_path)
-    {
-        $config = $this->readFile($git_path . '/config');
-        if ($config === null) return null;
-
-        $sections = self::parseGitConfig($config);
-        $branch = $sections['branch "master"'] ?? array();
-        if (($branch['merge'] ?? '') !== 'refs/heads/master' || ($branch['remote'] ?? '') === '') return false;
-
-        $remote = $sections['remote "' . $branch['remote'] . '"'] ?? array();
-        return self::isOfficialRepository($remote['url'] ?? '');
-    }
-
-    /*
-     * A Git config file's sections and their settings, as array('branch "master"' => array('merge' => '...')), enough
-     * for the branch and remote sections. Section and setting names are lowercased (Git treats them that way), and a
-     * subsection's name (in quotes) is kept as it is. A setting that's repeated keeps its last value, as Git reads
-     * it, apart from a remote's url, which keeps its first (the one Git fetches from), and a branch's merge, which
-     * becomes '' when it's set more than once (Git merges every one, so it isn't one branch).
-     */
-    public static function parseGitConfig($config)
-    {
-        $sections = array();
-        $current = '';
-
-        foreach (preg_split('/\r\n|\r|\n/', (string) $config) as $line) {
-
-            $line = trim($line);
-            if ($line === '' || $line[0] === '#' || $line[0] === ';') continue;
-
-            // A section header can have a comment after it
-            if (preg_match('/^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\\\]|\\\\.)*)")?\s*\]\s*(?:[#;].*)?$/', $line, $matches)) {
-
-                $current = strtolower($matches[1]);
-                if (isset($matches[2])) $current .= ' "' . stripcslashes($matches[2]) . '"';
-                continue;
-
-            }
-
-            if ($current !== '' && preg_match('/^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$/', $line, $matches)) {
-
-                $key = strtolower($matches[1]);
-                if ($key === 'url' && isset($sections[$current][$key])) continue;
-                $value = self::gitConfigValue($matches[2]);
-                if ($key === 'merge' && isset($sections[$current][$key])) $value = '';
-                $sections[$current][$key] = $value;
-
-            }
-
-        }
-
-        return $sections;
-    }
-
-    /*
-     * A setting's value as Git reads it: double quotes are removed (keeping what's inside them), the escapes Git knows
-     * (\" \\ \n \t \b) are turned into their characters, and a # or ; outside quotes starts a comment, which is left
-     * out. Spaces inside quotes are kept. Git refuses a config with any other escape, so that value is '' (it can't
-     * match anything).
-     */
-    public static function gitConfigValue($raw)
-    {
-        $value = '';
-        $quoted = false;
-        $length = strlen($raw);
-        $escapes = array('"' => '"', '\\' => '\\', 'n' => "\n", 't' => "\t", 'b' => "\x08");
-        $kept = 0; // the length up to the last quote, which trimming never cuts into
-
-        for ($i = 0; $i < $length; $i++) {
-
-            $character = $raw[$i];
-
-            if ($character === '\\') {
-
-                $next = $i + 1 < $length ? $raw[++$i] : '';
-                if (!isset($escapes[$next])) return '';
-                $value .= $escapes[$next];
-
-            } elseif ($character === '"') {
-
-                $quoted = !$quoted;
-                $kept = strlen($value);
-
-            } elseif (!$quoted && ($character === '#' || $character === ';')) {
-
-                break;
-
-            } else {
-
-                $value .= $character;
-
-            }
-
-        }
-
-        // Spaces outside quotes at the end are left out, as Git does, and spaces inside quotes are kept
-        return substr($value, 0, $kept) . rtrim(substr($value, $kept));
-    }
-
-    // Whether a remote's URL is the official domainmod/domainmod repository on GitHub (HTTPS or SSH, with or without
-    // .git at the end)
-    public static function isOfficialRepository($url)
-    {
-        return preg_match('#^(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)'
-            . 'domainmod/domainmod(?:\.git)?/?\z#i', (string) $url) === 1;
     }
 
     // A small file's contents, or null when it can't be read (including a path open_basedir hides)
