@@ -761,9 +761,9 @@ class Layout
                     if ($description != '') { ?>
                         <div class="small text-body-secondary mb-1"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></div><?php
                     } ?>
-                    <div class="list-group list-group-flush small"><?php
+                    <div class="list-group list-group-flush small domainmod-landing-links"><?php
                         foreach ($links as $link) { ?>
-                            <a href="<?php echo WEB_ROOT . $link[0]; ?>" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-0 py-1"><i class="bi <?php echo $link[3]; ?> text-<?php echo $colour; ?>" aria-hidden="true"></i><span><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden"> (<?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?>)</span><i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a><?php
+                            <a href="<?php echo WEB_ROOT . $link[0]; ?>" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2 py-1"><i class="bi <?php echo $link[3]; ?> text-<?php echo $colour; ?>" aria-hidden="true"></i><span><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden"> (<?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?>)</span><i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a><?php
                         } ?>
                     </div>
                 </div>

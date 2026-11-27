@@ -755,6 +755,12 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
         transition: none;
     }
 }
+/* A menu card's links (Layout::landingLinks()) have 0.5rem of inline padding (px-2), so the hover background doesn't
+   touch the icon. The list's matching -0.5rem inline margin keeps the icons lined up with the card's title, so the two
+   change together. */
+.domainmod-landing-links {
+    margin-inline: -0.5rem;
+}
 /* A list's status drawn as an icon (Layout::statusBadge() with an icon). Privacy is on most domains, so its grey
    shield is a little smaller and quieter than the coloured status icons. */
 .domainmod-status-icon {
