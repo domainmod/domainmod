@@ -538,6 +538,7 @@ return array(
     'Illuminate\\Support\\Traits\\ReflectsClosures' => $vendorDir . '/illuminate/reflection/Traits/ReflectsClosures.php',
     'Illuminate\\Support\\Traits\\Tappable' => $vendorDir . '/illuminate/support/Traits/Tappable.php',
     'Illuminate\\Support\\Traits\\TransformsToResourceCollection' => $vendorDir . '/illuminate/collections/Traits/TransformsToResourceCollection.php',
+    'Illuminate\\Support\\UndefinedValue' => $vendorDir . '/illuminate/support/UndefinedValue.php',
     'Illuminate\\Support\\Uri' => $vendorDir . '/illuminate/support/Uri.php',
     'Illuminate\\Support\\UriQueryString' => $vendorDir . '/illuminate/support/UriQueryString.php',
     'Illuminate\\Support\\ValidatedInput' => $vendorDir . '/illuminate/support/ValidatedInput.php',

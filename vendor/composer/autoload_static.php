@@ -751,6 +751,7 @@ class ComposerStaticInitc644515a34dbbb52e346576667b33e22
         'Illuminate\\Support\\Traits\\ReflectsClosures' => __DIR__ . '/..' . '/illuminate/reflection/Traits/ReflectsClosures.php',
         'Illuminate\\Support\\Traits\\Tappable' => __DIR__ . '/..' . '/illuminate/support/Traits/Tappable.php',
         'Illuminate\\Support\\Traits\\TransformsToResourceCollection' => __DIR__ . '/..' . '/illuminate/collections/Traits/TransformsToResourceCollection.php',
+        'Illuminate\\Support\\UndefinedValue' => __DIR__ . '/..' . '/illuminate/support/UndefinedValue.php',
         'Illuminate\\Support\\Uri' => __DIR__ . '/..' . '/illuminate/support/Uri.php',
         'Illuminate\\Support\\UriQueryString' => __DIR__ . '/..' . '/illuminate/support/UriQueryString.php',
         'Illuminate\\Support\\ValidatedInput' => __DIR__ . '/..' . '/illuminate/support/ValidatedInput.php',
