@@ -113,7 +113,7 @@ try {
     $sslfd_fields = DomainMOD\CustomField::readFilterFields($pdo, 'ssl_cert_fields');
     $conflict_reply = $conflict($sslfd_fields);
     if ($conflict_reply !== null) $respond(409, $conflict_reply);
-    $columns = new DomainMOD\SslListColumns($settings, $sslfd_fields);
+    $columns = new DomainMOD\SslListColumns($settings, $sslfd_fields, DomainMOD\Subdomains::isAvailable($pdo));
 
     $sort_map = $columns->sortMap();
     if (count($order) > count($sort_map)) $respond(400, array('error' => $generic_error));

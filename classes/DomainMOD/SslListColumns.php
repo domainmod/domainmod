@@ -53,15 +53,20 @@ class SslListColumns extends ListColumns
     const FIELD_ALIAS = 'sslfd';
     const NAME_KEY = 'name';
 
+    // Whether the 4.28.0 update's subdomains are there (see the constructor)
+    protected $subdomains = false;
+
     /*
      * $settings is sessionCopy()'s array. $fields is the list's custom fields as they exist now
      * (CustomField::getFilterFields('ssl_cert_fields')), which give each custom field column its title and type: the
      * session's list (s_csf_data) only says which ones are shown, and can still list a field that's since been deleted
-     * or replaced.
+     * or replaced. $subdomains is whether the 4.28.0 update's subdomains are there (Subdomains::isAvailable()), so the
+     * Domain column's search also matches the subdomain it shows.
      */
-    public function __construct(array $settings, array $fields)
+    public function __construct(array $settings, array $fields, $subdomains = false)
     {
         $this->settings = $settings;
+        $this->subdomains = (bool) $subdomains;
         $this->layout = new Layout();
         $this->currency = new Currency();
 
@@ -97,7 +102,16 @@ class SslListColumns extends ListColumns
         foreach ($this->columns as $column) {
             switch ($column['key']) {
                 case 'expiry': $typed[] = 'CAST(sslc.expiry_date AS CHAR)'; break;
-                case 'domain': $lower[] = "COALESCE(d.domain, '')"; $idn[] = "COALESCE(d.domain, '')"; break;
+                case 'domain':
+                    $lower[] = "COALESCE(d.domain, '')";
+                    $idn[] = "COALESCE(d.domain, '')";
+                    // The subdomain the cell shows before its domain, read the same way as the list's subdomain_name
+                    if ($this->subdomains) {
+                        $subdomain = "COALESCE((SELECT ssd.subdomain FROM subdomains AS ssd WHERE ssd.id = sslc.subdomain_id), '')";
+                        $lower[] = $subdomain;
+                        $idn[] = $subdomain;
+                    }
+                    break;
                 case 'provider': $encoded[] = 'sslp.name'; break;
                 case 'account': $encoded[] = "CONCAT(sslp.name, ', ', o.name, ' (', sslpa.username, ')')"; break;
                 case 'type': $encoded[] = 'sslcf.type'; break;
@@ -158,10 +172,15 @@ class SslListColumns extends ListColumns
                 return '<a href="../assets/edit/ssl-provider-fee.php?sslpid=' . $row->sslp_id . '&fee_id=' . $row->f_id . '">'
                     . htmlentities($amount, ENT_QUOTES, 'UTF-8') . '</a>';
 
-            // A certificate with no domain has an empty cell
+            // A certificate with no domain has an empty cell, and one for a subdomain shows it first, with its domain after
+            // it ("blog.example.com (example.com)")
             case 'domain':
                 if ($row->domain === null) return '';
-                return '<a href="../domains/edit.php?did=' . $row->domain_id . '">' . $row->domain . '</a>';
+                $domain_link = '<a href="../domains/edit.php?did=' . $row->domain_id . '">' . $row->domain . '</a>';
+                if (($row->subdomain_name ?? null) === null) return $domain_link;
+                // Each hostname is isolated left to right, so the two keep their order in a right-to-left language
+                return '<a href="../subdomains/edit.php?sid=' . (int) $row->subdomain_id . '">' . $layout->ltr($row->subdomain_name)
+                    . '</a> (<a href="../domains/edit.php?did=' . $row->domain_id . '">' . $layout->ltr(html_entity_decode((string) $row->domain, ENT_QUOTES, 'UTF-8')) . '</a>)';
 
             case 'provider':
                 return '<a href="../assets/edit/ssl-provider.php?sslpid=' . $row->sslp_id . '">' . $row->ssl_provider_name . '</a>';

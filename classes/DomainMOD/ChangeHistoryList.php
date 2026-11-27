@@ -129,7 +129,7 @@ class ChangeHistoryList extends ListQuery
             return $value === false ? 0 : (int) $value;
         };
 
-        $type = in_array($text('type'), array('domain', 'ssl', 'hosting', 'watch'), true) ? $text('type') : '';
+        $type = in_array($text('type'), array('domain', 'ssl', 'hosting', 'watch', 'subdomain'), true) ? $text('type') : '';
         $id = $type !== '' ? $int('id') : 0;
         $life = $id !== 0 ? $int('life') : 0;
         // A life that's given but isn't a whole number names no kept delete row, so it shows nothing (-1), never the
@@ -138,7 +138,7 @@ class ChangeHistoryList extends ListQuery
         $source = in_array($text('source'), ChangeHistory::SOURCES, true) ? $text('source') : '';
         $field = preg_match('/^(cf:)?[a-z_]{1,60}$/i', $text('field')) ? $text('field') : '';
         // Watched domains have no custom fields, so a custom field filter would hide every row
-        if ($type === 'watch' && strpos($field, 'cf:') === 0) $field = '';
+        if (($type === 'watch' || $type === 'subdomain') && strpos($field, 'cf:') === 0) $field = '';
         $range = in_array($text('range'), self::RANGES, true) ? $text('range') : self::DEFAULT_RANGE;
         // A custom range is two valid dates, the first not after the second. Dates that were given but don't make one
         // fall back to the default range, and range_invalid says so (the page shows a message).

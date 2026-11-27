@@ -43,6 +43,8 @@ class FilterOrderTest extends TestCase
                 'hipid', 'hcid', 'oid', 'autorenew', 'linked')),
             'watch' => array('watch/index.php', array('search_for', 'stage', 'daterange', 'drop', 'tld', 'registrar', 'reason',
                 'added', 'archived')),
+            'subdomains' => array('subdomains/index.php', array('search_for', 'is_active', 'did', 'parent', 'ipid', 'hsid', 'pcid',
+                'oid', 'sslcert')),
             // An item or an action picked by its id has a chip and no control, and the Date chip shows the custom range
             'history' => array('history/index.php', array('name', 'type', 'range', 'daterange', 'change', 'field', 'source', 'user'),
                 array('name', 'type', 'id', 'range', 'change', 'field', 'op', 'source', 'user')),

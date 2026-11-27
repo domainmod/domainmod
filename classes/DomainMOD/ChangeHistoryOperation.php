@@ -408,15 +408,16 @@ class ChangeHistoryOperation
     /*
      * recordServices() for many domains at once ($sets maps domain id => array(old ids, new ids)), as the Bulk Updater
      * writes them: the services' names, the domains' names, and the rows are each read or written in a few chunked
-     * queries, not a few per domain, so a large batch doesn't hold the hosting lock for long.
+     * queries, not a few per domain, so a large batch doesn't hold the hosting lock for long. $type is 'subdomain' for a
+     * subdomain's services (SubdomainHostingLinks), so its change is never logged against a domain with the same id.
      */
-    public function recordServicesMany(array $sets, $detail = '')
+    public function recordServicesMany(array $sets, $detail = '', $type = 'domain')
     {
         if (!$this->enabled) return;
         $changed = array();
         $all_ids = array();
         foreach ($sets as $id => $set) {
-            if (isset($this->created['domain'][(int) $id])) continue;
+            if (isset($this->created[$type][(int) $id])) continue;
             $old_ids = DomainHostingLinks::sortedIds($set[0]);
             $new_ids = DomainHostingLinks::sortedIds($set[1]);
             if ($old_ids === $new_ids) continue;
@@ -426,12 +427,12 @@ class ChangeHistoryOperation
         if (!$changed) return;
 
         $names = (new DomainHostingLinks($this->pdo))->names(array_keys($all_ids));
-        $this->prefetchNames('domain', array_keys($changed));
+        $this->prefetchNames($type, array_keys($changed));
         $changes = array();
         foreach ($changed as $id => $set) {
             list($old_value, $old_display) = DomainHostingLinks::historyValue($set[0], $names);
             list($new_value, $new_display) = DomainHostingLinks::historyValue($set[1], $names);
-            $changes[] = array('type' => 'domain', 'id' => $id, 'name' => $this->itemName('domain', $id),
+            $changes[] = array('type' => $type, 'id' => $id, 'name' => $this->itemName($type, $id),
                 'field' => 'services', 'kind' => 'text', 'old' => array('v' => $old_value, 'd' => $old_display),
                 'new' => array('v' => $new_value, 'd' => $new_display), 'detail' => (string) $detail, 'via' => '');
         }
@@ -785,6 +786,7 @@ class ChangeHistoryOperation
                 'service_id' => "SELECT id, `name` FROM hosting_services WHERE id IN (%s)"),
             'ssl' => array(
                 'domain_id' => "SELECT id, domain FROM domains WHERE id IN (%s)",
+                'subdomain_id' => "SELECT id, subdomain FROM subdomains WHERE id IN (%s)",
                 'account_id' => "SELECT sa.id, CONCAT(p.name, ', ', o.name, ' (', sa.username, ')') FROM ssl_accounts AS sa JOIN ssl_providers AS p ON p.id = sa.ssl_provider_id JOIN owners AS o ON o.id = sa.owner_id WHERE sa.id IN (%s)",
                 'owner_id' => "SELECT id, `name` FROM owners WHERE id IN (%s)",
                 'ssl_provider_id' => "SELECT id, `name` FROM ssl_providers WHERE id IN (%s)",
@@ -799,6 +801,9 @@ class ChangeHistoryOperation
             'type_id' => "SELECT id, `type` FROM hosting_types WHERE id IN (%s)",
             'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)",
             'cat_id' => "SELECT id, `name` FROM categories WHERE id IN (%s)");
+        $sql['subdomain'] = array(
+            'domain_id' => "SELECT id, domain FROM domains WHERE id IN (%s)",
+            'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)");
 
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
         if (!$ids || !isset($sql[$type][$field])) return array();
@@ -889,8 +894,8 @@ class ChangeHistoryOperation
         // A domain's hosting services (from the 4.28.0 update), read with the link rows locked after the domains, as every
         // writer locks them
         $services = array();
-        if ($type === 'domain' && DomainHostingLinks::isAvailable($this->pdo)) {
-            $links = new DomainHostingLinks($this->pdo);
+        if (($type === 'domain' && DomainHostingLinks::isAvailable($this->pdo)) || ($type === 'subdomain' && Subdomains::isAvailable($this->pdo))) {
+            $links = $type === 'domain' ? new DomainHostingLinks($this->pdo) : new SubdomainHostingLinks($this->pdo);
             $locked = $links->lockedForDomains(array_keys($images));
             $all_ids = array();
             foreach ($locked as $service_ids) $all_ids = array_merge($all_ids, $service_ids);

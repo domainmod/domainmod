@@ -305,7 +305,8 @@ if (DEMO_INSTALLATION == false) {
                 $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('Start')));
                 $log->notice($log_message, $log_extra);
 
-                if (!DomainMOD\SslFind::fitsTimeLimit()) {
+                // With only subdomains due, a subdomain's shorter lookups are what has to fit (see SslFind::fitsDueWork())
+                if (!DomainMOD\SslFind::fitsDueWork($pdo)) {
                     $_SESSION['s_message_warning'] .= _("PHP's time limit is too short for this task to run reliably.") . '<BR>';
                 }
 
@@ -320,13 +321,18 @@ if (DEMO_INSTALLATION == false) {
                 $ssl_find_next_due = array_sum($ssl_find_summary) === 0 && !$ssl_find->tooShort() ? DomainMOD\SslFind::nextDue($pdo) : false;
                 $ssl_find_task = $ssl_find_next_due !== false ? $schedule->getTask($id) : false;
                 if ($ssl_find->tooShort()) {
-                    // PHP's time limit left the run less time than one domain's lookups need
-                    $_SESSION['s_message_danger'] .= _("PHP's time limit is too short for this task to check a domain, so nothing was checked.") . '<BR>';
+                    // PHP's time limit left the run less time than one domain's (or, from the 4.28.0 update, subdomain's)
+                    // lookups need
+                    $_SESSION['s_message_danger'] .= (DomainMOD\Subdomains::isAvailable($pdo)
+                        ? _("PHP's time limit is too short for this task to check a domain or subdomain, so nothing was checked.")
+                        : _("PHP's time limit is too short for this task to check a domain, so nothing was checked.")) . '<BR>';
                 } elseif ($ssl_find_task) {
-                    $_SESSION['s_message_success'] .= DomainMOD\SslFind::nothingDueMessage($ssl_find_next_due, $ssl_find_task, $schedule);
+                    $_SESSION['s_message_success'] .= DomainMOD\SslFind::nothingDueMessage($ssl_find_next_due, $ssl_find_task, $schedule, $pdo);
                 } else {
                     $_SESSION['s_message_success'] .= _('Missing SSL Certificates Looked Up') . '<BR>'
-                        . sprintf(ngettext('%s domain checked.', '%s domains checked.', $ssl_find_summary['checked']), number_format($ssl_find_summary['checked'])) . '<BR>'
+                        . (DomainMOD\Subdomains::isAvailable($pdo)
+                            ? sprintf(ngettext('%s domain or subdomain checked.', '%s domains and subdomains checked.', $ssl_find_summary['checked']), number_format($ssl_find_summary['checked']))
+                            : sprintf(ngettext('%s domain checked.', '%s domains checked.', $ssl_find_summary['checked']), number_format($ssl_find_summary['checked']))) . '<BR>'
                         . sprintf(ngettext('%s certificate added to the SSL Queue.', '%s certificates added to the SSL Queue.', $ssl_find_summary['found']), number_format($ssl_find_summary['found'])) . '<BR>';
                 }
 

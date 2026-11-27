@@ -561,7 +561,10 @@ class RestoreRecovery
                 'notices' => $notices);
         }
 
-        if (!self::writeFlag($restore_id)) {
+        // The restore generation (see RestoreGeneration) is the restore's id, in place before the flag is published, so a
+        // restore that dies in between has changed nothing but the generation, which only makes open forms and queued
+        // subdomain jobs be refused once. Without it, the restore doesn't go on.
+        if (!RestoreGeneration::write($restore_id) || !self::writeFlag($restore_id)) {
             if (!self::clearStaged($kind)) $notices[] = self::stagedNotice();
             return array('started' => false, 'error' => _("DomainMOD can't write to its temp folder."),
                 'notices' => $notices);
@@ -704,6 +707,7 @@ class RestoreRecovery
         self::sslFindCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
+        $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
 
         /*
          * Every user gets a new two-factor stamp, so sessions opened before the restore end. Only a restored database that
@@ -809,6 +813,127 @@ class RestoreRecovery
         }
 
         DomainHostingLinks::forgetAvailability();
+        return $notices;
+    }
+
+    /*
+     * Subdomains after any restore (see Subdomains). Every decision is made from the import result and the manifest
+     * before any row changes, and saved in the restore's result, so a retry makes the same choice:
+     *
+     * - Pending Find Missing SSL Certificates jobs, whatever version was restored: every unfinished or retryable SSL
+     *   Queue row with bound_domain_id set, or with created_by 0 (only the task queues rows with no user), is finished
+     *   as restore_cancelled, a final state Retry Failed never reopens, since its target may belong to the overwritten
+     *   database. The task looks the domains and subdomains up again.
+     * - A restore of a database below 4.28.0 leaves the subdomain tables alone (Subdomains::isAvailable() is false, and
+     *   the next Upgrade Database drops and creates them).
+     * - From 4.28.0: the five columns are added, empty, where they're missing. subdomains and subdomain_hosting_services
+     *   are each kept only when the import succeeded, the dump created them and every table their rows point at, and
+     *   their manifest row counts match (or the dump had no manifest), and otherwise emptied (a table without its columns
+     *   is created again empty), with administrators told. A subdomain's ip_id is kept only when ip_addresses came from
+     *   the dump too and the address exists, and is otherwise set to 0. Certificates keep their subdomain_id only when
+     *   ssl_certs, subdomains, and domains all came from the dump and the subdomain's parent is the certificate's domain.
+     *   ssl_find_subdomain_status is created again empty. Rows pointing at a missing domain, subdomain, or service go.
+     */
+    public static function subdomainsCleanup(\PDO $pdo, $restore_id)
+    {
+        $notices = array();
+        $stmt = $pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('subdomains', 'subdomain_hosting_services', 'ssl_find_subdomain_status', 'ssl_certs', 'ssl_queue',
+                                 'ssl_queue_history', 'domains', 'hosting_services', 'ip_addresses')");
+        $columns = array();
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $columns[$row[0]][] = strtolower($row[1]);
+        $stmt->closeCursor();
+
+        // Pending Find jobs, whatever version was restored
+        if (isset($columns['ssl_queue']) && in_array('created_by', $columns['ssl_queue'], true)) {
+            $bound = in_array('bound_domain_id', $columns['ssl_queue'], true) ? "bound_domain_id > 0 OR " : '';
+            $pdo->exec("
+                UPDATE ssl_queue
+                SET finished = '1', failed = '1', processing = '0', message = 'restore_cancelled'
+                WHERE (" . $bound . "created_by = 0)
+                  AND NOT (finished = '1' AND failed = '0')
+                  AND NOT (finished = '1' AND message IN ('stale_choice', 'restore_cancelled'))");
+        }
+
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, Subdomains::AVAILABLE_FROM, '<')) {
+            Subdomains::forgetAvailability();
+            return $notices;
+        }
+
+        // The decisions, made once from the import result and the manifest, and saved
+        $result = self::readResult($restore_id, true);
+        if ($result !== null && array_key_exists('subdomains_kept', $result)) {
+            $decisions = (array) $result['subdomains_kept'];
+        } else {
+            // With no import result (a restore that stopped before it saved one), the tables can't be shown to have come
+            // from the dump, so nothing in them is kept
+            $from_dump = function ($table) use ($result, $pdo, $columns) {
+                if ($result === null) return false;
+                if (empty($result['import_ok']) || !in_array($table, (array) ($result['tables'] ?? array()), true) || !isset($columns[$table])) return false;
+                $manifest = $result['manifest'] ?? null;
+                if (!is_array($manifest)) return true;
+                return array_key_exists($table, $manifest)
+                    && (int) $pdo->query("SELECT count(*) FROM `" . $table . "`")->fetchColumn() === (int) $manifest[$table];
+            };
+            $decisions = array(
+                'subdomains' => $from_dump('subdomains') && $from_dump('domains'),
+                'links' => $from_dump('subdomain_hosting_services') && $from_dump('subdomains') && $from_dump('domains') && $from_dump('hosting_services'),
+                'ips' => $from_dump('ip_addresses'),
+                'certificates' => $from_dump('ssl_certs') && $from_dump('subdomains') && $from_dump('domains'));
+            if ($result !== null && !self::writeResult($result + array('subdomains_kept' => $decisions))) {
+                throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
+            }
+        }
+
+        // The tables, created again empty when their shape is wrong, and emptied when they weren't kept
+        $shapes = array('subdomains' => array(Subdomains::TABLE_COLUMNS, Subdomains::tableSql(), 'subdomains'),
+            'subdomain_hosting_services' => array(SubdomainHostingLinks::TABLE_COLUMNS, SubdomainHostingLinks::tableSql(), 'links'));
+        foreach ($shapes as $table => $shape) {
+            if (!isset($columns[$table]) || array_diff($shape[0], $columns[$table])) {
+                $pdo->exec("DROP TABLE IF EXISTS `" . $table . "`");
+                $pdo->exec($shape[1]);
+                if (!empty($decisions[$shape[2]])) $notices[] = _("The subdomains couldn't be restored completely. Check them in the Subdomains list.");
+            } elseif (empty($decisions[$shape[2]])) {
+                $pdo->exec("TRUNCATE TABLE `" . $table . "`");
+            }
+        }
+        if (empty($decisions['subdomains'])) {
+            $notices[] = _("The subdomains couldn't be restored, so there are none. Add them again in the Subdomains list.");
+        } elseif (empty($decisions['links'])) {
+            $notices[] = _("The subdomains' hosting services couldn't be restored, so no subdomain is linked to a hosting service. Link them again on each subdomain's page.");
+        }
+        $pdo->exec("DROP TABLE IF EXISTS `ssl_find_subdomain_status`");
+        $pdo->exec(SslFind::subdomainTableSql());
+        Subdomains::addColumns($pdo);
+
+        // Rows pointing at something that's gone, each step only on the tables the import left (one that died part-way
+        // can leave a table missing, and a missing parent table means no row can point at it)
+        $has = function ($table, $column = 'id') use ($columns) {
+            return in_array($column, $columns[$table] ?? array(), true);
+        };
+        $pdo->exec($has('domains') ? "DELETE FROM subdomains WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = subdomains.domain_id)"
+            : "TRUNCATE TABLE `subdomains`");
+        $pdo->exec($has('hosting_services') ? "
+            DELETE FROM subdomain_hosting_services
+            WHERE NOT EXISTS (SELECT 1 FROM subdomains AS s WHERE s.id = subdomain_hosting_services.subdomain_id)
+               OR NOT EXISTS (SELECT 1 FROM hosting_services AS hs WHERE hs.id = subdomain_hosting_services.service_id)"
+            : "TRUNCATE TABLE `subdomain_hosting_services`");
+        $ip_count = $pdo->exec(empty($decisions['ips']) || !$has('ip_addresses') ? "UPDATE subdomains SET ip_id = 0 WHERE ip_id <> 0"
+            : "UPDATE subdomains SET ip_id = 0 WHERE ip_id <> 0 AND NOT EXISTS (SELECT 1 FROM ip_addresses AS ip WHERE ip.id = subdomains.ip_id)");
+        if ($ip_count > 0) $notices[] = _("Some subdomains' IP addresses couldn't be restored, so they have none. Choose them again on each subdomain's page.");
+        $cert_count = 0;
+        if ($has('ssl_certs', 'subdomain_id')) {
+            $cert_count = $pdo->exec(empty($decisions['certificates']) ? "UPDATE ssl_certs SET subdomain_id = 0 WHERE subdomain_id <> 0"
+                : "UPDATE ssl_certs SET subdomain_id = 0 WHERE subdomain_id <> 0 AND NOT EXISTS (SELECT 1 FROM subdomains AS s
+                    WHERE s.id = ssl_certs.subdomain_id AND s.domain_id = ssl_certs.domain_id)");
+        }
+        if ($cert_count > 0) $notices[] = _("Some SSL certificates' subdomains couldn't be restored, so they have none. Choose them again on each certificate's page.");
+
+        Subdomains::forgetAvailability();
         return $notices;
     }
 

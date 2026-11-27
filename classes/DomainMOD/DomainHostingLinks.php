@@ -32,6 +32,12 @@ class DomainHostingLinks
     // The first database version with the link table
     const AVAILABLE_FROM = '4.28.0';
 
+    // The link table, the item table it links, and the link table's item id column (SubdomainHostingLinks links
+    // subdomains the same way)
+    const LINK_TABLE = 'domain_hosting_services';
+    const ITEM_TABLE = 'domains';
+    const ITEM_COLUMN = 'domain_id';
+
     // The most services a domain can have (Greg's choice, 2026-11-25)
     const MAX_SERVICES = 10;
 
@@ -208,11 +214,11 @@ class DomainHostingLinks
         $links = array();
         foreach (array_chunk($domain_ids, ChangeHistory::MAX_CHUNK) as $chunk) {
             $stmt = $this->pdo->query("
-                SELECT dhs.domain_id, hs.id, hs.name
-                FROM domain_hosting_services AS dhs
+                SELECT dhs." . static::ITEM_COLUMN . ", hs.id, hs.name
+                FROM " . static::LINK_TABLE . " AS dhs
                 JOIN hosting_services AS hs ON hs.id = dhs.service_id
-                WHERE dhs.domain_id IN (" . implode(',', $chunk) . ")
-                ORDER BY dhs.domain_id, hs.name, hs.id");
+                WHERE dhs." . static::ITEM_COLUMN . " IN (" . implode(',', $chunk) . ")
+                ORDER BY dhs." . static::ITEM_COLUMN . ", hs.name, hs.id");
             foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
                 $links[(int) $row[0]][] = array('id' => (int) $row[1], 'name' => (string) $row[2]);
             }
@@ -236,7 +242,7 @@ class DomainHostingLinks
         foreach (array_chunk($domain_ids, ChangeHistory::MAX_CHUNK) as $chunk) {
             $stmt = $this->pdo->query("
                 SELECT id
-                FROM domains
+                FROM " . static::ITEM_TABLE . "
                 WHERE id IN (" . implode(',', $chunk) . ")
                 ORDER BY id
                 FOR UPDATE");
@@ -257,10 +263,10 @@ class DomainHostingLinks
         $links = array_fill_keys($domain_ids, array());
         foreach (array_chunk($domain_ids, ChangeHistory::MAX_CHUNK) as $chunk) {
             $stmt = $this->pdo->query("
-                SELECT domain_id, service_id
-                FROM domain_hosting_services
-                WHERE domain_id IN (" . implode(',', $chunk) . ")
-                ORDER BY domain_id, service_id
+                SELECT " . static::ITEM_COLUMN . ", service_id
+                FROM " . static::LINK_TABLE . "
+                WHERE " . static::ITEM_COLUMN . " IN (" . implode(',', $chunk) . ")
+                ORDER BY " . static::ITEM_COLUMN . ", service_id
                 FOR UPDATE");
             foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $links[(int) $row[0]][] = (int) $row[1];
             $stmt->closeCursor();
@@ -310,8 +316,8 @@ class DomainHostingLinks
 
         if ($delete) {
             $this->pdo->query("
-                DELETE FROM domain_hosting_services
-                WHERE domain_id = " . (int) $domain_id . "
+                DELETE FROM " . static::LINK_TABLE . "
+                WHERE " . static::ITEM_COLUMN . " = " . (int) $domain_id . "
                   AND service_id IN (" . implode(',', $delete) . ")");
         }
         if ($add) $this->insertPairs(array_map(function ($service_id) use ($domain_id) {
@@ -341,7 +347,7 @@ class DomainHostingLinks
             if ($new !== $current) $changed[] = (int) $domain_id;
         }
         foreach (array_chunk($delete, 500) as $chunk) {
-            $this->pdo->query("DELETE FROM domain_hosting_services WHERE (domain_id, service_id) IN (" . implode(', ', $chunk) . ")");
+            $this->pdo->query("DELETE FROM " . static::LINK_TABLE . " WHERE (" . static::ITEM_COLUMN . ", service_id) IN (" . implode(', ', $chunk) . ")");
         }
         if ($insert) $this->insertPairs($insert, $insert_time);
         return $changed;
@@ -373,9 +379,9 @@ class DomainHostingLinks
         $removed = 0;
         foreach (array_chunk(self::sortedIds($domain_ids), ChangeHistory::MAX_CHUNK) as $chunk) {
             $stmt = $this->pdo->prepare("
-                DELETE FROM domain_hosting_services
+                DELETE FROM " . static::LINK_TABLE . "
                 WHERE service_id = :service_id
-                  AND domain_id IN (" . implode(',', $chunk) . ")");
+                  AND " . static::ITEM_COLUMN . " IN (" . implode(',', $chunk) . ")");
             $stmt->bindValue('service_id', (int) $service_id, \PDO::PARAM_INT);
             $stmt->execute();
             $removed += $stmt->rowCount();
@@ -388,7 +394,7 @@ class DomainHostingLinks
     {
         $removed = 0;
         foreach (array_chunk(self::sortedIds($domain_ids), ChangeHistory::MAX_CHUNK) as $chunk) {
-            $removed += $this->pdo->exec("DELETE FROM domain_hosting_services WHERE domain_id IN (" . implode(',', $chunk) . ")");
+            $removed += $this->pdo->exec("DELETE FROM " . static::LINK_TABLE . " WHERE " . static::ITEM_COLUMN . " IN (" . implode(',', $chunk) . ")");
         }
         return $removed;
     }
@@ -406,8 +412,8 @@ class DomainHostingLinks
                 $params['t' . $n] = $insert_time;
             }
             $stmt = $this->pdo->prepare("
-                INSERT INTO domain_hosting_services
-                (domain_id, service_id, insert_time)
+                INSERT INTO " . static::LINK_TABLE . "
+                (" . static::ITEM_COLUMN . ", service_id, insert_time)
                 VALUES " . implode(', ', $values));
             foreach ($params as $name => $value) {
                 $stmt->bindValue($name, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);

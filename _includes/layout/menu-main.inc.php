@@ -38,6 +38,17 @@
                 </p>
             </a>
         </li>
+        <?php // Subdomains, right after Domains, once the database update has added them (see DomainMOD\Subdomains) ?>
+        <?php if (DomainMOD\Subdomains::isAvailable()) { ?>
+        <li class="nav-item">
+            <a href="<?php echo $web_root; ?>/subdomains/" class="nav-link<?php if ($software_section == "subdomains") echo " active"; ?>" aria-label="<?php echo _('Subdomains'); ?>">
+                <i class="nav-icon bi bi-diagram-2-fill"></i>
+                <p>
+                    <?php echo _('Subdomains'); ?>
+                </p>
+            </a>
+        </li>
+        <?php } ?>
         <?php if (DomainMOD\Hosting::isAvailable()) { ?>
         <li class="nav-item">
             <a href="<?php echo $web_root; ?>/hosting/" class="nav-link<?php if ($software_section == "hosting") echo " active"; ?>" aria-label="<?php echo _('Hosting'); ?>">

@@ -232,7 +232,8 @@ if ($export_data === 1 && $history_available) {
 // What Changed: the recorded fields of the chosen type, by their edit forms' labels. With every type, a field that
 // reads differently for each lists each label, and a hosting service's, SSL certificate's, or watched domain's own
 // field is marked as one
-$field_types = $state['type'] !== '' ? array($state['type']) : array_merge(array_keys($custom_field_tables), array('watch'));
+$field_types = $state['type'] !== '' ? array($state['type']) : array_merge(array_keys($custom_field_tables), array('watch'),
+    DomainMOD\Subdomains::isAvailable($pdo) ? array('subdomain') : array());
 $field_labels = array();
 foreach ($field_types as $field_type) {
     foreach (DomainMOD\ChangeHistoryListColumns::fieldNames($field_type) as $field_code => $field_label) {
@@ -471,6 +472,7 @@ if (!$history_available) {
     echo $form->showDropdownOption('domain', _('Domain'), $state['type']);
     if ($hosting_available) echo $form->showDropdownOption('hosting', _('Hosting Service'), $state['type']);
     echo $form->showDropdownOption('ssl', _('SSL Certificate'), $state['type']);
+    if (DomainMOD\Subdomains::isAvailable($pdo)) echo $form->showDropdownOption('subdomain', _('Subdomain'), $state['type']);
     echo $form->showDropdownOption('watch', _('Watched Domain'), $state['type']);
     echo $form->showDropdownBottom('');
 

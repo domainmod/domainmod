@@ -162,9 +162,12 @@ class SslList extends ListQuery
                 . $pdo->quote($end_date) . ")";
         }
 
+        // The keyword matches the certificate's name, its domain, and from the 4.28.0 update its subdomain
+        $subdomain_match = Subdomains::isAvailable($pdo) ? " OR sslc.subdomain_id IN (SELECT ksd.id FROM subdomains AS ksd WHERE "
+            . DomainList::keywordCondition($pdo, 'ksd.subdomain', $keyword) . ")" : '';
         $parts['search_string'] = $keyword != '' ? " AND (sslc.name LIKE " . $pdo->quote('%' . $keyword . '%')
             . " OR sslc.domain_id IN (SELECT kd.id FROM domains AS kd WHERE "
-            . DomainList::keywordCondition($pdo, 'kd.domain', $keyword) . ")) " : '';
+            . DomainList::keywordCondition($pdo, 'kd.domain', $keyword) . ")" . $subdomain_match . ") " : '';
 
         foreach (array_keys(SslFilters::FILTERS) as $key) {
             $parts[$key . '_string'] = SslFilters::condition($key, $state[$key] ?? '');
@@ -237,16 +240,27 @@ class SslList extends ListQuery
               AND cc.user_id = '" . $this->user_id . "'";
     }
 
-    // The columns every row has, plus the current custom fields
+    // The columns every row has, plus the current custom fields, and from the 4.28.0 update the name of the subdomain the
+    // certificate covers (subdomain_name, NULL for none), from a subquery so no row is repeated
     public function selectSql()
     {
-        return "SELECT " . self::SELECT_COLUMNS . $this->field_columns;
+        $subdomain = Subdomains::isAvailable($this->pdo)
+            ? ", sslc.subdomain_id, (SELECT sd.subdomain FROM subdomains AS sd WHERE sd.id = sslc.subdomain_id) AS subdomain_name"
+            : ", 0 AS subdomain_id, NULL AS subdomain_name";
+        return "SELECT " . self::SELECT_COLUMNS . $subdomain . $this->field_columns;
+    }
+
+    // The names of the list's own columns in its rows, subdomain_id and subdomain_name included (see
+    // ListQuery::builtInColumnNames())
+    public static function builtInColumnNames()
+    {
+        return array_merge(parent::builtInColumnNames(), array('subdomain_id', 'subdomain_name'));
     }
 
     // The SSL Certificates list's columns, for ListQuery::tableSearchSql()
     protected function listColumns(array $settings)
     {
-        return new SslListColumns($settings, $this->fields);
+        return new SslListColumns($settings, $this->fields, Subdomains::isAvailable($this->pdo));
     }
 
 } //@formatter:on

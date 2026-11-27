@@ -905,7 +905,7 @@ if ($ssl_queue_available) {
     $failed_count = 0;
     foreach ($ssl_rows as $row) {
         // stale_choice rows ask for the hostname to be added again, so Retry Failed leaves them out
-        if (DomainMOD\SslQueue::rowState($row) === 'failed' && $row->message !== 'stale_choice') $failed_count++;
+        if (DomainMOD\SslQueue::rowState($row) === 'failed' && !in_array($row->message, array('stale_choice', 'restore_cancelled'), true)) $failed_count++;
     }
 
     $layout->setPageAddAction(_('Add SSL Certificates'), $web_root . '/queue/add/ssl.php');

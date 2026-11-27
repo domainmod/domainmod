@@ -643,7 +643,9 @@ if ($export_data == 1) {
                 $row_contents[$count++] = $export_misc_fee;
                 $row_contents[$count++] = $export_total_cost;
                 $row_contents[$count++] = $row->name;
-                $row_contents[$count++] = $row->domain;
+                // A certificate for a subdomain: "blog.example.com (example.com)"
+                $row_contents[$count++] = ($row->subdomain_name ?? null) !== null && $row->domain !== null
+                    ? $row->subdomain_name . ' (' . $row->domain . ')' : $row->domain;
                 $row_contents[$count++] = $row->ssl_provider_name;
                 $row_contents[$count++] = $row->ssl_provider_name . ', ' . $row->owner_name . ' (' . $row->username . ')';
                 $row_contents[$count++] = $row->username;
@@ -762,7 +764,7 @@ if ($_SESSION['s_has_ssl_cert'] != '1' && $_SESSION['s_has_ssl_provider'] == '1'
  * pager's links), checked as the endpoint checks them, and a page past the end (an old link, after certificates were
  * deleted) moves to the last one. A page always starts on a multiple of its size, as DataTables' own paging does.
  */
-$list_columns = new DomainMOD\SslListColumns(DomainMOD\SslListColumns::sessionCopy($_SESSION), $sslfd_fields);
+$list_columns = new DomainMOD\SslListColumns(DomainMOD\SslListColumns::sessionCopy($_SESSION), $sslfd_fields, DomainMOD\Subdomains::isAvailable($pdo));
 $list_page_sizes = DomainMOD\SslList::pageSizes($_SESSION['s_number_of_ssl_certs']);
 $list_length = DomainMOD\SslList::checkedLength($_GET['length'] ?? '', $list_page_sizes);
 $list_start = DomainMOD\SslList::checkedStart($_GET['start'] ?? 0);

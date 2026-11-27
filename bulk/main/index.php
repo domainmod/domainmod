@@ -389,8 +389,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $services_valid = false;
                         $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::legacyChoiceMessage() . '<BR>';
                     }
-                    if (!$date->checkDateFormat($new_expiry_date) || $new_pcid === 0 || $new_dnsid === 0 || $new_ipid === 0 || !$services_valid || $new_raid === 0 || $has_existing_domains == '1' || !$custom_fields_valid) {
+                    /*
+                     * Subdomains (from the 4.28.0 update, see DomainMOD\Subdomains): the batch holds the hostname lock
+                     * from its check until after its commit, so a subdomain with one of the names can't be saved in
+                     * between, and a name stored as a subdomain is refused. Names that only look like subdomains of a
+                     * stored domain are added, and listed afterwards with a link to add them as subdomains instead.
+                     */
+                    $bulk_subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
+                    $bulk_hostname_locked = $bulk_subdomains_on && DomainMOD\Subdomains::lockHostnames($pdo);
+                    $bulk_stored_subdomains = $bulk_hostname_locked ? DomainMOD\Subdomains::storedNames($pdo, $domain_array) : array();
+                    $bulk_look_like = array();
+                    if ($bulk_hostname_locked) {
+                        foreach ($domain_array as $bulk_name) {
+                            $bulk_parent = DomainMOD\Subdomains::bestParent($pdo, $bulk_name);
+                            if ($bulk_parent && !in_array($bulk_parent['name'], $domain_array, true)) $bulk_look_like[$bulk_name] = $bulk_parent['name'];
+                        }
+                    }
 
+                    if (!$date->checkDateFormat($new_expiry_date) || $new_pcid === 0 || $new_dnsid === 0 || $new_ipid === 0 || !$services_valid || $new_raid === 0 || $has_existing_domains == '1' || !$custom_fields_valid
+                        || ($bulk_subdomains_on && !$bulk_hostname_locked) || $bulk_stored_subdomains) {
+
+                        if ($bulk_subdomains_on && !$bulk_hostname_locked) $_SESSION['s_message_danger'] .= DomainMOD\Subdomains::busyMessage() . '<BR>';
+                        foreach (array_keys($bulk_stored_subdomains) as $bulk_name) {
+                            $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\Subdomains::storedAsSubdomainMessage($bulk_name), ENT_QUOTES, 'UTF-8') . '<BR>';
+                        }
                         if ($has_existing_domains == '1') $_SESSION['s_message_danger'] .= sprintf(_('At least one of the domains you entered already exists in %s. %s You should run the domain list through a Segment filter to determine which one(s).'), SOFTWARE_TITLE, '<BR><BR>') . '<BR>';
                         if (!$date->checkDateFormat($new_expiry_date)) $form->addFieldError('datepick', _('You have entered an invalid expiry date'));
                         if ($new_pcid === 0) $form->addFieldError('new_pcid', sprintf(_('Please choose the new %s'), _('Category')));
@@ -641,6 +663,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             if ($pdo->InTransaction()) $pdo->commit();
 
                             $_SESSION['s_message_success'] .= _('Domains added') . '<BR>';
+                            DomainMOD\Subdomains::lookLikeMessage($bulk_look_like);
 
                         } catch (DomainMOD\HostingServiceRefused $e) {
 
@@ -667,6 +690,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         }
 
                     }
+
+                    if ($bulk_hostname_locked) DomainMOD\Subdomains::unlockHostnames($pdo);
 
                 } elseif ($action == "FR") {
 
@@ -1429,6 +1454,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             // are locked first, by id)
                             $pasted_ids = $bulk_pasted_order($domain_id_list, $domain_array);
                             $history_op->deleting('domain', $pasted_ids, true);
+                            // Their subdomains go first, each recorded, locked after the domains and before the
+                            // certificates' unlink (see DomainMOD\Subdomains::deleteForDomains())
+                            $deleted_subdomains = (new DomainMOD\Subdomains($pdo))->deleteForDomains($domain_id_list, $history_op, $bulk_known_ssl_ids);
                             $unlinked_ssl_certs = $domain->unlinkSslCertificatesRecorded($pasted_ids, $history_op, $bulk_known_ssl_ids, true);
 
                             $in_list = str_repeat('?, ', count($domain_id_list) - 1) . '?';
@@ -1461,6 +1489,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         if ($pdo->InTransaction()) $pdo->commit();
 
                         $_SESSION['s_message_success'] .= _('Domains Deleted') . '<BR>';
+
+                        if (($deleted_subdomains ?? 0) > 0) {
+                            // TRANSLATORS: %s is the number of subdomains deleted with the domains.
+                            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with them.', '%s subdomains were deleted with them.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
+                        }
 
                         if ($unlinked_ssl_certs > 0) {
                             // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
@@ -2601,7 +2634,10 @@ if ($done != "1") {
 
             $before_list .= '<div class="alert alert-danger d-flex align-items-start gap-2 py-2">'
                 . '<i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>'
-                . '<div class="domainmod-message-text">' . _('Deleting these domains also deletes their custom field data. Any linked SSL certificates are kept without a domain.') . ' ' . _("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead.") . '</div></div>';
+                . '<div class="domainmod-message-text">' . _('Deleting these domains also deletes their custom field data. Any linked SSL certificates are kept without a domain.')
+                // From the 4.28.0 update, their subdomains go with them too
+                . (DomainMOD\Subdomains::isAvailable($pdo) ? ' ' . _('Their subdomains are deleted too, with their links to hosting services.') : '')
+                . ' ' . _("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead.") . '</div></div>';
 
         }
 

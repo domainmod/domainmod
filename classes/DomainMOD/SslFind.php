@@ -50,9 +50,14 @@ class SslFind
     const HOLD = 3600;              // seconds a domain waits after a lookup was put off
     const WAIT_HOLD = 86400;        // seconds a domain waits while its host is in the SSL Queue, or the queue is full
     const PREVIOUS_TASK_TIME = 10;  // seconds allowed for the task before it to finish (see fitsTimeLimit())
+    const FIND_SUBDOMAIN_TIME = 15; // seconds a subdomain's lookup needs left (one SslLookup::DEADLINE lookup)
+
+    // The file that says which group (d for domains, s for subdomains) started the last run, so the next starts with
+    // the other (see run())
+    const LAST_GROUP_FILE = 'ssl-find-last-group';
 
     const TASK_NAME = 'Find Missing SSL Certificates';
-    const TASK_DESCRIPTION = 'Looks up the sites of live domains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few domains at a time.';
+    const TASK_DESCRIPTION = 'Looks up the sites of live domains and subdomains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few at a time.';
 
     // The columns of ssl_find_status
     const STATUS_COLUMNS = array('domain_id', 'last_check', 'next_due', 'hold_until', 'last_result', 'revision');
@@ -235,12 +240,12 @@ class SslFind
      * out (a quarter of what's left, at most a minute, kept for the rest of the run), with PREVIOUS_TASK_TIME allowed
      * for the task before it to finish. A request with no limit always fits.
      */
-    public static function fitsTimeLimit($max_execution_time = null)
+    public static function fitsTimeLimit($max_execution_time = null, $needs = self::FIND_DOMAIN_TIME)
     {
         $limit = $max_execution_time === null ? (int) ini_get('max_execution_time') : (int) $max_execution_time;
         if ($limit <= 0) return true;
 
-        return $limit - min(60, $limit / 4) - self::PREVIOUS_TASK_TIME >= self::FIND_DOMAIN_TIME;
+        return $limit - min(60, $limit / 4) - self::PREVIOUS_TASK_TIME >= $needs;
     }
 
     // The time limit note's flag file
@@ -322,12 +327,103 @@ class SslFind
         return $ids;
     }
 
+    /*
+     * Whether PHP's time limit leaves room for the work that's due: a domain's FIND_DOMAIN_TIME when domains are due,
+     * and a subdomain's FIND_SUBDOMAIN_TIME when only subdomains are (or nothing is, with the domain time). For the
+     * scheduler's turns and cron.php's time-limit note.
+     */
+    public static function fitsDueWork(\PDO $pdo)
+    {
+        if (self::fitsTimeLimit()) return true;
+        try {
+            return !self::candidates($pdo, 1) && self::subdomainCandidates($pdo, 1) && self::fitsTimeLimit(null, self::FIND_SUBDOMAIN_TIME);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     // Whether a scheduled run would have work (for the turns, see Scheduler::turn()): false, without a query, when the
     // task isn't ready or PHP's time limit leaves no room for it
     public static function reserveNeeded(\PDO $pdo)
     {
-        if (!self::isReady($pdo) || !self::fitsTimeLimit()) return false;
-        return (bool) self::candidates($pdo, 1);
+        if (!self::isReady($pdo)) return false;
+        // A domain's lookups need FIND_DOMAIN_TIME, and with only subdomains due, a subdomain's shorter FIND_SUBDOMAIN_TIME
+        if (self::candidates($pdo, 1)) return self::fitsTimeLimit();
+        return self::subdomainCandidates($pdo, 1) && self::fitsTimeLimit(null, self::FIND_SUBDOMAIN_TIME);
+    }
+
+    /*
+     * The due subdomains (from the 4.28.0 update's subdomains, see Subdomains), as ids: live ones under a live parent
+     * (not Expired or Sold), with no live certificate linked to the subdomain itself, with no row yet in
+     * ssl_find_subdomain_status, or whose hold and next check have both passed. Never-checked ones first, then the longest
+     * since their last check. An empty list before the update.
+     */
+    public static function subdomainCandidates(\PDO $pdo, $limit)
+    {
+        if (!Subdomains::isAvailable($pdo)) return array();
+        $now = gmdate('Y-m-d H:i:s');
+        $stmt = $pdo->prepare("
+            SELECT s.id
+            FROM subdomains AS s
+            LEFT JOIN ssl_find_subdomain_status AS f ON f.subdomain_id = s.id
+            WHERE s.active = '1'
+              AND EXISTS (SELECT 1 FROM domains AS d WHERE d.id = s.domain_id AND d.active NOT IN ('0', '10'))
+              AND NOT EXISTS (
+                SELECT 1
+                FROM ssl_certs AS c
+                WHERE c.subdomain_id = s.id
+                  AND c.active IN " . SslList::LIVE_STATUSES . ")
+              AND (f.subdomain_id IS NULL
+                OR (f.hold_until <= :now_hold
+                    AND f.next_due <= :now_due))
+            ORDER BY IFNULL(f.last_check, '1970-01-01 00:00:00'), s.id
+            LIMIT " . (int) $limit);
+        $stmt->bindValue('now_hold', $now, \PDO::PARAM_STR);
+        $stmt->bindValue('now_due', $now, \PDO::PARAM_STR);
+        $stmt->execute();
+        $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return $ids;
+    }
+
+    /*
+     * The run's order: domains and subdomains taken in turn, starting with $first ('d' or 's'), up to half of FIND_BATCH
+     * each, with either side using what the other leaves. Returns a list of array(group, id).
+     */
+    public static function interleave(array $domain_ids, array $subdomain_ids, $first)
+    {
+        $half = (int) ceil(self::FIND_BATCH / 2);
+        $take_domains = min(count($domain_ids), max($half, self::FIND_BATCH - min(count($subdomain_ids), $half)));
+        $take_subdomains = min(count($subdomain_ids), self::FIND_BATCH - $take_domains);
+        $groups = array('d' => array_slice($domain_ids, 0, $take_domains), 's' => array_slice($subdomain_ids, 0, $take_subdomains));
+        $order = $first === 's' ? array('s', 'd') : array('d', 's');
+        $items = array();
+        while ($groups['d'] || $groups['s']) {
+            foreach ($order as $group) {
+                if ($groups[$group]) $items[] = array($group, array_shift($groups[$group]));
+            }
+        }
+        return $items;
+    }
+
+    // The group that should start this run: the one that didn't start the last (domains when none is recorded)
+    protected static function firstGroup()
+    {
+        $last = @file_get_contents(DIR_TEMP . '/' . self::LAST_GROUP_FILE);
+        return $last === 'd' ? 's' : 'd';
+    }
+
+    // Records the group that started a run, in a file the web server and cron can both replace (0664, and one another
+    // user wrote that can't be written is replaced)
+    protected static function noteFirstGroup($group)
+    {
+        $path = DIR_TEMP . '/' . self::LAST_GROUP_FILE;
+        $value = $group === 's' ? 's' : 'd';
+        if (@file_put_contents($path, $value) === false) {
+            @unlink($path);
+            if (@file_put_contents($path, $value) === false) return;
+        }
+        @chmod($path, 0664);
     }
 
     /*
@@ -349,10 +445,202 @@ class SslFind
 
         $started = microtime(true);
         $budget = $this->budget($started, $run_now);
-        $this->too_short = $budget < self::FIND_DOMAIN_TIME;
+        // A run with subdomains due can start with a subdomain's shorter time
+        $subdomain_ids = self::subdomainCandidates($pdo, self::FIND_CANDIDATES);
+        $this->too_short = $budget < ($subdomain_ids ? self::FIND_SUBDOMAIN_TIME : self::FIND_DOMAIN_TIME);
         if ($this->too_short) return $summary;
 
-        return $this->findEach(self::candidates($pdo, self::FIND_CANDIDATES), $started + $budget, $choices, $summary);
+        // Domains and subdomains in turn, each started only with its own time left (FIND_DOMAIN_TIME or
+        // FIND_SUBDOMAIN_TIME), the group that didn't start the last run going first, so neither can starve the other
+        if (!$subdomain_ids) {
+            $summary = $this->findEach(self::candidates($pdo, self::FIND_CANDIDATES), $started + $budget, $choices, $summary);
+            // Domains had this run, so subdomains go first in the next mixed one
+            if ($summary['checked'] + $summary['held'] > 0) self::noteFirstGroup('d');
+            return $summary;
+        }
+
+        $first = self::firstGroup();
+        $items = self::interleave(self::candidates($pdo, self::FIND_CANDIDATES), $subdomain_ids, $first);
+        $deadline = $started + $budget;
+        // The group recorded as having started the run is the one whose item first did any work (checked or held), so a
+        // group passed over for time, here or in its own time check, doesn't count as having had its turn
+        $noted = false;
+        foreach ($items as $item) {
+            if ($summary['checked'] >= self::FIND_BATCH) break;
+            // An item that no longer fits is passed over, so a subdomain's shorter lookup can still use the time a domain
+            // can't
+            $needs = $item[0] === 'd' ? self::FIND_DOMAIN_TIME : self::FIND_SUBDOMAIN_TIME;
+            if ($deadline - microtime(true) < $needs) {
+                if ($summary['checked'] === 0 && $summary['held'] === 0) $this->too_short = true;
+                if ($deadline - microtime(true) < self::FIND_SUBDOMAIN_TIME) break;
+                continue;
+            }
+            $worked = $summary['checked'] + $summary['held'];
+            $summary = $item[0] === 'd' ? $this->findEach(array($item[1]), $deadline, $choices, $summary)
+                : $this->findSubdomain($item[1], $deadline, $choices, $summary);
+            if (!$noted && $summary['checked'] + $summary['held'] > $worked) {
+                self::noteFirstGroup($item[0]);
+                $noted = true;
+            }
+        }
+        $this->too_short = $this->too_short && $summary['checked'] === 0 && $summary['held'] === 0;
+        return $summary;
+    }
+
+    /*
+     * One subdomain's lookup (see run()): its name alone, with no www. attempt. A certificate within its dates is queued
+     * bound to the subdomain (SslQueue::addForDomain() with the subdomain), a lookup put off holds it, and anything else
+     * records the result and its next check. Every write goes through writeSubdomainStatus(), which drops the result if
+     * the subdomain changed while the lookup ran.
+     */
+    protected function findSubdomain($subdomain_id, $deadline, array $choices, array $summary)
+    {
+        $subdomain = $this->readSubdomain($subdomain_id);
+        if (!$subdomain) return $summary;
+        $status = $this->readSubdomainStatus($subdomain_id);
+        if ($status !== null && (strtotime($status['hold_until'] . ' UTC') > time() || strtotime($status['next_due'] . ' UTC') > time())) return $summary;
+        $revision = $status === null ? 0 : (int) $status['revision'];
+        $host = Domain::normalize((string) $subdomain->subdomain);
+
+        if ($this->hostWaiting(array($host))) {
+            $this->writeSubdomainStatus($subdomain, $revision, array('hold_until' => self::stamp(time() + self::WAIT_HOLD)), false);
+            $summary['held']++;
+            return $summary;
+        }
+
+        // A name too long for the queue isn't read, and is checked again after FIND_RECHECK_DAYS
+        if ($host === '' || mb_strlen($host) > SslQueue::MAX_NAME_LENGTH) {
+            $this->writeSubdomainStatus($subdomain, $revision, $this->checked('name_too_long', self::FIND_RECHECK_DAYS), true);
+            $summary['checked']++;
+            return $summary;
+        }
+
+        // The reads above take time too, so a subdomain whose lookup would no longer fit is left with nothing recorded,
+        // rather than being marked as checked after a lookup that couldn't run (as findEach() does for a domain)
+        if ($deadline - microtime(true) < self::FIND_SUBDOMAIN_TIME) {
+            if ($summary['checked'] === 0 && $summary['held'] === 0) $this->too_short = true;
+            return $summary;
+        }
+
+        $summary['checked']++;
+        list($code) = $this->lookup->fetch($host, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
+
+        if ($code === 'deferred') {
+            $this->writeSubdomainStatus($subdomain, $revision, array('hold_until' => self::stamp(time() + self::HOLD)), false);
+            $summary['held']++;
+            return $summary;
+        }
+
+        if ($code === 'ok' || $code === 'untrusted') {
+            $columns = $this->checked('found', self::FOUND_DAYS);
+            $result = $this->queue->addForDomain($host, (int) $subdomain->domain_id, (string) $subdomain->domain_name, $choices,
+                function (\PDO $pdo) use ($subdomain, $revision, $columns) {
+                    $this->writeSubdomainStatus($subdomain, $revision, $columns, true, $pdo);
+                }, (int) $subdomain->id);
+            if ($result === 'added') {
+                $summary['found']++;
+            } elseif ($result !== 'failed' && $result !== 'gone') {
+                $this->writeSubdomainStatus($subdomain, $revision, array('hold_until' => self::stamp(time() + self::WAIT_HOLD)), false);
+                $summary['held']++;
+            }
+            return $summary;
+        }
+
+        $this->writeSubdomainStatus($subdomain, $revision, $this->checked($code, self::FIND_RECHECK_DAYS), true);
+        return $summary;
+    }
+
+    // The subdomain with its parent's name, when it's still a candidate (see subdomainCandidates()), or null
+    protected function readSubdomain($subdomain_id)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT s.id, s.subdomain, s.domain_id, (SELECT d.domain FROM domains AS d WHERE d.id = s.domain_id) AS domain_name
+            FROM subdomains AS s
+            WHERE s.id = :subdomain_id
+              AND s.active = '1'
+              AND EXISTS (SELECT 1 FROM domains AS d WHERE d.id = s.domain_id AND d.active NOT IN ('0', '10'))
+              AND NOT EXISTS (
+                SELECT 1
+                FROM ssl_certs AS c
+                WHERE c.subdomain_id = s.id
+                  AND c.active IN " . SslList::LIVE_STATUSES . ")");
+        $stmt->bindValue('subdomain_id', (int) $subdomain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_OBJ);
+        $stmt->closeCursor();
+        return $row ?: null;
+    }
+
+    // The subdomain's status row as column => value, or null when it has none
+    public function readSubdomainStatus($subdomain_id)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT " . implode(', ', self::SUBDOMAIN_STATUS_COLUMNS) . "
+            FROM ssl_find_subdomain_status
+            WHERE subdomain_id = :subdomain_id");
+        $stmt->bindValue('subdomain_id', (int) $subdomain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        return $row ?: null;
+    }
+
+    /*
+     * Writes a subdomain's status row, only if nothing changed while the lookup ran: in one transaction (or the queue's
+     * add's, $pdo), the parent domain's row and then the subdomain's are locked (FOR UPDATE), the same rows every change
+     * to them locks, and the subdomain has to have the same name and parent as when it was read, still be a candidate
+     * (live, under a live parent, with no live certificate linked), and its status row still be at $revision. Otherwise
+     * the result is dropped, so a renamed subdomain never inherits its old name's wait. $bump is whether it adds one to
+     * the revision (a hold doesn't).
+     */
+    protected function writeSubdomainStatus($subdomain, $revision, array $columns, $bump, $pdo = null)
+    {
+        $own = $pdo === null;
+        $pdo = $pdo ?? $this->deeb->cnxx;
+        try {
+            if ($own) $pdo->beginTransaction();
+            $parent = $pdo->query("SELECT id, active FROM domains WHERE id = " . (int) $subdomain->domain_id . " FOR UPDATE")->fetch(\PDO::FETCH_OBJ);
+            $current = $pdo->query("SELECT id, subdomain, domain_id, active FROM subdomains WHERE id = " . (int) $subdomain->id . " FOR UPDATE")->fetch(\PDO::FETCH_OBJ);
+            $live_cert = $pdo->query("SELECT id FROM ssl_certs WHERE subdomain_id = " . (int) $subdomain->id . " AND active IN " . SslList::LIVE_STATUSES . " LIMIT 1")->fetchColumn();
+            $row_revision = $pdo->query("SELECT revision FROM ssl_find_subdomain_status WHERE subdomain_id = " . (int) $subdomain->id . " FOR UPDATE")->fetchColumn();
+            $unchanged = $parent && !in_array((string) $parent->active, array('0', '10'), true) && $current
+                && (string) $current->subdomain === (string) $subdomain->subdomain && (int) $current->domain_id === (int) $subdomain->domain_id
+                && (int) $current->active === Subdomains::LIVE && $live_cert === false
+                && (int) ($row_revision === false ? 0 : $row_revision) === (int) $revision;
+            if ($unchanged) {
+                $insert = array_merge(array('last_check' => self::UNSET_TIME, 'next_due' => self::UNSET_TIME,
+                    'hold_until' => self::UNSET_TIME, 'last_result' => ''), $columns);
+                $updates = array();
+                foreach (array_keys($columns) as $column) $updates[] = $column . ' = :u_' . $column;
+                $updates[] = 'revision = revision + ' . ($bump ? 1 : 0);
+                $stmt = $pdo->prepare("
+                    INSERT INTO ssl_find_subdomain_status
+                    (subdomain_id, " . implode(', ', array_keys($insert)) . ", revision)
+                    VALUES (:subdomain_id, " . implode(', ', array_map(function ($column) {
+                        return ':i_' . $column;
+                    }, array_keys($insert))) . ", " . ($bump ? 1 : 0) . ")
+                    ON DUPLICATE KEY UPDATE " . implode(', ', $updates));
+                foreach ($insert as $column => $value) $stmt->bindValue('i_' . $column, $value, \PDO::PARAM_STR);
+                foreach ($columns as $column => $value) $stmt->bindValue('u_' . $column, $value, \PDO::PARAM_STR);
+                $stmt->bindValue('subdomain_id', (int) $subdomain->id, \PDO::PARAM_INT);
+                $stmt->execute();
+            } elseif (!$own) {
+                // Inside the queue's add, a changed subdomain stops the add too
+                throw new \RuntimeException('The subdomain changed while its site was being read');
+            }
+            if ($own) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($own) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                try {
+                    $this->log->warning('Unable to save a subdomain\'s Find Missing SSL Certificates schedule', array('Subdomain ID' => (string) $subdomain->id,
+                        'Error' => get_class($e)));
+                } catch (\Throwable $log_error) {
+                }
+            } else {
+                throw $e;
+            }
+        }
     }
 
     // Whether the last run() was left less time than one domain's lookups need by PHP's time limit, so it checked
@@ -596,7 +884,19 @@ class SslFind
 
         try {
 
-            if (self::candidates($pdo, 1)) return false;
+            if (self::candidates($pdo, 1) || self::subdomainCandidates($pdo, 1)) return false;
+            // A subdomain's next check counts too (from the 4.28.0 update's subdomains)
+            $next_subdomain = Subdomains::isAvailable($pdo) ? $pdo->query("
+                SELECT MIN(GREATEST(f.next_due, f.hold_until))
+                FROM subdomains AS s
+                JOIN ssl_find_subdomain_status AS f ON f.subdomain_id = s.id
+                WHERE s.active = '1'
+                  AND EXISTS (SELECT 1 FROM domains AS d WHERE d.id = s.domain_id AND d.active NOT IN ('0', '10'))
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM ssl_certs AS c
+                    WHERE c.subdomain_id = s.id
+                      AND c.active IN " . SslList::LIVE_STATUSES . ")")->fetchColumn() : null;
 
             $next = $pdo->query("
                 SELECT MIN(GREATEST(f.next_due, f.hold_until))
@@ -615,14 +915,18 @@ class SslFind
 
         }
 
+        if (!empty($next_subdomain) && ($next === null || $next === false || $next_subdomain < $next)) $next = $next_subdomain;
         if ($next === null || $next === false) return null;
         return max(time(), (int) strtotime($next . ' UTC'));
     }
 
     // Run Now's message when no domain was due (see DomainRefresh::nothingDueMessage())
-    public static function nothingDueMessage($next_due, $task, Scheduler $schedule)
+    public static function nothingDueMessage($next_due, $task, Scheduler $schedule, $pdo = null)
     {
-        $first = htmlspecialchars(_('No domains are due to be checked for a missing SSL certificate.'), ENT_QUOTES, 'UTF-8') . '<BR>';
+        // From the 4.28.0 update, the task checks subdomains too ($pdo to ask, see Subdomains::isAvailable())
+        $first = htmlspecialchars($pdo !== null && Subdomains::isAvailable($pdo)
+            ? _('No domains or subdomains are due to be checked for a missing SSL certificate.')
+            : _('No domains are due to be checked for a missing SSL certificate.'), ENT_QUOTES, 'UTF-8') . '<BR>';
         $rest = DomainRefresh::nothingDueMessage($next_due, $task, $schedule);
         $own = htmlspecialchars(_('No domains are due to be checked.'), ENT_QUOTES, 'UTF-8') . '<BR>';
         return $first . (strpos($rest, $own) === 0 ? substr($rest, strlen($own)) : $rest);
@@ -644,6 +948,39 @@ class SslFind
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
     }
 
+    /*
+     * The subdomains' table (from the 4.28.0 update's subdomains, see Subdomains), the same shape as ssl_find_status but
+     * keyed by subdomain_id, so a domain and a subdomain with the same id never share a row
+     */
+    public static function subdomainTableSql()
+    {
+        return "
+        CREATE TABLE IF NOT EXISTS `ssl_find_subdomain_status` (
+            `subdomain_id` INT(10) UNSIGNED NOT NULL,
+            `last_check` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`subdomain_id`),
+            KEY `next_due` (`next_due`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
+    }
+
+    // The subdomains' table's columns, for the restore's check of its shape
+    const SUBDOMAIN_STATUS_COLUMNS = array('subdomain_id', 'last_check', 'next_due', 'hold_until', 'last_result', 'revision');
+
+    /*
+     * Deletes the rows of subdomains being deleted, renamed, or moved, inside the caller's transaction, so a new name
+     * never inherits the old one's wait (before the update, nothing is done)
+     */
+    public static function deleteSubdomainStatus(\PDO $pdo, $subdomain_ids)
+    {
+        $subdomain_ids = array_values(array_map('intval', (array) $subdomain_ids));
+        if (!$subdomain_ids || !Subdomains::isAvailable($pdo)) return;
+        $pdo->query("DELETE FROM ssl_find_subdomain_status WHERE subdomain_id IN (" . implode(', ', $subdomain_ids) . ")");
+    }
+
     // Deletes the rows of domains being deleted, inside the caller's transaction (before the update, nothing is done)
     public static function deleteStatus(\PDO $pdo, $domain_ids)
     {
@@ -656,10 +993,18 @@ class SslFind
         $stmt->execute($domain_ids);
     }
 
-    // Deletes rows whose domain is gone (the daily cleanup)
+    // Deletes rows whose domain (or subdomain) is gone (the daily cleanup)
     public static function deleteOrphanStatus(\PDO $pdo)
     {
         if (!self::statusAvailable($pdo)) return;
+
+        if (Subdomains::isAvailable($pdo)) {
+            $pdo->exec("
+                DELETE f
+                FROM ssl_find_subdomain_status AS f
+                LEFT JOIN subdomains AS s ON s.id = f.subdomain_id
+                WHERE s.id IS NULL");
+        }
 
         $pdo->exec("
             DELETE f

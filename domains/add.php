@@ -110,6 +110,17 @@ $custom_field = new DomainMOD\CustomField();
 $custom_field_types = $custom_field->getFieldTypes('domain_fields');
 $new_custom_fields = DomainMOD\CustomField::postedValues(array_keys($custom_field_types), $_POST);
 
+/*
+ * Subdomains (from the 4.28.0 update, see DomainMOD\Subdomains): a name stored as a subdomain is refused, and a name
+ * under a stored domain is shown again with a notice offering to add it as a subdomain instead, or as a domain anyway
+ * (confirm_domain), since some names under another stored name really are registered. The check and the insert hold the
+ * hostname lock, so a subdomain with the same name can't be saved in between.
+ */
+$subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
+$hostname_locked = false;
+$confirm_domain = ($_POST['confirm_domain'] ?? '') === '1';
+$subdomain_notice = null;
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     $date = new DomainMOD\Date();
@@ -133,6 +144,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         if ($result) {
 
             $_SESSION['s_message_danger'] .= sprintf(_('This domain is already in %s.'), SOFTWARE_TITLE) . '<BR>';
+
+        } elseif ($subdomains_on && !($hostname_locked = DomainMOD\Subdomains::lockHostnames($pdo))) {
+
+            $_SESSION['s_message_danger'] .= DomainMOD\Subdomains::busyMessage() . '<BR>';
+
+        } elseif ($subdomains_on && ($stored_subdomains = DomainMOD\Subdomains::storedNames($pdo, array($new_domain)))) {
+
+            $_SESSION['s_message_danger'] .= sprintf(_('%1$s is already in %2$s as a subdomain.'), '<a href="../subdomains/edit.php?sid='
+                . (int) reset($stored_subdomains) . '">' . $layout->ltr($unsanitize->text($new_domain)) . '</a>', SOFTWARE_TITLE) . '<BR>';
+
+        } elseif ($subdomains_on && !$confirm_domain && ($subdomain_notice = DomainMOD\Subdomains::bestParent($pdo, $new_domain))) {
+
+            // Shown again with the notice (below), and nothing saved
 
         } elseif ($new_service_ids && !DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
 
@@ -381,6 +405,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         }
 
+        if ($hostname_locked) DomainMOD\Subdomains::unlockHostnames($pdo);
+
     } else {
 
         if ($new_domain === '') {
@@ -449,6 +475,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <?php
 echo $form->showFormTop('');
 if ($watch_entry) echo $form->showInputHidden('watch', $watch_id);
+if ($subdomain_notice) {
+    // The name sits under a stored domain: add it as a subdomain (the add page, prefilled, with nothing saved yet), or as
+    // a domain anyway. When the parent's name is stored on more than one domain, the add page asks which one.
+    $notice_query = array('name' => $unsanitize->text($new_domain), 'gen' => (string) DomainMOD\RestoreGeneration::current());
+    if (count($subdomain_notice['rows']) === 1) $notice_query['did'] = $subdomain_notice['rows'][0]['id']; ?>
+    <div class="alert alert-info" role="alert">
+        <p class="mb-2"><?php echo sprintf(htmlspecialchars(_('%1$s looks like a subdomain of %2$s.'), ENT_QUOTES, 'UTF-8'),
+            $layout->ltr($unsanitize->text($new_domain)), $layout->ltr($subdomain_notice['name'])); ?></p>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="../subdomains/add.php?<?php echo htmlspecialchars(http_build_query($notice_query), ENT_QUOTES, 'UTF-8'); ?>"><?php echo _('Add It as a Subdomain'); ?></a>
+            <button type="submit" class="btn btn-outline-secondary" name="confirm_domain" value="1"><?php echo _('Add It as a Domain Anyway'); ?></button>
+        </div>
+    </div><?php
+}
 // The fields in titled cards, the same way as the edit domain page. Each card's fields are built first, so a card
 // whose menus all have nothing to choose from is left out rather than drawn empty. Moving a field to another card is
 // a matter of moving its lines between these blocks.

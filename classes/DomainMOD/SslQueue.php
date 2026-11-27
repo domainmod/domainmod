@@ -55,7 +55,7 @@ class SslQueue
     // The result codes that are retried, and the ones that fail a row straight away
     public static $retry_codes = array('timeout', 'save_failed', 'local_error');
     public static $failure_codes = array('no_dns', 'not_public', 'no_connect', 'no_tls', 'name_mismatch', 'not_yet_valid',
-        'bad_certificate', 'stale_choice', 'name_too_long');
+        'bad_certificate', 'stale_choice', 'name_too_long', 'restore_cancelled');
 
     // A row's owner_id, cat_id, or ip_id that takes the domain's own when the certificate is saved (see savedChoices())
     const SAME_AS_DOMAIN = 0;
@@ -165,6 +165,8 @@ class SslQueue
             $message = _("The site answered on port 443, but not with TLS.");
         } elseif ($code === 'timeout') {
             $message = _('The lookup ran out of time.');
+        } elseif ($code === 'restore_cancelled') {
+            $message = _('A backup was restored before this entry was imported, so the entry was cancelled.');
         } elseif ($code === 'stale_choice') {
             $message = _('Something chosen when this hostname was queued has changed or been deleted. Delete this queue entry and add the hostname again.');
         } elseif ($code === 'local_error') {
@@ -181,6 +183,12 @@ class SslQueue
             $message = _('The domain is no longer live.');
         } elseif ($code === 'domain_has_cert') {
             $message = _('The domain already has a live SSL certificate.');
+        } elseif ($code === 'subdomain_gone') {
+            $message = _('The subdomain no longer exists, or it was renamed or moved.');
+        } elseif ($code === 'subdomain_not_live') {
+            $message = _('The subdomain is no longer live.');
+        } elseif ($code === 'subdomain_has_cert') {
+            $message = _('The subdomain already has a live SSL certificate.');
         } elseif ($code === 'bound_expired') {
             $message = _("The certificate wasn't imported because it has expired.");
         } else {
@@ -647,7 +655,7 @@ class SslQueue
      * (the host was already waiting), 'full' (MAX_WAITING unfinished rows), 'gone' (the domain was deleted or is no
      * longer live), or 'failed' (an error, logged, with nothing changed).
      */
-    public function addForDomain($host, $domain_id, $domain_name, $choices, callable $after_add)
+    public function addForDomain($host, $domain_id, $domain_name, $choices, callable $after_add, $subdomain_id = 0)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -662,6 +670,22 @@ class SslQueue
                 $pdo->rollback();
                 $this->releaseQueueLock();
                 return 'gone';
+            }
+
+            // A subdomain's job (from the 4.28.0 update's subdomains): the subdomain, locked after its parent, has to
+            // still be live under it, and the job records the restore generation it's queued under (see
+            // RestoreGeneration), so one queued before a restore is never imported after it
+            $bound_subdomain = array();
+            if ((int) $subdomain_id > 0) {
+                $generation = RestoreGeneration::current();
+                $subdomain = $this->lockRow('subdomains', 'id', (int) $subdomain_id, 'subdomain, domain_id, active');
+                if ($generation === null || !$subdomain || (int) $subdomain->domain_id !== (int) $domain_id
+                    || (int) $subdomain->active !== Subdomains::LIVE || (string) $subdomain->subdomain !== Domain::normalize((string) $host)) {
+                    $pdo->rollback();
+                    $this->releaseQueueLock();
+                    return 'gone';
+                }
+                $bound_subdomain = array('bound_subdomain_id' => (int) $subdomain_id, 'bound_generation' => $generation);
             }
 
             $stmt = $pdo->prepare("
@@ -697,7 +721,7 @@ class SslQueue
             if ($choices === null) throw new \RuntimeException('The chosen SSL provider account no longer exists');
 
             $this->insertRow(array('host' => (string) $host, 'domain_id' => (int) $domain_id, 'domain_name' => (string) $domain_name,
-                'bound_domain_id' => (int) $domain_id, 'created_by' => 0, 'insert_time' => $this->time->stamp()) + $choices);
+                'bound_domain_id' => (int) $domain_id, 'created_by' => 0, 'insert_time' => $this->time->stamp()) + $bound_subdomain + $choices);
             call_user_func($after_add, $pdo);
 
             $pdo->commit();
@@ -752,6 +776,42 @@ class SslQueue
     public static function resetBoundColumns()
     {
         self::$bound_columns = array();
+    }
+
+    /*
+     * The subdomain a new certificate for $host covers: the row's own bound subdomain (a Find Missing SSL Certificates
+     * job for a subdomain, already locked and checked), or the stored subdomain whose name is exactly the host and whose
+     * parent is the row's domain, locked. 0 for none, and always 0 before the 4.28.0 update.
+     */
+    protected function subdomainForHost($host, $domain_id, $bound_subdomain_id = 0)
+    {
+        if ($bound_subdomain_id > 0) return $bound_subdomain_id;
+        if ($domain_id <= 0) return 0;
+        $pdo = $this->deeb->cnxx;
+        if (!Subdomains::isAvailable($pdo)) return 0;
+        $name = Domain::normalize((string) $host);
+        if ($name === '') return 0;
+        $stmt = $pdo->prepare("SELECT id FROM subdomains WHERE subdomain = :name AND domain_id = :domain_id FOR UPDATE");
+        $stmt->bindValue('name', $name, \PDO::PARAM_STR);
+        $stmt->bindValue('domain_id', $domain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $id = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $id === false ? 0 : (int) $id;
+    }
+
+    // Whether a host (not $exact) is a stored subdomain, with its parent still there, whose parent isn't $domain_id (see
+    // prepareClaimed() and importLocked())
+    protected function subdomainElsewhere($host, $exact, $domain_id)
+    {
+        if ($exact || !Subdomains::isAvailable($this->deeb->cnxx)) return false;
+        $stmt = $this->deeb->cnxx->prepare("SELECT s.domain_id FROM subdomains AS s
+            WHERE s.subdomain = :name AND EXISTS (SELECT 1 FROM domains AS d WHERE d.id = s.domain_id)");
+        $stmt->bindValue('name', Domain::normalize((string) $host), \PDO::PARAM_STR);
+        $stmt->execute();
+        $parent_id = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $parent_id !== false && (int) $parent_id !== (int) $domain_id;
     }
 
     // Whether a row is one Find Missing SSL Certificates queued, bound to its domain
@@ -1057,8 +1117,10 @@ class SslQueue
             `wait_for_domain`, `wait_domain`, `wait_since`, `exact_domain`, `expiry_date`, `issuer`, `fingerprint`, `finished`,
             `already_in_ssl`, `already_in_queue`, `failed`, `message`, `attempts`, `last_attempt`, `new_ssl_id`, `created_by`,
             `insert_time`';
-        // A bound row keeps its domain in the history too (see addForDomain())
+        // A bound row keeps its domain in the history too (see addForDomain()), and from the 4.28.0 update's subdomains its
+        // subdomain and generation (see addForSubdomain())
         if ($this->hasBoundColumns()) $columns .= ', `bound_domain_id`';
+        if (Subdomains::isAvailable($pdo)) $columns .= ', `bound_subdomain_id`, `bound_generation`';
 
         try {
 
@@ -1164,7 +1226,7 @@ class SslQueue
                 FROM ssl_queue
                 WHERE finished = '1'
                   AND failed = '1'
-                  AND message <> 'stale_choice'
+                  AND message NOT IN ('stale_choice', 'restore_cancelled')
                 ORDER BY id
                 FOR UPDATE")->fetchAll();
 
@@ -1462,10 +1524,29 @@ class SslQueue
     /*
      * The host's domain in domains: array('one', id, name), array('many', 0, ''), or array('none', 0, ''). With $exact,
      * only a domain named exactly the host counts, otherwise the longest parent at a label boundary. With $current, it's
-     * a current read (FOR UPDATE), for inside a transaction.
+     * a current read (FOR UPDATE), for inside a transaction. From the 4.28.0 update, a host that's a stored subdomain
+     * (and not $exact) has that subdomain's parent, the domain chosen for it, rather than the longest parent by name.
      */
     protected function findDomain($host, $exact, $current)
     {
+        if (!$exact && Subdomains::isAvailable($this->deeb->cnxx)) {
+            // The subdomain is read without a lock, and its parent then read like any domain, so the domain's lock comes
+            // first, as for every certificate writer (the import locks the subdomain after it, see importLocked())
+            $stmt = $this->deeb->cnxx->prepare("SELECT domain_id FROM subdomains WHERE subdomain = :name");
+            $stmt->bindValue('name', Domain::normalize($host), \PDO::PARAM_STR);
+            $stmt->execute();
+            $parent_id = $stmt->fetchColumn();
+            $stmt->closeCursor();
+            if ($parent_id !== false) {
+                $stmt = $this->deeb->cnxx->prepare("SELECT id, domain FROM domains WHERE id = :id" . ($current ? " FOR UPDATE" : ""));
+                $stmt->bindValue('id', (int) $parent_id, \PDO::PARAM_INT);
+                $stmt->execute();
+                $parent = $stmt->fetch();
+                $stmt->closeCursor();
+                if ($parent) return array('one', (int) $parent->id, (string) $parent->domain);
+            }
+        }
+
         $forms = $exact ? array_filter(array(Domain::normalize($host))) : self::storedSuffixes($host);
         if (!$forms) return array('none', 0, '');
 
@@ -1846,7 +1927,11 @@ class SslQueue
             $name = $stmt->fetchColumn();
             $stmt->closeCursor();
 
-            if ($name !== false && (string) $name === (string) $row->domain_name) return $row;
+            // From the 4.28.0 update, a host that's a stored subdomain of another domain (saved or moved since the row was
+            // queued or released) has its domain found again below, so it's imported under the subdomain's parent
+            if ($name !== false && (string) $name === (string) $row->domain_name && !$this->subdomainElsewhere($target, $exact, (int) $row->domain_id)) {
+                return $row;
+            }
 
         }
 
@@ -2033,6 +2118,18 @@ class SslQueue
         $ssl_assets = new SslAssets();
         $outcome = '';
 
+        // From the 4.28.0 update, the hostname lock first, as every subdomain writer takes it (see Subdomains), so no
+        // subdomain is saved, moved, or renamed while the import reads and links its host's subdomain. While another
+        // writer holds it, the row is put back as it was before the claim (deferred), with no attempt counted.
+        $hostnames_locked = false;
+        if (Subdomains::isAvailable($pdo)) {
+            if (!Subdomains::lockHostnames($pdo)) {
+                $this->writeResult($row, 'deferred');
+                return;
+            }
+            $hostnames_locked = true;
+        }
+
         try {
 
             $this->getQueueLock();
@@ -2069,6 +2166,7 @@ class SslQueue
             }
 
             $this->cleanUp();
+            if ($hostnames_locked) Subdomains::unlockHostnames($pdo);
 
         }
 
@@ -2119,7 +2217,8 @@ class SslQueue
 
             // A bound row's domain, locked before any certificate, has to still need a certificate (see lockBoundDomain()),
             // and only a certificate within its dates is imported, so every certificate the task adds is Active
-            list($refusal, $domain) = $this->lockBoundDomain((int) $row->bound_domain_id);
+            list($refusal, $domain) = (int) ($row->bound_subdomain_id ?? 0) > 0 ? $this->lockBoundSubdomain($row)
+                : $this->lockBoundDomain((int) $row->bound_domain_id);
             if ($refusal !== '') return $refusal;
             if ($code === 'expired') return 'bound_expired';
 
@@ -2129,6 +2228,19 @@ class SslQueue
             if (!$domain || (string) $domain->domain !== (string) $row->domain_name) return 'domain_changed';
 
         }
+
+        // From the 4.28.0 update, a pasted host (not an exact-domain row) that became a stored subdomain of another domain,
+        // or of any when the row has none, during the lookup is put back the same way, so the claim finds the
+        // subdomain's parent (see prepareClaimed()). The row's own host is checked, not a www. name that answered.
+        // (the hostname lock held through the import, see import(), means no subdomain is saved with the name meanwhile)
+        if (!$bound && $this->subdomainElsewhere((string) $row->host, (int) $row->exact_domain === 1, (int) $row->domain_id)) {
+            return 'domain_changed';
+        }
+
+        // From the 4.28.0 update, the stored subdomain of the row's domain the host is, if any, locked now, after the
+        // domain and before any certificate (the match below locks certificates), as every certificate writer does, and
+        // linked to the new certificate further down
+        $host_subdomain_id = $this->subdomainForHost($details['host'], (int) $row->domain_id, (int) ($row->bound_subdomain_id ?? 0));
 
         /*
          * The owner, category, and IP address the certificate gets, the domain's own or the SSL defaults for a
@@ -2240,6 +2352,16 @@ class SslQueue
         $stmt->execute();
         $ssl_id = (int) $pdo->lastInsertId('id');
 
+        // From the 4.28.0 update, a host that's exactly a stored subdomain of the row's domain links the new certificate
+        // to it (locked above, before the certificates). A host matching a subdomain of another domain links nothing.
+        $subdomain_id = $host_subdomain_id;
+        if ($subdomain_id > 0) {
+            $stmt = $pdo->prepare("UPDATE ssl_certs SET subdomain_id = :subdomain_id WHERE id = :ssl_id");
+            $stmt->bindValue('subdomain_id', $subdomain_id, \PDO::PARAM_INT);
+            $stmt->bindValue('ssl_id', $ssl_id, \PDO::PARAM_INT);
+            $stmt->execute();
+        }
+
         $stmt = $pdo->prepare("
             INSERT INTO ssl_cert_field_data
             (ssl_id, insert_time)
@@ -2287,6 +2409,44 @@ class SslQueue
         $stmt->closeCursor();
         if ($live !== false) return array('domain_has_cert', null);
 
+        return array('', $domain);
+    }
+
+    /*
+     * A subdomain's bound row (see addForSubdomain()), inside the import's transaction: it has to have been queued under
+     * the current restore generation (refused as restore_cancelled otherwise), then the parent domain is locked (it has
+     * to exist and be live), then the subdomain (it has to exist with the same name and parent, and be live), then its
+     * live certificates (it has to have none). The domain-level guard doesn't apply, since the parent having a
+     * certificate says nothing about the subdomain. Returns array(refusal, domain) like lockBoundDomain().
+     */
+    protected function lockBoundSubdomain($row)
+    {
+        if (!Subdomains::isAvailable($this->deeb->cnxx)) return array('restore_cancelled', null);
+        // A generation that can't be read (the temp folder isn't writable) isn't evidence of a restore: the import is
+        // tried again once the folder can be written (local_error is retried)
+        if (RestoreGeneration::current() === null) return array('local_error', null);
+        if (!RestoreGeneration::matches((string) ($row->bound_generation ?? ''))) return array('restore_cancelled', null);
+        $domain = $this->lockRow('domains', 'id', (int) $row->bound_domain_id, 'domain, owner_id, cat_id, ip_id, active');
+        if (!$domain) return array('domain_gone', null);
+        if (!self::isLive($domain->active)) return array('domain_not_live', null);
+        $subdomain = $this->lockRow('subdomains', 'id', (int) $row->bound_subdomain_id, 'subdomain, domain_id, active');
+        if (!$subdomain || (int) $subdomain->domain_id !== (int) $row->bound_domain_id
+            || (string) $subdomain->subdomain !== Domain::normalize((string) $row->host)) {
+            return array('subdomain_gone', null);
+        }
+        if ((int) $subdomain->active !== Subdomains::LIVE) return array('subdomain_not_live', null);
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT id
+            FROM ssl_certs
+            WHERE subdomain_id = :subdomain_id
+              AND active IN ('" . implode("', '", self::LIVE_STATUSES) . "')
+            LIMIT 1
+            FOR UPDATE");
+        $stmt->bindValue('subdomain_id', (int) $row->bound_subdomain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $live = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        if ($live !== false) return array('subdomain_has_cert', null);
         return array('', $domain);
     }
 
@@ -2410,6 +2570,16 @@ class SslQueue
 
             $pdo->beginTransaction();
 
+            // A subdomain's job locks its parent domain and then the subdomain first, before any certificate (the order
+            // every writer keeps), and its status is written only while the subdomain still has the job's name and parent
+            $subdomain_current = false;
+            if ((int) ($row->bound_subdomain_id ?? 0) > 0 && Subdomains::isAvailable($pdo)) {
+                $this->lockRow('domains', 'id', (int) $row->bound_domain_id, 'id');
+                $locked_subdomain = $this->lockRow('subdomains', 'id', (int) $row->bound_subdomain_id, 'subdomain, domain_id');
+                $subdomain_current = $locked_subdomain && (int) $locked_subdomain->domain_id === (int) $row->bound_domain_id
+                    && (string) $locked_subdomain->subdomain === Domain::normalize((string) $row->host);
+            }
+
             // The match is worked out again, since the import's transaction has ended: when it's changed (the record
             // was deleted, or marked Expired, or another one now matches), the claim is cleared as a failed save, so the
             // row is tried again while it has attempts left
@@ -2424,7 +2594,25 @@ class SslQueue
                 'fingerprint' => $details['fingerprint'], 'message' => $code);
             $completed = $this->updateRow((int) $row->id, $values, "processing = '1' AND finished = '0'") === 1;
 
-            if ($completed && SslFind::statusAvailable($pdo)) {
+            if ($completed && (int) ($row->bound_subdomain_id ?? 0) > 0) {
+                // A subdomain's job writes to the subdomain's status row, never the domain's, and only while the subdomain
+                // still has the job's name and parent (checked under its lock above), so a rename between the import and
+                // this write never takes the old name's result
+                $stmt = $pdo->prepare("
+                    UPDATE ssl_find_subdomain_status
+                    SET last_result = 'already_in_ssl',
+                        next_due = :next_due,
+                        revision = revision + 1
+                    WHERE subdomain_id = :subdomain_id
+                      AND last_check <= :insert_time
+                      AND 1 = :current");
+                $stmt->bindValue('current', $subdomain_current ? 1 : 0, \PDO::PARAM_INT);
+                $stmt->bindValue('next_due', gmdate('Y-m-d H:i:s', strtotime((string) $row->insert_time . ' UTC')
+                    + SslFind::FIND_RECHECK_DAYS * 86400), \PDO::PARAM_STR);
+                $stmt->bindValue('subdomain_id', (int) $row->bound_subdomain_id, \PDO::PARAM_INT);
+                $stmt->bindValue('insert_time', (string) $row->insert_time, \PDO::PARAM_STR);
+                $stmt->execute();
+            } elseif ($completed && SslFind::statusAvailable($pdo)) {
                 $stmt = $pdo->prepare("
                     UPDATE ssl_find_status
                     SET last_result = 'already_in_ssl',

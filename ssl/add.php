@@ -46,6 +46,9 @@ $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 $pdo = $deeb->cnxx;
 
 $new_domain_id = (int) ($_POST['new_domain_id'] ?? 0);
+// The subdomain it covers (from the 4.28.0 update's subdomains, see DomainMOD\Subdomains), 0 for none
+$subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
+$new_subdomain_id = DomainMOD\Hosting::postedInt(is_string($_POST['new_subdomain_id'] ?? null) ? $_POST['new_subdomain_id'] : '0', -1);
 $new_name = is_string($_POST['new_name'] ?? null) ? $sanitize->text(trim($_POST['new_name'])) : '';
 $new_type_id = (int) ($_POST['new_type_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
@@ -109,6 +112,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     exit;
 
                 }
+
+            }
+
+            // The subdomain, locked after the domain, has to be one of the domain's (see DomainMOD\Subdomains)
+            $subdomain_error = $new_subdomain_id < 0 ? _('That subdomain no longer exists. Choose another one.')
+                : DomainMOD\Subdomains::certificateChoiceError($pdo, $new_domain_id, $new_subdomain_id, 0,
+                    is_string($_POST['subdomain_generation'] ?? null) ? $_POST['subdomain_generation'] : '');
+            if ($subdomain_error !== '') {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($subdomain_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: add.php");
+                exit;
 
             }
 
@@ -205,6 +221,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->execute();
 
             $temp_ssl_id = $pdo->lastInsertId('id');
+            if ($subdomains_on && $new_subdomain_id > 0) {
+                $stmt = $pdo->prepare("UPDATE ssl_certs SET subdomain_id = :subdomain_id WHERE id = :id");
+                $stmt->bindValue('subdomain_id', $new_subdomain_id, PDO::PARAM_INT);
+                $stmt->bindValue('id', $temp_ssl_id, PDO::PARAM_INT);
+                $stmt->execute();
+            }
             $history_op->created('ssl', $temp_ssl_id);
 
             $stmt = $pdo->prepare("
@@ -393,6 +415,8 @@ foreach ($result as $row) {
 }
 
 echo $form->showDropdownBottom('', 'new_domain_id');
+if ($subdomains_on) echo DomainMOD\Subdomains::certificateMenu($form, $pdo, $new_domain_id, max(0, $new_subdomain_id), null, null,
+    $_SERVER['REQUEST_METHOD'] == 'POST' && is_string($_POST['subdomain_generation'] ?? null) ? $_POST['subdomain_generation'] : null);
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -591,5 +615,6 @@ echo $form->showFormBottom('');
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/ssl-subdomain-menu.js'); ?>"></script>
 </body>
 </html>

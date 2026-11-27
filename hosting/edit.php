@@ -571,6 +571,13 @@ if ($hosting_available && $del === 1) {
                 '%s domains were kept, and only their links to this hosting service were removed.', $deleted['domains_kept']),
                 number_format($deleted['domains_kept'])) . '<BR>';
         }
+        // The subdomains unlinked by the run that went through (from the 4.28.0 update)
+        $subdomains_kept = $service_delete->subdomains_unlinked;
+        if ($subdomains_kept > 0) {
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was kept, and only its link to this hosting service was removed.',
+                '%s subdomains were kept, and only their links to this hosting service were removed.', $subdomains_kept),
+                number_format($subdomains_kept)) . '<BR>';
+        }
 
         DomainMOD\Hosting::unlock($pdo);
         header("Location: index.php");
@@ -1028,7 +1035,8 @@ if (!$hosting_available) {
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'hosting', $hsid) . '</div>';
 
     $layout->dangerZone(_('Hosting Service'), $new_name, 'edit.php?hsid=' . $hsid . '&del=1&insert_time=' . rawurlencode((string) $saved_record->insert_time), _('Delete this hosting service'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($saved_record->name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE)
-        . ' ' . _('Any linked domains are kept, and only their links to this hosting service are removed.'));
+        . ' ' . (DomainMOD\Subdomains::isAvailable($pdo) ? _('Any linked domains and subdomains are kept, and only their links to this hosting service are removed.')
+            : _('Any linked domains are kept, and only their links to this hosting service are removed.')));
 
 }
 ?>

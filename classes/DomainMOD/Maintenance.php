@@ -137,6 +137,8 @@ class Maintenance
             } catch (\Throwable $log_error) {
             }
         }
+        // Orphaned subdomain rows (see sweepSubdomains())
+        $this->sweepSubdomains($pdo);
         // Live DNS checks whose domain is gone or was renamed, then every check's states worked out again, so a recompare
         // that was skipped is repaired (a failure is logged, so the rest of the run goes on)
         try {
@@ -999,6 +1001,23 @@ class Maintenance
 
         }
 
+    }
+
+    /*
+     * The daily cleanup's sweep of subdomains whose domain is gone, subdomain links whose subdomain or service is gone,
+     * and certificates pointing at a subdomain that's gone (see Subdomains::sweepOrphans()). A failure is logged, so the
+     * rest of the run goes on.
+     */
+    protected function sweepSubdomains(\PDO $pdo)
+    {
+        try {
+            Subdomains::sweepOrphans($pdo);
+        } catch (\Throwable $e) {
+            try {
+                $this->log->warning('Unable to clean up orphaned subdomain rows', array('Error' => $e->getMessage()));
+            } catch (\Throwable $log_error) {
+            }
+        }
     }
 
 } //@formatter:on

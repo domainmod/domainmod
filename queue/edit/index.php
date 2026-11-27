@@ -113,8 +113,18 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
         // An import with hosting services holds the hosting lock, taken before the transaction, so a service can't be
         // deleted or cancelled between its check and the insert (see DomainMOD\Hosting)
         $hosting_locked = false;
+        $hostname_locked = false;
 
         try {
+
+            // From the 4.28.0 update, the hostname lock first, held until after the commit, so a subdomain with this
+            // name can't be saved between the check below and the insert (see DomainMOD\Subdomains)
+            if (DomainMOD\Subdomains::isAvailable($pdo)) {
+                if (!DomainMOD\Subdomains::lockHostnames($pdo)) {
+                    throw new DomainMOD\HostingServiceRefused(DomainMOD\Subdomains::busyMessage(), DomainMOD\HostingServiceRefused::BUSY);
+                }
+                $hostname_locked = true;
+            }
 
             if ($new_service_ids) {
                 if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
@@ -242,6 +252,14 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
             if ($service_error !== '') {
                 $pdo->rollback();
                 throw new DomainMOD\HostingServiceRefused($service_error);
+            }
+
+            // From the 4.28.0 update, a name stored as a subdomain isn't imported as a domain (see DomainMOD\Subdomains)
+            if (DomainMOD\Subdomains::storedNames($pdo, array((string) $new_domain))) {
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\Subdomains::storedAsSubdomainMessage((string) $new_domain), ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: index.php?qid=" . $qid);
+                exit;
             }
 
             $tld = $domain->getTld($new_domain);
@@ -470,6 +488,7 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
         } finally {
 
             if ($hosting_locked) DomainMOD\Hosting::unlock($pdo);
+            if ($hostname_locked) DomainMOD\Subdomains::unlockHostnames($pdo);
 
         }
 
@@ -556,7 +575,12 @@ if (!$edited_creation_type_id) {
 
     }
 
-    echo ' ' . _('Fill in its details below and it will be imported, marked as edited manually.') . '</p>';
+    // A name refused for being a subdomain (from the 4.28.0 update) can't be imported while the subdomain is there
+    if (strpos((string) $queue_row->message, 'is_subdomain') === 0) {
+        echo ' ' . _('Delete this entry from the queue, or delete the subdomain first to import it as a domain.') . '</p>';
+    } else {
+        echo ' ' . _('Fill in its details below and it will be imported, marked as edited manually.') . '</p>';
+    }
 
     echo $form->showFormTop('');
     echo $form->showInputHidden('qid', $qid);

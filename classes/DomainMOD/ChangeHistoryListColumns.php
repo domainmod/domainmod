@@ -122,7 +122,8 @@ class ChangeHistoryListColumns extends ListColumns
             $body .= '<div class="domainmod-span-all domainmod-scroll-table domainmod-history-section mb-2" tabindex="0" role="region" aria-label="'
                 . $esc(array('ssl' => _('Recent changes to this SSL certificate'),
                     'hosting' => _('Recent changes to this hosting service'),
-                    'watch' => _('Recent changes to this watched domain'))[$type] ?? _('Recent changes to this domain'))
+                    'watch' => _('Recent changes to this watched domain'),
+                    'subdomain' => _('Recent changes to this subdomain'))[$type] ?? _('Recent changes to this domain'))
                 . '"><table class="table table-sm mb-0"><thead><tr>';
             foreach ($columns->columns() as $column) $body .= '<th scope="col">' . $esc($column['title']) . '</th>';
             $body .= '</tr></thead><tbody>';
@@ -134,7 +135,8 @@ class ChangeHistoryListColumns extends ListColumns
 
         $link_texts = array('ssl' => _('See all changes to this SSL certificate'),
             'hosting' => _('See all changes to this hosting service'),
-            'watch' => _('See all changes to this watched domain'));
+            'watch' => _('See all changes to this watched domain'),
+            'subdomain' => _('See all changes to this subdomain'));
         $link_text = $link_texts[$type] ?? _('See all changes to this domain');
         $body .= '<p class="domainmod-span-all mb-2"><a href="' . $esc(WEB_ROOT . '/history/?' . http_build_query(array(
             'type' => $type, 'id' => (int) $id, 'range' => 'all'))) . '">' . $esc($link_text) . '</a></p>';
@@ -249,6 +251,7 @@ class ChangeHistoryListColumns extends ListColumns
     public static function typeName($type)
     {
         if ($type === 'watch') return _('Watched Domain');
+        if ($type === 'subdomain') return _('Subdomain');
         if ($type === 'hosting') return _('Hosting Service');
         return $type === 'ssl' ? _('SSL Certificate') : _('Domain');
     }
@@ -257,14 +260,15 @@ class ChangeHistoryListColumns extends ListColumns
     public static function itemUrl($row)
     {
         if ($row->change_type === 'delete' || (int) ($row->last_delete_id ?? 0) > (int) $row->id) return '';
-        $pages = array('ssl' => '/ssl/edit.php?sslcid=', 'hosting' => '/hosting/edit.php?hsid=', 'watch' => '/watch/edit.php?wid=');
+        $pages = array('ssl' => '/ssl/edit.php?sslcid=', 'hosting' => '/hosting/edit.php?hsid=', 'watch' => '/watch/edit.php?wid=',
+            'subdomain' => '/subdomains/edit.php?sid=');
         return WEB_ROOT . ($pages[$row->item_type] ?? '/domains/edit.php?did=') . (int) $row->item_id;
     }
 
     protected function itemCell($row)
     {
         $name = $this->plain($row->item_name);
-        $text = $row->item_type === 'domain' || $row->item_type === 'watch' ? $this->layout->ltr($name) : $this->esc($name);
+        $text = in_array($row->item_type, array('domain', 'watch', 'subdomain'), true) ? $this->layout->ltr($name) : $this->esc($name);
         $url = self::itemUrl($row);
         if ($url !== '') return '<a href="' . $this->esc($url) . '">' . $text . '</a>';
         $text .= ' <span class="text-body-secondary">(' . $this->esc(_('Deleted')) . ')</span>';
@@ -340,8 +344,12 @@ class ChangeHistoryListColumns extends ListColumns
                 'statuses' => _('Registry Status'), 'reason' => _('Reason'), 'notes' => _('Notes'), 'archived' => _('Archived'),
                 'moved_domain_id' => _('Moved to Domain'));
         }
+        if ($type === 'subdomain') {
+            return array('subdomain' => _('Subdomain'), 'domain_id' => _('Domain'), 'ip_id' => _('IP Address'),
+                'services' => _('Hosting Services'), 'active' => _('Status'), 'notes' => _('Notes'));
+        }
         if ($type === 'ssl') {
-            return $shared + array('name' => _('Host') . ' / ' . _('Label'), 'domain_id' => _('Domain'),
+            return $shared + array('name' => _('Host') . ' / ' . _('Label'), 'domain_id' => _('Domain'), 'subdomain_id' => _('Subdomain'),
                 'ssl_provider_id' => _('SSL Provider'), 'type_id' => _('Certificate Type'), 'issuer' => _('Issuer'));
         }
         return $shared + array('domain' => _('Domain'), 'registrar_id' => _('Registrar'), 'dns_id' => _('DNS Profile'),
@@ -470,8 +478,12 @@ class ChangeHistoryListColumns extends ListColumns
             }
         }
 
-        // A domain's hosting services (from the 4.28.0 update): their names at the time, or None for no services
-        if ($type === 'domain' && $field === 'services') {
+        // A subdomain's status
+        if ($type === 'subdomain' && $field === 'active') return Subdomains::statusNames()[(int) $value] ?? (string) $value;
+
+        // A domain's or subdomain's hosting services (from the 4.28.0 update): their names at the time, or None for no
+        // services
+        if (($type === 'domain' || $type === 'subdomain') && $field === 'services') {
             if ($value === '') return _('None');
             return $display !== '' ? $this->plain($display) : $this->plain($value);
         }

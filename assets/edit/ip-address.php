@@ -188,10 +188,26 @@ if ($del === 1) {
         $existing_ssl_certs = $stmt->fetchColumn() !== false;
         $stmt->closeCursor();
 
-        if ($existing_domains || $existing_hosting_services || $existing_ssl_certs) {
+        // Subdomains (from the 4.28.0 update), checked inside the same hosting lock, which a subdomain save that
+        // chooses an IP address takes too (see DomainMOD\Subdomains::save())
+        $existing_subdomains = false;
+        if (DomainMOD\Subdomains::isAvailable($pdo)) {
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM subdomains
+                WHERE ip_id = :ipid
+                LIMIT 1");
+            $stmt->bindValue('ipid', $ipid, PDO::PARAM_INT);
+            $stmt->execute();
+            $existing_subdomains = $stmt->fetchColumn() !== false;
+            $stmt->closeCursor();
+        }
+
+        if ($existing_domains || $existing_hosting_services || $existing_subdomains || $existing_ssl_certs) {
 
             if ($existing_domains) $_SESSION['s_message_danger'] .= _('This IP Address has domains associated with it and cannot be deleted.') . '<BR>';
             if ($existing_hosting_services) $_SESSION['s_message_danger'] .= _('This IP Address has hosting services associated with it and cannot be deleted.') . '<BR>';
+            if ($existing_subdomains) $_SESSION['s_message_danger'] .= _('This IP Address has subdomains associated with it and cannot be deleted.') . '<BR>';
             if ($existing_ssl_certs) $_SESSION['s_message_danger'] .= _('This IP Address has SSL certificates associated with it and cannot be deleted.') . '<BR>';
 
         } else {
@@ -244,7 +260,16 @@ echo $form->showInputHidden('new_ipid', $ipid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
-$layout->dangerZone(_('IP Address'), $new_name, 'ip-address.php?ipid=' . $ipid . '&del=1', _('Delete this IP address'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
+// Once the database has subdomains (or hosting), they block the delete too
+$ip_name_html = '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>';
+if (DomainMOD\Subdomains::isAvailable($pdo)) {
+    $ip_delete_text = sprintf(_('This removes %s. It can only be deleted when no domains, subdomains, hosting services, or SSL certificates use it. It can\'t be undone.'), $ip_name_html);
+} elseif (DomainMOD\Hosting::isAvailable($pdo)) {
+    $ip_delete_text = sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), $ip_name_html);
+} else {
+    $ip_delete_text = sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), $ip_name_html);
+}
+$layout->dangerZone(_('IP Address'), $new_name, 'ip-address.php?ipid=' . $ipid . '&del=1', _('Delete this IP address'), $ip_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

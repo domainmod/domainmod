@@ -75,7 +75,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $csv = new DomainMOD\Csv();
                 $filename = $upload->get_tmp_name();
 
-                if (!$csv->parse($filename, $_SESSION['s_user_id'])) {
+                $parsed = $csv->parse($filename, $_SESSION['s_user_id']);
+
+                if (!$parsed && $csv->busy) {
+
+                    // Another import or a subdomain save holds the hostname lock (see DomainMOD\Subdomains)
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . DomainMOD\Subdomains::busyMessage() . '<BR>';
+                    header("Location: ./");
+                    exit;
+
+                } elseif (!$parsed) {
 
                     // The class keeps the first few rows, which is enough to find the problem.
                     $rows = $csv->invalid_rows;
@@ -100,6 +109,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         . implode('<BR>', array_map(function ($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }, $csv->invalid_domains)) . '<BR>';
 
                 }
+
+                if (!empty($csv->subdomain_names)) {
+
+                    $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
+                    $_SESSION['s_message_danger'] .= sprintf(_('These domains weren\'t imported because they\'re already in %s as subdomains:'), SOFTWARE_TITLE) . '<BR>'
+                        . implode('<BR>', array_map(function ($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }, $csv->subdomain_names)) . '<BR>';
+
+                }
+
+                DomainMOD\Subdomains::lookLikeMessage($csv->look_like_subdomains);
 
                 header("Location: ../");
                 exit;

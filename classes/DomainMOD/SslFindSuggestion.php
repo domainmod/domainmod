@@ -36,7 +36,7 @@ class SslFindSuggestion extends RefreshSuggestion
 
     protected static function message()
     {
-        return _("Find Missing SSL Certificates is a new task that looks up the sites of your live domains that have no live SSL certificate in DomainMOD, and adds any certificate it finds through the SSL Queue. It's off by default, since it adds certificates, providers, and accounts to your data, and you can turn it on in the %sTask Scheduler%s.");
+        return _("Find Missing SSL Certificates is a new task that looks up the sites of your live domains and subdomains that have no live SSL certificate in DomainMOD, and adds any certificate it finds through the SSL Queue. It's off by default, since it adds certificates, providers, and accounts to your data, and you can turn it on in the %sTask Scheduler%s.");
     }
 
     public static function clearedMessage()

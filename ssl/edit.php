@@ -50,6 +50,11 @@ $del = (int) ($_GET['del'] ?? 0);
 
 $sslcid = (int) ($_REQUEST['sslcid'] ?? 0);
 $new_domain_id = (int) ($_POST['new_domain_id'] ?? 0);
+// The subdomain it covers (from the 4.28.0 update's subdomains, see DomainMOD\Subdomains), 0 for none, and the choice the
+// form was drawn with
+$subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
+$new_subdomain_id = DomainMOD\Hosting::postedInt(is_string($_POST['new_subdomain_id'] ?? null) ? $_POST['new_subdomain_id'] : '0', -1);
+$subdomain_was = DomainMOD\Hosting::postedInt(is_string($_POST['subdomain_was'] ?? null) ? $_POST['subdomain_was'] : '0', 0);
 $new_name = is_string($_POST['new_name'] ?? null) ? $sanitize->text(trim($_POST['new_name'])) : '';
 $new_type_id = (int) ($_POST['new_type_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
@@ -234,10 +239,62 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             }
 
+            // The subdomain the certificate has now and the one chosen, both locked (ascending ids) after the domain and
+            // before the certificate, the same order as the subdomain pages. The current one's parent decides below whether
+            // its link still fits the saved domain.
+            $stored_subdomain_id = 0;
+            $stored_subdomain_parent = null;
+            if ($subdomains_on) {
+                $stmt = $pdo->prepare("SELECT subdomain_id FROM ssl_certs WHERE id = :record_id");
+                $stmt->bindValue('record_id', $sslcid, PDO::PARAM_INT);
+                $stmt->execute();
+                $stored_subdomain_id = (int) $stmt->fetchColumn();
+                $stmt->closeCursor();
+                $lock_subdomain_ids = array_values(array_unique(array_filter(array($stored_subdomain_id, max(0, $new_subdomain_id)))));
+                sort($lock_subdomain_ids);
+                if ($lock_subdomain_ids) {
+                    $stmt = $pdo->query("SELECT id, domain_id FROM subdomains WHERE id IN (" . implode(',', array_map('intval', $lock_subdomain_ids)) . ") ORDER BY id FOR UPDATE");
+                    foreach ($stmt->fetchAll(PDO::FETCH_NUM) as $locked_subdomain) {
+                        if ((int) $locked_subdomain[0] === $stored_subdomain_id) $stored_subdomain_parent = (int) $locked_subdomain[1];
+                    }
+                    $stmt->closeCursor();
+                }
+                if ($stored_subdomain_id > 0 && $stored_subdomain_parent === null) $stored_subdomain_parent = false;
+            }
+
+            // The subdomain, locked after the domain and before the certificate, the same order as the subdomain pages: a
+            // choice left as the form was drawn while the domain changed goes back to None (choosing another domain
+            // clears it), and otherwise it has to be one of the chosen domain's (see
+            // DomainMOD\Subdomains::certificateChoiceError())
+            // The domain the form was drawn with (an older form without it compares with the stored one)
+            if (isset($_POST['subdomain_domain_was'])) {
+                $drawn_domain_id = DomainMOD\Hosting::postedInt(is_string($_POST['subdomain_domain_was']) ? $_POST['subdomain_domain_was'] : '', 0);
+            } else {
+                $stmt = $pdo->prepare("SELECT domain_id FROM ssl_certs WHERE id = :record_id");
+                $stmt->bindValue('record_id', $sslcid, PDO::PARAM_INT);
+                $stmt->execute();
+                $drawn_domain_id = (int) $stmt->fetchColumn();
+                $stmt->closeCursor();
+            }
+            if ($new_subdomain_id === $subdomain_was && $new_subdomain_id > 0 && $new_domain_id !== $drawn_domain_id) {
+                $new_subdomain_id = 0;
+            }
+            $subdomain_error = $new_subdomain_id < 0 ? _('That subdomain no longer exists. Choose another one.')
+                : DomainMOD\Subdomains::certificateChoiceError($pdo, $new_domain_id, $new_subdomain_id, $subdomain_was,
+                    is_string($_POST['subdomain_generation'] ?? null) ? $_POST['subdomain_generation'] : '');
+            if ($subdomain_error !== '') {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($subdomain_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: edit.php?sslcid=" . $sslcid . "");
+                exit;
+
+            }
+
             // If the record was deleted while the form was open, nothing is saved. A record that's found stays locked
             // until the save ends, so its stored name and domain can be compared with the saved ones below.
             $stmt = $pdo->prepare("
-                SELECT id, `name`, domain_id
+                SELECT id, `name`, domain_id" . ($subdomains_on ? ", subdomain_id" : "") . "
                 FROM ssl_certs
                 WHERE id = :record_id
                 FOR UPDATE");
@@ -251,6 +308,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 if ($pdo->InTransaction()) $pdo->rollback();
                 $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL certificate no longer exists.') . '<BR>';
                 header("Location: index.php");
+                exit;
+
+            }
+
+            // The subdomain read before the certificate was locked has to still be its subdomain, or someone saved it
+            // meanwhile, and the form is shown again rather than writing against a link it didn't see
+            if ($subdomains_on && (int) $stored_record->subdomain_id !== $stored_subdomain_id) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars(_('This SSL certificate changed after you opened the page, so your changes weren\'t saved. Check it, then save again.'), ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: edit.php?sslcid=" . $sslcid . "");
                 exit;
 
             }
@@ -390,6 +458,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
             $stmt->execute();
+
+            // The subdomain is written only when this Save changed it (or the domain changed, which clears it), so a Save
+            // that left it as drawn never puts back a link someone else changed meanwhile
+            if ($subdomains_on && ($new_subdomain_id !== $subdomain_was || $new_domain_id !== $drawn_domain_id)) {
+                $stmt = $pdo->prepare("UPDATE ssl_certs SET subdomain_id = :subdomain_id WHERE id = :sslcid");
+                $stmt->bindValue('subdomain_id', $new_subdomain_id, PDO::PARAM_INT);
+                $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
+                $stmt->execute();
+            }
+            // A certificate's subdomain is always one of its domain's (a Save from a form drawn before someone else moved
+            // it can write another domain), so a link that no longer fits is cleared
+            $subdomain_written = $subdomains_on && ($new_subdomain_id !== $subdomain_was || $new_domain_id !== $drawn_domain_id);
+            if ($subdomains_on && !$subdomain_written && $stored_subdomain_id > 0
+                && ($stored_subdomain_parent === false || (int) $stored_subdomain_parent !== $new_domain_id)) {
+                $stmt = $pdo->prepare("UPDATE ssl_certs SET subdomain_id = 0 WHERE id = :sslcid");
+                $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
+                $stmt->execute();
+            }
 
             // A new name or domain means the certificate's last lookup describes another site, so its details are cleared.
             // The values are compared as stored (the database can cut a name that's too long), not as posted.
@@ -560,7 +646,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 } else {
 
     $stmt = $pdo->prepare("
-         SELECT sslc.domain_id, sslc.name, sslc.expiry_date, sslc.notes, sslc.active, sslpa.id AS account_id, sslcf.id AS type_id, ip.id AS ip_id, cat.id AS cat_id
+         SELECT sslc.domain_id, " . ($subdomains_on ? "sslc.subdomain_id" : "0 AS subdomain_id") . ", sslc.name, sslc.expiry_date, sslc.notes, sslc.active, sslpa.id AS account_id, sslcf.id AS type_id, ip.id AS ip_id, cat.id AS cat_id
          FROM ssl_certs AS sslc, ssl_accounts AS sslpa, ssl_cert_types AS sslcf, ip_addresses AS ip, categories AS cat
          WHERE sslc.account_id = sslpa.id
            AND sslc.type_id = sslcf.id
@@ -575,6 +661,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if ($result) {
 
         $new_domain_id = $result->domain_id;
+        $new_subdomain_id = $subdomains_on ? (int) $result->subdomain_id : 0;
         $new_name = $result->name;
         $new_type_id = $result->type_id;
         $new_ip_id = $result->ip_id;
@@ -795,6 +882,11 @@ foreach ($result as $row) {
 }
 
 echo $form->showDropdownBottom('', 'new_domain_id');
+// A form shown again after a failed save keeps the choice it was first drawn with as the one it compares against
+if ($subdomains_on) echo DomainMOD\Subdomains::certificateMenu($form, $pdo, $new_domain_id, max(0, $new_subdomain_id),
+    $_SERVER['REQUEST_METHOD'] == 'POST' ? $subdomain_was : null,
+    $_SERVER['REQUEST_METHOD'] == 'POST' && is_string($_POST['subdomain_domain_was'] ?? null) ? DomainMOD\Hosting::postedInt($_POST['subdomain_domain_was'], 0) : null,
+    $_SERVER['REQUEST_METHOD'] == 'POST' && is_string($_POST['subdomain_generation'] ?? null) ? $_POST['subdomain_generation'] : null);
 
 $result = $pdo->query("
     SELECT id, `name`
@@ -1006,5 +1098,6 @@ $layout->dangerZone(_('SSL Certificate'), $new_name, 'edit.php?sslcid=' . $sslci
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/ssl-refresh.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/ssl-subdomain-menu.js'); ?>"></script>
 </body>
 </html>

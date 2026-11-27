@@ -129,7 +129,7 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
                 // time limit leaves no room for its lookups, it runs with whatever time is left and never counts as its
                 // turn (see DomainMOD\SslFind). It counts as its turn only once its run has checked something, below.
                 if ($row->slug == 'ssl-find' && !DomainMOD\SslFind::isReady($pdo)) continue;
-                $find_left_out = $row->slug == 'ssl-find' && !DomainMOD\SslFind::fitsTimeLimit();
+                $find_left_out = $row->slug == 'ssl-find' && !DomainMOD\SslFind::fitsDueWork($pdo);
                 if ($row->slug != 'ssl-find') DomainMOD\Scheduler::noteRan($row->slug);
 
                 $started = $time->stamp();

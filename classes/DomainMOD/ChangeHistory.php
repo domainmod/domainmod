@@ -92,7 +92,10 @@ class ChangeHistory
         'hosting' => array('table' => 'hosting_services', 'name' => 'name', 'field_data' => 'hosting_service_field_data',
             'field_id' => 'service_id', 'fields' => 'hosting_service_fields', 'fee_table' => 'hosting_fees'),
         'watch' => array('table' => 'watch_domains', 'name' => 'domain', 'field_data' => '', 'field_id' => '', 'fields' => '',
-            'fee_table' => ''));
+            'fee_table' => ''),
+        // From the 4.28.0 update (Subdomains)
+        'subdomain' => array('table' => 'subdomains', 'name' => 'subdomain', 'field_data' => '', 'field_id' => '',
+            'fields' => '', 'fee_table' => ''));
 
     /*
      * The recorded columns of each item type, and how each compares: 'text' as stored, 'long' (notes) by hash and length,
@@ -106,18 +109,19 @@ class ChangeHistory
             'expiry_date' => 'date', 'cat_id' => 'id', 'dns_id' => 'id', 'ip_id' => 'id', 'service_id' => 'id',
             'function' => 'text', 'notes' => 'long', 'autorenew' => 'int', 'privacy' => 'int', 'active' => 'int',
             'total_cost' => 'cost'),
-        'ssl' => array('name' => 'text', 'domain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
+        'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
             'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
         'hosting' => array('name' => 'text', 'account_id' => 'id', 'owner_id' => 'id', 'hosting_id' => 'id',
             'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'hostname' => 'text', 'billing_term' => 'int',
             'renewal_day' => 'int', 'expiry_date' => 'date', 'autorenew' => 'int', 'notes' => 'long', 'active' => 'int',
             'total_cost' => 'cost'),
-        'watch' => array('reason' => 'text', 'notes' => 'long', 'archived' => 'int'));
+        'watch' => array('reason' => 'text', 'notes' => 'long', 'archived' => 'int'),
+        'subdomain' => array('subdomain' => 'text', 'domain_id' => 'id', 'ip_id' => 'id', 'active' => 'int', 'notes' => 'long'));
 
     // The fields that follow the account: recorded only when they change without the account changing
     const FOLLOWS_ACCOUNT = array('domain' => array('owner_id', 'registrar_id'), 'ssl' => array('owner_id', 'ssl_provider_id'),
-        'hosting' => array('owner_id', 'hosting_id'), 'watch' => array());
+        'hosting' => array('owner_id', 'hosting_id'), 'watch' => array(), 'subdomain' => array());
 
     /*
      * The facts a create or delete snapshot keeps: the insert-only ones, and for a watched domain what its checks last
@@ -127,7 +131,8 @@ class ChangeHistory
         'ssl' => array('creation_type_id', 'created_by', 'insert_time'),
         'hosting' => array('creation_type_id', 'created_by', 'insert_time'),
         'watch' => array('tld', 'stage', 'statuses', 'expiry_date', 'registration_date', 'registrar_name',
-            'registrar_iana_id', 'moved_domain_id', 'created_by', 'insert_time'));
+            'registrar_iana_id', 'moved_domain_id', 'created_by', 'insert_time'),
+        'subdomain' => array('creation_type_id', 'created_by', 'insert_time'));
 
     // Fields that aren't columns, recorded with ChangeHistoryOperation::record() by the code that owns them
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
@@ -163,8 +168,9 @@ class ChangeHistory
             'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'timezones', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
         // 4.28.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), ssl_refresh_status, the
-        // Refresh SSL Certificates task's schedule (SslRefresh), and ssl_find_status, what Find Missing SSL Certificates
-        // last found for each domain (SslFind)
+        // Refresh SSL Certificates task's schedule (SslRefresh), ssl_find_status, what Find Missing SSL Certificates
+        // last found for each domain (SslFind), and subdomains, subdomain_hosting_services, and
+        // ssl_find_subdomain_status (Subdomains)
         '4.28.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
@@ -175,7 +181,8 @@ class ChangeHistory
             'languages', 'log', 'owners',
             'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
-            'ssl_find_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status', 'timezones', 'user_recovery_codes',
+            'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
+            'subdomain_hosting_services', 'subdomains', 'timezones', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'));
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
@@ -281,6 +288,8 @@ class ChangeHistory
         // From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
         // by the code that writes them (ChangeHistoryOperation::recordServices()), and domains.service_id is gone
         if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
+        // A certificate's subdomain comes with the 4.28.0 update's subdomains (Subdomains)
+        if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);
         if ($only === null) return $fields;
         return array_intersect_key($fields, array_flip($only));
     }

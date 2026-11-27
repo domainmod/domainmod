@@ -39,6 +39,9 @@ class HostingServiceDelete
     protected $pdo;
     protected $domain;
 
+    // How many subdomains the last unlinkDomains() unlinked (from the 4.28.0 update, see unlinkSubdomains())
+    public $subdomains_unlinked = 0;
+
     // $domain is the Domain whose clearHostingService() unlinks each page (a new one by default)
     public function __construct(\PDO $pdo, $domain = null)
     {
@@ -106,6 +109,11 @@ class HostingServiceDelete
      */
     protected function unlinkLinks($service_id, $op)
     {
+        // From the 4.28.0 update's subdomains, the parent domains of the service's subdomains are locked with the domains
+        // the service links directly, all in one ascending pass first, so the domain locks are never taken out of order
+        // (see unlinkSubdomains())
+        if (Subdomains::isAvailable($this->pdo)) $this->lockAllDomains($service_id);
+
         $links = new DomainHostingLinks($this->pdo);
         $removed = 0;
         $last = 0;
@@ -169,6 +177,67 @@ class HostingServiceDelete
         $stmt->closeCursor();
         foreach (array_chunk($late, self::PAGE) as $chunk) $removed += $unlink($chunk);
 
+        $this->subdomains_unlinked = $this->unlinkSubdomains($service_id, $op);
+
+        return $removed;
+    }
+
+    // Locks every domain the service touches (linked directly, or the parent of a linked subdomain), ascending
+    protected function lockAllDomains($service_id)
+    {
+        $stmt = $this->pdo->prepare("
+            SELECT domain_id FROM domain_hosting_services WHERE service_id = :direct
+            UNION
+            SELECT s.domain_id FROM subdomain_hosting_services AS shs JOIN subdomains AS s ON s.id = shs.subdomain_id
+            WHERE shs.service_id = :parents
+            ORDER BY 1");
+        $stmt->bindValue('direct', (int) $service_id, \PDO::PARAM_INT);
+        $stmt->bindValue('parents', (int) $service_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        foreach (array_chunk($ids, self::PAGE) as $chunk) {
+            $this->pdo->query("SELECT id FROM domains WHERE id IN (" . implode(',', $chunk) . ") ORDER BY id FOR UPDATE")->closeCursor();
+        }
+    }
+
+    /*
+     * The service's subdomain links (from the 4.28.0 update's subdomains, see SubdomainHostingLinks), removed under the
+     * hosting lock the delete holds: the subdomains' parent domains are locked (ascending ids), then the subdomains,
+     * then their link rows, as every subdomain writer locks them, and each subdomain unlinked gets a Hosting Services
+     * change recorded ($op), marked as a side effect. Returns the links removed.
+     */
+    protected function unlinkSubdomains($service_id, $op)
+    {
+        if (!Subdomains::isAvailable($this->pdo)) return 0;
+        $stmt = $this->pdo->prepare("
+            SELECT s.id, s.domain_id
+            FROM subdomain_hosting_services AS shs
+            JOIN subdomains AS s ON s.id = shs.subdomain_id
+            WHERE shs.service_id = :service_id");
+        $stmt->bindValue('service_id', (int) $service_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
+        $stmt->closeCursor();
+        $removed = 0;
+        foreach (array_chunk($rows, self::PAGE) as $chunk) {
+            $domain_ids = DomainHostingLinks::sortedIds(array_column($chunk, 1));
+            $subdomain_ids = DomainHostingLinks::sortedIds(array_column($chunk, 0));
+            $this->pdo->query("SELECT id FROM domains WHERE id IN (" . implode(',', $domain_ids) . ") ORDER BY id FOR UPDATE")->closeCursor();
+            $this->pdo->query("SELECT id FROM subdomains WHERE id IN (" . implode(',', $subdomain_ids) . ") ORDER BY id FOR UPDATE")->closeCursor();
+            $links = new SubdomainHostingLinks($this->pdo);
+            $sets = array();
+            foreach ($links->lockedForDomains($subdomain_ids) as $subdomain_id => $service_ids) {
+                if (in_array((int) $service_id, $service_ids, true)) {
+                    $sets[$subdomain_id] = array($service_ids, array_values(array_diff($service_ids, array((int) $service_id))));
+                }
+            }
+            if (!$sets) continue;
+            $removed += $links->remove(array_keys($sets), $service_id);
+            $op->recordServicesMany($sets, 'side_effect', 'subdomain');
+        }
+        // Links whose subdomain is gone (there shouldn't be any), removed too
+        $removed += $this->pdo->exec("DELETE FROM subdomain_hosting_services WHERE service_id = " . (int) $service_id);
         return $removed;
     }
 

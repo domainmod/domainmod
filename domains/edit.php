@@ -655,6 +655,9 @@ if ($del === 1) {
         // without a domain: locked after the domain, a page at a time, each recorded going from the domain to none
         // (while the domain's name can still be read)
         $history_op->deleting('domain', array($did));
+        // Its subdomains go first, each recorded, locked after the domain and before any certificate (the order every
+        // writer keeps), and their certificates are kept with no subdomain (see DomainMOD\Subdomains::deleteForDomains())
+        $deleted_subdomains = (new DomainMOD\Subdomains($pdo))->deleteForDomains(array($did), $history_op);
         $domain = new DomainMOD\Domain();
         $unlinked_ssl_certs = $domain->unlinkSslCertificatesRecorded(array($did), $history_op);
 
@@ -688,6 +691,11 @@ if ($del === 1) {
 
         $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
         $_SESSION['s_message_success'] .= sprintf(_('Domain %s deleted.'), $new_domain) . '<BR>';
+
+        if ($deleted_subdomains > 0) {
+            // TRANSLATORS: %s is the number of subdomains deleted with the domain.
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with it.', '%s subdomains were deleted with it.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
+        }
 
         if ($unlinked_ssl_certs > 0) {
             // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
@@ -1060,6 +1068,65 @@ if ($links_available) {
 }
 echo $form->showFormBottom('');
 
+// The domain's subdomains, read-only and outside the form, at the same width as the cards above them
+if (DomainMOD\Subdomains::isAvailable($pdo)) {
+
+    /*
+     * The domain's subdomains (see DomainMOD\Subdomains): the first Subdomains::CARD_LIMIT by name, each linked to its
+     * page with its status, IP address, hosting services, and live SSL certificate, and a link to the rest in the
+     * Subdomains list. The Add a Subdomain button carries the restore generation, so a tab left open across a restore
+     * can't open the form for another domain with the same id.
+     */
+    $subdomain_card = new DomainMOD\Subdomains($pdo);
+    $subdomain_count = $subdomain_card->countForDomain($did);
+    $esc_card = function ($text) {
+        return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
+    };
+    ob_start();
+    if ($subdomain_count === 0) {
+        echo '<p class="domainmod-span-all mb-3">' . _('This domain has no subdomains yet.') . '</p>';
+    } else {
+        $card_unsanitize = new DomainMOD\Unsanitize(); ?>
+        <div class="domainmod-span-all mb-3"><div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Subdomains'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table class="table domainmod-dense-table domainmod-table-start">
+            <thead>
+            <tr>
+                <th scope="col"><?php echo _('Subdomain'); ?></th>
+                <th scope="col"><?php echo _('Status'); ?></th>
+                <th scope="col"><?php echo _('IP Address'); ?></th>
+                <th scope="col"><?php echo _('Hosting Services'); ?></th>
+                <th scope="col"><?php echo _('SSL Certificate'); ?></th>
+            </tr>
+            </thead>
+            <tbody><?php
+            foreach ($subdomain_card->forDomain($did) as $card_row) {
+                $card_services = array_map(function ($service) use ($card_unsanitize, $esc_card) {
+                    return $esc_card($card_unsanitize->text($service['name']));
+                }, $card_row->services); ?>
+                <tr>
+                    <td><a href="../subdomains/edit.php?sid=<?php echo (int) $card_row->id; ?>"><?php echo $layout->ltr((string) $card_row->subdomain); ?></a></td>
+                    <td><?php echo $esc_card(DomainMOD\Subdomains::statusNames()[(int) $card_row->active] ?? ''); ?></td>
+                    <td><?php echo $card_row->ip_name === null ? $esc_card(_('None')) : $esc_card($card_unsanitize->text($card_row->ip_name) . ' (' . $card_row->ip . ')'); ?></td>
+                    <td><?php echo $card_services ? implode(', ', $card_services) : $esc_card(_('None')); ?></td>
+                    <td><?php echo $card_row->ssl_id === null ? $esc_card(_('None')) : '<a href="../ssl/edit.php?sslcid=' . (int) $card_row->ssl_id . '">' . $esc_card($card_unsanitize->text($card_row->ssl_name)) . '</a>'; ?></td>
+                </tr><?php
+            } ?>
+            </tbody>
+        </table>
+        </div></div><?php
+        if ($subdomain_count > DomainMOD\Subdomains::CARD_LIMIT) {
+            echo '<p class="domainmod-span-all mb-3"><a href="../subdomains/?did=' . (int) $did . '&amp;is_active=ALL">' . _('Open these subdomains in the Subdomains list') . '</a></p>';
+        }
+    }
+    if (($_SESSION['s_read_only'] ?? '') != '1' && DomainMOD\RestoreGeneration::current() !== null) {
+        echo '<div class="domainmod-span-all mb-3">' . $layout->linkButton('../subdomains/add.php?' . http_build_query(array('did' => $did,
+            'gen' => DomainMOD\RestoreGeneration::current())), _('Add a Subdomain'), 'outline-secondary', 'bi-plus-lg') . '</div>';
+    }
+    // TRANSLATORS: The heading of the card listing a domain's subdomains. %s is how many subdomains it has.
+    echo '<div class="domainmod-form">' . $layout->formSection(sprintf(_('Subdomains (%s)'), number_format($subdomain_count)), 'subdomains', ob_get_clean()) . '</div>';
+
+}
+
 // The domain's live DNS and then its Change History, read-only and outside the form, at the same width as the cards above them
 echo '<div class="domainmod-form">';
 echo DomainMOD\LiveDns::editCard($pdo, $did, ($_SESSION['s_read_only'] ?? '') != '1');
@@ -1167,7 +1234,10 @@ if ($dw_has_zones === 1) { ?>
 }
 
 // TRANSLATORS: The first %s is the domain's name, and the second is the app's name, DomainMOD.
-$layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did . '&del=1', _('Delete this domain'), sprintf(_('This removes %s and its details from %s. Any linked SSL certificates are kept without a domain. Deleting the domain can\'t be undone.'), '<strong>' . $layout->ltr(html_entity_decode($new_domain, ENT_QUOTES, 'UTF-8')) . '</strong>', SOFTWARE_TITLE));
+// The confirmation says how many subdomains go with the domain
+$delete_subdomain_count = DomainMOD\Subdomains::isAvailable($pdo) ? (new DomainMOD\Subdomains($pdo))->countForDomain($did) : 0;
+$layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did . '&del=1', _('Delete this domain'), sprintf(_('This removes %s and its details from %s. Any linked SSL certificates are kept without a domain. Deleting the domain can\'t be undone.'), '<strong>' . $layout->ltr(html_entity_decode($new_domain, ENT_QUOTES, 'UTF-8')) . '</strong>', SOFTWARE_TITLE)
+    . ($delete_subdomain_count > 0 ? ' ' . sprintf(ngettext('Its %s subdomain is deleted with it.', 'Its %s subdomains are deleted with it.', $delete_subdomain_count), number_format($delete_subdomain_count)) : ''));
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>

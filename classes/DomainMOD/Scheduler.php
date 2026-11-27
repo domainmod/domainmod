@@ -76,7 +76,7 @@ class Scheduler
     {
         // Find Missing SSL Certificates takes no turn while it isn't ready, or while PHP's time limit leaves no room for
         // a domain's lookups (it then runs only with whatever time is left, see cron.php), so no task keeps time for it
-        if (in_array('ssl-find', $due_slugs, true) && (!SslFind::fitsTimeLimit() || !SslFind::isReady())) {
+        if (in_array('ssl-find', $due_slugs, true) && (!SslFind::isReady() || !SslFind::fitsDueWork(Database::getInstance()->cnxx))) {
             $due_slugs = array_values(array_diff($due_slugs, array('ssl-find')));
         }
         $due_turns = array_values(array_intersect(self::TURN_TASKS, $due_slugs));
@@ -1191,7 +1191,7 @@ class Scheduler
                 'description' => _('Refreshes the expiry date and status of each live or recently expired SSL certificate from the certificate its site serves now, a few certificates at a time.')),
             'ssl-find' => array(
                 'name' => _('Find Missing SSL Certificates'),
-                'description' => _('Looks up the sites of live domains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few domains at a time.')),
+                'description' => _('Looks up the sites of live domains and subdomains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few at a time.')),
             'watch-list' => array(
                 'name' => _('Check Watch List'),
                 'description' => _('Checks the domains on the Watch List with public RDAP and WHOIS servers, a few at a time: weekly while a domain is far from expiry, daily near and after expiry, and more often once deletion is pending.')),

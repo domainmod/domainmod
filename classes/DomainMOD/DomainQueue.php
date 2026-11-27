@@ -496,6 +496,15 @@ class DomainQueue
 
         try {
 
+            // From the 4.28.0 update, a name stored as a subdomain is refused before the registrar is asked about it (see
+            // Subdomains), and marked invalid with its reason, so it isn't looked up again. The import's locking check
+            // below still refuses one saved after this read.
+            if (Subdomains::storedNames($pdo, array((string) $row->domain))) {
+                $this->markInvalidDomain($row->id, 'is_subdomain');
+                $this->markNotProcessingDomain($row->id);
+                return;
+            }
+
             // The row's last attempt is stamped even if the lookup throws, unless the registrar has no API class here
             // or a Dynadot call's time budget stopped it before anything was sent (it then keeps its place)
             $registrar_info = null;
@@ -539,7 +548,18 @@ class DomainQueue
                 // The fee-change lock, held until this method returns (after the commit or rollback below), since
                 // importToMainDb()'s action ends before this transaction commits
                 $queue_fee_lock = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_QUEUE, (int) $row->created_by);
+                // From the 4.28.0 update, the hostname lock first, held as long, so a subdomain with this name can't be
+                // saved between importToMainDb()'s check and its insert (see Subdomains)
+                if (Subdomains::isAvailable($pdo)) $queue_fee_lock->holdNamedLock(Subdomains::lockName(), Subdomains::LOCK_WAIT);
                 $queue_fee_lock->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+
+                // A name stored as a subdomain is refused before anything is prepared or created for it (see Subdomains)
+                if (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
+                    $pdo->rollback();
+                    $this->markInvalidDomain($row->id, 'is_subdomain');
+                    $this->markNotProcessingDomain($row->id);
+                    return;
+                }
 
                 $created_by = $row->created_by;
                 list($ready_to_import, $expiration_date, $dns_id, $ip_id, $cat_id, $privacy_status, $autorenew_status)
@@ -555,6 +575,13 @@ class DomainQueue
                     if ($existing_domain_id) {
 
                         $this->markAlreadyInDomains($row->id, $existing_domain_id);
+
+                    } elseif (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
+
+                        // From the 4.28.0 update, a name stored as a subdomain is never imported as a domain (see
+                        // Subdomains), and the row is marked invalid, so it isn't looked up again
+                        $this->markInvalidDomain($row->id, 'is_subdomain');
+                        $this->markNotProcessingDomain($row->id);
 
                     } else {
 
@@ -870,6 +897,21 @@ class DomainQueue
 
             if (!$claimed) continue;
 
+            // From the 4.28.0 update, a name stored as a subdomain is refused before it's looked up or anything is written
+            // for it (see Subdomains), and marked invalid with its reason, so it isn't looked up again. A failure here is
+            // logged and the row left for the next run, as the handler below does.
+            try {
+                if (Subdomains::storedNames($pdo, array((string) $row->domain))) {
+                    $this->markInvalidDomain($row->id, 'is_subdomain');
+                    $this->markNotProcessingDomain($row->id);
+                    continue;
+                }
+            } catch (\Throwable $e) {
+                $this->logRdapError('Unable to check whether an RDAP domain in the Domain Queue is a subdomain, will retry', $row->domain, $e);
+                $this->releaseRdapRow($row->id, 'retry_error');
+                continue;
+            }
+
             $attempted++;
 
             /*
@@ -1023,7 +1065,14 @@ class DomainQueue
                 // import takes it before creating assets, so a registrar delete never waits on this import's new account
                 // while this import waits on its lock (importToMainDb() takes it again, and it's let go below)
                 $rdap_fee_lock = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_QUEUE, (int) $row->created_by);
+                if (Subdomains::isAvailable($pdo)) $rdap_fee_lock->holdNamedLock(Subdomains::lockName(), Subdomains::LOCK_WAIT);
                 $rdap_fee_lock->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+                // A subdomain saved with this name after the check above stops the import, so nothing it found or created
+                // is committed (the next run marks the row invalid)
+                if (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
+                    throw new \RuntimeException('The name was saved as a subdomain while it was being looked up');
+                }
+
 
                 list($registrar_id, $account_id) = $rdap_assets->resolve($lookup['registrar_name'],
                     $lookup['registrar_iana_id'], $lookup['registrar_url'], $row->owner_id, $row->created_by);
@@ -1069,6 +1118,13 @@ class DomainQueue
                     if ($existing_domain_id) {
 
                         $this->markAlreadyInDomains($row->id, $existing_domain_id);
+
+                    } elseif (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
+
+                        // From the 4.28.0 update, a name stored as a subdomain is never imported as a domain (see
+                        // Subdomains), and the row is marked invalid, so it isn't looked up again
+                        $this->markInvalidDomain($row->id, 'is_subdomain');
+                        $this->markNotProcessingDomain($row->id);
 
                     } else {
 
@@ -1319,6 +1375,8 @@ class DomainQueue
 
         if ($code_parts[0] === '' || $code_parts[0] === 'edited') {
             $message = '';
+        } elseif ($code_parts[0] === 'is_subdomain') {
+            $message = sprintf(_('Already in %s as a subdomain'), SOFTWARE_TITLE);
         } elseif ($code_parts[0] === 'no_server') {
             $message = sprintf(_('No RDAP server for .%s domains'), $code_parts[1] ?? '');
         } elseif ($code_parts[0] === 'no_expiry') {
@@ -2043,6 +2101,13 @@ class DomainQueue
             $log_message = 'Unable to retrieve domains from queue';
             $log_extra = array('Queue Domain ID' => $queue_domain_id);
             $this->log->critical($log_message, $log_extra);
+            return $log_message;
+
+        } elseif (Subdomains::storedNames($pdo, array((string) $result[0]->domain), true)) {
+
+            // From the 4.28.0 update, a name stored as a subdomain isn't imported as a domain (see Subdomains)
+            $log_message = 'A name in the Domain Queue is already a subdomain';
+            $this->log->warning($log_message, array('Queue Domain ID' => $queue_domain_id, 'Domain' => (string) $result[0]->domain));
             return $log_message;
 
         } else {

@@ -36,6 +36,12 @@ class Csv
 
     // Domains in the file that weren't imported because they aren't valid domain names
     public $invalid_domains = array();
+    // Names skipped because they're stored as subdomains (see Subdomains), and added names that look like subdomains of
+    // a stored domain (name => parent name)
+    public $subdomain_names = array();
+    public $look_like_subdomains = array();
+    // Whether parse() stopped because the hostname lock was busy (see Subdomains)
+    public $busy = false;
 
     // The first rows in the file (counted like a spreadsheet, so the header is row 1) that don't have the template's
     // columns, and how many such rows there are in all.
@@ -66,6 +72,14 @@ class Csv
         // transaction (Domain::addDomain() reads the cached answers), so their plain reads never open the transaction's
         // snapshot before the import's locking reads
         Hosting::legacyDomainColumn($this->deeb->cnxx);
+
+        // From the 4.28.0 update, the import holds the hostname lock until after its commit, so a subdomain with one of
+        // its names can't be saved in between (see Subdomains). Without it, nothing is imported.
+        $subdomains_on = Subdomains::isAvailable($this->deeb->cnxx);
+        if ($subdomains_on && !Subdomains::lockHostnames($this->deeb->cnxx)) {
+            $this->busy = true;
+            return false;
+        }
 
         // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
         $this->deeb->cnxx->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
@@ -168,8 +182,15 @@ class Csv
                     $count++;
                     continue;
                 }
+                if ($subdomains_on && Subdomains::storedNames($this->deeb->cnxx, array($domain))) {
+                    $this->subdomain_names[] = $domain;
+                    $count++;
+                    continue;
+                }
+                // Against the domains stored before this name, and listed only once it's really added
+                $parent = $subdomains_on ? Subdomains::bestParent($this->deeb->cnxx, $domain) : null;
 
-                $this->domainadd->addDomainFull($user_id, $creation_type, $domain, $expiry, $function,
+                $added = $this->domainadd->addDomainFull($user_id, $creation_type, $domain, $expiry, $function,
                     $auto_renewal, $privacy, $status, $registration_fee, $renewal_fee, $transfer_fee, $privacy_fee,
                     $misc_fee, $fee_currency, $domain_notes, $category, $stakeholder, $category_notes, $registrar,
                     $registrar_url, $registrar_notes, $registrar_account_owner, $registrar_account_owner_notes,
@@ -180,6 +201,7 @@ class Csv
                     $dns_server_name, $dns_server_1, $dns_server_2, $dns_server_3, $dns_server_4, $dns_server_5,
                     $dns_server_6, $dns_server_7, $dns_server_8, $dns_server_9, $dns_server_10, $dns_notes, $dns_ip_1,
                     $dns_ip_2, $dns_ip_3, $dns_ip_4, $dns_ip_5, $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10);
+                if ($added === true && $parent) $this->look_like_subdomains[$domain] = $parent['name'];
 
             }
 
@@ -202,6 +224,7 @@ class Csv
         $history_op->finish();
 
         if ($this->deeb->cnxx->InTransaction()) $this->deeb->cnxx->commit();
+        if ($subdomains_on) Subdomains::unlockHostnames($this->deeb->cnxx);
 
         return true;
     }
