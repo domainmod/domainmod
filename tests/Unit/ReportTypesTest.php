@@ -220,4 +220,33 @@ class ReportTypesTest extends TestCase
         $this->assertStringContainsString("landingLinks(_('All Costs by:')", $source);
     }
 
+    public function testTheLandingPageHasOneRecentChangesTileForEveryType(): void
+    {
+        // The tile opens the Change History for every type, and the page's Type filter narrows it to one
+        $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
+        $this->assertSame(1, substr_count($source, "landingTile('/history/', _('Recent Changes'), \$changes_description, "));
+        $this->assertStringNotContainsString('/history/?type=', $source);
+        $this->assertStringNotContainsString("_('Recent Domain Changes')", $source);
+        $this->assertSame(1, substr_count($source, "'/history/'"));
+        // Hosting services and watched domains are named only while each is there to change
+        $branches = array("if (\$hosting_available && \$watch_enabled) {" => array(true, true),
+            "} elseif (\$hosting_available) {" => array(true, false),
+            "} elseif (\$watch_enabled) {" => array(false, true),
+            "} else {\n        \$changes_description" => array(false, false));
+        // The description is worked out before the tile that shows it
+        $block_start = strpos($source, '$watch_enabled = DomainMOD\\WatchList::isEnabled();');
+        $tile_start = strpos($source, "landingTile('/history/'");
+        $this->assertNotFalse($block_start);
+        $this->assertGreaterThan($block_start, $tile_start);
+        $block = substr($source, $block_start, $tile_start - $block_start);
+        foreach ($branches as $branch => $names) {
+            $start = strpos($block, $branch);
+            $this->assertNotFalse($start, $branch);
+            $line = substr($block, $start, strpos($block, ';', $start) - $start);
+            $this->assertStringContainsString('$changes_description = _(', $line);
+            $this->assertSame($names[0], str_contains($line, 'hosting services'), $branch);
+            $this->assertSame($names[1], str_contains($line, 'watched domains'), $branch);
+        }
+    }
+
 } //@formatter:on

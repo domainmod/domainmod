@@ -94,8 +94,19 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
     // To show this tile to admins only (as the sidebar's Data Warehouse section is), wrap it in
     // if (isset($_SESSION['s_is_admin']) && $_SESSION['s_is_admin'] === 1) { ... }
     echo $layout->landingTile('/reporting/dw/potential-problems.php', _('Potential Problems'), _('Data Warehouse accounts and zones that need a look'), 'bi-heart-pulse', 'info');
-    // The Change History filtered to domains (its default range is the last 30 days)
-    echo $layout->landingTile('/history/?type=domain', _('Recent Domain Changes'), _('What changed on your domains in the last 30 days'), 'bi-clock-history', 'info'); ?>
+    // The Change History for every type (its default range is the last 30 days), which its Type filter narrows to one.
+    // The description names watched domains only while the Watch List is in use.
+    $watch_enabled = DomainMOD\WatchList::isEnabled();
+    if ($hosting_available && $watch_enabled) {
+        $changes_description = _('What changed on your domains, hosting services, SSL certificates, and watched domains in the last 30 days');
+    } elseif ($hosting_available) {
+        $changes_description = _('What changed on your domains, hosting services, and SSL certificates in the last 30 days');
+    } elseif ($watch_enabled) {
+        $changes_description = _('What changed on your domains, SSL certificates, and watched domains in the last 30 days');
+    } else {
+        $changes_description = _('What changed on your domains and SSL certificates in the last 30 days');
+    }
+    echo $layout->landingTile('/history/', _('Recent Changes'), $changes_description, 'bi-clock-history', 'info'); ?>
 </div>
 <div class="row g-3 mt-4"><?php
     echo $layout->landingLinks(_('All Costs by:'), array(

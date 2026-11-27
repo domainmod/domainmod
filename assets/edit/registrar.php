@@ -286,7 +286,7 @@ $result = $pdo->query("
 
 if ($result) {
 
-    echo $form->showDropdownTop('new_api_registrar_id', _('API Support'), _('If the registrar has an API please select it from the list below.'), '', '');
+    echo $form->showDropdownTop('new_api_registrar_id', _('API Support'), _("If you have access to the registrar's API, select it from the list below."), '', '');
 
     echo $form->showDropdownOption('0', 'n/a', '0');
 

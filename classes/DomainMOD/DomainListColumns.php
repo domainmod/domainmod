@@ -172,7 +172,7 @@ class DomainListColumns extends ListColumns
                 }
                 $html .= '<a href="edit.php?did=' . $row->id . '">' . $row->domain . '</a>';
                 if ($row->privacy == '1') {
-                    $html .= '&nbsp;' . $layout->statusBadge(_('Private WHOIS Characters'), _('Private WHOIS Registration'), 'muted', 'bi-shield-lock-fill');
+                    $html .= '&nbsp;' . $layout->statusBadge(_('Private WHOIS Characters'), _('Privacy Enabled'), 'muted', 'bi-shield-lock-fill');
                 }
                 // On Hold, Being Deleted, or Being Restored at the registry, whether or not the Transfer Lock column is on
                 if (isset($row->ds1_epp_status)) $html .= DomainStatus::problemBadges($row);

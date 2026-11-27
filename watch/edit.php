@@ -153,7 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $entry) {
             exit;
         }
         header('X-DomainMOD-Result: 1');
-        echo '<div class="alert alert-danger py-2 mb-0" role="alert">' . $esc(_('You are not authorized to perform that action.')) . '</div>';
+        echo '<div class="alert alert-danger py-2 mb-3" role="alert">' . $esc(_('You are not authorized to perform that action.')) . '</div>';
         exit;
 
     }
@@ -191,7 +191,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $entry) {
                 if ($entry && (int) $entry->archived === 1) $message .= ' ' . _('Reload the page to see its actions.');
                 // A result, so the footer's htmx handler swaps it in (see System::htmxTaskResult())
                 header('X-DomainMOD-Result: 1');
-                echo '<div class="alert alert-' . $esc($type) . ' py-2 mb-0" role="status">' . $esc($message) . '</div>';
+                echo '<div class="alert alert-' . $esc($type) . ' py-2 mb-3" role="status">' . $esc($message) . '</div>';
                 if ($entry) echo $state_section($entry, true);
                 echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'watch', $wid, true);
                 exit;
@@ -244,7 +244,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $entry) {
             // again with what the user typed, as a refused one is.
             if ($action === 'check' && $system->isHtmxRequest()) {
                 header('X-DomainMOD-Result: 1');
-                echo '<div class="alert alert-danger py-2 mb-0" role="alert">' . $esc(domainmod_restore_conflict_form_message()) . '</div>';
+                echo '<div class="alert alert-danger py-2 mb-3" role="alert">' . $esc(domainmod_restore_conflict_form_message()) . '</div>';
                 exit;
             }
             $_SESSION['s_message_danger'] .= domainmod_restore_conflict_form_message() . '<BR>';
