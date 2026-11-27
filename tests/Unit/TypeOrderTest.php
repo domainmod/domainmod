@@ -80,14 +80,15 @@ class TypeOrderTest extends TestCase
 
     /*
      * The sidebar's main items: Domains, then Subdomains right after it (from the 4.28.0 update), Hosting and SSL
-     * Certificates, then the Watch List right after SSL Certificates, the Import Queue, the Bulk Updater, Reporting,
-     * Change History, and Assets. Segments is the last item of Assets' Domains group.
+     * Certificates, then the Import Queue right after SSL Certificates (it imports into Domains and SSL Certificates),
+     * the Watch List, the Bulk Updater, Reporting, Change History, and Assets. Segments is the last item of Assets'
+     * Domains group.
      */
     public function testTheSidebarsMainItemsAreInOrder()
     {
         $source = $this->source('_includes/layout/menu-main.inc.php');
         preg_match_all('#<a href="<\?php echo \$web_root; \?>/([a-z]*)/?" class="nav-link#', $source, $matches);
-        $this->assertSame(array('', 'domains', 'subdomains', 'hosting', 'ssl', 'watch', 'queue', 'bulk', 'reporting', 'history'),
+        $this->assertSame(array('', 'domains', 'subdomains', 'hosting', 'ssl', 'queue', 'watch', 'bulk', 'reporting', 'history'),
             array_slice($matches[1], 0, 10));
         $this->assertLessThan(strpos($source, "aria-label=\"<?php echo _('Assets'); ?>\""), strpos($source, '/history/"'));
         $this->assertSame(1, substr_count($source, '/segments/"'));

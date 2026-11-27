@@ -32,7 +32,7 @@
         </li>
         <li class="nav-item">
             <a href="<?php echo $web_root; ?>/domains/" class="nav-link<?php if ($software_section == "domains") echo " active"; ?>" aria-label="<?php echo _('Domains'); ?>">
-                <i class="nav-icon bi bi-diagram-3-fill"></i>
+                <i class="nav-icon bi bi-globe2"></i>
                 <p>
                     <?php echo _('Domains'); ?>
                 </p>
@@ -42,7 +42,7 @@
         <?php if (DomainMOD\Subdomains::isAvailable()) { ?>
         <li class="nav-item">
             <a href="<?php echo $web_root; ?>/subdomains/" class="nav-link<?php if ($software_section == "subdomains") echo " active"; ?>" aria-label="<?php echo _('Subdomains'); ?>">
-                <i class="nav-icon bi bi-diagram-2-fill"></i>
+                <i class="nav-icon bi bi-signpost-split-fill"></i>
                 <p>
                     <?php echo _('Subdomains'); ?>
                 </p>
@@ -68,6 +68,20 @@
             </a>
         </li>
         <?php
+        // The Import Queue only shows while any of its queues has rows (see SslQueue::inMenu()). It comes straight after
+        // the SSL Certificates list, since it imports into the Domains and SSL Certificates lists, which (with the
+        // Dashboard) lead to its add pages.
+        if (DomainMOD\SslQueue::inMenu($_SESSION)) { ?>
+        <li class="nav-item">
+            <a href="<?php echo $web_root; ?>/queue/" class="nav-link<?php if ($software_section == "queue") echo " active"; ?>" aria-label="<?php echo _('Import Queue'); ?>">
+                <i class="nav-icon bi bi-hourglass-split"></i>
+                <p>
+                    <?php echo _('Import Queue'); ?>
+                </p>
+            </a>
+        </li>
+        <?php } ?>
+        <?php
         // The Watch List, once the database update that adds it has run, unless it's turned off in System Settings (see
         // DomainMOD\WatchList::isEnabled())
         if (DomainMOD\WatchList::isEnabled()) { ?>
@@ -76,19 +90,6 @@
                 <i class="nav-icon bi bi-binoculars"></i>
                 <p>
                     <?php echo _('Watch List'); ?>
-                </p>
-            </a>
-        </li>
-        <?php } ?>
-        <?php
-	    // The Import Queue only shows while any of its queues has rows (see SslQueue::inMenu()). Users reach the add pages
-	    // from the Domains and SSL Certificates lists and the Dashboard.
-	    if (DomainMOD\SslQueue::inMenu($_SESSION)) { ?>
-        <li class="nav-item">
-            <a href="<?php echo $web_root; ?>/queue/" class="nav-link<?php if ($software_section == "queue") echo " active"; ?>" aria-label="<?php echo _('Import Queue'); ?>">
-                <i class="nav-icon bi bi-hourglass-split"></i>
-                <p>
-                    <?php echo _('Import Queue'); ?>
                 </p>
             </a>
         </li>
