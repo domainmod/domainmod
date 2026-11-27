@@ -61,8 +61,8 @@ if (!DomainMOD\Hosting::isAvailable($deeb->cnxx)) {
 if ($cost_grouping['key'] === 'month') {
 
     $hosting_today = DomainMOD\Hosting::hostingDate($deeb->cnxx);
-    list($month_start, $month_end, $month_problem) = DomainMOD\HostingReport::resolveMonthRange(
-        is_string($_GET['daterange'] ?? null) ? $sanitize->text($_GET['daterange']) : '', $hosting_today);
+    $month_requested = is_string($_GET['daterange'] ?? null) ? $sanitize->text($_GET['daterange']) : '';
+    list($month_start, $month_end, $month_problem) = DomainMOD\HostingReport::resolveMonthRange($month_requested, $hosting_today);
     $cost_resolved_range = array($month_start, $month_end);
     $cost_range_is_default = $cost_resolved_range === DomainMOD\HostingReport::defaultMonthRange($hosting_today);
 

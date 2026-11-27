@@ -41,4 +41,25 @@ class ReportTypeSwitchRootTest extends TestCase
         $this->assertStringNotContainsString('/a&b"c', $html);
     }
 
+    // The cost reports' switch has four buttons, All first, and three before the hosting tables exist
+    public function testTheCostSwitchHasAllFirstAndLeavesOutHostingBeforeTheTables()
+    {
+        define('WEB_ROOT', '/a&b"c');
+        $layout = new Layout();
+        $html = $layout->reportTypeSwitch('costs', 'ssl', array('group' => 'type'), true, array('group' => 'type'));
+
+        $this->assertSame(4, substr_count($html, '<a href="'));
+        $this->assertStringContainsString('<a href="/a&amp;b&quot;c/reporting/costs.php?group=category" class="btn btn-sm btn-outline-secondary">All</a>', $html);
+        $this->assertStringContainsString('<a href="/a&amp;b&quot;c/reporting/hosting/costs.php?group=category" class="btn btn-sm btn-outline-secondary">Hosting Services</a>', $html);
+        $this->assertStringContainsString('<a href="/a&amp;b&quot;c/reporting/ssl/costs.php?group=type" class="btn btn-sm btn-danger active" aria-current="true">SSL Certificates</a>', $html);
+        $this->assertLessThan(strpos($html, '>Domains<'), strpos($html, '>All<'));
+        $this->assertLessThan(strpos($html, '>Hosting Services<'), strpos($html, '>Domains<'));
+        $this->assertLessThan(strpos($html, '>SSL Certificates<'), strpos($html, '>Hosting Services<'));
+
+        $html = $layout->reportTypeSwitch('costs', 'all', array('group' => 'month'), false, array('group' => 'month'));
+        $this->assertSame(3, substr_count($html, '<a href="'));
+        $this->assertStringNotContainsString('Hosting Services', $html);
+        $this->assertStringContainsString('<a href="/a&amp;b&quot;c/reporting/domains/costs.php?group=month" class="btn btn-sm btn-outline-secondary">Domains</a>', $html);
+    }
+
 } //@formatter:on

@@ -64,13 +64,17 @@ class TypeOrderTest extends TestCase
                 "'/reporting/domains/registrar-fees.php'", "'/reporting/hosting/provider-fees.php'", "'/reporting/ssl/provider-fees.php'")),
             'reporting at risk' => array('classes/DomainMOD/ReportTypes.php', array(
                 "'/reporting/domains/at-risk.php'", "'/reporting/hosting/at-risk.php'", "'/reporting/ssl/at-risk.php'")),
+            'reporting costs switch' => array('classes/DomainMOD/ReportTypes.php', array(
+                "'/reporting/costs.php'", "'/reporting/domains/costs.php'", "'/reporting/hosting/costs.php'", "'/reporting/ssl/costs.php'")),
             'reporting switch labels' => array('classes/DomainMOD/ReportTypes.php', array(
-                "case 'domains': return _('Domains');", "case 'hosting': return _('Hosting Services');", "case 'ssl': return _('SSL Certificates');")),
+                "case 'all': return _('All');", "case 'domains': return _('Domains');", "case 'hosting': return _('Hosting Services');",
+                "case 'ssl': return _('SSL Certificates');")),
             'expiration email' => array('classes/DomainMOD/Email.php', array(
                 '$this->showDomainsHtml(', '$this->showHostingHtml(', '$this->showSslHtml(',
                 '$this->showDomainsText(', '$this->showHostingText(', '$this->showSslText(')),
-            'reporting costs' => array('reporting/index.php', array(
-                "landingLinks(_('All Costs by:')", "landingLinks(_('Domain Costs by:')", "landingLinks(_('Hosting Costs by:')", "landingLinks(_('SSL Costs by:')")),
+            // One card for the cost reports, listing All and then each type (Greg's choice, 2026-11-26)
+            'reporting costs card' => array('reporting/index.php', array(
+                "landingLinks(_('Total Costs')", "DomainMOD\\ReportTypes::menu('costs', \$hosting_available)")),
         );
     }
 

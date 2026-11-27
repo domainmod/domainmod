@@ -194,8 +194,6 @@ if ($total_rows > 0) {
 }
 // The switch below leaves out Hosting until the hosting tables exist
 $hosting_available = DomainMOD\Hosting::isAvailable();
-// The page is being drawn, not exported, so it's the type the user last opened in its group (see ReportTypes)
-if ($export_data !== 1) DomainMOD\ReportTypes::remember('fees', 'ssl');
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>

@@ -50,7 +50,5 @@ if ($system->isHtmxRequest()) {
     exit;
 }
 
-// The Reporting page's reminder link asks to come back to Reporting. Only that fixed page is allowed, so the address
-// can't send anyone elsewhere.
-header('Location: ' . (($_GET['return'] ?? '') === 'reporting' ? '../reporting/' : 'index.php'));
+header('Location: index.php');
 exit;

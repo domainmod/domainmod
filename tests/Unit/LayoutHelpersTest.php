@@ -27,8 +27,8 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * Layout's shared helpers for the design rework: linkButton(), factList(), modal() with its optional message and id,
- * and page actions with a confirmation. Page actions are kept in static properties, so they're emptied before and
- * after each test.
+ * page actions with a confirmation, and the report type switch's own values for the other types. Page actions are kept
+ * in static properties, so they're emptied before and after each test.
  */
 class LayoutHelpersTest extends TestCase
 {
@@ -132,6 +132,36 @@ class LayoutHelpersTest extends TestCase
 
         $this->assertSame('<dl class="domainmod-facts"><dt>Inactive Domains</dt><dd>12 <a href="results.php?type=inactive&amp;segid=3">'
             . 'View &lt;all&gt;</a></dd></dl>', $html);
+    }
+
+    // A landing card of links is a short menu in a row of landing tiles (Greg's choice, 2026-11-26): their width, an
+    // icon, a level 3 title, and a description as theirs have (none when it's empty), then each link on its own line
+    // with its own icon, its full name after its label for screen readers (so voice control finds it by its label), and
+    // an arrow
+    public function testLandingLinksIsAShortMenuAtATilesWidth()
+    {
+        if (!defined('WEB_ROOT')) define('WEB_ROOT', '');
+        $html = (new Layout())->landingLinks('Costs by:', 'Domains & SSL <together>', array(array('/reporting/costs.php?group=month',
+            'Month', 'All Costs by <Month>', 'bi-calendar3')), 'bi-pie-chart');
+
+        $this->assertStringContainsString('<div class="col-12 col-sm-6 col-xl-3">', $html);
+        $this->assertStringContainsString('<div class="card card-outline card-success h-100 mb-0">', $html);
+        $this->assertStringContainsString('<i class="bi bi-pie-chart fs-3 text-success" aria-hidden="true"></i>', $html);
+        $this->assertStringContainsString('<h3 class="h6 mt-2 mb-1">Costs by:</h3>', $html);
+        $this->assertStringContainsString('<div class="small text-body-secondary mb-1">Domains &amp; SSL &lt;together&gt;</div>', $html);
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/costs.php?group=month" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-0 py-1">'
+            . '<i class="bi bi-calendar3 text-success" aria-hidden="true"></i><span>Month</span>'
+            . '<span class="visually-hidden"> (All Costs by &lt;Month&gt;)</span>'
+            . '<i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a>', $html);
+        $no_description = (new Layout())->landingLinks('Costs by:', '', array(), 'bi-pie-chart', 'success', 2);
+        $this->assertStringContainsString('<h2 class="h6 mt-2 mb-1">Costs by:</h2>', $no_description);
+        $this->assertStringNotContainsString('text-body-secondary mb-1', $no_description);
+    }
+
+    // The arrows in a landing card of links point the other way in right-to-left languages, as every chevron does
+    public function testChevronsFlipInRightToLeftLanguages()
+    {
+        $this->assertStringContainsString('[dir="rtl"] .bi-chevron-right::before,', file_get_contents(dirname(__DIR__, 2) . '/css/base.css'));
     }
 
     public function testFactListLinkCanStandWithoutAValue()
@@ -325,6 +355,24 @@ class LayoutHelpersTest extends TestCase
         $this->assertStringContainsString('data-bs-target="#domainmod-confirm-4"', $page);
         $this->assertStringContainsString('<div class="modal fade" id="domainmod-confirm-4"', $page);
         $this->assertStringContainsString('class="domainmod-page-actions d-flex', $page);
+    }
+
+    // The report type switch's fifth argument: the selected button keeps the page's own values, and the other types get
+    // these instead (the cost reports). Without it, every button gets the page's values, as before.
+    public function testTheReportTypeSwitchCanGiveTheOtherTypesTheirOwnValues()
+    {
+        if (!defined('WEB_ROOT')) define('WEB_ROOT', '');
+        $layout = new Layout();
+        $html = $layout->reportTypeSwitch('costs', 'domains', array('group' => 'tld', 'daterange' => '2026-06-30 - 2026-01-01'),
+            true, array('group' => 'tld'));
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/domains/costs.php?group=tld&amp;daterange=2026-06-30+-+2026-01-01" class="btn btn-sm btn-danger active" aria-current="true">Domains</a>', $html);
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/ssl/costs.php?group=category" class="btn btn-sm btn-outline-secondary">SSL Certificates</a>', $html);
+        $this->assertStringNotContainsString('2026-06-30+-+2026-01-01" class="btn btn-sm btn-outline-secondary"', $html);
+
+        $this->assertSame($layout->reportTypeSwitch('renewals', 'ssl', array('days' => 60), true),
+            $layout->reportTypeSwitch('renewals', 'ssl', array('days' => 60), true, null));
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/domains/upcoming-renewals.php?days=60" class="btn btn-sm btn-outline-secondary">Domains</a>',
+            $layout->reportTypeSwitch('renewals', 'ssl', array('days' => 60), true));
     }
 
     private function clearPageActions()

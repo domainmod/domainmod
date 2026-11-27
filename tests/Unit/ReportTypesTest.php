@@ -28,11 +28,22 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * The Reporting page's reports that come in one per type (Upcoming Renewals, Registrar and Provider Fees, and At-Risk
- * Renewals): each group's pages, the switch's links and what they carry across, the remembered type, the switch's
- * markup, and that each of the nine pages remembers its type only when it's drawn.
+ * Renewals, each with a menu card listing its types, and the cost reports, with All Costs first): each group's pages,
+ * the switch's links and what they carry across, the menu cards' links, the switch's markup, and that each of the nine
+ * pages with a menu card, and the cost reports, draw their switch once, after the header.
  */
 class ReportTypesTest extends TestCase
 {
+    // The groups with a menu card on the Reporting page, listing their types
+    const MENU_GROUPS = array('renewals', 'fees', 'atrisk');
+
+    // Each cost report's groupings (Domains' Hosting Service only once the 4.28.0 database update has added its links)
+    const COST_GROUPINGS = array(
+        'all' => array('category', 'ip-address', 'month', 'owner'),
+        'domains' => array('category', 'dns', 'service', 'ip-address', 'month', 'owner', 'registrar', 'tld'),
+        'hosting' => array('category', 'ip-address', 'month', 'owner', 'provider', 'type'),
+        'ssl' => array('category', 'domain', 'ip-address', 'month', 'owner', 'provider', 'type'));
+
     private $session;
 
     protected function setUp(): void
@@ -49,11 +60,13 @@ class ReportTypesTest extends TestCase
 
     public function testEachGroupListsItsPagesInTheUsualOrder()
     {
-        foreach (array('renewals', 'fees', 'atrisk') as $group) {
+        foreach (self::MENU_GROUPS as $group) {
             $this->assertSame(array('domains', 'hosting', 'ssl'), ReportTypes::types($group, true), $group);
             $this->assertSame(array('domains', 'ssl'), ReportTypes::types($group, false), $group);
         }
-        $this->assertSame(array(), ReportTypes::types('costs', true));
+        $this->assertSame(array('all', 'domains', 'hosting', 'ssl'), ReportTypes::types('costs', true));
+        $this->assertSame(array('all', 'domains', 'ssl'), ReportTypes::types('costs', false));
+        $this->assertSame(array(), ReportTypes::types('sales', true));
         $this->assertSame('/reporting/hosting/provider-fees.php', ReportTypes::GROUPS['fees']['hosting']);
         $this->assertSame('/reporting/ssl/at-risk.php', ReportTypes::GROUPS['atrisk']['ssl']);
     }
@@ -96,27 +109,48 @@ class ReportTypesTest extends TestCase
         $this->assertSame('/reporting/domains/at-risk.php', ReportTypes::url('atrisk', 'domains', 'domains', array()));
     }
 
-    public function testTheRememberedTypeAndItsFallbacks()
+    // Each menu card lists its group's types in order, opening each type's page, with the type's name, its report's own
+    // title for screen readers, and its icon, and leaves out Hosting until the hosting tables exist
+    public function testEachMenuListsItsTypesWithTheirReportsTitles()
     {
-        $this->assertSame('domains', ReportTypes::remembered('renewals', true));
-        ReportTypes::remember('renewals', 'ssl');
-        ReportTypes::remember('fees', 'hosting');
-        $this->assertSame('ssl', ReportTypes::remembered('renewals', true));
-        $this->assertSame('hosting', ReportTypes::remembered('fees', true));
-        $this->assertSame('domains', ReportTypes::remembered('atrisk', true));
-        // Hosting falls back to Domains while the hosting tables don't exist
-        $this->assertSame('domains', ReportTypes::remembered('fees', false));
-        // Unknown groups and types aren't stored
-        ReportTypes::remember('renewals', 'watch');
-        ReportTypes::remember('costs', 'ssl');
-        $this->assertSame(array('renewals' => 'ssl', 'fees' => 'hosting'), $_SESSION[ReportTypes::SESSION_KEY]);
-        // A saved value that isn't one of the group's types, or a session value that isn't an array, opens Domains
-        $_SESSION[ReportTypes::SESSION_KEY]['atrisk'] = 'watch';
-        $this->assertSame('domains', ReportTypes::remembered('atrisk', true));
-        $_SESSION[ReportTypes::SESSION_KEY] = 'ssl';
-        $this->assertSame('domains', ReportTypes::remembered('renewals', true));
-        ReportTypes::remember('atrisk', 'ssl');
-        $this->assertSame(array('atrisk' => 'ssl'), $_SESSION[ReportTypes::SESSION_KEY]);
+        $this->assertSame(array(
+            array('/reporting/domains/registrar-fees.php?all=0', 'Domains', 'Domain Fees', 'bi-diagram-3'),
+            array('/reporting/hosting/provider-fees.php?all=0', 'Hosting Services', 'Hosting Fees', 'bi-hdd-rack'),
+            array('/reporting/ssl/provider-fees.php?all=0', 'SSL Certificates', 'SSL Fees', 'bi-lock')),
+            ReportTypes::menu('fees', true, array('all' => 0)));
+        $this->assertSame(array(
+            array('/reporting/domains/at-risk.php', 'Domains', 'At-Risk Domains Report', 'bi-diagram-3'),
+            array('/reporting/ssl/at-risk.php', 'SSL Certificates', 'At-Risk SSL Certificates Report', 'bi-lock')),
+            ReportTypes::menu('atrisk', false));
+        // The cost reports' menu starts with All, as their switch does
+        $this->assertSame(array(
+            array('/reporting/costs.php', 'All', 'All Costs', 'bi-layers'),
+            array('/reporting/domains/costs.php', 'Domains', 'Domain Costs', 'bi-diagram-3'),
+            array('/reporting/hosting/costs.php', 'Hosting Services', 'Hosting Costs', 'bi-hdd-rack'),
+            array('/reporting/ssl/costs.php', 'SSL Certificates', 'SSL Costs', 'bi-lock')),
+            ReportTypes::menu('costs', true));
+        // The Renewal Calendar's menu opens the calendar showing All or one type
+        $this->assertSame(array(
+            array('/reporting/renewal-calendar.php?show=all', 'All', 'Renewal Calendar: All', 'bi-layers'),
+            array('/reporting/renewal-calendar.php?show=domains', 'Domains', 'Renewal Calendar: Domains', 'bi-diagram-3'),
+            array('/reporting/renewal-calendar.php?show=ssl', 'SSL Certificates', 'Renewal Calendar: SSL Certificates', 'bi-lock')),
+            ReportTypes::calendarMenu(false));
+        $this->assertSame(4, count(ReportTypes::calendarMenu(true)));
+        $this->assertStringContainsString("\$show_choices", file_get_contents(dirname(__DIR__, 2) . '/reporting/renewal-calendar.php'));
+        // Every type in every menu has its report's title, which is the title its own page shows
+        $root = dirname(__DIR__, 2);
+        foreach (self::MENU_GROUPS as $group) {
+            foreach (ReportTypes::types($group, true) as $type) {
+                $title = ReportTypes::title($group, $type);
+                $this->assertNotSame('', $title, "$group $type");
+                $settings = basename(ReportTypes::GROUPS[$group][$type], '.php');
+                $found = false;
+                foreach (glob($root . '/_includes/settings/reporting-*.inc.php') as $file) {
+                    if (strpos(file_get_contents($file), "\$page_title = _('$title');") !== false) $found = true;
+                }
+                $this->assertTrue($found, "$group $type ($settings)");
+            }
+        }
     }
 
     public function testTheSwitchMarksTheCurrentTypeAndLinksTheOthers()
@@ -144,36 +178,25 @@ class ReportTypesTest extends TestCase
 
     public function testTheSwitchIsLeftOutWithOnlyOneType()
     {
-        $this->assertSame('', (new Layout())->reportTypeSwitch('costs', 'domains', array(), true));
+        $this->assertSame('', (new Layout())->reportTypeSwitch('sales', 'domains', array(), true));
     }
 
     public static function pages()
     {
         $pages = array();
-        foreach (ReportTypes::GROUPS as $group => $types) {
-            foreach ($types as $type => $path) $pages[$path] = array($group, $type, ltrim($path, '/'));
+        foreach (self::MENU_GROUPS as $group) {
+            foreach (ReportTypes::GROUPS[$group] as $type => $path) $pages[$path] = array($group, $type, ltrim($path, '/'));
         }
         return $pages;
     }
 
-    /*
-     * Each page remembers its type only when it's drawn: after its export (an export with no rows falls through to the
-     * page, so the check is on $export_data, not on the export having run) and after any redirect, and it draws the
-     * switch after the header, outside its export
-     */
+    // Each page draws the switch after the header, outside its export, with its own checked settings, and remembers
+    // nothing
     #[DataProvider('pages')]
-    public function testEachPageRemembersItsTypeOnlyWhenItsDrawn($group, $type, $path)
+    public function testEachPageDrawsItsSwitchAfterTheHeader($group, $type, $path)
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/' . $path);
-        $remember = "if (\$export_data !== 1) DomainMOD\\ReportTypes::remember('$group', '$type');";
-
-        $this->assertSame(1, substr_count($source, $remember));
-        $this->assertSame(1, substr_count($source, 'ReportTypes::remember('));
-        $this->assertLessThan(strpos($source, "require_once DIR_INC . '/doctype.inc.php';"), strpos($source, $remember));
-        $this->assertGreaterThan(strrpos($source, '$export->closeFile('), strpos($source, $remember));
-        if (strpos($source, "header('Location:") !== false) {
-            $this->assertGreaterThan(strpos($source, "header('Location:"), strpos($source, $remember));
-        }
+        $this->assertStringNotContainsString('ReportTypes::remember', $source);
         // The switch passes the page's own checked settings, so switching keeps them
         $query = array('renewals' => "array('days' => \$days)", 'fees' => "array('all' => \$all == \"1\" ? 1 : 0)",
             'atrisk' => "\$show === 'all' ? array() : array('show' => \$show)");
@@ -181,6 +204,9 @@ class ReportTypesTest extends TestCase
         $this->assertSame(1, substr_count($source, $switch));
         $this->assertSame(1, substr_count($source, $switch . $query[$group] . ', $hosting_available)'));
         $this->assertGreaterThan(strpos($source, "require_once DIR_INC . '/layout/header.inc.php';"), strpos($source, $switch));
+        if (strpos($source, '$export->closeFile(') !== false) {
+            $this->assertGreaterThan(strrpos($source, '$export->closeFile('), strpos($source, $switch));
+        }
     }
 
     // The fee pages pass their scope as 0 or 1 (never the raw value), and every fee page turns an array into no value
@@ -193,60 +219,182 @@ class ReportTypesTest extends TestCase
         }
     }
 
-    // The Reporting page has one tile per group, opening the remembered type, with Price Comparisons and Costs unchanged
-    public function testTheReportingPageHasOneTilePerGroup()
+    // The Reporting page has one menu card per group, listing its types (Greg's choice, 2026-11-26), with no report
+    // addresses of its own and nothing remembered
+    public function testTheReportingPageHasOneMenuPerGroup()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
-        foreach (ReportTypes::GROUPS as $types) {
-            foreach ($types as $path) $this->assertStringNotContainsString("'" . $path, $source);
+        foreach (self::MENU_GROUPS as $group) {
+            foreach (ReportTypes::GROUPS[$group] as $path) $this->assertStringNotContainsString("'" . $path, $source);
         }
-        foreach (array('renewals', 'fees', 'atrisk') as $group) {
-            $this->assertSame(1, substr_count($source, "ReportTypes::remembered('$group', \$hosting_available)"));
-        }
-        // Each tile opens its own group's remembered type, with that group's title and that type's label in the same call
-        $tiles = array('renewals' => array("array()", "_('Upcoming Renewals')"),
-            'fees' => array("array('all' => 0)", "_('Registrar and Provider Fees')"),
-            'atrisk' => array("array()", "_('At-Risk Renewals')"));
-        foreach ($tiles as $group => $tile) {
-            $call = 'landingTile(DomainMOD\\ReportTypes::url(' . "'$group', " . '$' . $group . '_type, $' . $group . '_type, ' . $tile[0] . '), ' . $tile[1] . ', ';
-            $this->assertSame(1, substr_count($source, "ReportTypes::url('$group', "), $group);
-            $this->assertSame(1, substr_count($source, $call), $group);
-            $at = strpos($source, $call);
+        $menus = array('renewals' => array("_('Upcoming Renewals')", "DomainMOD\\ReportTypes::menu('renewals', \$hosting_available)"),
+            'fees' => array("_('Registrar and Provider Fees')", "DomainMOD\\ReportTypes::menu('fees', \$hosting_available, array('all' => 0))"),
+            'atrisk' => array("_('At-Risk Renewals')", "DomainMOD\\ReportTypes::menu('atrisk', \$hosting_available)"));
+        foreach ($menus as $group => $menu) {
+            $this->assertSame(1, substr_count($source, "ReportTypes::menu('$group', "), $group);
+            $at = strpos($source, 'landingLinks(' . $menu[0] . ', ');
+            $this->assertNotFalse($at, $group);
             $line = substr($source, $at, strpos($source, "\n", $at) - $at);
-            $this->assertStringContainsString(', DomainMOD\\ReportTypes::label($' . $group . '_type))', $line, $group);
+            $this->assertStringContainsString($menu[1], $line, $group);
         }
         $this->assertStringContainsString("_('TLD Price Comparison')", $source);
         $this->assertStringContainsString("_('SSL Price Comparison')", $source);
-        $this->assertStringContainsString("landingLinks(_('All Costs by:')", $source);
+        $this->assertStringNotContainsString('ReportTypes::label(', $source);
+        $this->assertStringNotContainsString('ReportTypes::remember', $source);
     }
 
-    public function testTheLandingPageHasOneRecentChangesTileForEveryType(): void
+    // The Reporting page holds reports only (Greg's choice, 2026-11-26): the Change History is on the main menu, so the
+    // page doesn't repeat it with a Recent Changes tile
+    public function testTheReportingPageLeavesTheChangeHistoryToTheMainMenu(): void
     {
-        // The tile opens the Change History for every type, and the page's Type filter narrows it to one
-        $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
-        $this->assertSame(1, substr_count($source, "landingTile('/history/', _('Recent Changes'), \$changes_description, "));
-        $this->assertStringNotContainsString('/history/?type=', $source);
+        $root = dirname(__DIR__, 2);
+        $source = file_get_contents($root . '/reporting/index.php');
+        $this->assertStringNotContainsString('/history/', $source);
+        $this->assertStringNotContainsString("_('Recent Changes')", $source);
         $this->assertStringNotContainsString("_('Recent Domain Changes')", $source);
-        $this->assertSame(1, substr_count($source, "'/history/'"));
-        // Hosting services and watched domains are named only while each is there to change
-        $branches = array("if (\$hosting_available && \$watch_enabled) {" => array(true, true),
-            "} elseif (\$hosting_available) {" => array(true, false),
-            "} elseif (\$watch_enabled) {" => array(false, true),
-            "} else {\n        \$changes_description" => array(false, false));
-        // The description is worked out before the tile that shows it
-        $block_start = strpos($source, '$watch_enabled = DomainMOD\\WatchList::isEnabled();');
-        $tile_start = strpos($source, "landingTile('/history/'");
-        $this->assertNotFalse($block_start);
-        $this->assertGreaterThan($block_start, $tile_start);
-        $block = substr($source, $block_start, $tile_start - $block_start);
-        foreach ($branches as $branch => $names) {
-            $start = strpos($block, $branch);
-            $this->assertNotFalse($start, $branch);
-            $line = substr($block, $start, strpos($block, ';', $start) - $start);
-            $this->assertStringContainsString('$changes_description = _(', $line);
-            $this->assertSame($names[0], str_contains($line, 'hosting services'), $branch);
-            $this->assertSame($names[1], str_contains($line, 'watched domains'), $branch);
+        $this->assertStringContainsString('/history/', file_get_contents($root . '/_includes/layout/menu-main.inc.php'));
+    }
+
+    // Every cost report is in the Reporting page's Costs section (Greg's choice, 2026-11-26), between Renewals and
+    // Needs Attention: Total Costs, the fees report, and the price comparisons, each as a menu card. Renewals holds two
+    // menu cards, and Needs Attention holds At-Risk Renewals' menu card and the Potential Problems tile.
+    public function testTheReportingPageGroupsEveryCostReportUnderCosts(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
+        preg_match_all('~<h2 class="h5[^"]*"><\?php echo _\(\'([^\']+)\'\); \?></h2>~', $source, $matches);
+        $this->assertSame(array('Renewals', 'Costs', 'Needs Attention'), $matches[1]);
+        $start = strpos($source, "_('Costs'); ?></h2>");
+        $costs = substr($source, $start, strpos($source, "_('Needs Attention'); ?></h2>") - $start);
+        $last = -1;
+        foreach (array("->landingLinks(_('Total Costs')", "->landingLinks(_('Registrar and Provider Fees')",
+            "->landingLinks(_('Price Comparisons')") as $item) {
+            $at = strpos($costs, $item);
+            $this->assertNotFalse($at, $item);
+            $this->assertGreaterThan($last, $at, $item);
+            $last = $at;
         }
+        $this->assertSame(3, substr_count($costs, '->landingLinks('));
+        $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\\ReportTypes::menu('costs', \$hosting_available), "));
+        $this->assertSame(0, substr_count($costs, '->landingTile('));
+        $attention = substr($source, strpos($source, "_('Needs Attention'); ?></h2>"));
+        $this->assertSame(1, substr_count($attention, "->landingLinks(_('At-Risk Renewals')"));
+        $this->assertSame(1, substr_count($attention, '->landingTile('));
+        $this->assertStringContainsString("_('Potential Problems')", $attention);
+        // Renewals holds the Renewal Calendar's and Upcoming Renewals' menu cards, and no tiles
+        $start = strpos($source, "_('Renewals'); ?></h2>");
+        $renewals = substr($source, $start, strpos($source, "_('Costs'); ?></h2>") - $start);
+        $this->assertSame(1, substr_count($renewals, "->landingLinks(_('Renewal Calendar'), _('What renews on each day'), DomainMOD\\ReportTypes::calendarMenu(\$hosting_available), "));
+        $this->assertSame(1, substr_count($renewals, "->landingLinks(_('Upcoming Renewals')"));
+        $this->assertSame(0, substr_count($renewals, '->landingTile('));
+        $this->assertSame(6, substr_count($source, '->landingLinks('));
+    }
+
+    public function testTheCostReportsStartWithAll()
+    {
+        $this->assertSame('All', ReportTypes::label('all'));
+        $this->assertSame('/reporting/costs.php', ReportTypes::GROUPS['costs']['all']);
+        $this->assertSame('/reporting/ssl/costs.php', ReportTypes::GROUPS['costs']['ssl']);
+        $this->assertSame(array('category', 'ip-address', 'month', 'owner'), ReportTypes::SHARED_GROUPS);
+    }
+
+    // Every grouping of every cost report, opened on each other type: the four every type has go across, and the rest
+    // (such as Hosting's Service Type or Provider, which SSL has under the same names) open Category
+    public static function costGroupings()
+    {
+        $cases = array();
+        foreach (self::COST_GROUPINGS as $from => $keys) {
+            foreach (array_keys(self::COST_GROUPINGS) as $to) {
+                if ($to === $from) continue;
+                foreach ($keys as $key) {
+                    $expected = in_array($key, array('category', 'ip-address', 'month', 'owner'), true) ? $key : 'category';
+                    $cases["$from $key to $to"] = array($from, $to, $key, $expected);
+                }
+            }
+        }
+        return $cases;
+    }
+
+    #[DataProvider('costGroupings')]
+    public function testACostGroupingGoesAcrossOnlyWhenEveryTypeHasIt($from, $to, $key, $expected)
+    {
+        $this->assertSame(ReportTypes::GROUPS['costs'][$to] . '?group=' . $expected,
+            ReportTypes::url('costs', $from, $to, array('group' => $key)));
+    }
+
+    // The date range goes to a section's report with any grouping, and to All Costs only with Month, its one grouping
+    // that takes dates. The page it opens still checks the range itself.
+    public function testTheCostReportsCarryTheirRangeOnlyWhereItsUsed()
+    {
+        $range = array('daterange' => '2026-01-01 - 2026-06-30');
+        $this->assertSame('/reporting/ssl/costs.php?group=category&daterange=2026-01-01+-+2026-06-30',
+            ReportTypes::url('costs', 'domains', 'ssl', array('group' => 'tld') + $range));
+        $this->assertSame('/reporting/hosting/costs.php?group=owner&daterange=2026-01-01+-+2026-06-30',
+            ReportTypes::url('costs', 'ssl', 'hosting', array('group' => 'owner') + $range));
+        $this->assertSame('/reporting/domains/costs.php?group=month&daterange=2026-01-01+-+2026-06-30',
+            ReportTypes::url('costs', 'all', 'domains', array('group' => 'month') + $range));
+        $this->assertSame('/reporting/costs.php?group=month&daterange=2026-01-01+-+2026-06-30',
+            ReportTypes::url('costs', 'domains', 'all', array('group' => 'month') + $range));
+        // All Costs' other groupings take no dates, so it opens with every date
+        $this->assertSame('/reporting/costs.php?group=category', ReportTypes::url('costs', 'domains', 'all', array('group' => 'category') + $range));
+        $this->assertSame('/reporting/costs.php?group=category', ReportTypes::url('costs', 'ssl', 'all', array('group' => 'type') + $range));
+        $this->assertSame('/reporting/costs.php?group=owner', ReportTypes::url('costs', 'hosting', 'all', array('group' => 'owner') + $range));
+        // Without a range, only the grouping goes
+        $this->assertSame('/reporting/domains/costs.php?group=category', ReportTypes::url('costs', 'all', 'domains', array('group' => 'category')));
+    }
+
+    // A cost report's own button reopens it with its address's values, a range with its end before its start included
+    public function testACostReportsOwnButtonKeepsItsValues()
+    {
+        $this->assertSame('/reporting/domains/costs.php?group=tld&daterange=2026-06-30+-+2026-01-01',
+            ReportTypes::url('costs', 'domains', 'domains', array('group' => 'tld', 'daterange' => '2026-06-30 - 2026-01-01')));
+        $this->assertSame('/reporting/costs.php?group=month', ReportTypes::url('costs', 'all', 'all', array('group' => 'month')));
+    }
+
+    // A grouping that isn't text opens Category, and a range that isn't text, or is empty, is dropped
+    public function testACostReportsValuesThatArentTextAreDropped()
+    {
+        $this->assertSame('/reporting/ssl/costs.php?group=category', ReportTypes::url('costs', 'domains', 'ssl',
+            array('group' => array('owner'), 'daterange' => array('2026-01-01 - 2026-06-30'))));
+        $this->assertSame('/reporting/ssl/costs.php?group=category', ReportTypes::url('costs', 'domains', 'ssl', array()));
+        $this->assertSame('/reporting/ssl/costs.php?group=owner', ReportTypes::url('costs', 'domains', 'ssl', array('group' => 'owner', 'daterange' => '')));
+    }
+
+    /*
+     * The cost reports draw the switch once, after the header (so never in an export), and remember nothing. The
+     * selected button gets the address's own values, and the other types get the range the report used, whether the
+     * address gave it or it's the default (Greg's choice, 2026-11-26), so switching type keeps the same months.
+     */
+    public function testTheCostReportsDrawTheSwitchWithoutRemembering()
+    {
+        $root = dirname(__DIR__, 2);
+        $pages = array(
+            '_includes/layout/cost-report.inc.php' => "\$layout->reportTypeSwitch('costs', \$cost_section, \$page_query, \$hosting_available, \$switch_query)",
+            'reporting/costs.php' => "\$layout->reportTypeSwitch('costs', 'all', \$page_query, \$hosting_available, \$switch_query)");
+        foreach ($pages as $path => $switch) {
+            $source = file_get_contents($root . '/' . $path);
+            $this->assertSame(1, substr_count($source, 'reportTypeSwitch('), $path);
+            $this->assertSame(1, substr_count($source, $switch), $path);
+            $this->assertGreaterThan(strpos($source, "require_once DIR_INC . '/layout/header.inc.php';"), strpos($source, $switch), $path);
+            $this->assertGreaterThan(strrpos($source, '$export->closeFile('), strpos($source, $switch), $path);
+            $this->assertStringNotContainsString('ReportTypes::remember(', $source, $path);
+            $this->assertStringContainsString("if (is_string(\$_GET['daterange'] ?? null) && \$_GET['daterange'] !== '') \$page_query['daterange'] = \$_GET['daterange'];", $source, $path);
+        }
+        foreach (array('domains', 'hosting', 'ssl') as $section) {
+            $source = file_get_contents($root . "/reporting/$section/costs.php");
+            $this->assertStringNotContainsString('reportTypeSwitch(', $source, $section);
+            $this->assertStringNotContainsString('ReportTypes::remember(', $source, $section);
+            $this->assertStringContainsString("require_once DIR_INC . '/layout/cost-report.inc.php';", $source, $section);
+        }
+        $layout = file_get_contents($root . '/_includes/layout/cost-report.inc.php');
+        $this->assertStringContainsString("if (isset(\$cost_resolved_range) || (\$submission_failed != 1 && \$new_start_date != '' && \$new_end_date != '')) {", $layout);
+        $this->assertStringContainsString("\$new_end_date != '')) {\n    \$switch_query['daterange'] = \$new_start_date . ' - ' . \$new_end_date;\n}", $layout);
+        $hosting = file_get_contents($root . '/reporting/hosting/costs.php');
+        $this->assertStringContainsString('resolveMonthRange($month_requested, $hosting_today);', $hosting);
+        $this->assertStringNotContainsString('$cost_range_given', $hosting);
+        $all = file_get_contents($root . '/reporting/costs.php');
+        $this->assertStringContainsString('resolveMonthRange($month_requested, $today);', $all);
+        $this->assertStringNotContainsString('$range_given', $all);
+        $this->assertStringContainsString("if (\$is_month) \$switch_query['daterange'] = \$daterange;", $all);
     }
 
 } //@formatter:on

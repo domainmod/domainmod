@@ -698,10 +698,11 @@ class Layout
     /*
      * The switch at the top of a report that comes in one per type (see ReportTypes): the Renewal Calendar's Show
      * buttons, as plain links to each type's page in $group, with $current selected. $query holds the page's own
-     * checked values, which ReportTypes::url() carries across as each type allows. It's left out when only one type is
-     * available.
+     * checked values, which ReportTypes::url() carries across as each type allows. A page whose other types need other
+     * values than its own button (the cost reports, whose button reopens the page with its address's values) passes
+     * them in $other_query, and without it every button uses $query. It's left out when only one type is available.
      */
-    public function reportTypeSwitch($group, $current, array $query, $hosting_available)
+    public function reportTypeSwitch($group, $current, array $query, $hosting_available, $other_query = null)
     {
         $types = ReportTypes::types($group, $hosting_available);
         if (count($types) < 2) return '';
@@ -709,7 +710,8 @@ class Layout
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <div class="btn-group" role="group" aria-label="<?php echo htmlspecialchars(_('Show'), ENT_QUOTES, 'UTF-8'); ?>"><?php
                 foreach ($types as $type) {
-                    $url = WEB_ROOT . ReportTypes::url($group, $current, $type, $query); ?>
+                    $type_query = $type === $current || !is_array($other_query) ? $query : $other_query;
+                    $url = WEB_ROOT . ReportTypes::url($group, $current, $type, $type_query); ?>
                     <a href="<?php echo htmlspecialchars($url, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-sm <?php echo $type === $current ? 'btn-danger active' : 'btn-outline-secondary'; ?>"<?php echo $type === $current ? ' aria-current="true"' : ''; ?>><?php echo htmlspecialchars(ReportTypes::label($type), ENT_QUOTES, 'UTF-8'); ?></a><?php
                 } ?>
             </div>
@@ -718,24 +720,33 @@ class Layout
     }
 
     /*
-     * A compact card on a landing page: a group's title and its links as small buttons in a list. Each $links entry is
-     * array(url, short label, full name): the button shows the short label (such as "Category", since the card's title
-     * says what it's a list of), and screen readers hear the full name instead (such as "Domain Cost by Category"), so
-     * the links still make sense read out on their own. $url is a path under WEB_ROOT, and the text is escaped here.
+     * A landing card that opens one group of reports as a short menu (Greg's choice, 2026-11-26): an icon, a title, and
+     * a description, as a landing tile has, then each link on its own line, with its own icon and an arrow (which
+     * points the other way in right-to-left languages, see css/base.css). Each $links entry is array(url, short label,
+     * full name, icon): the line shows the short label (such as "Category", since the card's title says what it's a
+     * list of), and screen readers hear it followed by the full name (such as "Category (All Costs by Category)"), so
+     * the links make sense read out on their own, and voice control still finds them by what they show. $url is a path
+     * under WEB_ROOT, and the text is escaped here. It sits in a row of landing tiles (landingTile()), at their width
+     * and under the same section heading, so its title is a level 3 heading by default, as theirs are.
      */
-    public function landingLinks($title, $links)
+    public function landingLinks($title, $description, $links, $icon, $colour = 'success', $heading = 3)
     {
+        $heading = (int) $heading;
         ob_start(); ?>
 
-        <div class="col-12 col-lg-6">
-            <div class="card card-outline card-secondary h-100 mb-0">
-                <div class="card-body">
-                    <h2 class="h5 mb-3"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h2>
-                    <ul class="list-inline mb-0"><?php
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card card-outline card-<?php echo $colour; ?> h-100 mb-0">
+                <div class="card-body pb-2">
+                    <i class="bi <?php echo $icon; ?> fs-3 text-<?php echo $colour; ?>" aria-hidden="true"></i>
+                    <h<?php echo $heading; ?> class="h6 mt-2 mb-1"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h<?php echo $heading; ?>><?php
+                    if ($description != '') { ?>
+                        <div class="small text-body-secondary mb-1"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></div><?php
+                    } ?>
+                    <div class="list-group list-group-flush small"><?php
                         foreach ($links as $link) { ?>
-                            <li class="list-inline-item mb-2"><a href="<?php echo WEB_ROOT . $link[0]; ?>" class="btn btn-sm btn-outline-secondary"><span aria-hidden="true"><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden"><?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?></span></a></li><?php
+                            <a href="<?php echo WEB_ROOT . $link[0]; ?>" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-0 py-1"><i class="bi <?php echo $link[3]; ?> text-<?php echo $colour; ?>" aria-hidden="true"></i><span><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden"> (<?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?>)</span><i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a><?php
                         } ?>
-                    </ul>
+                    </div>
                 </div>
             </div>
         </div><?php

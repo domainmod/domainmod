@@ -21,10 +21,11 @@
 //@formatter:off
 /*
  * The Domain Costs, SSL Costs, and Hosting Costs reports (reporting/domains/costs.php, reporting/ssl/costs.php, and
- * reporting/hosting/costs.php), after the page has set $cost_section, $cost_grouping (DomainMOD\CostReport::grouping()),
- * and its settings: the export, or the page with its Group By and date filter, summary, chart, and table. Every view is
- * an address (the filter is a GET form), and the request's values are read only when they're text, so an array can't
- * stop the page.
+ * reporting/hosting/costs.php), after the page has set $cost_section, $cost_grouping
+ * (DomainMOD\CostReport::grouping()), and its settings: the export, or the page with the type switch, its Group By and
+ * date filter (which apply as soon as they're changed, see js/report-filter-auto-apply.js), summary, chart, and table.
+ * Every view is an address (the filter is a GET form), and the request's values are read only when they're text, so an
+ * array can't stop the page.
  *
  * A page that has already worked out the range itself (only Hosting Costs grouped by Month, whose range always has an
  * end) sets $cost_resolved_range to its start and end dates, and $cost_range_is_default to whether that's the 12-month
@@ -234,6 +235,26 @@ if ($submission_failed != 1 && $total_rows > 0 && $export_data) {
 }
 
 if ($submission_failed == 1) $total_rows = 0;
+
+/*
+ * The type switch at the top: the selected button reopens the page with the address's own values (an invalid range and
+ * its message included), and the other types get the grouping (DomainMOD\ReportTypes::url() opens Category for one they
+ * don't have), plus the range the report used: a whole range that passed its check, or on Hosting by Month, the one
+ * resolveMonthRange() took, whether the address gave it or it's the default, so switching type keeps the same months
+ * (Greg's choice, 2026-11-26).
+ */
+$hosting_available = DomainMOD\Hosting::isAvailable($deeb->cnxx);
+$page_query = array('group' => $cost_key);
+if (is_string($_GET['daterange'] ?? null) && $_GET['daterange'] !== '') $page_query['daterange'] = $_GET['daterange'];
+$switch_query = array('group' => $cost_key);
+if (isset($cost_resolved_range) || ($submission_failed != 1 && $new_start_date != '' && $new_end_date != '')) {
+    $switch_query['daterange'] = $new_start_date . ' - ' . $new_end_date;
+}
+
+// The date field holds the range as the report used it, so one the picker would clear as the page loads (a single date,
+// which the report reads as a one-day range) is still what the next change sends. A range with its end before its start
+// keeps its text, as does anything the report didn't read as a range.
+$daterange_field = $submission_failed != 1 && $new_start_date != '' && $new_end_date != '' ? $new_start_date . ' - ' . $new_end_date : $daterange;
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -244,6 +265,7 @@ if ($submission_failed == 1) $total_rows = 0;
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('costs', $cost_section, $page_query, $hosting_available, $switch_query); ?>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
 $layout->addPageAction(_('View Full Report'), $report_filename . '?' . http_build_query(array('group' => $cost_key)), 'bi-arrow-counterclockwise');
@@ -266,7 +288,7 @@ $report_range = $report_has_range ? array('daterange' => $new_start_date . ' - '
             } ?>
         </select>
         <label for="daterange" class="form-label fw-bold mb-0"><?php echo _('Filter by Date Range'); ?></label>
-        <input type="text" name="daterange" id="daterange" class="form-control w-auto" size="23" dir="ltr" value="<?php echo $daterange; ?>" />
+        <input type="text" name="daterange" id="daterange" class="form-control w-auto" size="23" dir="ltr" value="<?php echo $daterange_field; ?>" />
         <?php echo $form->showSubmitButton(_('Filter Report'), '', ''); ?>
         <?php if ($range_clearable) echo $layout->linkButton($report_filename . '?' . http_build_query(array('group' => $cost_key)), _('Clear')); ?>
     </div>
@@ -440,6 +462,7 @@ if ($total_rows > 0) {
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
 <?php require_once DIR_INC . '/layout/date-range-picker-footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/report-filter-auto-apply.js'); ?>"></script>
 <?php require_once DIR_INC . '/layout/chart-footer.inc.php'; ?>
 </body>
 </html>

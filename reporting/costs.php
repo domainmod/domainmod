@@ -69,8 +69,8 @@ $range_is_default = true;
 if ($is_month) {
 
     $today = $hosting_available ? DomainMOD\Hosting::hostingDate($deeb->cnxx) : $time->userToday();
-    list($new_start_date, $new_end_date, $month_problem) = DomainMOD\HostingReport::resolveMonthRange(
-        is_string($_GET['daterange'] ?? null) ? $sanitize->text($_GET['daterange']) : '', $today);
+    $month_requested = is_string($_GET['daterange'] ?? null) ? $sanitize->text($_GET['daterange']) : '';
+    list($new_start_date, $new_end_date, $month_problem) = DomainMOD\HostingReport::resolveMonthRange($month_requested, $today);
     $daterange = $new_start_date . ' - ' . $new_end_date;
     $range_is_default = array($new_start_date, $new_end_date) === DomainMOD\HostingReport::defaultMonthRange($today);
 
@@ -216,6 +216,15 @@ if ($total_rows > 0 && $export_data) {
     $export->closeFile($export_file);
 
 }
+
+// The type switch at the top: the selected button reopens the page with the address's own values, and the other types
+// get the grouping (DomainMOD\ReportTypes::url() opens Category for one they don't have), plus Month's range, the one
+// the address gave or the default the report fell back to, so switching type keeps the same months (Greg's choice,
+// 2026-11-26)
+$page_query = array('group' => $cost_key);
+if (is_string($_GET['daterange'] ?? null) && $_GET['daterange'] !== '') $page_query['daterange'] = $_GET['daterange'];
+$switch_query = array('group' => $cost_key);
+if ($is_month) $switch_query['daterange'] = $daterange;
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -226,6 +235,7 @@ if ($total_rows > 0 && $export_data) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
+<?php echo $layout->reportTypeSwitch('costs', 'all', $page_query, $hosting_available, $switch_query); ?>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
 $report_group = array('group' => $cost_key);
@@ -399,6 +409,7 @@ if ($total_rows > 0) {
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
 <?php require_once DIR_INC . '/layout/date-range-picker-footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/report-filter-auto-apply.js'); ?>"></script>
 <?php require_once DIR_INC . '/layout/chart-footer.inc.php'; ?>
 </body>
 </html>
