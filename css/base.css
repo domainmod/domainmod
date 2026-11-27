@@ -192,6 +192,16 @@ html {
     --bs-link-hover-color: #b5d9e3;
     --bs-link-hover-color-rgb: 181, 217, 227;
 }
+/* Outline secondary buttons, used across the app: Bootstrap's grey (#6c757d) is too faint on dark mode's Nord page and
+   cards (2.2:1 on a card), so their text and border take dark mode's secondary grey (#B5BDCD, see the dark mode block
+   below), which keeps 4.5:1 on the page, the cards, and striped rows. Hovered or pressed, they keep Bootstrap's grey
+   background with white text. */
+[data-bs-theme="dark"] .btn-outline-secondary {
+    --bs-btn-color: #b5bdcd;
+    --bs-btn-border-color: #b5bdcd;
+    --bs-btn-disabled-color: #b5bdcd;
+    --bs-btn-disabled-border-color: #b5bdcd;
+}
 a {
     text-decoration: none;
 }

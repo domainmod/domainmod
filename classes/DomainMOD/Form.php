@@ -97,14 +97,18 @@ class Form
 
     /*
      * The attributes that tell screen readers a field has a mistake and where its message is, and, for the first such
-     * field on the page, the focus. Nothing when the field has no mistake.
+     * field on the page, the focus. $help_id is the id of the field's help text, if it has any: aria-describedby names
+     * it after the mistake's message, and on its own when there's no mistake. With no mistake and no help text, it's
+     * nothing.
      */
-    public function errorAttributes($name, $id = '')
+    public function errorAttributes($name, $id = '', $help_id = '')
     {
-        if (empty(self::$field_errors[$name])) return '';
+        $help = $help_id != '' ? htmlspecialchars($help_id, ENT_QUOTES, 'UTF-8') : '';
+        if (empty(self::$field_errors[$name])) return $help !== '' ? ' aria-describedby="' . $help . '"' : '';
 
         $id = $id != '' ? $id : $this->fieldId($name);
-        $attributes = ' aria-invalid="true" aria-describedby="' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '-error"';
+        $attributes = ' aria-invalid="true" aria-describedby="' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8') . '-error'
+            . ($help !== '' ? ' ' . $help : '') . '"';
 
         if (!self::$error_focus_used) {
             self::$error_focus_used = true;
@@ -468,10 +472,10 @@ class Form
             echo $before; ?>
                 <div class="mb-3">
                     <div class="form-check">
-                      <input name="<?php echo $name; ?>" class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" id="<?php echo $name; ?>" value="<?php echo $value; ?>"<?php if ($value == $to_compare) echo " checked" ?><?php echo $this->errorAttributes($name, $name); ?>>
+                      <input name="<?php echo $name; ?>" class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" id="<?php echo $name; ?>" value="<?php echo $value; ?>"<?php if ($value == $to_compare) echo " checked" ?><?php echo $this->errorAttributes($name, $name, $subtext != '' ? $name . '-help' : ''); ?>>
                       <label for="<?php echo $name; ?>" class="form-check-label"><?php echo $text_to_display; ?></label>
                         <?php echo $this->errorFeedback($name, $name); ?>
-                        <?php if ($subtext != '') echo '<BR>' . $subtext; ?>
+                        <?php if ($subtext != '') echo '<BR><span id="' . $name . '-help">' . $subtext . '</span>'; ?>
                     </div>
                 </div><?php
             echo $after;
@@ -521,9 +525,9 @@ class Form
         ob_start();
             echo $before; ?>
             <strong><?php echo $text_to_display; ?></strong><BR>
-            <?php if ($subtext != '') echo $subtext . '<BR>'; ?>
+            <?php if ($subtext != '') echo '<span id="' . $name . '-help">' . $subtext . '</span><BR>'; ?>
             <div class="form-check form-switch">
-                <input class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" role="switch" name="<?php echo $name; ?>" id="<?php echo $name; ?>" value="1" aria-label="<?php echo htmlspecialchars(strip_tags($text_to_display), ENT_QUOTES, 'UTF-8'); ?>"<?php if ($value == '1') echo ' checked'; ?><?php echo $this->errorAttributes($name, $name); ?>>
+                <input class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" role="switch" name="<?php echo $name; ?>" id="<?php echo $name; ?>" value="1" aria-label="<?php echo htmlspecialchars(strip_tags($text_to_display), ENT_QUOTES, 'UTF-8'); ?>"<?php if ($value == '1') echo ' checked'; ?><?php echo $this->errorAttributes($name, $name, $subtext != '' ? $name . '-help' : ''); ?>>
                 <?php echo $this->errorFeedback($name, $name); ?>
             </div><?php
             echo $after;

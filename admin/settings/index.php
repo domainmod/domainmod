@@ -380,7 +380,7 @@ if ($two_factor_available && DEMO_INSTALLATION == false) {
     }
     echo '<p class="domainmod-span-all">' . _('Without a secret key, MFA secrets are stored without encryption, so a database backup includes them. Secrets saved before a key was set are encrypted the next time each user signs in with a code from their authenticator app.') . '</p>';
     echo $form->showInputHidden('two_factor_form', '1');
-    echo $form->showSwitch(_('Require MFA for All Users'), _("Users who don't have it on can only change their password and set it up until they do. You need it on for your own account first."), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
+    echo $form->showSwitch(_('Require MFA for All Users'), _('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first.'), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
     // Its own form, set apart from System Settings above, with its button under its card like that form's
     echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Set Up MFA'), 'two-factor', ob_get_clean())
         . $form->showSubmitButton(_('Update MFA Setting'), '', '') . $form->showFormBottom('') . '</div>';

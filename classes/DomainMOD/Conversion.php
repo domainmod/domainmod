@@ -56,8 +56,8 @@ class Conversion
         $missing = $this->missingRates($user_id);
         if (!$missing) return;
 
-        // Two page loads at once could both insert the same missing rate (the table has no unique key on user and
-        // currency yet), which would count those assets twice in the reports. Take a per-user lock and check again
+        // Two page loads at once could both look up and insert the same missing rate, so each takes a per-user lock and
+        // checks again (the Task Scheduler's update doesn't take it, and updateConversionRate() handles that clash).
         // Named locks are shared by every database on the server, so the name includes a short hash of this database's
         // name, and two installations on one server don't block each other.
         $lock_name = 'domainmod_conversions_' . substr(md5(DB_NAME), 0, 12) . '_' . (int) $user_id;
@@ -308,13 +308,53 @@ class Conversion
             $stmt->bindValue('conversion_rate', strval($conversion_rate), \PDO::PARAM_STR);
             $bind_timestamp = $this->time->stamp();
             $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->execute();
+
+            /*
+             * A page load's ensureRates() and the Task Scheduler's updateRates() can both find the same rate missing
+             * and insert it. The table's unique key on user and currency (user_currency) stops the second insert, which
+             * then updates the row the first one added, rather than failing and, for the scheduled task, stopping the
+             * rest of its run. Any other error (another integrity rule included), or a clash with no row to update, is
+             * passed on as before.
+             */
+            try {
+                $stmt->execute();
+            } catch (\PDOException $e) {
+                if (!self::isDuplicateKey($e) || !$this->rateExists($currency_id, $user_id)) throw $e;
+                $this->updateConversionRate($conversion_rate, '1', $currency_id, $user_id);
+                return;
+            }
 
             $log_message = 'Conversion rate inserted';
             $log_extra = array('User ID' => $user_id, 'Currency ID' => $currency_id, 'Conversion Rate' => $conversion_rate, 'Update Time' => $this->time->stamp());
             $this->log->info($log_message, $log_extra);
 
         }
+    }
+
+    // Whether a failed insert broke a unique key (MySQL and MariaDB's error 1062, or SQLite's UNIQUE constraint), and
+    // not some other integrity rule
+    protected static function isDuplicateKey(\PDOException $e)
+    {
+        $info = is_array($e->errorInfo) ? $e->errorInfo : array();
+        $code = (int) ($info[1] ?? 0);
+        return (string) $e->getCode() === '23000'
+            && ($code === 1062 || ($code === 19 && strpos((string) ($info[2] ?? ''), 'UNIQUE constraint failed') === 0));
+    }
+
+    // Whether the user has a rate saved for the currency (by its id), for checkForConvRate() and a clashing insert
+    protected function rateExists($currency_id, $user_id)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT COUNT(*)
+            FROM currency_conversions
+            WHERE currency_id = :currency_id
+              AND user_id = :user_id");
+        $stmt->bindValue('currency_id', $currency_id, \PDO::PARAM_INT);
+        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $exists = (int) $stmt->fetchColumn() > 0;
+        $stmt->closeCursor();
+        return $exists;
     }
 
     public function getConvRate($from_currency, $to_currency, $from_cron = false)
@@ -351,27 +391,7 @@ class Conversion
 
     public function checkForConvRate($user_id, $currency)
     {
-        $pdo = $this->deeb->cnxx;
-        $currency_id = $this->currency->getCurrencyId($currency);
-
-        $stmt = $pdo->prepare("
-            SELECT `id`
-            FROM currency_conversions
-            WHERE user_id = :user_id
-              AND currency_id = :currency_id");
-        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
-        $stmt->bindValue('currency_id', $currency_id, \PDO::PARAM_INT);
-        $stmt->execute();
-        $result = $stmt->fetchColumn();
-
-        if (!$result) {
-
-            return false;
-
-        }
-
-        return true;
-
+        return $this->rateExists($this->currency->getCurrencyId($currency), $user_id);
     }
 
 } //@formatter:on

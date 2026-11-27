@@ -655,11 +655,14 @@ if (!$two_factor_available) {
 
 } elseif ($do === 'regenerate' && $do_permitted) {
 
-    echo '<p>' . _('This replaces all of your recovery codes with a new set.') . '</p>';
-    echo $form->showFormTop('');
+    // The confirmation after a recovery code sign-in, in a card like the page's other steps, with its button under it
+    echo $form->showFormTop('<div class="domainmod-form">');
+    ob_start();
     echo $form->showInputHidden('action', 'regenerate_recovery');
+    echo '<p class="domainmod-span-all">' . _('This replaces all of your recovery codes with a new set.') . '</p>';
+    echo $layout->formSection(_('Regenerate Recovery Codes'), 'regenerate-recovery', ob_get_clean());
     echo $form->showSubmitButton(_('Regenerate Recovery Codes'), '', '');
-    echo $form->showFormBottom('');
+    echo $form->showFormBottom('</div>');
 
 } elseif (!$two_factor->isOn($state)) {
 
@@ -710,14 +713,19 @@ if (!$two_factor_available) {
     }
     echo '</div>';
 
-    // Regenerating the recovery codes with a current code
-    echo $form->showFormTop('<div class="domainmod-form mb-5">');
-    ob_start();
-    echo $form->showInputHidden('action', 'regenerate');
-    echo $form->showInputText('code', _('Authenticator Code or Recovery Code'), '', '', '30', '', '1', '', '', '', 'ltr');
-    echo $layout->formSection(_('Regenerate Recovery Codes'), 'regenerate', ob_get_clean());
-    echo $form->showSubmitButton(_('Regenerate Recovery Codes'), '', '');
-    echo $form->showFormBottom('</div>');
+    // Regenerating the recovery codes with a current code. After a recovery code sign-in, the button under the card
+    // above does this without a code, so this form is left out and the page has one Regenerate Recovery Codes control.
+    if (!$has_recovery_permission) {
+
+        echo $form->showFormTop('<div class="domainmod-form mb-5">');
+        ob_start();
+        echo $form->showInputHidden('action', 'regenerate');
+        echo $form->showInputText('code', _('Authenticator Code or Recovery Code'), '', '', '30', '', '1', '', '', '', 'ltr');
+        echo $layout->formSection(_('Regenerate Recovery Codes'), 'regenerate', ob_get_clean());
+        echo $form->showSubmitButton(_('Regenerate Recovery Codes'), '', '');
+        echo $form->showFormBottom('</div>');
+
+    }
 
     if (in_array('forget_devices', $allowed, true) && !in_array('codes', $steps, true) && $devices > 0) {
 
