@@ -33,6 +33,13 @@ class Scheduler
     const CRON_LAST_RUN_DB_VERSION = '4.26.0';
 
     /*
+     * The session entry that hides the Dashboard's "hasn't run since" warning until the administrator signs out, from
+     * the warning's close button (admin/scheduler/dismiss-warning.php, Greg's choice, 2026-11-27). It holds the last
+     * run the warning showed, so a newer outage, with a different last run, shows it again.
+     */
+    const WARNING_DISMISSED = 's_cron_warning_dismissed';
+
+    /*
      * The tasks that take turns in a cron run with a time limit (see turn()), in the order a run reaches them (their sort
      * order) and in the order the turn passes between them
      */
@@ -868,14 +875,22 @@ class Scheduler
             $message = sprintf(_("The Task Scheduler hasn't run since %s, so expiry emails aren't being sent and the Import Queue isn't being processed. Check that the cron job for cron.php is still running every 10 minutes, and that its address includes the key if you've given cron.php one. See the %sUser Guide%s for how to set it up."),
                 $this->time->toUserTimezone($last_run, 'Y-m-d H:i'), $guide_link, '</a>');
 
+            // On the Dashboard, the close button also hides it until sign-out (js/message-dismiss-save.js saves the
+            // last run it showed). The Task Scheduler page, where it's fixed, always shows it.
+            $dismiss = '';
             if ($page === 'dashboard') {
+
+                if (self::warningDismissed($_SESSION[self::WARNING_DISMISSED] ?? null, $last_run)) return '';
 
                 $message .= ' ' . sprintf(_('To stop using the Task Scheduler, disable its tasks on the %sTask Scheduler%s page.'),
                     '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>');
+                $dismiss = ' data-domainmod-dismiss-url="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/dismiss-warning.php', ENT_QUOTES, 'UTF-8')
+                    . '" data-domainmod-dismiss-value="' . htmlspecialchars($last_run, ENT_QUOTES, 'UTF-8')
+                    . '" data-csrf-token="' . htmlspecialchars((new Csrf())->getToken(), ENT_QUOTES, 'UTF-8') . '"';
 
             }
 
-            return $system->showMaintenanceTable($message);
+            return $system->showMaintenanceTable($message, $dismiss);
 
         } elseif ($state === 'never' && !($page === 'dashboard' && $getting_started)) {
 
@@ -887,6 +902,21 @@ class Scheduler
         }
 
         return '';
+    }
+
+    // Whether the session's dismissal ($dismissed) is for this last run, so the warning about it stays hidden
+    public static function warningDismissed($dismissed, $last_run)
+    {
+        return is_string($dismissed) && is_string($last_run) && $last_run !== '' && $dismissed === $last_run;
+    }
+
+    // Whether a value is a real date and time as settings.cron_last_run stores it (Y-m-d H:i:s), for the dismissal to
+    // keep, checked as CustomField checks a time stamp
+    public static function isRunTime($value)
+    {
+        return is_string($value) && preg_match('/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})\z/', $value, $parts) === 1
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) && (int) $parts[4] < 24 && (int) $parts[5] < 60
+            && (int) $parts[6] < 60;
     }
 
     /*

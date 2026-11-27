@@ -83,6 +83,8 @@ if (file_exists($full_filename)) {
 <script src="<?php echo $layout->assetUrl('js/sidebar-menu.js'); ?>"></script>
 <!-- Page messages: the screen reader announcements, the toasts, and where focus goes when one is closed (after Bootstrap) -->
 <script src="<?php echo $layout->assetUrl('js/messages.js'); ?>"></script>
+<!-- Saves a closed message's dismissal, for a message that asks for it (after Bootstrap) -->
+<script src="<?php echo $layout->assetUrl('js/message-dismiss-save.js'); ?>"></script>
 <script nonce="<?php echo CURRENT_NONCE; ?>">
     // Runs once the page is ready. The script sits at the end of the page, so that's usually straight away.
     var domainmodStart = function () {

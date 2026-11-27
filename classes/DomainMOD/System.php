@@ -924,10 +924,12 @@ class System
         return $this->slimMessage('warning', 'bi-exclamation-triangle-fill', $this->trimMessage($result_message));
     }
 
-    public function showMaintenanceTable($result_message)
+    // $extra_attributes are added to the alert, already escaped (such as the Task Scheduler warning's dismissal
+    // details)
+    public function showMaintenanceTable($result_message, $extra_attributes = '')
     {
         return $this->slimMessage('warning', 'bi-exclamation-triangle-fill',
-            '<strong>' . _('Attention required:') . '</strong> ' . $this->trimMessage($result_message));
+            '<strong>' . _('Attention required:') . '</strong> ' . $this->trimMessage($result_message), '', $extra_attributes);
     }
 
     public function showDebugTable($result_message)
