@@ -131,3 +131,17 @@
     overflow-wrap: anywhere;
     white-space: normal;
 }
+/* On a wide screen, where the sidebar takes room too, the whole table fits its box instead of scrolling sideways: it's
+   as wide as the box, and the long text columns (Item, What Changed, From, To, Source, and Note) wrap rather than being
+   cut short, so the Source column is never off the edge at 1280 pixels. The short columns stay on one line. */
+@media (min-width: 1200px) {
+    #history-main {
+        inline-size: 100%;
+    }
+    #history-main > tbody > tr > td:is(.domainmod-list-item, .domainmod-list-field, .domainmod-list-from,
+        .domainmod-list-to, .domainmod-list-source, .domainmod-list-note) {
+        overflow: visible;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+}

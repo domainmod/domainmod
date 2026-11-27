@@ -149,6 +149,32 @@ class DomainListColumns extends ListColumns
         return array('lower' => $lower, 'typed' => $typed, 'encoded' => $encoded, 'exists' => $exists);
     }
 
+    // The status icons a domain can show before its name (Layout::statusBadge()), by its active code: code,
+    // description, colour, and icon. The list's legend (Layout::statusLegend()) shows the same.
+    public static function statusBadges()
+    {
+        return array(
+            '0' => array('x', _('Inactive Domain'), 'secondary', 'bi-pause-circle'),
+            '2' => array(_('Pending Transfer Characters'), _('Pending (Transfer)'), 'warning', 'bi-arrow-left-right'),
+            '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
+            '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
+            '5' => array(_('Pending Registration Characters'), _('Pending (Registration)'), 'warning', 'bi-plus-circle'),
+            '10' => array(_('Pending Sold Characters'), _('Sold'), 'success', 'bi-tag'));
+    }
+
+    // The privacy icon shown after a domain's name, and in the list's legend
+    public static function privacyBadge()
+    {
+        return array(_('Private WHOIS Characters'), _('Privacy Enabled'), 'muted', 'bi-shield-lock-fill');
+    }
+
+    // Every icon a domain's cell can show, for the list's legend: its statuses, privacy, and the registry's problems
+    public static function legendBadges()
+    {
+        return array_merge(array_values(self::statusBadges()), array(self::privacyBadge()),
+            array_values(DomainStatus::problemBadgeList()));
+    }
+
     // A row's cell for one column. $today is the date past which a live domain's expiry is marked.
     protected function cell(array $column, $row, $today)
     {
@@ -159,20 +185,14 @@ class DomainListColumns extends ListColumns
 
             case 'domain':
                 $html = '';
-                $badges = array(
-                    '0' => array('x', _('Inactive Domain'), 'secondary', 'bi-pause-circle'),
-                    '2' => array(_('Pending Transfer Characters'), _('Pending (Transfer)'), 'warning', 'bi-arrow-left-right'),
-                    '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
-                    '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
-                    '5' => array(_('Pending Registration Characters'), _('Pending (Registration)'), 'warning', 'bi-plus-circle'),
-                    '10' => array(_('Pending Sold Characters'), _('Sold'), 'success', 'bi-tag'));
+                $badges = self::statusBadges();
                 if (isset($badges[(string) $row->active])) {
                     $badge = $badges[(string) $row->active];
                     $html .= $layout->statusBadge($badge[0], $badge[1], $badge[2], $badge[3]) . '&nbsp;';
                 }
                 $html .= '<a href="edit.php?did=' . $row->id . '">' . $row->domain . '</a>';
                 if ($row->privacy == '1') {
-                    $html .= '&nbsp;' . $layout->statusBadge(_('Private WHOIS Characters'), _('Privacy Enabled'), 'muted', 'bi-shield-lock-fill');
+                    $html .= '&nbsp;' . $layout->statusBadge(...self::privacyBadge());
                 }
                 // On Hold, Being Deleted, or Being Restored at the registry, whether or not the Transfer Lock column is on
                 if (isset($row->ds1_epp_status)) $html .= DomainStatus::problemBadges($row);

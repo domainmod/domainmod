@@ -282,6 +282,26 @@ class Layout
     }
 
     /*
+     * A list's legend for its status icons (statusBadge() with an icon), shown under the table: each icon in its
+     * colour, followed by what it means, so the icons don't have to be hovered one at a time to learn them. $badges are
+     * the list's own (code, description, colour, and icon), and the icons are decoration here, since the text says it.
+     */
+    public function statusLegend(array $badges)
+    {
+        ob_start(); ?>
+<div class="small text-body-secondary mt-2 domainmod-status-legend">
+    <span class="fw-semibold" id="domainmod-status-legend-heading"><?php echo _('Icons:'); ?></span>
+    <ul class="list-inline d-inline mb-0" aria-labelledby="domainmod-status-legend-heading"><?php
+        foreach ($badges as $badge) {
+            $icon_class = $badge[2] == 'muted' ? 'text-body-secondary' : 'text-' . $badge[2] . '-emphasis'; ?>
+        <li class="list-inline-item text-nowrap"><i class="bi <?php echo $badge[3]; ?> <?php echo $icon_class; ?>" aria-hidden="true"></i> <?php echo htmlspecialchars($badge[1], ENT_QUOTES, 'UTF-8'); ?></li><?php
+        } ?>
+    </ul>
+</div><?php
+        return ob_get_clean();
+    }
+
+    /*
      * A page's introduction (a few sentences explaining the page) in an AdminLTE callout box, kept to the forms' width
      * like every other page introduction (domainmod-intro)
      */

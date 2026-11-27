@@ -1095,6 +1095,7 @@ if ($total_rows > 0) {
         $pager_url = $list_state_url . ($accepted_search ? (strpos($list_state_url, '?') === false ? '?' : '&')
             . http_build_query($accepted_search) : '');
         echo $layout->listPager($filtered_rows, $list_start, $list_length, $pager_url, sprintf(_('Pages of %s'), _('Hosting Services'))); ?>
+        <?php echo $layout->statusLegend(DomainMOD\HostingListColumns::legendBadges()); ?>
         <BR><?php
 
     }

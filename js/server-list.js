@@ -253,20 +253,22 @@ function domainmodServerList(selector) {
             }
         });
 
-        // A cut-short cell with nothing in it to tab to (plain text, such as a Text custom field) can be tabbed to
-        // itself, so it opens up in full on keyboard focus as a cell with a link does. Checked after each draw and
-        // each change of width, and left alone while it has focus, since it isn't cut short then.
+        // A cut-short cell is marked, so the styles open only a cut-short cell of a short column on focus (opening one
+        // that fits would let its column narrow and wrap it). One with nothing in it to tab to (plain text, such as a
+        // Text custom field) can also be tabbed to itself, so it opens up in full on keyboard focus as a cell with a
+        // link does. Checked after each draw and each change of width. A marked cell is left alone while it has focus,
+        // since it's opened up then and so isn't cut short, but an unmarked one is still on one line and is checked.
         var reachCutShort = function () {
             table.querySelectorAll('tbody td').forEach(function (cell) {
-                if (cell.contains(document.activeElement)) return;
                 var marked = cell.hasAttribute('data-domainmod-cut');
-                if (!marked && cell.querySelector('a, button, input, select, textarea, [tabindex]')) return;
+                if (marked && cell.contains(document.activeElement)) return;
+                var has_stop = cell.querySelector('a, button, input, select, textarea, [tabindex]') !== null;
                 if (cell.scrollWidth > cell.clientWidth) {
-                    cell.setAttribute('tabindex', '0');
                     cell.setAttribute('data-domainmod-cut', '');
+                    if (!has_stop) cell.setAttribute('tabindex', '0');
                 } else if (marked) {
-                    cell.removeAttribute('tabindex');
                     cell.removeAttribute('data-domainmod-cut');
+                    if (!has_stop) cell.removeAttribute('tabindex');
                 }
             });
         };

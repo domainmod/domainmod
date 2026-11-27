@@ -1746,6 +1746,7 @@ if ($result) {
         </table>
         </div>
         <?php echo $layout->listPager($total_rows, $list_start, $list_length, $list_state_url, sprintf(_('Pages of %s'), _('Domains'))); ?>
+        <?php echo $layout->statusLegend(DomainMOD\DomainListColumns::legendBadges()); ?>
         <BR><?php
 
     }

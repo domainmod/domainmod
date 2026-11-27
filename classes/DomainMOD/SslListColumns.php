@@ -112,6 +112,17 @@ class SslListColumns extends ListColumns
         return array('lower' => $lower, 'typed' => $typed, 'idn' => $idn, 'encoded' => $encoded);
     }
 
+    // The status icons an SSL certificate can show before its name (Layout::statusBadge()), by its active code: code,
+    // description, colour, and icon. The list's legend (Layout::statusLegend()) shows the same.
+    public static function statusBadges()
+    {
+        return array(
+            '0' => array('x', _('Expired'), 'secondary', 'bi-x-circle'),
+            '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
+            '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
+            '5' => array(_('Pending Registration Characters'), _('Pending (Registration)'), 'warning', 'bi-plus-circle'));
+    }
+
     // A row's cell for one column. $today is the date past which an unexpired certificate's expiry is marked.
     protected function cell(array $column, $row, $today)
     {
@@ -122,11 +133,7 @@ class SslListColumns extends ListColumns
 
             case 'name':
                 $html = '';
-                $badges = array(
-                    '0' => array('x', _('Expired'), 'secondary', 'bi-x-circle'),
-                    '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
-                    '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
-                    '5' => array(_('Pending Registration Characters'), _('Pending (Registration)'), 'warning', 'bi-plus-circle'));
+                $badges = self::statusBadges();
                 if (isset($badges[(string) $row->active])) {
                     $badge = $badges[(string) $row->active];
                     $html .= $layout->statusBadge($badge[0], $badge[1], $badge[2], $badge[3]) . '&nbsp;';

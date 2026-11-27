@@ -517,7 +517,8 @@
                         return data.firstIsOverdue && context.index === 0 ? colour('overdue-text') : text;
                     }
                 },
-                grid: {color: grid}
+                grid: {color: grid},
+                afterFit: reversedLabelRoom
             },
             y: {
                 beginAtZero: true,
@@ -534,6 +535,27 @@
             }
         };
         return common;
+    }
+
+    /*
+     * Room at each end of a reversed (right-to-left) month axis for its slanted labels. Chart.js works out that room
+     * from the first label at the left and the last at the right, but a reversed axis has them the other way round, so
+     * the latest month's label, at the left, was cut short ("October 2027" showed as "er 2027"). After the axis is
+     * fitted, the room is worked out again the same way for the labels where they actually are.
+     */
+    function reversedLabelRoom(axis) {
+        var sizes = axis._labelSizes;
+        if (!rtl || !axis.labelRotation || !sizes || !axis.ticks.length) return;
+        var angle = axis.labelRotation * Math.PI / 180;
+        var pad = axis.options.ticks.padding || 0;
+        var left = axis.getPixelForTick(axis.ticks.length - 1) - axis.left;
+        var right = axis.right - axis.getPixelForTick(0);
+        if (axis.width > left) {
+            axis.paddingLeft = Math.max(axis.paddingLeft, (Math.cos(angle) * sizes.last.width - left + pad) * axis.width / (axis.width - left));
+        }
+        if (axis.width > right) {
+            axis.paddingRight = Math.max(axis.paddingRight, (Math.sin(angle) * sizes.first.height - right + pad) * axis.width / (axis.width - right));
+        }
     }
 
     function draw(canvas) {

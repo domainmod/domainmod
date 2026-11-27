@@ -1598,6 +1598,14 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .domainmod-dense-table > tbody > tr:hover > :is(td, th) {
     background: var(--bs-secondary-bg);
 }
+/* In a right-to-left language, each list cell takes its direction from its own text (Unicode's first strong
+   character), so a left-to-right name keeps its punctuation in place ("Quillfern Media Inc.", not ".Quillfern Media
+   Inc"), and when it's cut short, it loses its end rather than its start. The cells stay right-aligned, at the start
+   edge, as the rest of the page is. */
+[dir="rtl"] :is(#domains-main, #ssl-main, #hosting-main, #watch-main, #history-main, .domainmod-dense-table) > tbody > tr > td {
+    unicode-bidi: plaintext;
+    text-align: right;
+}
 /* The box has the same border all round as the dividers between columns, so the table is boxed in wherever it's
    scrolled to, with any scrollbar inside the box. The last row's cells lose their bottom border, so the bottom isn't
    drawn twice. Both rules find the box the same way, so a browser without :has() keeps the rows' own lines. */

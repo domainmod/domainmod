@@ -73,6 +73,16 @@
     overflow-wrap: anywhere;
     white-space: normal;
 }
+/* The short columns are as narrow as their values, so a value there that fits stays on one line while it has focus
+   (opening it would let the column narrow and wrap it, such as a status icon onto a line of its own). Only one that's
+   cut short opens up, which js/server-list.js marks. */
+@media (hover: hover) {
+    #domains-main.dataTable > tbody > tr > :is(.domainmod-list-domain, .domainmod-list-expiry, .domainmod-list-fee, .domainmod-list-tld,
+    .domainmod-list-registrar):focus-within:not([data-domainmod-cut]) {
+        overflow: hidden;
+        white-space: nowrap;
+    }
+}
 @media (hover: none) {
     #domains-main > tbody > tr > td {
         overflow: visible;

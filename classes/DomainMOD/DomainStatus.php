@@ -577,20 +577,31 @@ class DomainStatus
             . $tooltip . '><i class="bi ' . $icon . '" aria-hidden="true"></i> ' . self::escape(self::stateLabel($state)) . '</a>';
     }
 
+    // The registry's problem badges (code, description, colour, and icon), shown after a domain's name and in the
+    // Domains list's legend (Layout::statusLegend())
+    public static function problemBadgeList()
+    {
+        return array(
+            'hold' => array(_('On Hold'), _('On hold at the registry'), 'danger', 'bi-slash-circle'),
+            'restore' => array(_('Being Restored'), _('Being restored by the registry'), 'danger', 'bi-arrow-counterclockwise'),
+            'delete' => array(_('Being Deleted'), _('Being deleted by the registry'), 'danger', 'bi-trash'));
+    }
+
     // The domain cell's danger badges for On Hold, and Being Deleted or Being Restored, from a row's ds1_epp_status
     public static function problemBadges($row)
     {
         $codes = self::fromColumn($row->ds1_epp_status ?? '');
         $layout = new Layout();
+        $badges = self::problemBadgeList();
         $html = '';
 
         if (self::isOnHold($codes)) {
-            $html .= '&nbsp;' . $layout->statusBadge(_('On Hold'), _('On hold at the registry'), 'danger', 'bi-slash-circle');
+            $html .= '&nbsp;' . $layout->statusBadge(...$badges['hold']);
         }
         if (in_array('pendingRestore', $codes, true)) {
-            $html .= '&nbsp;' . $layout->statusBadge(_('Being Restored'), _('Being restored by the registry'), 'danger', 'bi-arrow-counterclockwise');
+            $html .= '&nbsp;' . $layout->statusBadge(...$badges['restore']);
         } elseif (self::isBeingDeleted($codes)) {
-            $html .= '&nbsp;' . $layout->statusBadge(_('Being Deleted'), _('Being deleted by the registry'), 'danger', 'bi-trash');
+            $html .= '&nbsp;' . $layout->statusBadge(...$badges['delete']);
         }
 
         return $html;

@@ -122,6 +122,32 @@ class HostingListColumns extends ListColumns
         return array('lower' => array(), 'typed' => $typed, 'idn' => array(), 'encoded' => $encoded);
     }
 
+    // The status icons a hosting service can show before its name (Layout::statusBadge()), by its active code: code,
+    // description, colour, and icon. The list's legend (Layout::statusLegend()) shows the same.
+    public static function statusBadges()
+    {
+        return array(
+            '0' => array('x', _('Cancelled'), 'secondary', 'bi-x-circle'),
+            '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
+            '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
+            '5' => array(_('Pending Registration Characters'), _('Pending (Setup)'), 'warning', 'bi-plus-circle'));
+    }
+
+    // The renewal date's icons for a service waiting for its renewal to be confirmed, and for one whose renewal date
+    // has passed (Hosting::renewalState()): code, description, colour, and icon, as statusBadges() gives them
+    public static function renewalStateBadges()
+    {
+        return array(
+            'confirm' => array('', _('Confirm renewal'), 'warning', 'bi-hourglass-split'),
+            'passed' => array('', _('Renewal date passed'), 'danger', 'bi-exclamation-triangle'));
+    }
+
+    // Every icon the list can show, for its legend: the statuses before a service's name, and the renewal date's
+    public static function legendBadges()
+    {
+        return array_merge(array_values(self::statusBadges()), array_values(self::renewalStateBadges()));
+    }
+
     // A row's cell for one column. $today is the hosting date (Hosting::hostingDate()), past which a live service's
     // renewal date is marked with its renewal state (Hosting::renewalState()): amber with an hourglass while it waits for
     // its renewal to be confirmed, and red with a warning sign once it's overdue, as on the Renewal Calendar.
@@ -134,11 +160,7 @@ class HostingListColumns extends ListColumns
 
             case 'name':
                 $html = '';
-                $badges = array(
-                    '0' => array('x', _('Cancelled'), 'secondary', 'bi-x-circle'),
-                    '3' => array(_('Pending Renewal Characters'), _('Pending (Renewal)'), 'warning', 'bi-arrow-repeat'),
-                    '4' => array(_('Pending Other Characters'), _('Pending (Other)'), 'warning', 'bi-three-dots'),
-                    '5' => array(_('Pending Registration Characters'), _('Pending (Setup)'), 'warning', 'bi-plus-circle'));
+                $badges = self::statusBadges();
                 if (isset($badges[(string) $row->active])) {
                     $badge = $badges[(string) $row->active];
                     $html .= $layout->statusBadge($badge[0], $badge[1], $badge[2], $badge[3]) . '&nbsp;';
@@ -151,11 +173,11 @@ class HostingListColumns extends ListColumns
                 $state = Hosting::renewalState($row->active, $row->autorenew, $row->expiry_date, $row->billing_term, $today);
                 if ($state !== '') {
                     $class = $state === Hosting::STATE_CONFIRM ? 'domainmod-css-confirm' : 'domainmod-css-expired';
-                    $label = htmlspecialchars($state === Hosting::STATE_CONFIRM ? _('Confirm renewal') : _('Renewal date passed'), ENT_QUOTES, 'UTF-8');
+                    $state_badge = self::renewalStateBadges()[$state === Hosting::STATE_CONFIRM ? 'confirm' : 'passed'];
+                    $label = htmlspecialchars($state_badge[1], ENT_QUOTES, 'UTF-8');
                     $passed = ' class="' . $class . '" data-bs-toggle="tooltip" data-bs-title="' . $label . '" aria-label="'
                         . $row->expiry_date . ', ' . $label . '"';
-                    $icon = '<i class="bi ' . ($state === Hosting::STATE_CONFIRM ? 'bi-hourglass-split' : 'bi-exclamation-triangle')
-                        . '" aria-hidden="true"></i>&nbsp;';
+                    $icon = '<i class="bi ' . $state_badge[3] . '" aria-hidden="true"></i>&nbsp;';
                 }
                 return '<a href="edit.php?hsid=' . $row->id . '"' . $passed . '>' . $icon . $row->expiry_date . '</a>';
 
