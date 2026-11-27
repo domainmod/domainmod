@@ -432,6 +432,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_AD', $new_notes);
                             $added_links = $new_service_ids ? new DomainMOD\DomainHostingLinks($pdo) : null;
 
+                            // The domains may have been added (by hand or by an import) since the check above. They're
+                            // checked again under the fee lock every add takes (Maintenance::captureFeePeers()), as
+                            // locking reads, so two adds of one name can't both insert it.
+                            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+                            foreach ($domain_array as $new_domain) {
+
+                                if ($domain->checkDomainExistence($new_domain)) {
+
+                                    if ($pdo->InTransaction()) $pdo->rollback();
+                                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . sprintf(_('At least one of the domains you entered already exists in %s. %s You should run the domain list through a Segment filter to determine which one(s).'), SOFTWARE_TITLE, '<BR><BR>') . '<BR>';
+                                    header("Location: index.php?action=" . urlencode($action) . "");
+                                    exit;
+
+                                }
+
+                            }
+
                             $stmt = $pdo->prepare("
                                 SELECT owner_id, registrar_id
                                 FROM registrar_accounts
@@ -663,8 +680,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_FR', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
 
+                        // Each record is renewed once, by its id, from its own expiry date: two records can share one
+                        // name, and an update by name would write one record's new date onto both
                         $in_list = str_repeat('?, ', count($domain_array) - 1) . '?';
-                        $sql = "SELECT domain, expiry_date
+                        $sql = "SELECT id, domain, expiry_date
                                 FROM domains
                                 WHERE domain IN (" . $in_list . ")";
                         $stmt = $pdo->prepare($sql);
@@ -689,12 +708,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                                         notes = CONCAT(:new_notes, '\r\n\r\n', :new_notes_renewal, '\r\n\r\n', notes),
                                         active = '1',
                                         update_time = :update_time
-                                    WHERE domain = :domain");
+                                    WHERE id = :domain_id");
                                 $stmt->bindValue('new_expiry', $new_expiry, PDO::PARAM_STR);
                                 $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
                                 $stmt->bindValue('new_notes_renewal', $new_notes_renewal, PDO::PARAM_LOB);
                                 $stmt->bindValue('update_time', $timestamp, PDO::PARAM_STR);
-                                $stmt->bindValue('domain', $row->domain, PDO::PARAM_STR);
+                                $stmt->bindValue('domain_id', (int) $row->id, PDO::PARAM_INT);
                                 $stmt->execute();
 
                             } else {
@@ -705,11 +724,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                                         notes = CONCAT(:new_notes_renewal, '\r\n\r\n', notes),
                                         active = '1',
                                         update_time = :update_time
-                                    WHERE domain = :domain");
+                                    WHERE id = :domain_id");
                                 $stmt->bindValue('new_expiry', $new_expiry, PDO::PARAM_STR);
                                 $stmt->bindValue('new_notes_renewal', $new_notes_renewal, PDO::PARAM_LOB);
                                 $stmt->bindValue('update_time', $timestamp, PDO::PARAM_STR);
-                                $stmt->bindValue('domain', $row->domain, PDO::PARAM_STR);
+                                $stmt->bindValue('domain_id', (int) $row->id, PDO::PARAM_INT);
                                 $stmt->execute();
 
                             }

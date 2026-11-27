@@ -244,11 +244,55 @@ class Domain
         }
     }
 
+    /*
+     * Renews every record of a domain name by $renewal_years from its own expiry date (the Bulk Updater's Renew
+     * Domains). Two records can share one name, so the name's records are read together, each with its id and its own
+     * expiry date, and each is written by its id, so a later expiry is never written onto the other record.
+     */
     public function renew($domain, $renewal_years, $notes)
     {
-        $expiry_date = $this->getExpiry($domain);
-        $new_expiry = $this->getNewExpiry($expiry_date, $renewal_years);
-        $this->writeNewExpiry($domain, $new_expiry, $notes);
+        $pdo = $this->deeb->cnxx;
+
+        $stmt = $pdo->prepare("
+            SELECT id, expiry_date
+            FROM domains
+            WHERE domain = :domain
+            ORDER BY id");
+        $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+        $stmt->closeCursor();
+
+        if (!$rows) {
+
+            $log_message = "Unable to retrieve domain's expiry date";
+            $log_extra = array('Domain' => $domain);
+            $this->log->critical($log_message, $log_extra);
+            return;
+
+        }
+
+        foreach ($rows as $row) {
+            $this->writeNewExpiryById((int) $row->id, $this->getNewExpiry($row->expiry_date, $renewal_years), $notes);
+        }
+    }
+
+    // A renewal's new expiry date and note, written to one domain record by its id
+    public function writeNewExpiryById($domain_id, $new_expiry, $notes)
+    {
+        $pdo = $this->deeb->cnxx;
+
+        $notes_sql = $notes != '' ? "notes = CONCAT(:notes, '\r\n\r\n', notes),\n                    " : '';
+        $stmt = $pdo->prepare("
+            UPDATE domains
+            SET expiry_date = :new_expiry,
+                " . $notes_sql . "update_time = :update_time
+            WHERE id = :domain_id");
+        $stmt->bindValue('new_expiry', $new_expiry, \PDO::PARAM_STR);
+        if ($notes != '') $stmt->bindValue('notes', $notes, \PDO::PARAM_LOB);
+        $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
+        $stmt->bindValue('domain_id', $domain_id, \PDO::PARAM_INT);
+        $stmt->execute();
     }
 
     public function getDomain($domain_id)
@@ -277,71 +321,10 @@ class Domain
         }
     }
 
-    public function getExpiry($domain)
-    {
-        $pdo = $this->deeb->cnxx;
-
-        $stmt = $pdo->prepare("
-            SELECT expiry_date
-            FROM domains
-            WHERE domain = :domain");
-        $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
-        $stmt->execute();
-        $result = $stmt->fetchColumn();
-
-        if (!$result) {
-
-            $log_message = "Unable to retrieve domain's expiry date";
-            $log_extra = array('Domain' => $domain);
-            $this->log->critical($log_message, $log_extra);
-            return $log_message;
-
-        } else {
-
-            return $result;
-
-        }
-    }
-
     public function getNewExpiry($expiry_date, $renewal_years)
     {
         $expiry_pieces = explode("-", $expiry_date);
         return $expiry_pieces[0] + $renewal_years . "-" . $expiry_pieces[1] . "-" . $expiry_pieces[2];
-    }
-
-    public function writeNewExpiry($domain, $new_expiry, $notes)
-    {
-        $pdo = $this->deeb->cnxx;
-
-        if ($notes != '') {
-
-            $stmt = $pdo->prepare("
-                UPDATE domains
-                SET expiry_date = :new_expiry,
-                    notes = CONCAT(:notes, '\r\n\r\n', notes),
-                    update_time = :update_time
-                WHERE domain = :domain");
-            $stmt->bindValue('new_expiry', $new_expiry, \PDO::PARAM_STR);
-            $stmt->bindValue('notes', $notes, \PDO::PARAM_LOB);
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
-            $stmt->execute();
-
-        } else {
-
-            $stmt = $pdo->prepare("
-                UPDATE domains
-                SET expiry_date = :new_expiry,
-                    update_time = :update_time
-                WHERE domain = :domain");
-            $stmt->bindValue('new_expiry', $new_expiry, \PDO::PARAM_STR);
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
-            $stmt->execute();
-
-        }
     }
 
     public function getTld($domain)
@@ -359,11 +342,15 @@ class Domain
     {
         $pdo = $this->deeb->cnxx;
 
+        // A locking read, so inside an add's transaction it sees a domain another add committed a moment ago (a plain
+        // read can still see the transaction's earlier snapshot). Every add takes the same fee lock before it asks
+        // (see Maintenance::captureFeePeers()), so two adds of one name never both find it free.
         $stmt = $pdo->prepare("
             SELECT domain
             FROM domains
             WHERE domain = :domain
-            LIMIT 1");
+            LIMIT 1
+            FOR UPDATE");
         $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
         $stmt->execute();
         $result = $stmt->fetchColumn();

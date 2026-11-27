@@ -159,15 +159,27 @@ if ($del === 1) {
             $pdo->beginTransaction();
 
             /*
-             * The checks above run again inside the transaction, as locking reads, in the lock order every writer uses:
-             * the items first, then the items still pointing at this SSL provider's fees (captured for the Change History,
-             * whose costs lose their currency when those fees go), and only then the assets. Each check that finds
+             * The checks above run again inside the transaction, as locking reads. This SSL provider's own row is
+             * locked first (below), then the items still using it, then the items pointing at this SSL provider's fees
+             * (captured for the Change History, whose costs lose their currency when those fees go), and only then the
+             * assets. Apart from the SSL provider's row, that's the lock order every writer uses. Each check that finds
              * something refuses with the same message as above.
              */
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'ssl_provider_delete');
             // One fee change at a time (the fee pages take the same lock first), so they never deadlock
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
             $history_refused = '';
+            // The SSL provider's own row is locked first, so an account save holding a lock on it (the SSL provider
+            // account add and edit pages) finishes before the checks below, and one that starts later waits, then finds
+            // no SSL provider if the delete goes ahead
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM ssl_providers
+                WHERE id = :sslpid
+                FOR UPDATE");
+            $stmt->bindValue('sslpid', $sslpid, PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt->closeCursor();
             $stmt = $pdo->prepare("
                 SELECT id
                 FROM ssl_certs

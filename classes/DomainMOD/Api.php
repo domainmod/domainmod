@@ -343,7 +343,8 @@ class Api
      * whether each one's accounts keep a secret in the Account ID (as accountIdIsSecret() does), read from the locked
      * rows. The registrar's edit page locks its row before it changes the API and clears the accounts' Account IDs (see
      * clearSecretAccountIds()), so an account save can't use a classification an API switch has just changed, and write
-     * a consumer key back into a plain Account ID. Returns registrar id => true or false.
+     * a consumer key back into a plain Account ID. Returns registrar id => true or false, leaving out a registrar
+     * whose row is gone (deleted while the form was open).
      */
     public function lockedAccountIdSecrets(array $registrar_ids)
     {
@@ -360,8 +361,11 @@ class Api
                 FOR UPDATE");
             $stmt->bindValue('registrar_id', $id, \PDO::PARAM_INT);
             $stmt->execute();
-            $api_registrar_id = (int) $stmt->fetchColumn();
+            $api_registrar_id = $stmt->fetchColumn();
             $stmt->closeCursor();
+            // A registrar deleted meanwhile is left out, so the save can tell it's gone
+            if ($api_registrar_id === false) continue;
+            $api_registrar_id = (int) $api_registrar_id;
 
             $name = false;
             if ($api_registrar_id > 0) {

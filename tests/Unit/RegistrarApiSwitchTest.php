@@ -107,6 +107,8 @@ class RegistrarApiSwitchTest extends TestCase
         }));
         $this->assertSame(array(1, 2, 3), array_column($locks, 1));
         foreach ($locks as $lock) $this->assertStringEndsWith('FOR UPDATE', $lock[0]);
+        // A registrar whose row is gone (4, deleted while the form was open) is left out, so the save can refuse it
+        $this->assertSame(array(3 => false), $api->lockedAccountIdSecrets(array(4, 3)));
     }
 
     // The account's edit page takes those locks before its own row, the order the registrar's page uses, and decides

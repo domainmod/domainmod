@@ -2142,11 +2142,15 @@ class DomainQueue
     // The ID of a domain in the main domain table, or false if it isn't there
     public function getDomainIdByName($domain)
     {
+        // A locking read, so the import's recheck, inside its transaction and under the fee lock every add takes, sees
+        // a domain a manual add or another import committed a moment ago (a plain read can still see the transaction's
+        // earlier snapshot)
         $stmt = $this->deeb->cnxx->prepare("
             SELECT id
             FROM domains
             WHERE domain = :domain
-            LIMIT 1");
+            LIMIT 1
+            FOR UPDATE");
         $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
         $stmt->execute();
         $result = $stmt->fetchColumn();

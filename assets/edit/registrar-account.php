@@ -131,6 +131,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             }
             $locked_registrar_id = (int) $locked_registrar_id;
 
+            // The registrar chosen in the form may have been deleted while it was open (its locked read found no row),
+            // and then nothing is saved, so the account can't point at a deleted registrar
+            if (!isset($account_id_secrets[$new_registrar_id])) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The registrar you chose no longer exists. Please choose another one.') . '<BR>';
+                header("Location: registrar-account.php?raid=" . urlencode($new_raid));
+                exit;
+
+            }
+
             if (!isset($account_id_secrets[$locked_registrar_id])) {
 
                 if ($pdo->InTransaction()) $pdo->rollback();

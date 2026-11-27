@@ -189,6 +189,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 // The domains whose cost updateDomainFee() recalculates with this one's, locked before the insert
                 $fee_peers = $maint->captureFeePeers($history_op, $new_registrar_id, $tld);
 
+                // The domain may have been added (by hand or by an import) since the check above. This recheck runs
+                // under the fee lock every add takes (captureFeePeers()), as a locking read, so two adds of one name
+                // can't both insert it.
+                if ($domain->checkDomainExistence($new_domain)) {
+
+                    if ($pdo->InTransaction()) $pdo->rollback();
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . sprintf(_('This domain is already in %s.'), SOFTWARE_TITLE) . '<BR>';
+                    header("Location: add.php");
+                    exit;
+
+                }
+
                 if ($new_privacy === 1) {
 
                     $fee_string = 'renewal_fee + privacy_fee + misc_fee';

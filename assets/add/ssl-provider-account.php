@@ -57,6 +57,29 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_username) && $new_owner_id !== 0 && $new_ssl_provider_id !== 0) {
 
+        // The SSL provider chosen may have been deleted while the form was open. The read holds a shared lock on its
+        // row, so a delete (which locks the row first) waits for this add and then finds the account, or this add waits
+        // for the delete and then finds nothing, and the account isn't added.
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM ssl_providers
+            WHERE id = :new_ssl_provider_id
+            LOCK IN SHARE MODE");
+        $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
+        $stmt->execute();
+        $parent_exists = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        if (!$parent_exists) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The SSL provider you chose no longer exists. Please choose another one.') . '<BR>';
+            header("Location: ssl-provider-account.php");
+            exit;
+
+        }
+
         $stmt = $pdo->prepare("
             INSERT INTO ssl_accounts
             (owner_id, ssl_provider_id, email_address, username, `password`, reseller, reseller_id, notes, created_by,
@@ -76,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
+        if ($pdo->InTransaction()) $pdo->commit();
 
         $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) added'),
             $new_username, $assets->getSslProvider($new_ssl_provider_id), $assets->getOwner($new_owner_id)) . '<BR>';

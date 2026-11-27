@@ -96,6 +96,28 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             }
 
+            // The SSL provider chosen may have been deleted while the form was open. The read holds a shared lock on
+            // its row, so a provider delete (which locks the row first) waits for this save and then finds the account,
+            // or this save waits for the delete and then finds nothing, and nothing is saved.
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM ssl_providers
+                WHERE id = :new_ssl_provider_id
+                LOCK IN SHARE MODE");
+            $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $provider_exists = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            if (!$provider_exists) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The SSL provider you chose no longer exists. Please choose another one.') . '<BR>';
+                header("Location: ssl-provider-account.php?sslpaid=" . urlencode($new_sslpaid));
+                exit;
+
+            }
+
 
             // An empty Password field keeps the saved password, so the column is only set when one is typed or its
             // Remove box is ticked

@@ -61,6 +61,29 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_username) && $new_owner_id !== 0 && $new_registrar_id !== 0) {
 
+        // The registrar chosen may have been deleted while the form was open. The read holds a shared lock on its
+        // row, so a delete (which locks the row first) waits for this add and then finds the account, or this add waits
+        // for the delete and then finds nothing, and the account isn't added.
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM registrars
+            WHERE id = :new_registrar_id
+            LOCK IN SHARE MODE");
+        $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
+        $stmt->execute();
+        $parent_exists = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        if (!$parent_exists) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The registrar you chose no longer exists. Please choose another one.') . '<BR>';
+            header("Location: registrar-account.php");
+            exit;
+
+        }
+
         $stmt = $pdo->prepare("
             INSERT INTO registrar_accounts
             (owner_id, registrar_id, email_address, username, `password`, account_id, reseller, reseller_id,
@@ -86,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
+        if ($pdo->InTransaction()) $pdo->commit();
 
         $assets = new DomainMOD\Assets();
         $_SESSION['s_message_success'] .= sprintf(_('Registrar Account %s (%s, %s) added'),

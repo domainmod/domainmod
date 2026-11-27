@@ -297,6 +297,32 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $new_ssl_provider_id = $result->ssl_provider_id;
             $new_owner_id = $result->owner_id;
 
+            // The chosen type may have been deleted while the form was open. The read holds a shared lock on the type's
+            // row, so a type delete waits for this save and then finds the certificate, or this save waits for the
+            // delete and then finds no type, and nothing is saved. It's taken after the domain's row, the order the Add
+            // page and the SSL Queue lock them in, and after the certificate's own row. A type delete locks the type
+            // first, so one at the same moment as this save can deadlock instead, and the database then cancels one of
+            // them, which the page reports as a conflict (see domainmod_restore_is_conflict()), with nothing
+            // half-saved.
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM ssl_cert_types
+                WHERE id = :new_type_id
+                LOCK IN SHARE MODE");
+            $stmt->bindValue('new_type_id', $new_type_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $type_exists = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            if (!$type_exists) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The SSL type you chose no longer exists. Please choose another one.') . '<BR>';
+                header("Location: edit.php?sslcid=" . $sslcid . "");
+                exit;
+
+            }
+
             $stmt = $pdo->prepare("
                 SELECT id
                 FROM ssl_fees
