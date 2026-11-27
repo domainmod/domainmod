@@ -42,7 +42,7 @@ $pdo = $deeb->cnxx;
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
 $result = $pdo->query("
-    SELECT id, `name`, `host`, protocol, `port`, username, api_token, `hash`, notes, dw_accounts, dw_dns_zones,
+    SELECT id, `name`, `host`, protocol, `port`, username, notes, dw_accounts, dw_dns_zones,
         dw_dns_records, build_end_time, creation_type_id, created_by, insert_time, update_time
     FROM dw_servers
     ORDER BY `name`, `host`")->fetchAll();
@@ -57,14 +57,13 @@ if ($export_data === 1) {
 
     $export->writeBlankRow($export_file);
 
+    // The export omits each server's saved API token and remote access key/hash
     $row_contents = array(
         _('Name'),
         _('Host'),
         _('Protocol'),
         _('Port'),
         _('Username'),
-        _('API Token'),
-        _('Hash'),
         _('Notes'),
         _('DW Accounts'),
         _('DW DNS Zones'),
@@ -96,8 +95,6 @@ if ($export_data === 1) {
                 $row->protocol,
                 $row->port,
                 $row->username,
-                $row->api_token,
-                $row->hash,
                 $row->notes,
                 $row->dw_accounts,
                 $row->dw_dns_zones,
