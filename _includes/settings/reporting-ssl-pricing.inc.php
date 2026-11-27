@@ -34,7 +34,8 @@ if ($page_length < 1) $page_length = 50;
 $length_menu = array_unique(array($page_length, 50, 75, 100));
 sort($length_menu);
 // The overview, paged and sortable like TLD Price Comparison's, opening with the most certificates first. The selected
-// type's providers are a short, plain table that the comparison swaps in place.
+// type's providers are a short table inside the comparison section, which htmx swaps in place, and that table sorts
+// too (Greg's choice, 2026-11-27).
 $datatable_options = 'domainmodTable(\'#' . $slug . '-overview\', {
                           "paging": true,
                           "lengthChange": true,
@@ -63,4 +64,44 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-overview\', {
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");
                             if (paging) paging.setAttribute("aria-label", ' . json_encode(sprintf(_('Pages of %s'), _('Certificate Types')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ');
                           }
+                      });
+
+                      // The comparison table, short and unpaged, sorts too. It opens cheapest first, as the page lists
+                      // it (tied prices stay in the order the page lists them in, since DataTables keeps tied rows in
+                      // order), and htmx swaps in a new one when the certificate type or price changes, which is then
+                      // started the same way.
+                      function domainmodCompareTable(scope) {
+                          var table = scope.querySelector(\'#' . $slug . '-compare\');
+                          if (!table || DataTable.isDataTable(table)) return;
+                          domainmodTable(\'#' . $slug . '-compare\', {
+                              "paging": false,
+                              "lengthChange": false,
+                              "searching": false,
+                              "info": false,
+                              "autoWidth": false,
+                              "columnDefs": [ {
+                                               // The name sorts as plain text (its stored form), in the
+                                               // language\'s own order, so a name with angle brackets isn\'t
+                                               // stripped as markup
+                                               type: "string-utf8",
+                                               targets: 0
+                                               } ],
+                              "ordering": true,
+                              "order": [ [ 1, "asc" ] ],
+                              "bSortClasses": false,
+                              "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                          });
+                      }
+                      domainmodCompareTable(document);
+                      document.addEventListener("htmx:load", function (event) {
+                          domainmodCompareTable(event.detail.elt.parentNode || document);
+                      });
+                      // A replaced table is let go once htmx has actually removed it (not on a failed or cancelled
+                      // swap, which keeps it), so swaps don\'t leave old tables behind. It\'s let go just after, since
+                      // htmx is still walking the removed elements.
+                      document.addEventListener("htmx:beforeCleanupElement", function (event) {
+                          var old = event.detail.elt;
+                          if (!old || old.id !== \'' . $slug . '-compare\' || !DataTable.isDataTable(old)) return;
+                          var api = new DataTable(old, {retrieve: true});
+                          setTimeout(function () { api.destroy(); }, 0);
                       });';

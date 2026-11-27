@@ -285,7 +285,7 @@ if (!$overview['rows']) {
             $selected['cheapest'], '', 3); ?>
 
         <p class="small text-body-secondary d-md-none mt-3 mb-1"><?php echo _('Scroll sideways to see every column.'); ?></p>
-        <div class="table-responsive domainmod-scroll-table mt-1 mt-md-3" tabindex="0" role="region" aria-labelledby="ssl-compare-caption"><table class="table table-sm table-striped mb-0">
+        <div class="table-responsive domainmod-scroll-table mt-1 mt-md-3" tabindex="0" role="region" aria-labelledby="ssl-compare-caption"><table id="<?php echo $slug; ?>-compare" class="table table-sm table-striped mb-0 domainmod-table-start">
             <?php // TRANSLATORS: The hidden caption of SSL Price Comparison's comparison table. %s is an SSL certificate type, such as "Wildcard". ?>
             <caption id="ssl-compare-caption" class="visually-hidden"><?php echo sprintf(_('Providers for %s'), $selected['type']); ?></caption>
             <thead>
@@ -304,19 +304,20 @@ if (!$overview['rows']) {
             foreach ($selected['fees'] as $index => $fee) { ?>
 
                 <tr>
-                    <td><?php echo $fee->ssl_provider_name; ?><?php
+                    <td data-order="<?php echo $fee->ssl_provider_name; ?>"><?php echo $fee->ssl_provider_name; ?><?php
                         if ($selected['providers'] > 1 && in_array($index, $selected['cheapest'], true)) {
                             echo ' ' . $layout->statusBadge(_('Cheapest'), _('The lowest price for this certificate type among your providers'), 'success');
                         }
                         if ($selected['providers'] > 1 && in_array($index, $selected['most_expensive'], true)) {
                             echo ' ' . $layout->statusBadge(_('Most Expensive'), _('The highest price for this certificate type among your providers'), 'secondary');
                         } ?></td>
-                    <td><?php echo $money($fee->price[$price_type]); ?></td>
-                    <td><?php echo $money($fee->converted['renewal']); ?></td>
-                    <td><?php echo $money($fee->converted['initial']); ?></td>
-                    <td><?php echo $money($fee->converted['misc']); ?></td>
-                    <td><?php echo $fee->currency; ?></td>
-                    <td><?php echo number_format($certs_at[$selected['type_id']][(int) $fee->ssl_provider_id] ?? 0); ?></td>
+                    <td data-order="<?php echo round($fee->price[$price_type], 2); ?>"><?php echo $money($fee->price[$price_type]); ?></td>
+                    <td data-order="<?php echo round($fee->converted['renewal'], 2); ?>"><?php echo $money($fee->converted['renewal']); ?></td>
+                    <td data-order="<?php echo round($fee->converted['initial'], 2); ?>"><?php echo $money($fee->converted['initial']); ?></td>
+                    <td data-order="<?php echo round($fee->converted['misc'], 2); ?>"><?php echo $money($fee->converted['misc']); ?></td>
+                    <td><?php echo $fee->currency; ?></td><?php
+                    $compare_count = (int) ($certs_at[$selected['type_id']][(int) $fee->ssl_provider_id] ?? 0); ?>
+                    <td data-order="<?php echo $compare_count; ?>"><?php echo number_format($compare_count); ?></td>
                 </tr><?php
 
             } ?>

@@ -993,7 +993,7 @@ if (!$hosting_available) {
         $domain_status_names = array('0' => _('Expired'), '1' => _('Active'), '2' => _('Pending (Transfer)'),
             '3' => _('Pending (Renewal)'), '4' => _('Pending (Other)'), '5' => _('Pending (Registration)'), '10' => _('Sold')); ?>
 
-        <div class="table-responsive domainmod-span-all mb-3"><table class="table table-sm table-striped mb-0">
+        <div class="table-responsive domainmod-span-all mb-3"><table id="<?php echo $slug; ?>-domains" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Domain'); ?></th>
@@ -1005,7 +1005,7 @@ if (!$hosting_available) {
             foreach ($service_domains as $service_domain) { ?>
                 <tr>
                     <td><a href="../domains/edit.php?did=<?php echo (int) $service_domain->id; ?>"><?php echo $service_domain->domain; ?></a></td>
-                    <td><?php echo $layout->ltr($service_domain->expiry_date); ?></td>
+                    <td data-order="<?php echo htmlspecialchars((string) $service_domain->expiry_date, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $layout->ltr($service_domain->expiry_date); ?></td>
                     <td><?php echo htmlspecialchars($domain_status_names[(string) $service_domain->active] ?? (string) $service_domain->active, ENT_QUOTES, 'UTF-8'); ?></td>
                 </tr><?php
             } ?>

@@ -24,3 +24,16 @@ $page_title = _('Edit Hosting Service');
 $breadcrumb = $page_title;
 $software_section = "hosting";
 $slug = "hosting-edit";
+// The domains that use the service, a short table (up to the card's limit) that sorts, opening by domain name
+$datatable_class = 'table table-sm table-striped mb-0 domainmod-table-start';
+$datatable_options = 'domainmodTable(\'#' . $slug . '-domains\', {
+                          "paging": false,
+                          "lengthChange": false,
+                          "searching": false,
+                          "info": false,
+                          "autoWidth": false,
+                          "ordering": true,
+                          "order": [ [ 0, "asc" ] ],
+                          "bSortClasses": false,
+                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                      });';

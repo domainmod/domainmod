@@ -130,7 +130,7 @@ class HostingServicePagesTest extends TestCase
         $source = $this->source('hosting/edit.php');
         foreach (array("echo '<div class=\"domainmod-span-all mb-3\">' . \$form->showSubmitButton(_('Mark Renewed'), '', '') . '</div>';",
             "echo '<p class=\"domainmod-span-all mb-3\">' . _(\"No domains use this service.",
-            '<div class="table-responsive domainmod-span-all mb-3"><table class="table table-sm table-striped mb-0">',
+            '<div class="table-responsive domainmod-span-all mb-3"><table id="<?php echo $slug; ?>-domains" class="<?php echo $datatable_class; ?>">',
             "echo '<p class=\"domainmod-span-all mb-3\"><a href=\"../domains/index.php?hsid='") as $text) {
             $this->assertStringContainsString($text, $source);
         }

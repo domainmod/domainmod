@@ -60,4 +60,22 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                             // The repeated names in the Provider column (column 1) are muted only while it\'s the sort column
                             domainmodMuteRepeats(this.api(), 1);
                           }
+                      });
+
+                      // The Missing Fees table, one row per provider, sorts by name. Its list of missing fees doesn\'t
+                      // sort.
+                      domainmodTable(\'#' . $slug . '-missing\', {
+                          "paging": false,
+                          "lengthChange": false,
+                          "searching": false,
+                          "info": false,
+                          "autoWidth": false,
+                          "columnDefs": [ {
+                                           orderable: false,
+                                           targets:   1
+                                           } ],
+                          "ordering": true,
+                          "order": [ [ 0, "asc" ] ],
+                          "bSortClasses": false,
+                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
                       });';

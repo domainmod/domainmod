@@ -50,4 +50,22 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "order": [[ 1, "asc" ]],
                           "bSortClasses": false,
                           "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
+                      });
+
+                      // The Missing Fees table sorts too, opening by service type, then billing term, as the page lists
+                      // it
+                      domainmodTable(\'#' . $slug . '-missing\', {
+                          "paging": false,
+                          "lengthChange": false,
+                          "searching": false,
+                          "info": false,
+                          "autoWidth": false,
+                          "columnDefs": [ {
+                                           orderData: [ 0, 1 ],
+                                           targets:   0
+                                           } ],
+                          "ordering": true,
+                          "order": [ [ 0, "asc" ], [ 1, "asc" ] ],
+                          "bSortClasses": false,
+                          "dom": \'<"top"lif>rt<"bottom"ip><"clear">\'
                       });';

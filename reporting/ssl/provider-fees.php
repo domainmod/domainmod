@@ -233,7 +233,7 @@ if ($missing_fees) {
 
     <h2 class="h4" id="missing"><?php echo _('Missing Fees'); ?></h2>
     <p><?php echo _('Some SSL certificates have no fee yet, so they can\'t be costed and are hidden from the SSL Certificates list. Each type below needs a fee at its provider.'); ?></p>
-    <div class="table-responsive mb-4"><table class="table table-sm table-striped mb-0">
+    <div class="table-responsive mb-4"><table id="<?php echo $slug; ?>-missing" class="table table-sm table-striped mb-0 domainmod-table-start">
         <thead>
         <tr>
             <th scope="col"><?php echo _('Provider'); ?></th>

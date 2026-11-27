@@ -232,7 +232,7 @@ if ($missing_fees) {
 
     <h2 class="h4" id="missing"><?php echo _('Missing Fees'); ?></h2>
     <p><?php echo _('Some domains have no fee yet, so they can\'t be costed and are hidden from the Domains list. Each TLD below needs a fee at its registrar.'); ?></p>
-    <div class="table-responsive mb-4"><table class="table table-sm table-striped mb-0">
+    <div class="table-responsive mb-4"><table id="<?php echo $slug; ?>-missing" class="table table-sm table-striped mb-0 domainmod-table-start">
         <thead>
         <tr>
             <th scope="col"><?php echo _('Registrar'); ?></th>

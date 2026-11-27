@@ -205,7 +205,7 @@ if ($missing_fees) { ?>
 
     <h2 class="h4" id="missing"><?php echo _('Missing Fees'); ?></h2>
     <p><?php echo _('Some hosting services have no fee yet, so the Hosting list shows them with "No fee" and leaves them out of its totals. Each service type and billing term below needs a fee at its provider.'); ?></p>
-    <div class="table-responsive mb-4"><table class="table table-sm table-striped mb-0">
+    <div class="table-responsive mb-4"><table id="<?php echo $slug; ?>-missing" class="table table-sm table-striped mb-0 domainmod-table-start">
         <thead>
         <tr>
             <th scope="col"><?php echo _('Provider'); ?></th>
@@ -214,21 +214,25 @@ if ($missing_fees) { ?>
         </tr>
         </thead>
         <tbody><?php
+        // A provider sorts by its place in the query's order (by name, then id), so two providers of the same name
+        // never interleave
         $last_provider = '';
+        $provider_place = 0;
         foreach ($missing_fees as $row) {
             $first_of_provider = $row->id != $last_provider;
+            if ($first_of_provider) $provider_place++;
             // A fee can only be added for an allowed term, so a stored term outside the list gets no link
             $term_link = $can_edit && DomainMOD\Hosting::validTerm((string) $row->billing_term); ?>
 
             <tr>
-                <td><?php echo $provider_name($row, $first_of_provider); ?></td>
+                <td data-group="<?php echo (int) $row->id; ?>" data-order="<?php echo $provider_place; ?>"><?php echo $provider_name($row, $first_of_provider); ?></td>
                 <td><?php
                     if ($term_link) { ?>
                         <a href="../../assets/add/hosting-fee.php?hosting_id=<?php echo (int) $row->id; ?>&amp;type_id=<?php echo (int) $row->type_id; ?>&amp;billing_term=<?php echo (int) $row->billing_term; ?>&amp;return=missing"><?php echo $row->type; ?></a><?php
                     } else {
                         echo $row->type;
                     } ?></td>
-                <td><?php echo htmlspecialchars($term_text($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
+                <td data-order="<?php echo (int) $row->billing_term; ?>"><?php echo htmlspecialchars($term_text($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
             </tr><?php
 
             $last_provider = $row->id;

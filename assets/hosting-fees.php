@@ -196,7 +196,7 @@ if ($missing) { ?>
         ? _('Some of your hosting services with %s have no fee yet. The combination of service type and billing term below needs one, so add this fee as soon as possible.')
         : _('Some of your hosting services with %s have no fee yet. Each combination of service type and billing term below needs one, so add these fees as soon as possible.'),
         $provider_name); ?></p>
-    <table class="table table-sm w-auto mb-5">
+    <table id="<?php echo $slug; ?>-missing" class="table table-sm w-auto mb-5 domainmod-table-start">
         <thead>
         <tr>
             <th><?php echo _('Service Type'); ?></th>
@@ -216,8 +216,8 @@ if ($missing) { ?>
                     echo $row->type;
                 } ?>
             </td>
-            <td><?php echo htmlspecialchars(DomainMOD\Hosting::termLabel($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
-            <td><?php echo number_format($row->total_services); ?></td>
+            <td data-order="<?php echo (int) $row->billing_term; ?>"><?php echo htmlspecialchars(DomainMOD\Hosting::termLabel($row->billing_term), ENT_QUOTES, 'UTF-8'); ?></td>
+            <td data-order="<?php echo (int) $row->total_services; ?>"><?php echo number_format($row->total_services); ?></td>
             </tr><?php
 
         } ?>
