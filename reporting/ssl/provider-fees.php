@@ -53,14 +53,7 @@ $all = $_GET['all'] ?? '';
 $all = is_string($all) ? $all : '';
 
 // Every SSL certificate type that has certificates without a fee, by provider, for the Missing Fees section
-$missing_fees = $pdo->query("
-    SELECT sslp.id, sslp.name AS ssl_provider, sslt.id AS type_id, sslt.type
-    FROM ssl_certs AS sslc
-    JOIN ssl_providers AS sslp ON sslc.ssl_provider_id = sslp.id
-    JOIN ssl_cert_types AS sslt ON sslc.type_id = sslt.id
-    WHERE sslc.fee_id = '0'
-    GROUP BY sslp.id, sslp.name, sslt.id, sslt.type
-    ORDER BY sslp.name, sslp.id, sslt.type")->fetchAll();
+$missing_fees = DomainMOD\ReportFigures::missingFeeRows($pdo, 'ssl');
 
 if ($all == "1") {
 

@@ -99,25 +99,41 @@ class DashboardLayoutTest extends TestCase
         }
     }
 
-    // Needs Attention: At Risk, hosting renewals to confirm, then the Watch List, each linking to its list, always shown,
-    // with "Nothing needs attention." when none has a count
+    // Needs Attention: At Risk (domains, then SSL certificates), hosting renewals to confirm, the items with no fee (by
+    // type), then the Watch List, each linking to its list, always shown, with "Nothing needs attention." when none has
+    // a count
     public function testTheNeedsAttentionItems()
     {
         $source = $this->source();
         $needs = substr($source, strpos($source, '$attention = array();'));
         $needs = substr($needs, 0, strpos($needs, '$expiration_days = (int) $pdo->query("'));
         preg_match_all("/ngettext\\('(%s [^']+)'/", $needs, $matches);
-        $this->assertSame(array('%s domain is at risk', '%s hosting renewal to confirm', '%s watched domain is about to drop', '%s item'), $matches[1]);
+        $this->assertSame(array('%s domain is at risk', '%s SSL certificate is at risk', '%s hosting renewal to confirm',
+            '%s domain has no fee', '%s SSL certificate has no fee', '%s hosting service has no fee',
+            '%s watched domain is about to drop', '%s item'), $matches[1]);
         // The hints don't show the count, so each picks its sentence by the count, not through ngettext(), apart from At
         // Risk's, one short phrase for a half-width column that doesn't call privacy a reason
-        foreach (array('$confirm_count_hosting === 1', '$watch_count_pending_delete === 1') as $pick) {
+        foreach (array('$confirm_count_hosting === 1', '$missing_count === 1', '$watch_count_pending_delete === 1') as $pick) {
             $this->assertStringContainsString($pick, $needs, $pick);
         }
         $this->assertStringContainsString("sprintf(_('Overdue, or expiring in the next %s days with auto-renewal off, the transfer lock off, or a registry hold or deletion.'),", $needs);
         $this->assertStringNotContainsString('privacy', $needs);
         preg_match_all("#'bi-[a-z-]+', '(/[^']+)'\\);#", $needs, $links);
-        $this->assertSame(array('/reporting/domains/at-risk.php', '/reporting/hosting/at-risk.php?show=confirm#hosting-list',
-            '/watch/?stage=pending_delete'), $links[1]);
+        $this->assertSame(array('/reporting/domains/at-risk.php', '/reporting/ssl/at-risk.php',
+            '/reporting/hosting/at-risk.php?show=confirm#hosting-list', '/watch/?stage=pending_delete'), $links[1]);
+        // The items with no fee open their fees report's Missing Fees section, and their counts come from
+        // ReportFigures, as the at-risk counts do, with the Dashboard's own renewal rows
+        foreach (array("'/reporting/domains/registrar-fees.php#missing'", "'/reporting/ssl/provider-fees.php#missing'",
+            "'/reporting/hosting/provider-fees.php#missing'", "\$missing_count = \$missing_items[\$type] ?? 0;") as $part) {
+            $this->assertStringContainsString(stripslashes($part), $needs, $part);
+        }
+        $setup = substr($source, 0, strpos($source, '$attention = array();'));
+        foreach (array("\$figures->useRows('domains', \$renewal_rows, \$today);", "\$figures->useRows('ssl', \$renewal_cert_rows, \$today);",
+            "\$at_risk_counts = \$figures->atRisk(array('domains', 'ssl'));",
+            "\$at_risk_count = \$at_risk_counts['domains'];", "\$at_risk_count_ssl = \$at_risk_counts['ssl'];",
+            "\$missing_items = \$figures->missingItems();") as $part) {
+            $this->assertStringContainsString(stripslashes($part), $setup, $part);
+        }
         $this->assertStringContainsString("<?php echo _('Nothing needs attention.'); ?>", $needs);
         $this->assertStringContainsString('<i class="bi bi-check-circle" aria-hidden="true"></i>', $needs);
         // The block isn't wrapped in a condition: only its list or its empty line is

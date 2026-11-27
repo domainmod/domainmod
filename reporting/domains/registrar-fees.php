@@ -44,14 +44,9 @@ $export_data = (int) ($_GET['export_data'] ?? 0);
 $all = $_GET['all'] ?? '';
 $all = is_string($all) ? $all : '';
 
-// Every TLD that has domains without a fee, by registrar, for the Missing Fees section
-$missing_fees = $pdo->query("
-    SELECT r.id, r.name AS registrar, d.tld
-    FROM domains AS d
-    JOIN registrars AS r ON d.registrar_id = r.id
-    WHERE d.fee_id = '0'
-    GROUP BY r.id, r.name, d.tld
-    ORDER BY r.name, r.id, d.tld")->fetchAll();
+// Every TLD that has domains without a fee, by registrar, for the Missing Fees section (shared with the Reporting
+// page's and the Dashboard's counts, see DomainMOD\ReportFigures)
+$missing_fees = DomainMOD\ReportFigures::missingFeeRows($pdo, 'domains');
 
 if ($all == "1") {
 

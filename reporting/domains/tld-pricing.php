@@ -87,7 +87,7 @@ foreach ($prices['domains'] as $domain) {
     $domains_at[$domain->tld][$domain->registrar_id] = ($domains_at[$domain->tld][$domain->registrar_id] ?? 0) + 1;
 }
 
-$total_saving = array_sum(array_column($savings['rows'], 'saving'));
+$total_saving = DomainMOD\ReportFigures::totalSaving($savings);
 
 // An amount in the user's currency, as the other reports show it
 $money = function ($amount) use ($currency) {

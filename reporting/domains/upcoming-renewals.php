@@ -59,20 +59,9 @@ $money = function ($amount) use ($currency) {
 
 // The 30, 60, and 90 day windows' tiles (from today through that many days ahead) and the chosen window's domains
 // (overdue ones first, then those expiring by the window's end)
-$windows = array();
-foreach (array(30, 60, 90) as $window_days) {
-    $window_end = $time->userTodayPlusDays($window_days, $today);
-    $windows[$window_days] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
-    foreach ($rows as $row) {
-        if ($row->expiry_date < $today || $row->expiry_date > $window_end) continue;
-        $windows[$window_days]['count']++;
-        if ($row->has_fee && $row->has_rate) {
-            $windows[$window_days]['cost'] += (float) $row->converted_cost;
-        } else {
-            $windows[$window_days]['missing']++;
-        }
-    }
-}
+$window_ends = array();
+foreach (array(30, 60, 90) as $window_days) $window_ends[$window_days] = $time->userTodayPlusDays($window_days, $today);
+$windows = DomainMOD\ReportFigures::windowTotals($rows, $today, $window_ends);
 
 $window_end = $time->userTodayPlusDays($days, $today);
 $list = array_values(array_filter($rows, function ($row) use ($window_end) {

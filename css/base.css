@@ -2139,9 +2139,12 @@ main > a:not([class]) {
     flex-shrink: 0;
     line-height: inherit;
 }
+/* The text stops at about 75 characters a line, which is easier to read than the page's full width, and the close
+   button stays at the alert's far end (Greg's choice, 2026-11-27, from the Impeccable trial) */
 .domainmod-message-text {
     flex: 1;
     min-width: 0;
+    max-width: 75ch;
 }
 .domainmod-message.alert-dismissible {
     padding-inline-end: 1rem;
@@ -2149,6 +2152,7 @@ main > a:not([class]) {
 .domainmod-message.alert-dismissible .btn-close {
     position: static;
     flex-shrink: 0;
+    margin-inline-start: auto;
     padding: .5rem;
     margin-block: -.25rem;
     margin-inline-end: -.25rem;

@@ -748,7 +748,14 @@ class Layout
      * list of), and screen readers hear it followed by the full name (such as "Category (All Costs by Category)"), so
      * the links make sense read out on their own, and voice control still finds them by what they show. $url is a path
      * under WEB_ROOT, and the text is escaped here. It sits in a row of landing tiles (landingTile()), at their width
-     * and under the same section heading, so its title is a level 3 heading by default, as theirs are.
+     * and under the same section heading, so its title is a level 3 heading by default, as theirs are. An entry can add
+     * a figure (Greg's choice, 2026-11-27), array('text' => ..., 'spoken' => ..., 'tone' => ...), shown before the
+     * arrow in the line's small text, such as a count from ReportFigures: 'tone' is 'alert' (red, something needs
+     * attention), 'none' (muted, such as "None"), or '' (the line's own colour). Screen readers hear 'spoken' after the
+     * link's name instead of the text shown, so a bare number still says what it counts. On a right-to-left page, the
+     * figure takes the direction of its own text (dir="auto"), so a figure not yet translated keeps its order (amounts
+     * are isolated there, see Currency::format()). A left-to-right page keeps its own direction, so a currency symbol in
+     * a right-to-left script can't turn the figure around.
      */
     public function landingLinks($title, $description, $links, $icon, $colour = 'success', $heading = 3)
     {
@@ -766,8 +773,15 @@ class Layout
                         <div class="small text-body-secondary mb-1"><?php echo htmlspecialchars($description, ENT_QUOTES, 'UTF-8'); ?></div><?php
                     } ?>
                     <div class="list-group list-group-flush small domainmod-landing-links"><?php
-                        foreach ($links as $link) { ?>
-                            <a href="<?php echo WEB_ROOT . $link[0]; ?>" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-2 py-1"><i class="bi <?php echo $link[3]; ?> text-<?php echo $colour; ?>" aria-hidden="true"></i><span><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden"> (<?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?>)</span><i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i></a><?php
+                        foreach ($links as $link) {
+                            // A line with a figure can wrap, so a long figure moves under the label with its arrow
+                            // rather than pushing the arrow out of the card, and the icon stays with its label
+                            $figure = isset($link[4]['text']); ?>
+                            <a href="<?php echo WEB_ROOT . $link[0]; ?>" class="list-group-item list-group-item-action d-flex<?php if ($figure) echo ' flex-wrap'; ?> align-items-center gap-2 px-2 py-1"><?php if ($figure) { ?><span class="d-inline-flex align-items-center gap-2"><?php } ?><i class="bi <?php echo $link[3]; ?> text-<?php echo $colour; ?>" aria-hidden="true"></i><span><?php echo htmlspecialchars($link[1], ENT_QUOTES, 'UTF-8'); ?></span><?php if ($figure) { ?></span><?php } ?><span class="visually-hidden"> (<?php echo htmlspecialchars($link[2], ENT_QUOTES, 'UTF-8'); ?>)</span><?php
+                            if ($figure) {
+                                $tone = array('alert' => ' text-danger-emphasis fw-semibold', 'none' => ' text-body-secondary')[$link[4]['tone'] ?? ''] ?? ''; ?><span class="ms-auto d-inline-flex align-items-center gap-2"><span class="text-end<?php echo $tone; ?>"<?php if ($this->isRtl()) echo ' dir="auto"'; ?> aria-hidden="true"><?php echo htmlspecialchars($link[4]['text'], ENT_QUOTES, 'UTF-8'); ?></span><span class="visually-hidden">, <?php echo htmlspecialchars($link[4]['spoken'] ?? $link[4]['text'], ENT_QUOTES, 'UTF-8'); ?></span><i class="bi bi-chevron-right small text-body-secondary" aria-hidden="true"></i></span><?php
+                            } else { ?><i class="bi bi-chevron-right ms-auto small text-body-secondary" aria-hidden="true"></i><?php
+                            } ?></a><?php
                         } ?>
                     </div>
                 </div>

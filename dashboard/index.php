@@ -46,14 +46,13 @@ $system->authCheck();
 (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
 $pdo = $deeb->cnxx;
 
-// The domains renewing in the renewal cost chart's 12 months (overdue ones included), shared with the At Risk item and
+// The domains renewing in the renewal cost chart's 12 months (overdue ones included), shared with the At Risk items and
 // the Domain Renewals and At-Risk Domains reports, and the SSL certificates renewing in them, as SSL Renewals
 // counts them
 $today = $time->userToday();
 // (with each domain's lock and registry status, so the At Risk item counts what the At-Risk Domains report lists)
 $renewal_rows = $reporting->renewalDomainsWithStatus($reporting->renewalChartEnd($today));
 $renewal_cert_rows = $reporting->renewalCerts($reporting->renewalChartEnd($today));
-$at_risk_count = count($reporting->atRiskDomains($renewal_rows, $today, $time->userTodayPlusDays(DomainMOD\Reporting::AT_RISK_DAYS, $today)));
 // Hosting's counts and chart series, once the database update has added its tables. Hosting compares with the
 // hosting date (today in the hosting time zone, see Hosting::hostingDate()), not the user's date domains and SSL use.
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);
@@ -62,6 +61,16 @@ $hosting_today = $hosting_available ? DomainMOD\Hosting::hostingDate($pdo) : '';
 // user's date, as the domains' and certificates' do, while the hosting date decides which services are overdue.
 $renewal_hosting_months = $hosting_available ? $reporting->renewalHostingMonths(substr($today, 0, 7) . '-01',
     DomainMOD\Hosting::addDays($reporting->renewalChartEnd($today), -1), $hosting_today) : array();
+// The Reporting page's figures for Needs Attention (see ReportFigures), given the renewal rows read above (so they
+// aren't read again): the domains and SSL certificates at risk, as their At-Risk reports list them, and the items with
+// no fee, which the fees reports' Missing Fees rows come from
+$figures = new DomainMOD\ReportFigures($pdo, $reporting, $time, $_SESSION['s_user_id'] ?? 0, $hosting_available);
+$figures->useRows('domains', $renewal_rows, $today);
+$figures->useRows('ssl', $renewal_cert_rows, $today);
+$at_risk_counts = $figures->atRisk(array('domains', 'ssl'));
+$at_risk_count = $at_risk_counts['domains'];
+$at_risk_count_ssl = $at_risk_counts['ssl'];
+$missing_items = $figures->missingItems();
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -145,9 +154,10 @@ if (!$show_getting_started) { ?>
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Needs Attention: At-Risk Domains, hosting renewals to confirm, and watched domains about to drop, each a sentence
-// linking to its list, with a hint under it. It shares a row with Coming Up, side by side on extra-large screens and
-// stacked below them, and takes the whole row when Coming Up is hidden (Greg's choice, 2026-11-21).
+// Needs Attention: At-Risk Domains and SSL Certificates, hosting renewals to confirm, missing fees, and watched domains
+// about to drop, each a sentence linking to its list, with a hint under it. It shares a row with Coming Up, side by
+// side on extra-large screens and stacked below them, and takes the whole row when Coming Up is hidden (Greg's choice,
+// 2026-11-21).
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Hosting services waiting for their renewal to be confirmed (see Hosting::renewalState()), counted from the same rows
 // and rule as At-Risk Hosting Services, which the item opens, whatever the Expiration Days setting
@@ -175,6 +185,12 @@ if ($at_risk_count) {
             DomainMOD\Reporting::AT_RISK_DAYS),
         'danger', 'bi-exclamation-triangle', '/reporting/domains/at-risk.php');
 }
+if ($at_risk_count_ssl) {
+    $attention[] = array($at_risk_count_ssl,
+        sprintf(ngettext('%s SSL certificate is at risk', '%s SSL certificates are at risk', $at_risk_count_ssl), number_format($at_risk_count_ssl)),
+        sprintf(_('Overdue, or expiring in the next %s days.'), DomainMOD\Reporting::AT_RISK_DAYS),
+        'danger', 'bi-shield-exclamation', '/reporting/ssl/at-risk.php');
+}
 if ($confirm_count_hosting) {
     $attention[] = array($confirm_count_hosting,
         sprintf(ngettext('%s hosting renewal to confirm', '%s hosting renewals to confirm', $confirm_count_hosting), number_format($confirm_count_hosting)),
@@ -183,6 +199,25 @@ if ($confirm_count_hosting) {
             : _('Their renewal dates have passed. Mark each one renewed once your host has charged you.'),
         'warning', 'bi-hourglass-split', '/reporting/hosting/at-risk.php?show=confirm#hosting-list');
 }
+// The items with no fee, by type, linking to the fees report's Missing Fees section (as ReportFigures counts them, from
+// the same rows the section lists), since an item without a fee is left out of the cost totals
+$missing_links = array(
+    'domains' => array('/reporting/domains/registrar-fees.php#missing',
+        function ($count) { return sprintf(ngettext('%s domain has no fee', '%s domains have no fee', $count), number_format($count)); }),
+    'ssl' => array('/reporting/ssl/provider-fees.php#missing',
+        function ($count) { return sprintf(ngettext('%s SSL certificate has no fee', '%s SSL certificates have no fee', $count), number_format($count)); }),
+    'hosting' => array('/reporting/hosting/provider-fees.php#missing',
+        function ($count) { return sprintf(ngettext('%s hosting service has no fee', '%s hosting services have no fee', $count), number_format($count)); }));
+foreach ($missing_links as $type => $missing_item) {
+    $missing_count = $missing_items[$type] ?? 0;
+    if (!$missing_count) continue;
+    $attention[] = array($missing_count, $missing_item[1]($missing_count),
+        $missing_count === 1
+            ? _('It\'s left out of the cost totals while it has no fee.')
+            : _('They\'re left out of the cost totals while they have no fee.'),
+        'warning', 'bi-cash-coin', $missing_item[0]);
+}
+// The Data Warehouse's problems, for administrators, join here once its on/off switch is in (held/dw-switch.patch)
 if ($watch_count_pending_delete) {
     $attention[] = array($watch_count_pending_delete,
         sprintf(ngettext('%s watched domain is about to drop', '%s watched domains are about to drop', $watch_count_pending_delete), number_format($watch_count_pending_delete)),

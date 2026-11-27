@@ -1,0 +1,283 @@
+<?php
+/**
+ * /classes/DomainMOD/ReportFigures.php
+ *
+ * This file is part of DomainMOD, an open source domain and internet asset manager.
+ * Copyright (c) 2010-2026 Greg Chetcuti <greg@chetcuti.com>
+ *
+ * Project: http://domainmod.org   Author: https://greg.ca
+ *
+ * DomainMOD is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+ * License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+ * version.
+ *
+ * DomainMOD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with DomainMOD. If not, see
+ * http://www.gnu.org/licenses/.
+ *
+ */
+//@formatter:off
+//@formatter:off
+namespace DomainMOD;
+
+/*
+ * The figures the Reporting page's cards and the Dashboard's Needs Attention items show (Greg's choices, 2026-11-27),
+ * worked out in one place from the same rows and rules the reports use, so a figure always matches the report it
+ * opens: what's at risk (At-Risk Domains, SSL Certificates, and Hosting Services), the fees that are missing (the fees
+ * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), and
+ * TLD Price Comparison's potential yearly saving. Each reader is run at most once per page, and the Dashboard can hand
+ * over the renewal rows it has already read, so the figures add few database reads.
+ */
+class ReportFigures
+{
+    const UPCOMING_DAYS = 30; // The Upcoming Renewals report's shortest window, which the Reporting page's card shows
+    const SAVINGS_MAX_DOMAINS = 20000; // Above this many live domains, the landing page skips the savings figure
+
+    // Each type's Missing Fees rows: what the report lists (one row per registrar or provider and TLD, certificate
+    // type, or service type and billing term), the items with no fee they come from, and the joins both use
+    const MISSING_FEES = array(
+        'domains' => array(
+            'select' => 'r.id, r.name AS registrar, d.tld',
+            'from' => 'domains AS d JOIN registrars AS r ON d.registrar_id = r.id',
+            'where' => "d.fee_id = '0'",
+            'group' => 'r.id, r.name, d.tld',
+            'order' => 'r.name, r.id, d.tld'),
+        'ssl' => array(
+            'select' => 'sslp.id, sslp.name AS ssl_provider, sslt.id AS type_id, sslt.type',
+            'from' => 'ssl_certs AS sslc JOIN ssl_providers AS sslp ON sslc.ssl_provider_id = sslp.id
+                JOIN ssl_cert_types AS sslt ON sslc.type_id = sslt.id',
+            'where' => "sslc.fee_id = '0'",
+            'group' => 'sslp.id, sslp.name, sslt.id, sslt.type',
+            'order' => 'sslp.name, sslp.id, sslt.type'),
+        'hosting' => array(
+            'select' => 'h.id, h.name AS provider_name, ht.id AS type_id, ht.type, hs.billing_term',
+            'from' => 'hosting_services AS hs JOIN hosting AS h ON hs.hosting_id = h.id
+                JOIN hosting_types AS ht ON hs.type_id = ht.id',
+            'where' => "hs.fee_id = '0'",
+            'group' => 'h.id, h.name, ht.id, ht.type, hs.billing_term',
+            'order' => 'h.name, h.id, ht.type, ht.id, hs.billing_term'));
+
+    protected $pdo;
+    protected $reporting;
+    protected $time;
+    protected $user_id;
+    protected $hosting_available;
+    protected $rows = array();
+    protected $today = array();
+
+    // $hosting_available is Hosting::isAvailable(), so nothing reads the hosting tables before the database update
+    public function __construct(\PDO $pdo, Reporting $reporting, Time $time, $user_id, $hosting_available)
+    {
+        $this->pdo = $pdo;
+        $this->reporting = $reporting;
+        $this->time = $time;
+        $this->user_id = (int) $user_id;
+        $this->hosting_available = (bool) $hosting_available;
+    }
+
+    /*
+     * Hands over renewal rows a page has already read, so they aren't read again: 'domains' as
+     * Reporting::renewalDomainsWithStatus() gives them and 'ssl' as Reporting::renewalCerts() does, each reaching at
+     * least AT_RISK_DAYS + 1 days ahead (the Dashboard's 12 months do). Rows further ahead are never counted. $today
+     * is the date the page read them for (its userToday()), so the figures use that same day.
+     */
+    public function useRows($type, $rows, $today)
+    {
+        if (!in_array($type, array('domains', 'ssl'), true)) return;
+        $this->rows[$type] = $rows;
+        $this->today['user'] = $today;
+    }
+
+    // Today in the user's time zone, and the hosting date (see Hosting::hostingDate()) for hosting, worked out once, so
+    // every figure (and the rows they share) uses the same day, even across midnight
+    protected function today($type)
+    {
+        $key = $type === 'hosting' ? 'hosting' : 'user';
+        if (!isset($this->today[$key])) {
+            $this->today[$key] = $key === 'hosting' ? Hosting::hostingDate($this->pdo) : $this->time->userToday();
+        }
+        return $this->today[$key];
+    }
+
+    // The last day of the window that starts today and runs $days ahead, by the same calendar the reports use
+    protected function windowEnd($type, $today, $days)
+    {
+        return $type === 'hosting' ? Hosting::addDays($today, $days) : $this->time->userTodayPlusDays($days, $today);
+    }
+
+    // Each type's rows, read once: the renewals of the next AT_RISK_DAYS days, overdue ones included, as the At-Risk
+    // reports read them (the Upcoming Renewals tile's 30 days are the same window)
+    protected function rows($type)
+    {
+        if (isset($this->rows[$type])) return $this->rows[$type];
+        $today = $this->today($type);
+        $days = max(Reporting::AT_RISK_DAYS, self::UPCOMING_DAYS);
+        if ($type === 'domains') {
+            $rows = $this->reporting->renewalDomainsWithStatus($this->time->userTodayPlusDays($days + 1, $today));
+        } elseif ($type === 'ssl') {
+            $rows = $this->reporting->renewalCerts($this->time->userTodayPlusDays($days + 1, $today));
+        } else {
+            $rows = (new HostingReport($this->pdo, $this->user_id))->services(Hosting::addDays($today, $days));
+        }
+        return $this->rows[$type] = $rows;
+    }
+
+    // The types a group has here, leaving out Hosting until the hosting tables exist
+    protected function types()
+    {
+        return $this->hosting_available ? array('domains', 'hosting', 'ssl') : array('domains', 'ssl');
+    }
+
+    /*
+     * How many items each At-Risk report lists, by type ('domains', 'hosting', and 'ssl'): Reporting::atRiskDomains(),
+     * HostingReport::atRisk() (which includes the renewals waiting to be confirmed), and Reporting::atRiskCerts(),
+     * over the same window. $types limits it to some of them, such as the Dashboard's domains and SSL certificates.
+     */
+    public function atRisk(array $types = array())
+    {
+        $counts = array();
+        foreach ($this->types() as $type) {
+            if ($types && !in_array($type, $types, true)) continue;
+            $today = $this->today($type);
+            $end = $this->windowEnd($type, $today, Reporting::AT_RISK_DAYS);
+            if ($type === 'domains') {
+                $listed = $this->reporting->atRiskDomains($this->rows($type), $today, $end);
+            } elseif ($type === 'ssl') {
+                $listed = $this->reporting->atRiskCerts($this->rows($type), $today, $end);
+            } else {
+                $listed = HostingReport::atRisk($this->rows($type), $today, $end);
+            }
+            $counts[$type] = count($listed);
+        }
+        return $counts;
+    }
+
+    /*
+     * Each type's Upcoming Renewals tile for the next UPCOMING_DAYS days: how many renew from today through then
+     * ('count'), the cost of those with a fee and a conversion rate ('cost', in the user's currency), and how many are
+     * missing either one ('missing'), as the report's own 30-day tile counts them
+     */
+    public function upcoming()
+    {
+        $figures = array();
+        foreach ($this->types() as $type) {
+            $today = $this->today($type);
+            if ($type === 'hosting') {
+                $end = Hosting::addDays($today, self::UPCOMING_DAYS);
+                $totals = HostingReport::windowTotals(HostingReport::renewalList($this->rows($type), $today, $end),
+                    $today, array(self::UPCOMING_DAYS));
+            } else {
+                $totals = self::windowTotals($this->rows($type), $today,
+                    array(self::UPCOMING_DAYS => $this->windowEnd($type, $today, self::UPCOMING_DAYS)));
+            }
+            $figures[$type] = $totals[self::UPCOMING_DAYS];
+        }
+        return $figures;
+    }
+
+    /*
+     * The Domain and SSL Renewals reports' tiles from renewal rows (renewalDomains() or renewalCerts() rows): for each
+     * window, keyed by its number of days with its last day as the value, the items renewing from $today through that
+     * day ('count'), the cost of those with a fee and a rate ('cost'), and how many are missing either one ('missing').
+     * An overdue item isn't in them. HostingReport::windowTotals() does the same for hosting's projected renewals.
+     */
+    public static function windowTotals($rows, $today, array $ends)
+    {
+        $totals = array();
+        foreach ($ends as $days => $end) {
+            $totals[$days] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
+            foreach ($rows as $row) {
+                if ($row->expiry_date < $today || $row->expiry_date > $end) continue;
+                $totals[$days]['count']++;
+                if ($row->has_fee && $row->has_rate) {
+                    $totals[$days]['cost'] += (float) $row->converted_cost;
+                } else {
+                    $totals[$days]['missing']++;
+                }
+            }
+        }
+        return $totals;
+    }
+
+    // A type's Missing Fees rows, which its fees report lists ('domains', 'ssl', or 'hosting')
+    public static function missingFeeRows(\PDO $pdo, $type)
+    {
+        if (!isset(self::MISSING_FEES[$type])) return array();
+        $query = self::MISSING_FEES[$type];
+        return $pdo->query("
+            SELECT " . $query['select'] . "
+            FROM " . $query['from'] . "
+            WHERE " . $query['where'] . "
+            GROUP BY " . $query['group'] . "
+            ORDER BY " . $query['order'])->fetchAll();
+    }
+
+    // How many rows each type's fees report lists in its Missing Fees section, from the same missingFeeRows() it reads
+    public function missingFees()
+    {
+        $counts = array();
+        foreach ($this->types() as $type) $counts[$type] = count(self::missingFeeRows($this->pdo, $type));
+        return $counts;
+    }
+
+    // How many items each type has with no fee, the domains, SSL certificates, or hosting services the Missing Fees rows
+    // come from, for the Dashboard
+    public function missingItems()
+    {
+        $counts = array();
+        foreach ($this->types() as $type) {
+            $query = self::MISSING_FEES[$type];
+            $counts[$type] = (int) $this->pdo->query("
+                SELECT count(*)
+                FROM " . $query['from'] . "
+                WHERE " . $query['where'])->fetchColumn();
+        }
+        return $counts;
+    }
+
+    /*
+     * Whether any Data Warehouse server is set up, so the Reporting page doesn't say nothing needs attention while
+     * Potential Problems may list something. Its own count replaces this once the Data Warehouse's on/off switch is in.
+     */
+    public function dataWarehouseInUse()
+    {
+        try {
+            return (int) $this->pdo->query("
+                SELECT count(*)
+                FROM dw_servers")->fetchColumn() > 0;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    // TLD Price Comparison's potential yearly saving from Reporting::tldSavings() (the sum of every domain's saving)
+    public static function totalSaving($savings)
+    {
+        return array_sum(array_column($savings['rows'] ?? array(), 'saving'));
+    }
+
+    /*
+     * TLD Price Comparison's potential savings: how many domains could move to a cheaper registrar ('count'), and the
+     * yearly total ('total', in the user's currency), or null with more than SAVINGS_MAX_DOMAINS live domains, since it
+     * reads every live domain and fee, which is too much for a landing page on a very large installation (the report
+     * itself still works it out)
+     */
+    public function tldSaving()
+    {
+        $live = (int) $this->pdo->query("
+            SELECT count(*)
+            FROM domains
+            WHERE active NOT IN ('0', '10')")->fetchColumn();
+        if ($live > self::SAVINGS_MAX_DOMAINS) return null;
+        // The fees and the domains in one read-only snapshot, as TLD Price Comparison reads them
+        $reporting = $this->reporting;
+        $prices = ListQuery::readInSnapshot($this->pdo, function () use ($reporting) {
+            return $reporting->tldPrices();
+        });
+        $savings = $this->reporting->tldSavings($prices);
+        return array('count' => count($savings['rows']), 'total' => self::totalSaving($savings));
+    }
+
+} //@formatter:on

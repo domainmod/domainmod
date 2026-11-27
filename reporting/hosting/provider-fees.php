@@ -57,14 +57,7 @@ $all = is_string($all) ? $all : '';
  * section. A fee is per provider, service type, and billing term, so a type missing both its monthly and yearly fees is
  * two rows.
  */
-$missing_fees = $pdo->query("
-    SELECT h.id, h.name AS provider_name, ht.id AS type_id, ht.type, hs.billing_term
-    FROM hosting_services AS hs
-    JOIN hosting AS h ON hs.hosting_id = h.id
-    JOIN hosting_types AS ht ON hs.type_id = ht.id
-    WHERE hs.fee_id = '0'
-    GROUP BY h.id, h.name, ht.id, ht.type, hs.billing_term
-    ORDER BY h.name, h.id, ht.type, ht.id, hs.billing_term")->fetchAll();
+$missing_fees = DomainMOD\ReportFigures::missingFeeRows($pdo, 'hosting');
 
 /*
  * The saved fees, one row per fee (grouping by provider and type, as the SSL report does, would merge a type's monthly
