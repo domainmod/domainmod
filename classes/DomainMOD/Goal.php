@@ -88,35 +88,34 @@ class Goal
         $pdo = $this->deeb->cnxx;
         $has_install_details = $this->hasInstallColumns();
 
+        // Only what counting installs and upgrades needs is read and sent (as of 4.28.0): the event, the version (or both
+        // versions), and the install type. No IP address, user agent, language, times, or file permissions are sent.
         $result = $pdo->query("
-            SELECT id, type, old_version, new_version, ip, agent, `language`, insert_time" .
-            ($has_install_details ? ", install_type, files_writable" : "") . "
+            SELECT id, type, old_version, new_version" .
+            ($has_install_details ? ", install_type" : "") . "
             FROM goal_activity
             WHERE new_activity = '1'
             ORDER BY id ASC")->fetchAll();
 
         if ($result) {
 
+            // Each row is deleted just before its notice is sent (as of 4.28.0), so nothing is kept once it's sent. A
+            // notice is sent only when this request's delete removed the row, so two sign-ins at once never send the same
+            // one. A failed send isn't retried, so an install that can't reach domainmod.org doesn't wait at every sign-in.
             $stmt = $pdo->prepare("
-                UPDATE goal_activity
-                SET new_activity = '0',
-                    update_time = :timestamp
-                WHERE id = :id");
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('timestamp', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->bindParam('id', $bind_id, \PDO::PARAM_INT);
+                DELETE FROM goal_activity
+                WHERE id = :id
+                  AND new_activity = '1'");
 
             foreach ($result as $row) {
 
-                $bind_id = $row->id;
+                $stmt->bindValue('id', $row->id, \PDO::PARAM_INT);
                 $stmt->execute();
+                if ($stmt->rowCount() !== 1) continue;
 
-                $base_url = $this->getBaseUrl($row->type, $row->old_version, $row->new_version);
-                $goal_url = $base_url . '&ip=' . urlencode($row->ip) . '&a=' . urlencode($row->agent) . '&l=' .
-                urlencode($row->language) . '&ti=' . urlencode($row->insert_time) . '&tu=' .
-                urlencode($this->time->stamp());
+                $goal_url = $this->getBaseUrl($row->type, $row->old_version, $row->new_version);
                 if ($has_install_details) {
-                    $goal_url .= '&it=' . urlencode($row->install_type) . '&w=' . urlencode($row->files_writable);
+                    $goal_url .= '&it=' . urlencode($row->install_type);
                 }
                 $this->triggerGoal($goal_url);
 
@@ -151,9 +150,10 @@ class Goal
     {
         if ($install_columns === '') return;
 
-        list($act_install_type, $act_files_writable) = $this->getInstallDetails();
+        // Whether the files are writable isn't collected any more (as of 4.28.0), so its column gets 'unknown'
+        list($act_install_type) = $this->getInstallDetails();
         $stmt->bindValue('act_install_type', $act_install_type, \PDO::PARAM_STR);
-        $stmt->bindValue('act_files_writable', $act_files_writable, \PDO::PARAM_STR);
+        $stmt->bindValue('act_files_writable', 'unknown', \PDO::PARAM_STR);
     }
 
     /*
@@ -177,9 +177,8 @@ class Goal
     }
 
     /*
-     * The kind of install (docker, git, zip, softaculous, or unknown) and whether the web server can write to its files
-     * (yes, no, or unknown), from InstallType. Anything that goes wrong makes them unknown, so it never stops an install
-     * or an upgrade.
+     * The kind of install (docker, git, zip, softaculous, or unknown), from InstallType, as the first item of the array.
+     * Anything that goes wrong makes it unknown, so it never stops an install or an upgrade.
      */
     protected function getInstallDetails()
     {
@@ -187,44 +186,33 @@ class Goal
 
             $install_type = new InstallType();
             $detected = $install_type->detect(defined('INSTALL_TYPE') ? INSTALL_TYPE : '');
-            return array($detected['type'], $install_type->filesWritable());
+            return array($detected['type']);
 
         } catch (\Throwable $e) {
 
-            return array('unknown', 'unknown');
+            return array('unknown');
 
         }
     }
 
+    /*
+     * The IP address, user agent, and language aren't collected any more (as of 4.28.0), so nothing that identifies the
+     * server or the person signing in is recorded or sent. Their goal_activity columns get 'unknown', as ip and language
+     * do by default, so the table and older code that reads it keep working.
+     */
     public function getIp()
     {
-        $server_addr = $_SERVER['SERVER_ADDR'] ?? '';
-
-        if ($server_addr == '' || $server_addr == '127.0.0.1' || $server_addr == '::1') {
-            return $_SERVER['REMOTE_ADDR'] ?? '';
-        } else {
-            return $server_addr;
-        }
+        return 'unknown';
     }
 
     public function getAgent()
     {
-        return $this->cleanHeader($_SERVER['HTTP_USER_AGENT'] ?? '');
+        return 'unknown';
     }
 
     public function getLanguage()
     {
-        $language = $this->cleanHeader($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
-        if ($language == '') $language = 'en';
-
-        // goal_activity.language is VARCHAR(100)
-        return substr($language, 0, 100);
-    }
-
-    public function cleanHeader($value)
-    {
-        // Keep printable ASCII only, so a header the utf8 columns can't store doesn't make the insert fail
-        return preg_replace('/[^\x20-\x7E]/', '', (string) $value);
+        return 'unknown';
     }
 
     public function triggerGoal($goal_url)

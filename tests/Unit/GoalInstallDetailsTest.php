@@ -22,14 +22,15 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Goal;
+use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Time;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /*
- * The install type and whether the files are writable, recorded with the install and upgrade activity and sent with it
- * (DomainMOD\Goal), once the database update that adds their columns has run. SOFTWARE_VERSION is a constant, so each
- * test runs in its own process and defines it itself.
+ * The install and upgrade activity (DomainMOD\Goal): the install type is recorded and sent with it once the database
+ * update that adds its columns has run, and nothing that identifies anyone is recorded or sent. SOFTWARE_VERSION is
+ * a constant, so each test runs in its own process and defines it itself.
  */
 #[RunTestsInSeparateProcesses]
 class GoalInstallDetailsTest extends TestCase
@@ -45,7 +46,7 @@ class GoalInstallDetailsTest extends TestCase
         $this->assertStringContainsString('`language`, install_type, files_writable, insert_time', $sql);
         $this->assertStringContainsString(':act_language, :act_install_type, :act_files_writable, :insert_time', $sql);
         $this->assertSame('git', $bound['act_install_type']);
-        $this->assertSame('no', $bound['act_files_writable']);
+        $this->assertSame('unknown', $bound['act_files_writable']);
         $this->assertSame('4.26.0', $bound['act_old_version']);
     }
 
@@ -103,32 +104,130 @@ class GoalInstallDetailsTest extends TestCase
         $goal = $this->goalSending(true, $row);
         $goal->remote();
 
-        $this->assertStringContainsString('SELECT id, type, old_version, new_version, ip, agent, `language`, insert_time, install_type, files_writable', $goal->select);
-        $this->assertCount(1, $goal->sent);
-        $this->assertStringStartsWith('https://domainmod.org/upgraded/index.php?ov=4.26.0&nv=4.27.0&ip=10.0.0.1', $goal->sent[0]);
-        $this->assertStringEndsWith('&it=docker&w=unknown', $goal->sent[0]);
+        $this->assertStringContainsString('SELECT id, type, old_version, new_version, install_type', $goal->select);
+        $this->assertStringNotContainsString('files_writable', $goal->select);
+        $this->assertSame(array('https://domainmod.org/upgraded/index.php?ov=4.26.0&nv=4.27.0&it=docker'), $goal->sent);
+    }
+
+    // Only the event, the versions, and the install type are sent (as of 4.28.0), even for an activity queued with an
+    // IP address, user agent, language, and times by an older release before the upgrade
+    public function testNothingElseIsSent()
+    {
+        $row = (object) array('id' => 7, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '4.28.0',
+            'ip' => '203.0.113.9', 'agent' => 'Mozilla/5.0 Agent', 'language' => 'fr-CA', 'insert_time' => '2026-11-26 10:00:00',
+            'install_type' => 'zip', 'files_writable' => 'yes');
+        $goal = $this->goalSending(true, $row);
+        $goal->remote();
+
+        $this->assertSame(array('https://domainmod.org/upgraded/index.php?ov=4.27.0&nv=4.28.0&it=zip'), $goal->sent);
+        foreach (array('ip=', 'a=', 'l=', 'ti=', 'tu=', 'w=', '203.0.113.9', 'Mozilla', 'fr-CA', '2026-11-26') as $absent) {
+            $this->assertStringNotContainsString($absent, $goal->sent[0]);
+        }
+        foreach (array('ip', 'agent', '`language`', 'insert_time', 'files_writable') as $column) {
+            $this->assertStringNotContainsString($column, $goal->select);
+        }
+    }
+
+    // Nothing that identifies the server or the person signing in is recorded either: those columns get 'unknown'
+    public function testNothingIdentifyingIsRecorded()
+    {
+        define('SOFTWARE_VERSION', '4.28.0');
+        $_SERVER['SERVER_ADDR'] = '203.0.113.9';
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.7';
+        $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 Agent';
+        $_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'fr-CA';
+        $bound = array();
+        $sql = '';
+        $goal = $this->goal($this->pdo(true, $sql, $bound));
+        $goal->upgrade('4.27.0');
+
+        $this->assertSame('unknown', $bound['act_ip_address']);
+        $this->assertSame('unknown', $bound['act_agent']);
+        $this->assertSame('unknown', $bound['act_language']);
+        $this->assertSame('unknown', $bound['act_files_writable']);
+        $this->assertSame('git', $bound['act_install_type']);
     }
 
     public function testWithoutTheColumnsNothingExtraIsSent()
     {
-        $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.26.0',
-            'ip' => '10.0.0.1', 'agent' => 'Agent', 'language' => 'en', 'insert_time' => '2026-11-19 10:00:00');
+        $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.26.0');
         $goal = $this->goalSending(false, $row);
         $goal->remote();
 
         $this->assertStringNotContainsString('install_type', $goal->select);
-        $this->assertStringNotContainsString('&it=', $goal->sent[0]);
+        $this->assertSame(array('https://domainmod.org/installed/index.php?v=4.26.0'), $goal->sent);
     }
 
     public function testTheValuesAreEncodedInTheUrl()
     {
         $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.27.0',
-            'ip' => '', 'agent' => '', 'language' => 'en', 'insert_time' => '2026-11-19 10:00:00',
-            'install_type' => 'a&b c', 'files_writable' => 'y=s');
+            'install_type' => 'a&b c');
         $goal = $this->goalSending(true, $row);
         $goal->remote();
 
-        $this->assertStringEndsWith('&it=a%26b+c&w=y%3Ds', $goal->sent[0]);
+        $this->assertStringEndsWith('&it=a%26b+c', $goal->sent[0]);
+    }
+
+    // Nothing is kept once a notice is sent (as of 4.28.0): each row is deleted, not marked sent, just before its notice
+    public function testEachRowIsDeletedJustBeforeItsNoticeIsSent()
+    {
+        $rows = array(
+            (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.27.0', 'install_type' => 'zip'),
+            (object) array('id' => 8, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '4.28.0', 'install_type' => 'zip'));
+        $goal = $this->goalSending(true, $rows);
+        $goal->remote();
+
+        $this->assertCount(1, $goal->prepared);
+        $this->assertMatchesRegularExpression("/DELETE FROM goal_activity\s+WHERE id = :id\s+AND new_activity = '1'/", $goal->prepared[0]);
+        $this->assertStringNotContainsString('UPDATE', $goal->prepared[0]);
+        $this->assertSame(array('delete id=7', 'send', 'delete id=8', 'send'), $goal->log);
+        $this->assertCount(2, $goal->sent);
+    }
+
+    // A row another sign-in deleted first has already been sent by it, so it isn't sent again
+    public function testARowAnotherSignInTookIsNotSentAgain()
+    {
+        $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.28.0', 'install_type' => 'zip');
+        $goal = $this->goalSending(true, $row, 0);
+        $goal->remote();
+
+        $this->assertSame(array('delete id=7'), $goal->log);
+        $this->assertSame(array(), $goal->sent);
+    }
+
+    // With nothing waiting, nothing is deleted or sent
+    public function testNothingWaitingDeletesAndSendsNothing()
+    {
+        $goal = $this->goalSending(true, array());
+        $goal->remote();
+
+        $this->assertSame(array(), $goal->prepared);
+        $this->assertSame(array(), $goal->log);
+    }
+
+    // The 4.28.0 database update (its draft until the version bump, then the update file) deletes the rows older releases
+    // kept after sending, and blanks the IP address, user agent, and language in the rows still waiting, with the same
+    // 'unknown' that 4.28.0 records, inside its transaction and before the new version is saved
+    public function testTheUpdateDeletesSentRowsAndBlanksWaitingOnes()
+    {
+        $goal = Instance::withoutConstructor(Goal::class);
+        $this->assertSame(array('unknown', 'unknown', 'unknown'), array($goal->getIp(), $goal->getAgent(), $goal->getLanguage()));
+        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
+        $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
+        $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');
+        if ($block !== '') {
+            $flat = preg_replace('/\s+/', ' ', $block);
+            $transaction = strpos($flat, '$pdo->beginTransaction();');
+            $version = strpos($flat, '$upgrade->database($new_version);');
+            $delete = strpos($flat, "DELETE FROM goal_activity WHERE new_activity = '0'");
+            $blank = strpos($flat, "UPDATE goal_activity SET ip = 'unknown', agent = 'unknown', `language` = 'unknown' WHERE new_activity = '1'");
+            foreach (array($transaction, $version, $delete, $blank) as $at) $this->assertNotFalse($at);
+            foreach (array($delete, $blank) as $at) {
+                $this->assertGreaterThan($transaction, $at);
+                $this->assertLessThan($version, $at);
+            }
+        }
     }
 
     /*
@@ -178,19 +277,25 @@ class GoalInstallDetailsTest extends TestCase
         };
     }
 
-    // A Goal whose one waiting activity row is $row, with the URLs it would send collected instead of sent
-    private function goalSending($has_columns, $row)
+    /*
+     * A Goal whose waiting activity rows are $rows (one row, or an array of them), with the URLs it would send collected
+     * instead of sent. The delete's SQL is kept, and each delete (with the parameter and id bound to it) and send is
+     * logged in order. $deleted is how many rows each delete removes (0 when another sign-in has already taken the row).
+     */
+    private function goalSending($has_columns, $rows, $deleted = 1)
     {
+        $rows = is_array($rows) ? $rows : array($rows);
         $select = $this->createMock(\PDOStatement::class);
-        $select->method('fetchAll')->willReturn(array($row));
-        $update = $this->createMock(\PDOStatement::class);
-        $update->method('execute')->willReturn(true);
+        $select->method('fetchAll')->willReturn($rows);
+        $delete = $this->createMock(\PDOStatement::class);
         $pdo = $this->createMock(\PDO::class);
-        $pdo->method('prepare')->willReturn($update);
 
         $goal = new class($has_columns, $pdo) extends Goal {
             public $sent = array();
             public $select = '';
+            public $prepared = array();
+            public $log = array();
+            public $bound = null;
             private $has_columns;
 
             public function __construct($has_columns, $pdo)
@@ -208,9 +313,23 @@ class GoalInstallDetailsTest extends TestCase
             public function triggerGoal($goal_url)
             {
                 $this->sent[] = $goal_url;
+                $this->log[] = 'send';
             }
         };
 
+        $delete->method('bindValue')->willReturnCallback(function ($name, $value) use ($goal) {
+            $goal->bound = $name . '=' . $value;
+            return true;
+        });
+        $delete->method('execute')->willReturnCallback(function () use ($goal) {
+            $goal->log[] = 'delete ' . $goal->bound;
+            return true;
+        });
+        $delete->method('rowCount')->willReturn($deleted);
+        $pdo->method('prepare')->willReturnCallback(function ($query) use ($goal, $delete) {
+            $goal->prepared[] = $query;
+            return $delete;
+        });
         $pdo->method('query')->willReturnCallback(function ($query) use ($goal, $select) {
             $goal->select = $query;
             return $select;
