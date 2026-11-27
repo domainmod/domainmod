@@ -28,7 +28,9 @@ namespace DomainMOD;
  *
  * A line matches every certificate whose name is the line, and every certificate linked to a domain whose name is the
  * line, compared in PHP (see matchKey()). Apply acts only on the certificates the preview listed, locked and checked
- * again inside one transaction, and writes nothing when any of them, or the chosen asset, has changed since.
+ * again inside one transaction, and writes nothing when any of them, or the chosen asset, has changed since. A delete's
+ * preview is its confirm step, so a delete also matches the list again and deletes nothing when it now matches any
+ * other certificates.
  */
 class SslBulk
 {
@@ -460,10 +462,13 @@ class SslBulk
      * Certificates was turned off), and 'busy' (a deadlock, a lock wait timeout, or the fee lock: nothing was written,
      * and the same preview can be applied again). Any other error is thrown, after the rollback.
      *
-     * $preview is the token's data: action, values, assets, rows (id => row), and queued (Refresh). $host_check is
-     * SslRefresh::hostCheck(), and $ssl_queue the SslQueue whose deleteStatus() a delete calls.
+     * $preview is the token's data: action, values, assets, rows (id => row), queued (Refresh), and list_lines (the
+     * list's lines). $host_check is SslRefresh::hostCheck(), $ssl_queue the SslQueue whose deleteStatus() a delete
+     * calls, and $ascii SslQueue::asciiHostname(), which a delete matches the lines with again (see match()): without
+     * it, or without the lines, a delete counts as changed.
      */
-    public function apply(array $preview, $user_id, $timestamp, $today, callable $host_check, $ssl_queue, $now = null)
+    public function apply(array $preview, $user_id, $timestamp, $today, callable $host_check, $ssl_queue, $now = null,
+        ?callable $ascii = null)
     {
         $fixed_now = $now;
         $action = (string) $preview['action'];
@@ -545,6 +550,13 @@ class SslBulk
             }
 
             if ($action === 'DD') {
+
+                // The list matched again, now the previewed certificates are locked: a certificate that matches it now
+                // and wasn't shown, or one shown that no longer matches, means it isn't what the confirm step showed
+                if ($ascii === null || !is_array($preview['list_lines'] ?? null)) return $this->stop($history_op, 'changed');
+                $matched_now = array_map('intval', array_keys(self::match($preview['list_lines'], $this->readCertificates(), $ascii)[0]));
+                sort($matched_now);
+                if ($matched_now !== $ids) return $this->stop($history_op, 'changed');
 
                 // The delete rows, with snapshots read under the locks already held, then what the edit page's delete
                 // removes

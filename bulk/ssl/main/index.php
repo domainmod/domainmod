@@ -248,9 +248,10 @@ $build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitiz
 
     $form_kept = $f;
     unset($form_kept['errors']);
+    // The list's lines too, so a delete can match them again under its locks (see DomainMOD\SslBulk::apply())
     return array('action' => $action, 'form' => $form_kept, 'values' => $values, 'asset' => $asset, 'rows' => $rows,
         'order' => array_keys($matched), 'lines' => $matched, 'unmatched' => $unmatched, 'queued' => $queued,
-        'reasons' => $reasons);
+        'reasons' => $reasons, 'list_lines' => $lines);
 };
 
 $f = $posted_form(array());
@@ -283,7 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $step === 'preview') {
         try {
 
             list($outcome, $details) = $bulk->apply($saved, (int) $_SESSION['s_user_id'], $timestamp, $timestamp_basic,
-                $host_check, $ssl_queue);
+                $host_check, $ssl_queue, null, $ascii);
 
         } catch (Throwable $e) {
 
@@ -424,8 +425,8 @@ if ($preview !== null) {
             '%s SSL certificates will be made due for Refresh SSL Certificates to check.', count($preview['queued'])),
             number_format(count($preview['queued']))));
     } elseif ($action === 'DD') {
-        $what = $esc(sprintf(ngettext("%s SSL certificate will be deleted, with its custom field data. This can't be undone.",
-            "%s SSL certificates will be deleted, with their custom field data. This can't be undone.", $count), number_format($count)));
+        $what = $esc(sprintf(ngettext("%s SSL certificate and its custom field data will be deleted. This can't be undone.",
+            "%s SSL certificates and their custom field data will be deleted. This can't be undone.", $count), number_format($count)));
     } else {
         $what = $esc(_("Add the note at the top of each certificate's notes."));
     }
@@ -495,11 +496,13 @@ if ($preview !== null) {
     echo $form->showFormTop('');
     echo $form->showInputHidden('action', $action);
     echo $form->showInputHidden('token', $token);
+    // A delete's preview is its confirm step: Cancel goes back to the form, with the list, and the button says how many
+    // it deletes (see DomainMOD\BulkDeleteConfirm)
     echo '<div class="domainmod-back-next"><button type="submit" name="step" value="back" class="btn btn-outline-secondary domainmod-css-button">'
-        . '<i class="bi bi-arrow-left" aria-hidden="true"></i> ' . $esc(_('Go Back')) . '</button>';
+        . '<i class="bi bi-arrow-left" aria-hidden="true"></i> ' . $esc($action === 'DD' ? _('Cancel') : _('Go Back')) . '</button>';
     if ($count > 0 && !($action === 'RF' && !$preview['queued'])) {
         echo '<button type="submit" name="step" value="apply" class="btn btn-primary btn-danger domainmod-css-button">'
-            . $esc($action === 'DD' ? _('Delete SSL Certificates') : _('Apply')) . '</button>';
+            . $esc($action === 'DD' ? DomainMOD\BulkDeleteConfirm::sslButton($count) : _('Apply')) . '</button>';
     }
     echo '</div>';
     echo $form->showFormBottom('');

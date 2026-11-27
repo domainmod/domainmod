@@ -176,8 +176,37 @@ $bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $d
     if ($new_notes !== '') $fields[] = 'notes';
     return $op->capture('domain', $ids, array_values(array_unique($fields)), false);
 };
+
+/*
+ * What Delete Domains' confirm page shows (see DomainMOD\BulkDeleteConfirm): the listed domains' ids, read again before
+ * any transaction, each with its name as it was pasted, in the order the names were pasted, how many subdomains and
+ * linked SSL certificates go with them, and the fingerprint the confirm post carries back
+ */
+$bulk_confirm = null;
+$bulk_delete_summary = function (array $domain_names) use ($pdo, $bulk_lookup_ids, $bulk_pasted_order, &$bulk_known_ids) {
+    $bulk_known_ids = $bulk_lookup_ids($domain_names);
+    $pasted = array();
+    foreach ($domain_names as $name) {
+        if (!isset($pasted[strtolower((string) $name)])) $pasted[strtolower((string) $name)] = (string) $name;
+    }
+    $names = array();
+    foreach ($bulk_known_ids as $key => $ids) {
+        foreach ($ids as $id) $names[(int) $id] = $pasted[$key] ?? (string) $key;
+    }
+    $ids = $bulk_pasted_order(array_keys($names), $domain_names);
+    $counts = DomainMOD\BulkDeleteConfirm::domainCounts($pdo, $ids);
+    $listed = array();
+    foreach ($ids as $id) $listed[] = $names[$id];
+    return array('names' => $listed, 'subdomains' => $counts['subdomains'], 'ssl_certs' => $counts['ssl_certs'],
+        'fingerprint' => DomainMOD\BulkDeleteConfirm::fingerprint($ids, $counts['subdomains'], $counts['ssl_certs']));
+};
+
 $new_renewal_years = (int) ($_POST['new_renewal_years'] ?? 0);
 $is_submitted = (int) ($_POST['is_submitted'] ?? 0);
+
+// Cancel on Delete Domains' confirm page shows the form again, with the list as it was (see
+// DomainMOD\BulkDeleteConfirm)
+if ($action == 'DD' && isset($_POST[DomainMOD\BulkDeleteConfirm::CANCEL])) $is_submitted = 0;
 
 // The hosting service actions need the hosting links, so before the 4.28.0 database update they're refused, whatever
 // is posted, and the page starts again at the action menu, which doesn't offer them
@@ -1429,7 +1458,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                     }
 
+                } elseif ($action == "DD" && DomainMOD\BulkDeleteConfirm::posted($_POST[DomainMOD\BulkDeleteConfirm::FIELD] ?? null) === '') {
+
+                    // Nothing is deleted until the list is confirmed: this post shows what it matched, to check
+                    $bulk_confirm = $bulk_delete_summary($domain_array);
+
                 } elseif ($action == "DD") {
+
+                    $bulk_posted_fingerprint = DomainMOD\BulkDeleteConfirm::posted($_POST[DomainMOD\BulkDeleteConfirm::FIELD]);
+                    $bulk_list_changed = false;
 
                     try {
 
@@ -1459,6 +1496,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $deleted_subdomains = (new DomainMOD\Subdomains($pdo))->deleteForDomains($domain_id_list, $history_op, $bulk_known_ssl_ids);
                             $unlinked_ssl_certs = $domain->unlinkSslCertificatesRecorded($pasted_ids, $history_op, $bulk_known_ssl_ids, true);
 
+                        }
+
+                        // What the confirm page showed, against what's locked now (see DomainMOD\BulkDeleteConfirm):
+                        // anything else deletes nothing (the rollback undoes the steps above), and the confirm page is
+                        // shown again
+                        $bulk_list_changed = !DomainMOD\BulkDeleteConfirm::matches($bulk_posted_fingerprint,
+                            DomainMOD\BulkDeleteConfirm::fingerprint($domain_id_list, $deleted_subdomains ?? 0, $unlinked_ssl_certs));
+
+                        if ($domain_id_list && !$bulk_list_changed) {
+
                             $in_list = str_repeat('?, ', count($domain_id_list) - 1) . '?';
 
                             $sql = "DELETE FROM domains
@@ -1482,22 +1529,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                         }
 
-                        $maint->updateSegments();
+                        if ($bulk_list_changed) {
 
-                        $history_op->finish();
+                            $pdo->rollback();
 
-                        if ($pdo->InTransaction()) $pdo->commit();
+                        } else {
 
-                        $_SESSION['s_message_success'] .= _('Domains Deleted') . '<BR>';
+                            $maint->updateSegments();
 
-                        if (($deleted_subdomains ?? 0) > 0) {
-                            // TRANSLATORS: %s is the number of subdomains deleted with the domains.
-                            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with them.', '%s subdomains were deleted with them.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
-                        }
+                            $history_op->finish();
 
-                        if ($unlinked_ssl_certs > 0) {
-                            // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
-                            $_SESSION['s_message_success'] .= sprintf(ngettext('%s SSL certificate was kept without a domain.', '%s SSL certificates were kept without a domain.', $unlinked_ssl_certs), number_format($unlinked_ssl_certs)) . '<BR>';
+                            if ($pdo->InTransaction()) $pdo->commit();
+
+                            $_SESSION['s_message_success'] .= _('Domains Deleted') . '<BR>';
+
+                            if (($deleted_subdomains ?? 0) > 0) {
+                                // TRANSLATORS: %s is the number of subdomains deleted with the domains.
+                                $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with them.', '%s subdomains were deleted with them.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
+                            }
+
+                            if ($unlinked_ssl_certs > 0) {
+                                // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
+                                $_SESSION['s_message_success'] .= sprintf(ngettext('%s SSL certificate was kept without a domain.', '%s SSL certificates were kept without a domain.', $unlinked_ssl_certs), number_format($unlinked_ssl_certs)) . '<BR>';
+                            }
+
                         }
 
                     } catch (Exception $e) {
@@ -1512,6 +1567,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
 
                         throw $e;
+
+                    }
+
+                    if ($bulk_list_changed) {
+
+                        // The confirm page again, as the list matches now, with the message saying why, or the form with
+                        // its missing-domains error when a name on it is gone
+                        list($missing_to_display, $missing_count) = $domain->findMissingDomains($domain_array);
+                        if ($missing_count > 0) {
+                            $form->addFieldError('raw_domain_list', $domain->missingDomainsMessage($missing_to_display, $missing_count));
+                            $submission_failed = 1;
+                        } else {
+                            $_SESSION['s_message_danger'] .= DomainMOD\BulkDeleteConfirm::changedMessage() . '<BR>';
+                            $bulk_confirm = $bulk_delete_summary($domain_array);
+                        }
 
                     }
 
@@ -2422,8 +2492,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                 }
 
-                // A failed action redraws the form with its fields marked, rather than ending with only a Go Back button
-                if (($submission_failed ?? 0) != 1) {
+                // A failed action redraws the form with its fields marked, rather than ending with only a Go Back button,
+                // and Delete Domains' confirm page shows instead of a result
+                if (($submission_failed ?? 0) != 1 && $bulk_confirm === null) {
                     $done = "1";
                     $new_data_unformatted = implode(", ", $domain_array);
                 }
@@ -2575,7 +2646,37 @@ echo $layout->calloutTop() . _("The Bulk Updater allows you to add or modify mul
 
 }
 
-if ($done != "1") {
+if ($bulk_confirm !== null) {
+
+    // Delete Domains' confirm page: what the list matched, what goes with it, and the button that deletes it, with the
+    // list and the page's fingerprint, or Cancel, which shows the form again with the list (see
+    // DomainMOD\BulkDeleteConfirm). It's all inside the form, so it keeps to the form's width, as the form's own
+    // warning does.
+    $bulk_count = count($bulk_confirm['names']);
+    echo $form->showFormTop('');
+    echo '<h2 class="h5">' . $breadcrumb_text . '</h2>';
+    echo '<div class="alert alert-danger d-flex align-items-start gap-2 py-2">'
+        . '<i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>'
+        . '<div class="domainmod-message-text">' . htmlspecialchars(implode(' ', DomainMOD\BulkDeleteConfirm::domainSentences($bulk_count,
+            $bulk_confirm['subdomains'], $bulk_confirm['ssl_certs'])), ENT_QUOTES, 'UTF-8')
+        . ' ' . htmlspecialchars(_("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead."), ENT_QUOTES, 'UTF-8') . '</div></div>';
+    echo '<h3 class="h6" id="bulk-delete-list-heading">' . htmlspecialchars(_('The domains to delete'), ENT_QUOTES, 'UTF-8') . '</h3>';
+    echo '<div class="domainmod-confirm-list mb-3" tabindex="0" role="region" aria-labelledby="bulk-delete-list-heading"><ul class="mb-0">';
+    foreach ($bulk_confirm['names'] as $bulk_name) echo '<li dir="auto">' . htmlspecialchars($bulk_name, ENT_QUOTES, 'UTF-8') . '</li>';
+    echo '</ul></div>';
+    echo $form->showInputHidden('action', $action);
+    echo $form->showInputHidden('is_submitted', '1');
+    echo $form->showInputHidden('raw_domain_list', $unsanitize->text($raw_domain_list));
+    // Cancel first, on the start side as Go Back is, so Enter in the form never deletes. The fingerprint is the Delete
+    // button's own value, so only that button can delete: a submit without it (Cancel, or one that lost its fields)
+    // shows the form or the confirm page again.
+    echo '<div class="domainmod-back-next"><button type="submit" name="' . DomainMOD\BulkDeleteConfirm::CANCEL . '" value="1" class="btn btn-outline-secondary domainmod-css-button">'
+        . '<i class="bi bi-arrow-left" aria-hidden="true"></i> ' . htmlspecialchars(_('Cancel'), ENT_QUOTES, 'UTF-8') . '</button>'
+        . '<button type="submit" name="' . DomainMOD\BulkDeleteConfirm::FIELD . '" value="' . htmlspecialchars($bulk_confirm['fingerprint'], ENT_QUOTES, 'UTF-8') . '" class="btn btn-primary btn-danger domainmod-css-button">'
+        . htmlspecialchars(DomainMOD\BulkDeleteConfirm::domainButton($bulk_count), ENT_QUOTES, 'UTF-8') . '</button></div>';
+    echo $form->showFormBottom('');
+
+} elseif ($done != "1") {
 
     if ($action == '') {
 

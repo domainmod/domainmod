@@ -547,16 +547,8 @@ class SslBulkTest extends TestCase
         // Cleared to None since: a change. Still 44: no change, and the delete goes ahead
         $pdo = new RecordingPdo(array('FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example', 0, null)))));
         $this->assertSame('changed', $this->apply($pdo, $this->preview('DD', array(5 => $previewed)))[0]);
-        $pdo = new RecordingPdo(array('FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example', 44, null)))));
-        $queue = new class {
-            public function deleteStatus($ids)
-            {
-            }
-        };
-        $result = (new SslBulk($pdo))->apply($this->preview('DD', array(5 => $previewed)), 1, '2026-11-26 12:00:00',
-            '2026-11-26', function () {
-                return array('ok', '');
-            }, $queue);
+        list($result) = $this->delete(array(5 => $previewed), array($this->row(5, 'a.example', 44, null)),
+            array($this->row(5, 'a.example', 44, null)), array('a.example'));
         $this->assertSame('done', $result[0]);
     }
 
@@ -662,7 +654,8 @@ class SslBulkTest extends TestCase
         $this->assertSame('Ops', $updates[0]['params']['value']);
     }
 
-    public function testDeleteRemovesWhatTheEditPagesDeleteDoes()
+    // A delete, with the certificates the lock and the list's second match find ($now, every certificate as read then)
+    private function delete(array $rows, array $locked, array $now, array $lines, $ascii = true)
     {
         $queue = new class {
             public $deleted = array();
@@ -672,17 +665,75 @@ class SslBulkTest extends TestCase
                 $this->deleted = array_merge($this->deleted, $ids);
             }
         };
-        $rows = array(5 => $this->row(5, 'a.example'));
-        $pdo = new RecordingPdo(array('FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example')))));
+        $pdo = new RecordingPdo(array('FORCE INDEX (PRIMARY)' => array($locked), 'LEFT JOIN ssl_cert_types' => array($now)));
         $host_check = function () {
             return array('ok', '');
         };
-        $result = (new SslBulk($pdo))->apply($this->preview('DD', $rows), 1, '2026-11-26 12:00:00', '2026-11-26', $host_check, $queue);
+        $result = (new SslBulk($pdo))->apply($this->preview('DD', $rows, array('list_lines' => $lines)), 1,
+            '2026-11-26 12:00:00', '2026-11-26', $host_check, $queue, null, $ascii ? $this->ascii() : null);
+        return array($result, $pdo, $queue);
+    }
+
+    public function testDeleteRemovesWhatTheEditPagesDeleteDoes()
+    {
+        $rows = array(5 => $this->row(5, 'a.example'));
+        list($result, $pdo, $queue) = $this->delete($rows, array($this->row(5, 'a.example')),
+            array($this->row(5, 'a.example'), $this->row(6, 'b.example')), array('A.example'));
 
         $this->assertSame(array('done', array('count' => 1)), $result);
         $this->assertSame(array(5), $pdo->statementsWith('DELETE FROM ssl_certs')[0]['params']);
         $this->assertSame(array(5), $pdo->statementsWith('DELETE FROM ssl_cert_field_data')[0]['params']);
         $this->assertSame(array(5), $queue->deleted);
+        // The list is matched again after the certificates are locked, and before anything is deleted
+        $this->assertLessThan($this->position($pdo, 'LEFT JOIN ssl_cert_types'), $this->position($pdo, 'FORCE INDEX (PRIMARY)'));
+        $this->assertLessThan($this->position($pdo, 'DELETE FROM ssl_certs'), $this->position($pdo, 'LEFT JOIN ssl_cert_types'));
+    }
+
+    // The preview is the delete's confirm step, so a list that now matches another certificate (one added, or one
+    // linked to a listed domain) deletes nothing, as does one whose shown certificate no longer matches
+    public function testADeleteWhoseListMatchesSomethingElseNowDeletesNothing()
+    {
+        $rows = array(5 => $this->row(5, 'a.example', 9, 'example.com'));
+        $locked = array($this->row(5, 'a.example', 9, 'example.com'));
+        foreach (array('added' => array($this->row(5, 'a.example', 9, 'example.com'), $this->row(7, 'b.example', 9, 'example.com')),
+                     'gone' => array()) as $case => $now) {
+            list($result, $pdo, $queue) = $this->delete($rows, $locked, $now, array('example.com'));
+            $this->assertSame(array('changed', array()), $result, $case);
+            $this->assertSame(array(), $pdo->statementsWith('DELETE FROM'), $case);
+            $this->assertSame(array(), $queue->deleted, $case);
+            $this->assertSame('ROLLBACK', end($pdo->log)['sql'], $case);
+        }
+    }
+
+    public function testADeleteWithoutTheMatcherOrTheLinesDeletesNothing()
+    {
+        $rows = array(5 => $this->row(5, 'a.example'));
+        list($result, $pdo) = $this->delete($rows, array($this->row(5, 'a.example')), array($this->row(5, 'a.example')), array('a.example'), false);
+        $this->assertSame('changed', $result[0]);
+        $this->assertSame(array(), $pdo->statementsWith('DELETE FROM'));
+
+        // A preview saved before the lines were kept
+        $pdo = new RecordingPdo(array('FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example')))));
+        $host_check = function () {
+            return array('ok', '');
+        };
+        $result = (new SslBulk($pdo))->apply($this->preview('DD', $rows), 1, '2026-11-26 12:00:00', '2026-11-26',
+            $host_check, null, null, $this->ascii());
+        $this->assertSame('changed', $result[0]);
+        $this->assertSame(array(), $pdo->statementsWith('DELETE FROM'));
+    }
+
+    // The delete's preview page: the lines kept with the preview, the matcher passed to Apply, and the confirm buttons
+    public function testTheDeletePreviewIsItsConfirmStep()
+    {
+        $main = file_get_contents(dirname(__DIR__, 2) . '/bulk/ssl/main/index.php');
+        $this->assertStringContainsString("'reasons' => \$reasons, 'list_lines' => \$lines);", $main);
+        $this->assertStringContainsString('$host_check, $ssl_queue, null, $ascii);', $main);
+        $this->assertStringContainsString("\$esc(\$action === 'DD' ? _('Cancel') : _('Go Back'))", $main);
+        $this->assertStringContainsString("\$esc(\$action === 'DD' ? DomainMOD\\BulkDeleteConfirm::sslButton(\$count) : _('Apply'))", $main);
+        // The warning stays on the form, and the preview's red box says what will be deleted
+        $this->assertStringContainsString("Deleting these SSL certificates also deletes their custom field data.", $main);
+        $this->assertStringContainsString("SSL certificates and their custom field data will be deleted. This can't be undone.", $main);
     }
 
 } //@formatter:on

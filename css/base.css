@@ -1695,6 +1695,22 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     outline-offset: 2px;
 }
 
+/* The Bulk Updater's list of domains about to be deleted: a long list scrolls in its own box, so the buttons under it
+   stay close. The box can take keyboard focus (to scroll with the arrow keys), so it shows a focus ring, and long names
+   wrap. */
+.domainmod-confirm-list {
+    max-height: min(20rem, 50vh);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding: .5rem .75rem;
+    border: var(--bs-border-width) solid var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+}
+.domainmod-confirm-list:focus-visible {
+    outline: 2px solid var(--bs-focus-ring-color, var(--bs-primary));
+    outline-offset: 2px;
+}
+
 /* A list's empty state (Layout::emptyState()): a panel at the same width as the forms, left-aligned like the rest of
    the page, with the icon, title, text, and actions starting at its left edge */
 .domainmod-empty-state {
