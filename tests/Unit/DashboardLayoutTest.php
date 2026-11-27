@@ -111,12 +111,15 @@ class DashboardLayoutTest extends TestCase
         $this->assertSame(array('%s domain is at risk', '%s SSL certificate is at risk', '%s hosting renewal to confirm',
             '%s domain has no fee', '%s SSL certificate has no fee', '%s hosting service has no fee',
             '%s watched domain is about to drop', '%s item'), $matches[1]);
-        // The hints don't show the count, so each picks its sentence by the count, not through ngettext(), apart from At
-        // Risk's, one short phrase for a half-width column that doesn't call privacy a reason
+        // The hints don't show the count, so each picks its sentence by the count, not through ngettext(), apart from the
+        // at-risk ones, which name what their count is made of, by the reports' reasons (AtRiskSummary, Greg's choice,
+        // 2026-11-27), and don't call privacy a reason
         foreach (array('$confirm_count_hosting === 1', '$missing_count === 1', '$watch_count_pending_delete === 1') as $pick) {
             $this->assertStringContainsString($pick, $needs, $pick);
         }
-        $this->assertStringContainsString("sprintf(_('Overdue, or expiring in the next %s days with auto-renewal off, the transfer lock off, or a registry hold or deletion.'),", $needs);
+        $this->assertStringContainsString("htmlspecialchars(DomainMOD\\AtRiskSummary::dashboardDomains(\$at_risk_reasons['domains'] ?? array()), ENT_QUOTES, 'UTF-8'),", $needs);
+        $this->assertStringContainsString("htmlspecialchars(DomainMOD\\AtRiskSummary::dashboardCerts(\$at_risk_reasons['ssl'] ?? array(), DomainMOD\\Reporting::AT_RISK_DAYS), ENT_QUOTES, 'UTF-8'),", $needs);
+        $this->assertStringContainsString("\$at_risk_reasons = \$figures->atRiskReasons(array('domains', 'ssl'));", $source);
         $this->assertStringNotContainsString('privacy', $needs);
         preg_match_all("#'bi-[a-z-]+', '(/[^']+)'\\);#", $needs, $links);
         $this->assertSame(array('/reporting/domains/at-risk.php', '/reporting/ssl/at-risk.php',

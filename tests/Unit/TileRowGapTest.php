@@ -72,9 +72,10 @@ class TileRowGapTest extends TestCase
             $paragraphs[] = $path;
             $this->assertMatchesRegularExpression('#\bclass="[^"]*\bmt-4\b#', $element[2], $path);
         }
-        // The three paragraphs that follow a row: the no-transfer-lock line, the hosting renewals note, and the no-fee note
-        $this->assertSame(array('reporting/domains/at-risk.php', 'reporting/hosting/upcoming-renewals.php',
-            'reporting/renewal-calendar.php'), $paragraphs);
+        // The four paragraphs that follow a row: the lines under At-Risk Domains' tiles, the line under At-Risk Hosting
+        // Services' tiles, the hosting renewals note, and the no-fee note
+        $this->assertSame(array('reporting/domains/at-risk.php', 'reporting/hosting/at-risk.php',
+            'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php'), $paragraphs);
     }
 
     // The pages and includes that draw Dashboard::displayPanel() cards

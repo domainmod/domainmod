@@ -41,7 +41,7 @@ class AtRiskDomainsReportTest extends TestCase
         $source = $this->source();
         $this->assertSame(0, preg_match('/privacy/i', $source));
         // Only the listed filters are kept, so show=privacy, like any other unknown value, shows All
-        $this->assertStringContainsString("\$show_values = array('all', 'overdue', 'autorenew', 'nofee');", $source);
+        $this->assertStringContainsString("\$show_values = array('all', 'overdue', 'soon', 'autorenew', 'nofee');", $source);
         $this->assertStringContainsString("if (!in_array(\$show, \$show_values, true)) \$show = 'all';", $source);
         $this->assertFalse(method_exists('DomainMOD\Reporting', 'privacyOffDomains'));
     }
@@ -49,11 +49,12 @@ class AtRiskDomainsReportTest extends TestCase
     public function testTheListAndItsReasons()
     {
         $source = $this->source();
-        $conditions = substr($source, strpos($source, '$conditions = array('));
-        $conditions = substr($conditions, 0, strpos($conditions, '$counts = array();'));
-        $this->assertStringContainsString("'autorenew' => function", $conditions);
-        $this->assertStringContainsString('$at_risk = $reporting->atRiskDomains($reporting->renewalDomainsWithStatus($time->userTodayPlusDays($risk_days + 1, $today)), $today, $risk_end);', $source);
-        $this->assertStringContainsString("\$list = \$show === 'all' ? \$at_risk : array_values(array_filter(\$at_risk, \$conditions[\$show]));", $source);
+        // Each domain's reasons come from Reporting::atRiskDomainReasons(), which the Dashboard counts too
+        $this->assertStringContainsString('return DomainMOD\\Reporting::atRiskDomainReasons($row, $today, $soon_end);', $source);
+        $this->assertStringContainsString('$renewal_rows = $reporting->renewalDomainsWithStatus($time->userTodayPlusDays($risk_days + 1, $today));', $source);
+        $this->assertStringContainsString('$at_risk = $reporting->atRiskDomains($renewal_rows, $today, $risk_end);', $source);
+        $this->assertStringContainsString("\$list = \$show === 'all' ? \$at_risk : array_values(array_filter(\$at_risk, function (\$row) use (\$row_reasons, \$show) {", $source);
+        $this->assertStringContainsString('return in_array($show, $row_reasons($row), true);', $source);
         $this->assertStringContainsString("\$list_heading = \$show === 'all' ? _('All At-Risk Domains') : \$reasons[\$show][0];", $source);
         $this->assertStringContainsString('<?php echo $layout->calloutTop(); ?>' . "\n" . '<?php echo $intro; ?>' . "\n" . '<?php echo $layout->calloutBottom(); ?>', $source);
         // The export names its list and writes the list shown, from the Export Report action, which keeps the page's filter

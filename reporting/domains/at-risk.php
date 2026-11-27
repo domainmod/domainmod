@@ -48,7 +48,7 @@ $export_data = (int) ($_GET['export_data'] ?? 0);
 $status_available = DomainMOD\DomainStatus::isAvailable($pdo);
 // Which domains the list shows: all of them, or those a tile counts (anything else shows all)
 $show = is_string($_GET['show'] ?? null) ? $_GET['show'] : 'all';
-$show_values = array('all', 'overdue', 'autorenew', 'nofee');
+$show_values = array('all', 'overdue', 'soon', 'autorenew', 'nofee');
 if ($status_available) $show_values = array_merge($show_values, array('lock', 'registry'));
 if (!in_array($show, $show_values, true)) $show = 'all';
 
@@ -59,28 +59,38 @@ $expiration_days = (int) $pdo->query("
 $today = $time->userToday();
 $risk_days = DomainMOD\Reporting::AT_RISK_DAYS;
 $risk_end = $time->userTodayPlusDays($risk_days, $today);
-$at_risk = $reporting->atRiskDomains($reporting->renewalDomainsWithStatus($time->userTodayPlusDays($risk_days + 1, $today)), $today, $risk_end);
+// The last day of the next 3 days (Reporting::DUE_SOON_DAYS), marked Expiring in 3 Days
+$soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
+// TRANSLATORS: %s is a number of days (3), in the At-Risk reports' tile and badge for what's due that soon
+$soon_label = sprintf(_('Expiring in %s Days'), $soon_days);
+// TRANSLATORS: %s is a number of days (3)
+$soon_tooltip = sprintf(ngettext('Expires within %s day', 'Expires within %s days', $soon_days), $soon_days);
+$soon_end = $time->userTodayPlusDays($soon_days, $today);
+$renewal_rows = $reporting->renewalDomainsWithStatus($time->userTodayPlusDays($risk_days + 1, $today));
+$at_risk = $reporting->atRiskDomains($renewal_rows, $today, $risk_end);
+// The domains that renew as normal in the same window, for the line under the tiles, counted by ReportFigures from
+// these same rows, as the Reporting page and the Dashboard count their figures
+$figures = new DomainMOD\ReportFigures($pdo, $reporting, $time, $_SESSION['s_user_id'] ?? 0, false);
+$figures->useRows('domains', $renewal_rows, $today);
+$renewing_normally = $figures->renewingNormally('domains');
 
-// Why each domain is listed (it can be more than one)
-$is_overdue = function ($row) use ($today) {
-    return $row->expiry_date < $today;
+// Why each domain is listed (it can be more than one), as Reporting::atRiskDomainReasons() gives them, which the
+// Dashboard's line counts too
+$row_reasons = function ($row) use ($today, $soon_end) {
+    return DomainMOD\Reporting::atRiskDomainReasons($row, $today, $soon_end);
 };
-$conditions = array(
-    'overdue' => $is_overdue,
-    'autorenew' => function ($row) use ($is_overdue) { return !$is_overdue($row) && $row->autorenew != '1'; },
-    'nofee' => function ($row) { return !$row->has_fee || !$row->has_rate; });
-if ($status_available) {
-    // A transfer lock only matters for a domain still to renew, while the registry's hold or deletion matters for every one
-    $conditions['lock'] = function ($row) use ($is_overdue) { return !$is_overdue($row) && (int) $row->transfer_lock === DomainMOD\DomainStatus::LOCK_OFF; };
-    $conditions['registry'] = function ($row) { return (int) $row->registry_problem === 1; };
+
+$counts = array_fill_keys($show_values, 0);
+unset($counts['all']);
+foreach ($at_risk as $row) {
+    foreach ($row_reasons($row) as $key) {
+        if (isset($counts[$key])) $counts[$key]++;
+    }
 }
 
-$counts = array();
-foreach ($conditions as $key => $condition) {
-    $counts[$key] = count(array_filter($at_risk, $condition));
-}
-
-$list = $show === 'all' ? $at_risk : array_values(array_filter($at_risk, $conditions[$show]));
+$list = $show === 'all' ? $at_risk : array_values(array_filter($at_risk, function ($row) use ($row_reasons, $show) {
+    return in_array($show, $row_reasons($row), true);
+}));
 
 // An amount in the user's currency, as the other reports show it
 $money = function ($amount) use ($currency) {
@@ -114,20 +124,13 @@ $yes_no = function ($value) {
 // The reasons, as badges in the list and as plain text in the export
 $reasons = array(
     'overdue' => array(_('Overdue'), _('Past its expiry date'), 'danger'),
+    'soon' => array($soon_label, $soon_tooltip, 'danger'),
     'autorenew' => array(_('Auto-Renewal Off'), _('Auto-renewal is off'), 'warning'),
     'nofee' => array(_('No Fee or Rate'), _('No fee, or no conversion rate for its currency'), 'secondary'));
 if ($status_available) {
     $reasons['lock'] = array(_('Transfer Lock Off'), _('The transfer lock is off'), 'warning');
     $reasons['registry'] = array(_('Registry Hold or Deletion'), _('The registry has it on hold or is deleting or restoring it'), 'danger');
 }
-
-$row_reasons = function ($row) use ($conditions) {
-    $keys = array();
-    foreach ($conditions as $key => $condition) {
-        if ($condition($row)) $keys[] = $key;
-    }
-    return $keys;
-};
 
 // The list's heading, also written to the export
 $list_heading = $show === 'all' ? _('All At-Risk Domains') : $reasons[$show][0];
@@ -230,10 +233,16 @@ if ($list) $layout->addPageAction(_('Export Report'), $report_filename . '?expor
 $total_at_risk = count($at_risk);
 $expiring_at_risk = $total_at_risk - $counts['overdue'];
 echo '<p class="domainmod-intro">' . sprintf(ngettext('%1$s at-risk domain: %2$s overdue and %3$s expiring in the next %4$s days.', '%1$s at-risk domains: %2$s overdue and %3$s expiring in the next %4$s days.', $total_at_risk), number_format($total_at_risk), number_format($counts['overdue']), number_format($expiring_at_risk), number_format($risk_days));
+// Then how the tiles overlap: which of the domains still to renew have auto-renewal or the transfer lock off, and which
+// the registry has on hold or is deleting (Greg's choice, 2026-11-27, so every tile's number explains itself)
+foreach (array(DomainMOD\AtRiskSummary::domainsExpiring($counts, $expiring_at_risk, $risk_days), DomainMOD\AtRiskSummary::domainsRegistry($counts)) as $sentence) {
+    if ($sentence !== '') echo ' ' . htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8');
+}
 if (array_sum($counts) > $total_at_risk) echo ' ' . _('A domain can have more than one reason, so the tiles can add up to more.');
 echo '</p>'; ?>
 <div class="row gy-4"><?php
     echo $dashboard->displayPanel(_('Overdue'), $counts['overdue'], 'danger', 'bi-exclamation-triangle', '/reporting/domains/at-risk.php?show=overdue#domain-list', _('At-Risk Domains'));
+    echo $dashboard->displayPanel($soon_label, $counts['soon'], 'danger', 'bi-alarm', '/reporting/domains/at-risk.php?show=soon#domain-list', _('At-Risk Domains'));
     echo $dashboard->displayPanel(sprintf(_('Auto-Renewal Off (%s days)'), $risk_days), $counts['autorenew'], 'warning', 'bi-arrow-repeat', '/reporting/domains/at-risk.php?show=autorenew#domain-list', _('At-Risk Domains'));
     echo $dashboard->displayPanel(_('No Fee or Rate'), $counts['nofee'], 'secondary', 'bi-question-circle', '/reporting/domains/at-risk.php?show=nofee#domain-list', _('At-Risk Domains'));
     if ($status_available) {
@@ -241,14 +250,41 @@ echo '</p>'; ?>
         echo $dashboard->displayPanel(_('Registry Hold or Deletion'), $counts['registry'], 'danger', 'bi-slash-circle', '/reporting/domains/at-risk.php?show=registry#domain-list', _('At-Risk Domains'));
     } ?>
 </div><?php
-// The two lines sit together under the cards, so only the first has the gap above it
+// The lines under the cards sit together, so only the first has the gap above it and only the last the usual gap
+// below. The first two each count every live domain, then say how many of them are the ones its tile counts,
+// expiring in the next 30 days. The last counts the domains in the same 30 days that aren't at risk, with a link to the
+// report that lists every renewal (Greg's choice, 2026-11-27).
+$under_tiles = array();
+// The Domains list these lines count and link to leaves out a domain with no fee or rate, so the domains in the window
+// are counted the same way, from the tile's domains
+$in_list = function ($key) use ($at_risk, $row_reasons) {
+    return count(array_filter($at_risk, function ($row) use ($key, $row_reasons) {
+        return $row->has_fee && $row->has_rate && in_array($key, $row_reasons($row), true);
+    }));
+};
 if ($manual_count > 0) {
-    echo '<p class="mt-4 mb-2">' . htmlspecialchars(sprintf(ngettext('%s live domain has auto-renewal off.', '%s live domains have auto-renewal off.', $manual_count), number_format($manual_count)), ENT_QUOTES, 'UTF-8')
-        . ' <a href="' . WEB_ROOT . '/domains/?autorenew=off">' . _('View on the Domains list') . '</a></p>';
+    $in_window = DomainMOD\AtRiskSummary::inWindow($manual_count, $in_list('autorenew'), $risk_days);
+    $under_tiles[] = htmlspecialchars(sprintf(ngettext('%s live domain has auto-renewal off.', '%s live domains have auto-renewal off.', $manual_count), number_format($manual_count)) . ($in_window !== '' ? ' ' . $in_window : ''), ENT_QUOTES, 'UTF-8')
+        . ' <a href="' . WEB_ROOT . '/domains/?autorenew=off">' . _('View on the Domains list') . '</a>';
 }
 if ($unlocked_count > 0) {
-    echo '<p' . ($manual_count > 0 ? '' : ' class="mt-4"') . '>' . htmlspecialchars(sprintf(ngettext('%s live domain has no transfer lock.', '%s live domains have no transfer lock.', $unlocked_count), number_format($unlocked_count)), ENT_QUOTES, 'UTF-8')
-        . ' <a href="' . WEB_ROOT . '/domains/?lock=unlocked">' . _('View on the Domains list') . '</a></p>';
+    $in_window = DomainMOD\AtRiskSummary::inWindow($unlocked_count, $in_list('lock'), $risk_days);
+    $under_tiles[] = htmlspecialchars(sprintf(ngettext('%s live domain has no transfer lock.', '%s live domains have no transfer lock.', $unlocked_count), number_format($unlocked_count)) . ($in_window !== '' ? ' ' . $in_window : ''), ENT_QUOTES, 'UTF-8')
+        . ' <a href="' . WEB_ROOT . '/domains/?lock=unlocked">' . _('View on the Domains list') . '</a>';
+}
+if ($renewing_normally > 0) {
+    // TRANSLATORS: %1$s is a number of domains, and %2$s a number of days (30)
+    $under_tiles[] = htmlspecialchars(sprintf(ngettext('%1$s more domain renews in the next %2$s days with auto-renewal on.', '%1$s more domains renew in the next %2$s days with auto-renewal on.', $renewing_normally), number_format($renewing_normally), number_format($risk_days)), ENT_QUOTES, 'UTF-8')
+        . ' <a href="' . WEB_ROOT . '/reporting/domains/upcoming-renewals.php?days=' . $risk_days . '#domain-list">' . _('View on Upcoming Renewals') . '</a>';
+}
+$last = count($under_tiles) - 1;
+foreach ($under_tiles as $index => $line) {
+    $gap_below = $index < $last ? ' mb-2' : '';
+    if ($index === 0) {
+        echo '<p class="mt-4' . $gap_below . '">' . $line . '</p>';
+    } else {
+        echo '<p' . ($gap_below !== '' ? ' class="mb-2"' : '') . '>' . $line . '</p>';
+    }
 } ?>
 
 <h2 class="h4 mt-4" id="domain-list"><?php echo $list_heading; ?></h2><?php

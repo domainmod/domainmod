@@ -311,9 +311,11 @@ class HostingReport
      * auto-renewing service in that window only when it has a missing fee or rate. A yearly service renewing months
      * from now isn't looked at, whatever its fee. Each listed row gains its reasons, as Reporting::atRiskCerts() gives
      * them for SSL certificates: overdue or confirm (a passed date, by its renewal state, see Hosting::renewalState()),
-     * expiring (only when the date hasn't passed and the service doesn't auto-renew), and nofee.
+     * expiring (only when the date hasn't passed and the service doesn't auto-renew), and nofee. With $soon_end (the
+     * last day of the next Reporting::DUE_SOON_DAYS days), a listed service due by then that hasn't passed its date also
+     * gains soon, first. It never adds a service to the list.
      */
-    public static function atRisk($rows, $today, $risk_end)
+    public static function atRisk($rows, $today, $risk_end, $soon_end = null)
     {
         $listed = array();
         foreach ($rows as $row) {
@@ -328,6 +330,10 @@ class HostingReport
             if (!$row->has_fee || !$row->has_rate) $reasons[] = 'nofee';
             // An auto-renewing service in the window that has nothing wrong with it isn't at risk
             if (!$reasons) continue;
+            // A listed service still to renew that's due in the next DUE_SOON_DAYS days is marked so, first
+            if ($state === '' && $soon_end !== null && $row->expiry_date >= $today && $row->expiry_date <= $soon_end) {
+                array_unshift($reasons, 'soon');
+            }
             $row->reasons = $reasons;
             $listed[] = $row;
         }

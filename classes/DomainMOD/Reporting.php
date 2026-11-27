@@ -24,6 +24,7 @@ namespace DomainMOD;
 class Reporting
 {
     const AT_RISK_DAYS = 30; // The At-Risk reports always look this far ahead, separately from the Expiration Days setting
+    const DUE_SOON_DAYS = 3; // Within the At-Risk window, what's due this soon is marked Expiring in 3 Days (Greg, 2026-11-27)
 
     /*
      * Each fees report's items: the table, the column with the registrar or provider the fee belongs to, and the
@@ -349,13 +350,36 @@ class Reporting
     }
 
     /*
+     * Why an At-Risk Domains row is listed, as the report's reason keys, in the report's order: overdue (past its expiry
+     * date), soon (due from $today through $soon_end, the next DUE_SOON_DAYS days, when it's given), autorenew (auto-renewal off, only while it's still to renew), nofee (no fee, or no conversion rate for its
+     * currency), and with renewalDomainsWithStatus() rows, lock (no transfer lock, only while it's still to renew) and
+     * registry (on hold, or being deleted or restored by the registry, whether overdue or not). The report's tiles, its
+     * badges, and the Dashboard's line all count these, so they always agree.
+     */
+    public static function atRiskDomainReasons($row, $today, $soon_end = null)
+    {
+        $overdue = $row->expiry_date < $today;
+        $keys = array();
+        if ($overdue) $keys[] = 'overdue';
+        if (!$overdue && $soon_end !== null && $row->expiry_date <= $soon_end) $keys[] = 'soon';
+        if (!$overdue && $row->autorenew != '1') $keys[] = 'autorenew';
+        if (!$row->has_fee || !$row->has_rate) $keys[] = 'nofee';
+        if (isset($row->transfer_lock)) {
+            if (!$overdue && (int) $row->transfer_lock === DomainStatus::LOCK_OFF) $keys[] = 'lock';
+            if ((int) $row->registry_problem === 1) $keys[] = 'registry';
+        }
+        return $keys;
+    }
+
+    /*
      * The At-Risk SSL Certificates from renewalCerts() rows: every certificate that's overdue or expires from $today
      * through $risk_end (the next 30 days). DomainMOD doesn't record whether a certificate renews itself, so every
-     * certificate in the window is listed. Each row gains its reasons: overdue, expiring (only when not overdue),
+     * certificate in the window is listed. Each row gains its reasons: overdue, soon (due from $today through $soon_end,
+     * the next DUE_SOON_DAYS days, when it's given), expiring (only when not overdue),
      * domain (with domain_problem naming what's wrong with its domain, never for a certificate with no domain), and
      * nofee.
      */
-    public function atRiskCerts($rows, $today, $risk_end)
+    public function atRiskCerts($rows, $today, $risk_end, $soon_end = null)
     {
         $listed = array();
         foreach ($rows as $row) {
@@ -364,6 +388,7 @@ class Reporting
             if ($row->expiry_date < $today) {
                 $reasons[] = 'overdue';
             } else {
+                if ($soon_end !== null && $row->expiry_date <= $soon_end) $reasons[] = 'soon';
                 $reasons[] = 'expiring';
             }
             // A certificate with no domain (a NULL joined domain) has no domain problem, since it doesn't need one

@@ -56,6 +56,7 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
  */
 $figures = new DomainMOD\ReportFigures($deeb->cnxx, $reporting, $time, $_SESSION['s_user_id'] ?? 0, $hosting_available);
 $at_risk = $figures->atRisk();
+$at_risk_reasons = $figures->atRiskReasons();
 $missing_fees = $figures->missingFees();
 $upcoming = $figures->upcoming();
 $tld_saving = $figures->tldSaving();
@@ -77,11 +78,14 @@ $with_figures = function ($links, $types, $figure) {
     return $links;
 };
 
-// What's at risk: the count in red, or a muted "None"
-$at_risk_figure = function ($type) use ($at_risk) {
+// What's at risk: the count in red (with how many are due within 3 days, when any are, as "3 at risk, 1 within 3
+// days"), or a muted "None"
+$at_risk_figure = function ($type) use ($at_risk, $at_risk_reasons) {
     if (!isset($at_risk[$type])) return null;
     $count = $at_risk[$type];
     if ($count === 0) return array('text' => _('None'), 'spoken' => _('nothing at risk'), 'tone' => 'none');
+    $soon = DomainMOD\AtRiskSummary::cardSoon($count, $at_risk_reasons[$type] ?? array());
+    if ($soon !== null) return array('text' => $soon, 'spoken' => $soon, 'tone' => 'alert');
     return array('text' => number_format($count),
         'spoken' => sprintf(ngettext('%s at risk', '%s at risk', $count), number_format($count)), 'tone' => 'alert');
 };

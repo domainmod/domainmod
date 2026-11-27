@@ -56,9 +56,9 @@ class ReportTypes
 
     // The At-Risk groups each type has that another type can open too (the rest open the other type's All)
     const SHARED_SHOW = array(
-        'domains' => array('overdue', 'nofee'),
-        'hosting' => array('overdue', 'nofee', 'expiring'),
-        'ssl' => array('overdue', 'nofee', 'expiring'));
+        'domains' => array('overdue', 'soon', 'nofee'),
+        'hosting' => array('overdue', 'soon', 'nofee', 'expiring'),
+        'ssl' => array('overdue', 'soon', 'nofee', 'expiring'));
 
     // The cost groupings that mean the same thing in every type, the ones All Costs has (the rest open Category)
     const SHARED_GROUPS = array('category', 'ip-address', 'month', 'owner');

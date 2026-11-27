@@ -70,6 +70,8 @@ $figures->useRows('ssl', $renewal_cert_rows, $today);
 $at_risk_counts = $figures->atRisk(array('domains', 'ssl'));
 $at_risk_count = $at_risk_counts['domains'];
 $at_risk_count_ssl = $at_risk_counts['ssl'];
+// What each at-risk line is made of, as the reports' tiles count it (Greg's choice, 2026-11-27)
+$at_risk_reasons = $figures->atRiskReasons(array('domains', 'ssl'));
 $missing_items = $figures->missingItems();
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
@@ -175,20 +177,20 @@ if (DomainMOD\WatchList::isEnabled()) {
 
 // Each item: its count, sentence, hint, colour (a Bootstrap colour, for the icon's tint), icon, and link. At Risk counts
 // only domains that might not renew (Reporting::atRiskDomains(), as the At-Risk Domains report lists them), with its
-// own fixed 30 days, and its hint is short enough for a half-width column. The other hints don't show the count, so
-// each picks between its two sentences itself (ngettext()'s plural forms follow a shown number).
+// own fixed 30 days, and its hint (like the SSL certificates' one) names what the count is made of, by the report's
+// reasons (see AtRiskSummary). The other hints don't show the count, so each picks between its two sentences itself
+// (ngettext()'s plural forms follow a shown number).
 $attention = array();
 if ($at_risk_count) {
     $attention[] = array($at_risk_count,
         sprintf(ngettext('%s domain is at risk', '%s domains are at risk', $at_risk_count), number_format($at_risk_count)),
-        sprintf(_('Overdue, or expiring in the next %s days with auto-renewal off, the transfer lock off, or a registry hold or deletion.'),
-            DomainMOD\Reporting::AT_RISK_DAYS),
+        htmlspecialchars(DomainMOD\AtRiskSummary::dashboardDomains($at_risk_reasons['domains'] ?? array()), ENT_QUOTES, 'UTF-8'),
         'danger', 'bi-exclamation-triangle', '/reporting/domains/at-risk.php');
 }
 if ($at_risk_count_ssl) {
     $attention[] = array($at_risk_count_ssl,
         sprintf(ngettext('%s SSL certificate is at risk', '%s SSL certificates are at risk', $at_risk_count_ssl), number_format($at_risk_count_ssl)),
-        sprintf(_('Overdue, or expiring in the next %s days.'), DomainMOD\Reporting::AT_RISK_DAYS),
+        htmlspecialchars(DomainMOD\AtRiskSummary::dashboardCerts($at_risk_reasons['ssl'] ?? array(), DomainMOD\Reporting::AT_RISK_DAYS), ENT_QUOTES, 'UTF-8'),
         'danger', 'bi-shield-exclamation', '/reporting/ssl/at-risk.php');
 }
 if ($confirm_count_hosting) {

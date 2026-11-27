@@ -101,6 +101,85 @@ class ReportFiguresTest extends TestCase
         $this->assertSame(array('ssl' => 2), $this->figures($domains, $certs)->atRisk(array('ssl')), 'only the types asked for');
     }
 
+    // Each type's reasons, as the At-Risk reports' tiles count them, with what's due within 3 days marked soon, and the
+    // domains that renew as normal in the same 30 days (Greg's choices, 2026-11-27)
+    public function testTheAtRiskReasonsAreWhatTheReportsTilesCount()
+    {
+        $locked_off = $this->domain(2, '0');
+        $locked_off->transfer_lock = \DomainMOD\DomainStatus::LOCK_OFF;
+        $locked_off->registry_problem = 0;
+        $fine = $this->domain(20);
+        $fine->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $fine->registry_problem = 0;
+        $overdue = $this->domain(-3);
+        $overdue->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $overdue->registry_problem = 0;
+        $late = $this->domain(10, '0');
+        $late->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $late->registry_problem = 0;
+        $today_due = $this->domain(0);
+        $today_due->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $today_due->registry_problem = 0;
+        // Due exactly 3 days out is still within 3 days, and day 4 isn't
+        $day_three = $this->domain(3, '0');
+        $day_three->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $day_three->registry_problem = 0;
+        $day_four = $this->domain(4, '0');
+        $day_four->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $day_four->registry_problem = 0;
+        // Healthy renewals on the window's last day and the day after it
+        $day_thirty = $this->domain(30);
+        $day_thirty->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $day_thirty->registry_problem = 0;
+        $day_thirty_one = $this->domain(31);
+        $day_thirty_one->transfer_lock = \DomainMOD\DomainStatus::LOCK_ON;
+        $day_thirty_one->registry_problem = 0;
+        $domains = array($overdue, $locked_off, $late, $fine, $today_due, $day_three, $day_four, $day_thirty, $day_thirty_one);
+        $certs = array($this->cert(-1), $this->cert(3), $this->cert(4), $this->cert(20, false));
+
+        $figures = $this->figures($domains, $certs);
+        $reasons = $figures->atRiskReasons();
+
+        // A domain due in 3 days with auto-renewal on (today_due) still isn't at risk, so soon only marks listed ones
+        $this->assertSame(array('overdue' => 1, 'soon' => 2, 'autorenew' => 4, 'lock' => 1), $reasons['domains']);
+        $this->assertSame(array('overdue' => 1, 'soon' => 1, 'expiring' => 3, 'nofee' => 1), $reasons['ssl']);
+        $this->assertSame(5, $figures->atRisk()['domains']);
+        // The domains due today, in 20 days, and in 30 days, with auto-renewal on, renew as normal, and day 31 is outside
+        $this->assertSame(3, $figures->renewingNormally('domains'));
+        $this->assertSame(0, $figures->renewingNormally('ssl'), 'every certificate in the window is at risk');
+        // The report's own rule gives the same reasons
+        $soon_end = $this->day(Reporting::DUE_SOON_DAYS);
+        $this->assertSame(array('soon', 'autorenew', 'lock'), Reporting::atRiskDomainReasons($locked_off, $this->day(0), $soon_end));
+        $this->assertSame(array('autorenew'), Reporting::atRiskDomainReasons($late, $this->day(0), $soon_end));
+        $this->assertSame(array('overdue'), Reporting::atRiskDomainReasons($overdue, $this->day(0), $soon_end));
+    }
+
+    // Hosting's at-risk rule marks a listed service due within 3 days, never adds one, and the services that
+    // auto-renew with a fee in the window renew as normal
+    public function testHostingMarksSoonOnlyOnListedServices()
+    {
+        $today = $this->day(0);
+        $service = function ($days, $autorenew) {
+            return (object) array('expiry_date' => $this->day($days), 'autorenew' => $autorenew, 'active' => '1',
+                'billing_term' => 12, 'has_fee' => 1, 'has_rate' => 1, 'converted_cost' => 5.0);
+        };
+        $rows = array($service(1, '0'), $service(2, '1'), $service(3, '0'), $service(4, '0'), $service(15, '0'), $service(25, '1'));
+        $listed = \DomainMOD\HostingReport::atRisk($rows, $today, $this->day(30), $this->day(Reporting::DUE_SOON_DAYS));
+        $this->assertCount(4, $listed);
+        $this->assertSame(array('soon', 'expiring'), $listed[0]->reasons);
+        $this->assertSame(array('soon', 'expiring'), $listed[1]->reasons, 'due exactly 3 days out');
+        $this->assertSame(array('expiring'), $listed[2]->reasons, 'day 4');
+        $this->assertSame(array('expiring'), $listed[3]->reasons);
+
+        $figures = new ReportFigures($this->pdo(), new Reporting(), new Time(), 1, true);
+        $unknown_term = $service(20, '1');
+        $unknown_term->billing_term = 7;
+        $figures->useRows('hosting', array($service(1, '0'), $service(2, '1'), $service(15, '0'), $service(25, '1'), $unknown_term,
+            $service(30, '1'), $service(31, '1')), $today);
+        // A billing term DomainMOD doesn't know isn't on Upcoming Renewals, so it isn't counted, and day 31 is outside
+        $this->assertSame(3, $figures->renewingNormally('hosting'));
+    }
+
     public function testTheUpcomingFiguresAreTheUpcomingRenewalsReportsThirtyDayTile()
     {
         $domains = array($this->domain(-3), $this->domain(1), $this->domain(30, '1', false), $this->domain(31),

@@ -46,7 +46,7 @@ $pdo = $deeb->cnxx;
 $export_data = (int) ($_GET['export_data'] ?? 0);
 // Which certificates the list shows: all of them, or those a tile counts (anything else shows all)
 $show = is_string($_GET['show'] ?? null) ? $_GET['show'] : 'all';
-if (!in_array($show, array('all', 'expiring', 'domain', 'overdue', 'nofee'), true)) $show = 'all';
+if (!in_array($show, array('all', 'soon', 'expiring', 'domain', 'overdue', 'nofee'), true)) $show = 'all';
 
 $expiration_days = (int) $pdo->query("
     SELECT expiration_days
@@ -55,9 +55,16 @@ $expiration_days = (int) $pdo->query("
 $today = $time->userToday();
 $risk_days = DomainMOD\Reporting::AT_RISK_DAYS;
 $risk_end = $time->userTodayPlusDays($risk_days, $today);
-$at_risk = $reporting->atRiskCerts($reporting->renewalCerts($time->userTodayPlusDays($risk_days + 1, $today)), $today, $risk_end);
+// The last day of the next 3 days (Reporting::DUE_SOON_DAYS), marked Expiring in 3 Days
+$soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
+// TRANSLATORS: %s is a number of days (3), in the At-Risk reports' tile and badge for what's due that soon
+$soon_label = sprintf(_('Expiring in %s Days'), $soon_days);
+// TRANSLATORS: %s is a number of days (3)
+$soon_tooltip = sprintf(ngettext('Expires within %s day', 'Expires within %s days', $soon_days), $soon_days);
+$at_risk = $reporting->atRiskCerts($reporting->renewalCerts($time->userTodayPlusDays($risk_days + 1, $today)), $today, $risk_end,
+    $time->userTodayPlusDays($soon_days, $today));
 
-$counts = array('expiring' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);
+$counts = array('soon' => 0, 'expiring' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);
 foreach ($at_risk as $row) {
     foreach ($row->reasons as $key) {
         $counts[$key]++;
@@ -96,6 +103,7 @@ $days_left_text = function ($row) use ($days_left) {
 // The reasons, as badges in the list and as plain text in the export. Domain Problem's tooltip names the problem.
 $reasons = array(
     'overdue' => array(_('Overdue'), _('Past its expiry date'), 'danger'),
+    'soon' => array($soon_label, $soon_tooltip, 'danger'),
     'expiring' => array(_('Expiring Soon'), sprintf(_('Expires in the next %s days'), $risk_days), 'warning'),
     'domain' => array(_('Domain Problem'), '', 'warning'),
     'nofee' => array(_('No Fee or Rate'), _('No fee, or no conversion rate for its currency'), 'secondary'));
@@ -190,10 +198,14 @@ if ($counts['overdue'] === 0) {
 } else {
     echo '<p class="domainmod-intro">' . sprintf(ngettext('%1$s at-risk SSL certificate, %2$s overdue.', '%1$s at-risk SSL certificates, %2$s of them overdue.', $total_at_risk), number_format($total_at_risk), number_format($counts['overdue']));
 }
+// Then what the count is made of, so the tiles' overlap explains itself (Greg's choice, 2026-11-27)
+$summary = DomainMOD\AtRiskSummary::certs($counts, $total_at_risk, $risk_days);
+if ($summary !== '') echo ' ' . htmlspecialchars($summary, ENT_QUOTES, 'UTF-8');
 if (array_sum($counts) > $total_at_risk) echo ' ' . _('A certificate can have more than one reason, so the tiles can add up to more.');
 echo '</p>'; ?>
 <div class="row gy-4"><?php
     echo $dashboard->displayPanel(_('Overdue'), $counts['overdue'], 'danger', 'bi-exclamation-triangle', '/reporting/ssl/at-risk.php?show=overdue#cert-list', _('At-Risk SSL Certificates'));
+    echo $dashboard->displayPanel($soon_label, $counts['soon'], 'danger', 'bi-alarm', '/reporting/ssl/at-risk.php?show=soon#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(sprintf(_('Expiring Soon (%s days)'), $risk_days), $counts['expiring'], 'warning', 'bi-calendar-event', '/reporting/ssl/at-risk.php?show=expiring#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(_('Domain Problem'), $counts['domain'], 'warning', 'bi-globe', '/reporting/ssl/at-risk.php?show=domain#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(_('No Fee or Rate'), $counts['nofee'], 'secondary', 'bi-question-circle', '/reporting/ssl/at-risk.php?show=nofee#cert-list', _('At-Risk SSL Certificates')); ?>

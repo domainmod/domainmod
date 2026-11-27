@@ -52,7 +52,7 @@ if (!DomainMOD\Hosting::isAvailable($pdo)) {
 $export_data = (int) ($_GET['export_data'] ?? 0);
 // Which services the list shows: all of them, or those a tile counts (anything else shows all)
 $show = (string) (is_string($_GET['show'] ?? null) ? $_GET['show'] : 'all');
-if (!in_array($show, array('all', 'confirm', 'expiring', 'overdue', 'nofee'), true)) $show = 'all';
+if (!in_array($show, array('all', 'soon', 'confirm', 'expiring', 'overdue', 'nofee'), true)) $show = 'all';
 
 $expiration_days = (int) $pdo->query("
     SELECT expiration_days
@@ -63,9 +63,21 @@ $today = DomainMOD\Hosting::hostingDate($pdo);
 $risk_days = DomainMOD\Reporting::AT_RISK_DAYS;
 $risk_end = DomainMOD\Hosting::addDays($today, $risk_days);
 $hosting_report = new DomainMOD\HostingReport($pdo, $_SESSION['s_user_id'] ?? 0);
-$at_risk = DomainMOD\HostingReport::atRisk($hosting_report->services($risk_end), $today, $risk_end);
+// The last day of the next 3 days (Reporting::DUE_SOON_DAYS), marked Expiring in 3 Days
+$soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
+// TRANSLATORS: %s is a number of days (3), in the At-Risk reports' tile and badge for what's due that soon
+$soon_label = sprintf(_('Expiring in %s Days'), $soon_days);
+// TRANSLATORS: %s is a number of days (3)
+$soon_tooltip = sprintf(ngettext('Renews within %s day', 'Renews within %s days', $soon_days), $soon_days);
+$services = $hosting_report->services($risk_end);
+$at_risk = DomainMOD\HostingReport::atRisk($services, $today, $risk_end, DomainMOD\Hosting::addDays($today, $soon_days));
+// The services that renew as normal in the same window, for the line under the tiles, counted by ReportFigures from
+// these same rows, as the Reporting page counts its figures
+$figures = new DomainMOD\ReportFigures($pdo, new DomainMOD\Reporting(), $time, $_SESSION['s_user_id'] ?? 0, true);
+$figures->useRows('hosting', $services, $today);
+$renewing_normally = $figures->renewingNormally('hosting');
 
-$counts = array('confirm' => 0, 'expiring' => 0, 'overdue' => 0, 'nofee' => 0);
+$counts = array('soon' => 0, 'confirm' => 0, 'expiring' => 0, 'overdue' => 0, 'nofee' => 0);
 foreach ($at_risk as $row) {
     foreach ($row->reasons as $key) {
         $counts[$key]++;
@@ -110,6 +122,7 @@ $autorenew_text = function ($row) {
 // The reasons, as badges in the list and as plain text in the export
 $reasons = array(
     'overdue' => array(_('Overdue'), _('Past its renewal date'), 'danger'),
+    'soon' => array($soon_label, $soon_tooltip, 'danger'),
     // TRANSLATORS: %s is the number of days an auto-renewing hosting service waits for its renewal to be confirmed (14).
     'confirm' => array(_('Confirm renewal'), sprintf(ngettext('Auto-renew is on, and the renewal date passed in the last %s day', 'Auto-renew is on, and the renewal date passed in the last %s days', DomainMOD\Hosting::CONFIRM_DAYS), DomainMOD\Hosting::CONFIRM_DAYS), 'warning'),
     'expiring' => array(_('Renewing Soon'), sprintf(_('Renews in the next %s days without auto-renew'), $risk_days), 'warning'),
@@ -201,14 +214,25 @@ if ($counts['overdue'] === 0) {
 } else {
     echo '<p class="domainmod-intro">' . sprintf(ngettext('%1$s at-risk hosting service, %2$s overdue.', '%1$s at-risk hosting services, %2$s of them overdue.', $total_at_risk), number_format($total_at_risk), number_format($counts['overdue']));
 }
+// Then what the count is made of, so the tiles' overlap explains itself (Greg's choice, 2026-11-27)
+$summary = DomainMOD\AtRiskSummary::hosting($counts, $total_at_risk, $risk_days);
+if ($summary !== '') echo ' ' . htmlspecialchars($summary, ENT_QUOTES, 'UTF-8');
 if (array_sum($counts) > $total_at_risk) echo ' ' . _('A service can have more than one reason, so the tiles can add up to more.');
 echo '</p>'; ?>
 <div class="row gy-4"><?php
     echo $dashboard->displayPanel(_('Overdue'), $counts['overdue'], 'danger', 'bi-exclamation-triangle', '/reporting/hosting/at-risk.php?show=overdue#hosting-list', _('At-Risk Hosting Services'));
+    echo $dashboard->displayPanel($soon_label, $counts['soon'], 'danger', 'bi-alarm', '/reporting/hosting/at-risk.php?show=soon#hosting-list', _('At-Risk Hosting Services'));
     echo $dashboard->displayPanel(_('Confirm renewal'), $counts['confirm'], 'warning', 'bi-hourglass-split', '/reporting/hosting/at-risk.php?show=confirm#hosting-list', _('At-Risk Hosting Services'));
     echo $dashboard->displayPanel(sprintf(_('Renewing Soon (%s days)'), $risk_days), $counts['expiring'], 'warning', 'bi-calendar-event', '/reporting/hosting/at-risk.php?show=expiring#hosting-list', _('At-Risk Hosting Services'));
     echo $dashboard->displayPanel(_('No Fee or Rate'), $counts['nofee'], 'secondary', 'bi-question-circle', '/reporting/hosting/at-risk.php?show=nofee#hosting-list', _('At-Risk Hosting Services')); ?>
-</div>
+</div><?php
+// The services in the same 30 days that aren't at risk, with a link to the report that lists every renewal (Greg's
+// choice, 2026-11-27)
+if ($renewing_normally > 0) {
+    // TRANSLATORS: %1$s is a number of hosting services, and %2$s a number of days (30)
+    echo '<p class="mt-4">' . htmlspecialchars(sprintf(ngettext('%1$s more hosting service renews in the next %2$s days with auto-renew on.', '%1$s more hosting services renew in the next %2$s days with auto-renew on.', $renewing_normally), number_format($renewing_normally), number_format($risk_days)), ENT_QUOTES, 'UTF-8')
+        . ' <a href="' . WEB_ROOT . '/reporting/hosting/upcoming-renewals.php?days=' . $risk_days . '#hosting-list">' . _('View on Upcoming Renewals') . '</a></p>';
+} ?>
 
 <h2 class="h4 mt-4" id="hosting-list"><?php echo $show === 'all' ? _('All At-Risk Hosting Services') : $reasons[$show][0]; ?></h2><?php
 
