@@ -295,7 +295,7 @@ if ($export_data == 1) {
 
         if ($list_search_for != "") {
 
-            $search_filter_rows[] = array(_('Keyword Search') . ':', $list_search_for);
+            $search_filter_rows[] = array(_('Keyword Search') . ':', DomainMOD\FilterToolbar::decode($list_search_for));
 
         }
 

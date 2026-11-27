@@ -50,7 +50,7 @@ $message_html .= $email->logoHtml() . "<BR>";
 $message_html .= sprintf(_("This is a test email to ensure that your %s installation is able to send email successfully. "), SOFTWARE_TITLE);
 $message_html .= sprintf(_("If you did not request this from your account, you should report it to your %s Administrator."), SOFTWARE_TITLE) . "<BR>";
 $message_html .= "<BR>";
-$message_html .= "Installation URL: <a href=\"" . $full_url . "\">" . $full_url . "</a><BR>";
+$message_html .= _('Installation URL') . ": <a href=\"" . $full_url . "\">" . $full_url . "</a><BR>";
 $message_html .= "<BR>";
 $message_html .= _('Best Regards') . ",<BR>";
 $message_html .= "<BR>";
@@ -88,7 +88,7 @@ $message_html .= "</font>
 $message_text = $message_text ?? '';
 $message_text .= sprintf(_("This is a test email to ensure that your %s installation is able to send email successfully. "), SOFTWARE_TITLE);
 $message_text .= sprintf(_("If you did not request this from your account, you should report it to your %s Administrator."), SOFTWARE_TITLE) . "\n\n";
-$message_text .= "Installation URL: " . $full_url . "\n\n";
+$message_text .= _('Installation URL') . ": " . $full_url . "\n\n";
 $message_text .= _('Best Regards') . ",\n";
 $message_text .= "\n";
 $message_text .= $first_name_sig . ' ' . $last_name_sig . "\n";

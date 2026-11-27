@@ -437,7 +437,7 @@ if ($export_data == 1) {
 
             $row_contents = array(
                 _('Keyword Search') . ':',
-                $filter_search_for
+                DomainMOD\FilterToolbar::decode($filter_search_for)
             );
             $search_filter_rows[] = $row_contents;
 
@@ -1784,6 +1784,25 @@ if ($result) {
         // Read-only users can't add fees, so their link only offers to show the missing ones
         $missing_fees_label = ($_SESSION['s_read_only'] ?? '') == '1' ? _('View the missing fees') : _('Add the missing fees');
 
+        // Domains with a fee are hidden too when their fee's currency has no exchange rate for this user yet (such
+        // as while the rate service is down), so when every hidden one has a fee, the hidden state says the rate is
+        // missing instead
+        $hidden_empty_state = function () use ($pdo, $layout, $domains_without_fee_join, $list_filter_sql, $list_filter_params, $missing_fees_label) {
+            $stmt = $pdo->prepare("SELECT
+                    SUM(NOT EXISTS (SELECT 1 FROM fees AS f WHERE f.id = d.fee_id)) AS without_fee,
+                    SUM(NOT EXISTS (SELECT 1 FROM fees AS f, currency_conversions AS cc
+                                    WHERE f.id = d.fee_id
+                                      AND cc.currency_id = f.currency_id
+                                      AND cc.user_id = '" . (int) $_SESSION['s_user_id'] . "')) AS without_rate" . $domains_without_fee_join . $list_filter_sql);
+            $stmt->execute($list_filter_params);
+            $hidden = $stmt->fetch();
+            $stmt->closeCursor();
+            if ((int) ($hidden->without_fee ?? 0) > 0 || (int) ($hidden->without_rate ?? 0) === 0) {
+                return $layout->emptyState('bi-cash-coin', _('Some domains are hidden until they have a fee'), _("Domains without a fee can't be costed, so they don't appear in the list yet."), '', '', '/reporting/domains/registrar-fees.php?all=0#missing', $missing_fees_label);
+            }
+            return $layout->emptyState('bi-currency-exchange', _('Some domains are hidden until their fee\'s currency has an exchange rate'), _("DomainMOD couldn't get an exchange rate for their fee's currency, so they can't be costed yet. It tries again when this list loads, at most once an hour."), '', '', '/maintenance/update-conversions.php?' . (new DomainMOD\Csrf())->query(), _('Update Conversion Rates'), 2, true, true);
+        };
+
         if (!$domain_filters_active) {
 
             $live_domains = (int) $pdo->query("SELECT count(*) FROM domains WHERE active IN ('1', '2', '3', '4', '5', '6', '7', '8', '9')")->fetchColumn();
@@ -1794,7 +1813,7 @@ if ($result) {
 
             } else {
 
-                echo $layout->emptyState('bi-cash-coin', _('Some domains are hidden until they have a fee'), _("Domains without a fee can't be costed, so they don't appear in the list yet."), '', '', '/reporting/domains/registrar-fees.php?all=0#missing', $missing_fees_label);
+                echo $hidden_empty_state();
 
             }
 
@@ -1807,7 +1826,7 @@ if ($result) {
 
             if ($filtered_domains > 0) {
 
-                echo $layout->emptyState('bi-cash-coin', _('Some domains are hidden until they have a fee'), _("Domains without a fee can't be costed, so they don't appear in the list yet."), '', '', '/reporting/domains/registrar-fees.php?all=0#missing', $missing_fees_label);
+                echo $hidden_empty_state();
 
             } else {
 

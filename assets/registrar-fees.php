@@ -110,7 +110,7 @@ if ($export_data === 1) {
         foreach ($result as $row) {
 
             $row_contents = array(
-                $registrar_name,
+                $unsanitize->text($registrar_name),
                 $row->tld,
                 $row->initial_fee,
                 $row->renewal_fee,

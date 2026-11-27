@@ -133,8 +133,8 @@ if ($export_data === 1) {
 
         $row_contents = array(
             _('Saved'),
-            $provider_name,
-            $row->type,
+            $unsanitize->text($provider_name),
+            $unsanitize->text($row->type),
             DomainMOD\Hosting::termLabel($row->billing_term),
             $row->initial_fee,
             $row->renewal_fee,
@@ -152,8 +152,8 @@ if ($export_data === 1) {
 
         $row_contents = array(
             _('Missing'),
-            $provider_name,
-            $row->type,
+            $unsanitize->text($provider_name),
+            $unsanitize->text($row->type),
             DomainMOD\Hosting::termLabel($row->billing_term),
             '',
             '',

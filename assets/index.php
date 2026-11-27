@@ -148,7 +148,8 @@ $total = function ($asset) use ($counts) {
     echo $layout->landingTile('/assets/dns.php', _('DNS Profiles'), _('The DNS servers your domains use'), 'bi-hdd-network', 'secondary', sprintf(ngettext('%s DNS profile', '%s DNS profiles', $total('dns')), number_format($total('dns'))));
     // Before the database update, Hosting Providers stays with the domain assets (domains still use it)
     if (!$hosting_available) echo $layout->landingTile('/assets/hosting.php', _('Hosting Providers'), _('Where your websites are hosted'), 'bi-server', 'secondary', sprintf(ngettext('%s hosting provider', '%s hosting providers', $total('hosting')), number_format($total('hosting'))));
-    echo $layout->landingTile('/reporting/domains/registrar-fees.php', _('Domain Fees'), _('What each registrar charges for each TLD'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('fees')), number_format($total('fees'))));
+    // Each fee tile counts every fee, so it opens its report's View All, which lists them all
+    echo $layout->landingTile('/reporting/domains/registrar-fees.php?all=1', _('Domain Fees'), _('What each registrar charges for each TLD'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('fees')), number_format($total('fees'))));
     echo $layout->landingTile('/segments/', _('Segments'), _('Saved lists of domains you can filter by'), 'bi-collection', 'secondary', sprintf(ngettext('%s segment', '%s segments', $total('segments')), number_format($total('segments')))); ?>
 </div>
 
@@ -160,7 +161,7 @@ if ($hosting_available) { ?>
         echo $layout->landingTile('/assets/hosting.php', _('Hosting Providers'), _('Where your websites are hosted'), 'bi-server', 'secondary', sprintf(ngettext('%s hosting provider', '%s hosting providers', $total('hosting')), number_format($total('hosting'))));
         echo $layout->landingTile('/assets/hosting-accounts.php', _('Hosting Accounts'), _('Your accounts at each hosting provider'), 'bi-person-workspace', 'secondary', sprintf(ngettext('%s account', '%s accounts', $total('hosting_provider_accounts')), number_format($total('hosting_provider_accounts'))));
         echo $layout->landingTile('/assets/hosting-types.php', _('Hosting Service Types'), _('The kinds of hosting service your providers sell'), 'bi-stack', 'secondary', sprintf(ngettext('%s type', '%s types', $total('hosting_types')), number_format($total('hosting_types'))));
-        echo $layout->landingTile('/reporting/hosting/provider-fees.php', _('Hosting Fees'), _('What each service type costs for each billing term'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('hosting_fees')), number_format($total('hosting_fees')))); ?>
+        echo $layout->landingTile('/reporting/hosting/provider-fees.php?all=1', _('Hosting Fees'), _('What each service type costs for each billing term'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('hosting_fees')), number_format($total('hosting_fees')))); ?>
     </div><?php
 
 } ?>
@@ -170,7 +171,7 @@ if ($hosting_available) { ?>
     echo $layout->landingTile('/assets/ssl-providers.php', _('SSL Providers'), _('The providers your SSL certificates are from'), 'bi-shield-lock', 'secondary', sprintf(ngettext('%s SSL provider', '%s SSL providers', $total('ssl_providers')), number_format($total('ssl_providers'))));
     echo $layout->landingTile('/assets/ssl-accounts.php', _('SSL Provider Accounts'), _('Your accounts at each SSL provider'), 'bi-person-lock', 'secondary', sprintf(ngettext('%s account', '%s accounts', $total('ssl_accounts')), number_format($total('ssl_accounts'))));
     echo $layout->landingTile('/assets/ssl-types.php', _('SSL Certificate Types'), _('The kinds of SSL certificate you track'), 'bi-patch-check', 'secondary', sprintf(ngettext('%s type', '%s types', $total('ssl_cert_types')), number_format($total('ssl_cert_types'))));
-    echo $layout->landingTile('/reporting/ssl/provider-fees.php', _('SSL Fees'), _('What each SSL provider charges for each certificate type'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('ssl_fees')), number_format($total('ssl_fees')))); ?>
+    echo $layout->landingTile('/reporting/ssl/provider-fees.php?all=1', _('SSL Fees'), _('What each SSL provider charges for each certificate type'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('ssl_fees')), number_format($total('ssl_fees')))); ?>
 </div>
 
 <h2 class="h5 mt-4"><?php echo _('Shared'); ?></h2>

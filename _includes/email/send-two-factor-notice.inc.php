@@ -104,7 +104,7 @@ $message_html .= "</font>
 
 $message_text = $headline . "\n\n";
 $message_text .= $notice_body . "\n\n";
-$message_text .= "URL: " . $full_url . "\n";
+$message_text .= _('URL') . ": " . $full_url . "\n";
 $message_text .= _('Your Username') . ": " . $username . "\n";
 $message_text .= "\n";
 $message_text .= $notice_warning . "\n";

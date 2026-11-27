@@ -109,8 +109,8 @@ if ($export_data === 1) {
         foreach ($result as $row) {
 
             $row_contents = array(
-                $ssl_provider_name,
-                $row->type,
+                $unsanitize->text($ssl_provider_name),
+                $unsanitize->text($row->type),
                 $row->initial_fee,
                 $row->renewal_fee,
                 $row->misc_fee,

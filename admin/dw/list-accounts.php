@@ -193,9 +193,10 @@ if ($export_data === 1) {
                 $row->suspended,
                 $row->suspendreason,
                 $row->suspendtime,
-                $row->max_email_per_hour,
-                $row->max_defer_fail_percentage,
-                $row->min_defer_fail_to_trigger_protection,
+                // Tables made before these three columns were added don't have them
+                $row->max_email_per_hour ?? '',
+                $row->max_defer_fail_percentage ?? '',
+                $row->min_defer_fail_to_trigger_protection ?? '',
                 $time->toUserTimezone($row->insert_time)
             );
             $export->writeRow($export_file, $row_contents);

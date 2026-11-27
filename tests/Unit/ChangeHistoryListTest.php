@@ -255,6 +255,16 @@ class ChangeHistoryListTest extends TestCase
         $this->assertSame('10.99 (no currency)', $columns->valueText('domain', 'total_cost', '10.99', ''));
     }
 
+    // An item's first fee reads "No fee -> 12.00 USD", not "0.00 (no currency) -> 12.00 USD"
+    public function testACostOfZeroWithNoCurrencyReadsNoFee()
+    {
+        $columns = new ChangeHistoryListColumns(array('s_default_timezone' => 'UTC'));
+        $this->assertSame('No fee', $columns->valueText('hosting', 'total_cost', '0.00', ''));
+        $this->assertSame('No fee', $columns->valueText('domain', 'total_cost', '0', ''));
+        $this->assertSame('0.00 USD', $columns->valueText('domain', 'total_cost', '0.00', 'USD'));
+        $this->assertSame('12.00 USD', $columns->valueText('hosting', 'total_cost', '12.00', 'USD'));
+    }
+
     // A custom check box shows Yes or No only where its row or snapshot recorded it as one (a field's name may have been
     // reused for another kind of field since), and the stored value otherwise
     public function testACustomCheckBoxReadsYesOrNoOnlyWhereRecordedAsOne()

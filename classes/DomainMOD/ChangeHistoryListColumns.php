@@ -501,6 +501,8 @@ class ChangeHistoryListColumns extends ListColumns
             return (int) $value === 0 ? _('None') : '#' . (int) $value;
         }
         if ($kind === 'cost') {
+            // A cost of 0 with no currency is an item that had no fee yet, so it reads "No fee", as the lists show it
+            if ($display === '' && is_numeric($value) && (float) $value == 0) return _('No fee');
             return $display !== '' ? $value . ' ' . $this->plain($display) : sprintf(_('%s (no currency)'), $value);
         }
         if ($kind === 'date') return Time::isUnset($value) ? '' : $value;
