@@ -30,6 +30,16 @@ namespace DomainMOD;
  */
 class ChangeHistory
 {
+    /*
+     * The two optional indexes for the Change History's Item sort (see install/go.php), by name. A backup taken where
+     * they exist carries them in change_history's definition, so the restore leaves them out of it and adds them again
+     * afterwards where the server allows (see RestoreImport). The backup can then still be restored on a server set up
+     * with 4 KB pages, which refuses the indexes, and it's restored without them.
+     */
+    const OPTIONAL_KEYS = array(
+        'item_name' => '(`item_name`, `changed_time` DESC, `operation_id` DESC)',
+        'item_name_desc' => '(`item_name` DESC, `changed_time` DESC, `operation_id` DESC)');
+
     const SOURCE_USER = 'user';
     const SOURCE_BULK = 'bulk';
     const SOURCE_CSV_IMPORT = 'csv_import';

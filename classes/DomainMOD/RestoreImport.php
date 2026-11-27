@@ -84,8 +84,11 @@ class RestoreImport extends \Thamaraiselvam\MysqlImport\Import
             // MariaDB's error message can quote the statement, which can hold a saved password or API key, so only
             // the statement's number and the error's code are passed on
             $number = 0;
-            self::readStatements($this->restore_filename, function ($statement) use (&$number) {
+            $left_out = array();
+            self::readStatements($this->restore_filename, function ($statement) use (&$number, &$left_out) {
                 $number++;
+                list($statement, $removed) = self::withoutOptionalKeys($statement);
+                $left_out = array_merge($left_out, $removed);
                 try {
                     $this->query($statement);
                 } catch (\Exception $e) {
@@ -93,12 +96,68 @@ class RestoreImport extends \Thamaraiselvam\MysqlImport\Import
                     throw new \RuntimeException(sprintf(_('Statement %1$d in the backup file failed (database error %2$d).'), $number, (int) $code));
                 }
             });
+            if ($left_out) $this->addOptionalKeys(array_unique($left_out));
 
         } finally {
 
             if ($this->restore_connection instanceof \mysqli) $this->restore_connection->close();
 
         }
+    }
+
+    /*
+     * change_history's definition without its optional indexes (ChangeHistory::OPTIONAL_KEYS), and the names of those
+     * it left out. A backup taken where they exist carries them, and a server set up with 4 KB pages can't create a key
+     * that long, so the whole restore would fail on that one statement. Any other statement is returned as it is.
+     */
+    public static function withoutOptionalKeys($statement)
+    {
+        if (!preg_match('/^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`change_history`/i', $statement)) {
+            return array($statement, array());
+        }
+        $removed = array();
+        foreach (array_keys(ChangeHistory::OPTIONAL_KEYS) as $name) {
+            // The key with any options after its columns (words such as USING BTREE or KEY_BLOCK_SIZE=8, a COMMENT in
+            // single or double quotes, and a version comment such as MySQL's /*!80000 INVISIBLE */ or MariaDB's
+            // /*M!100600 IGNORED */), up to the comma or closing parenthesis after it, so a definition on one line
+            // keeps its end
+            $pattern = '/,\s*KEY\s+`' . preg_quote($name, '/') . '`\s*\((?:[^()]|\([^()]*\))*\)'
+                . '(?:\s+(?:COMMENT\s+(?:\'(?:[^\'\\\\]|\\\\.|\'\')*\'|"(?:[^"\\\\]|\\\\.|"")*")|\/\*M?!\d*[^*]*\*\/|\w+(?:\s*=\s*\w+)?))*(?=\s*[,)])/i';
+            $statement = preg_replace($pattern, '', $statement, -1, $count);
+            if ($count) $removed[] = $name;
+        }
+        return array($statement, $removed);
+    }
+
+    /*
+     * Adds the optional indexes the restore left out of change_history again, where the server honours descending
+     * index parts (MariaDB 10.8 and MySQL 8.0 on), as install/go.php does. A server that can't hold them keeps the
+     * table without them, and the Change History's Item sort still works, so a failure is ignored.
+     */
+    protected function addOptionalKeys(array $names)
+    {
+        if (!$this->serverTakesOptionalKeys()) return;
+        foreach ($names as $name) {
+            try {
+                $this->restore_connection->query('ALTER TABLE `change_history` ADD KEY `' . $name . '` '
+                    . ChangeHistory::OPTIONAL_KEYS[$name]);
+            } catch (\Throwable $e) {
+            }
+        }
+    }
+
+    // Whether the database server's version supports the optional indexes' descending columns (MariaDB 10.8 or later,
+    // MySQL 8.0 or later). A server that passes can still refuse an index (such as one set up with 4 KB pages), which
+    // addOptionalKeys() allows for.
+    protected function serverTakesOptionalKeys()
+    {
+        $db = Database::getInstance();
+        return self::takesOptionalKeys($db->getDbType(), $db->getDbVersion());
+    }
+
+    public static function takesOptionalKeys($type, $version)
+    {
+        return version_compare($version, $type === 'MariaDB' ? '10.8' : '8.0', '>=');
     }
 
     /*
