@@ -155,32 +155,37 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_name != '') {
 
         if ($new_name == '') $form->addFieldError('new_name', _('Enter the display name'));
 
-    } else {
+    }
 
-        $stmt = $pdo->prepare("
-            SELECT f.name, f.field_name, f.description, f.notes, t.name AS field_type
-            FROM ssl_cert_fields AS f, custom_field_types AS t
-            WHERE f.type_id = t.id
-              AND f.id = :csfid
-            ORDER BY f.name");
-        $stmt->bindValue('csfid', $csfid, PDO::PARAM_INT);
-        $stmt->execute();
-        $result = $stmt->fetch();
-        $stmt->closeCursor();
+    // The field's saved details. A form sent back by its checks (such as an empty display name) keeps what was typed,
+    // and still shows the field name and data type, which can't be changed
+    $stmt = $pdo->prepare("
+        SELECT f.name, f.field_name, f.description, f.notes, t.name AS field_type
+        FROM ssl_cert_fields AS f, custom_field_types AS t
+        WHERE f.type_id = t.id
+          AND f.id = :csfid
+        ORDER BY f.name");
+    $stmt->bindValue('csfid', $new_csfid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
 
-        if (!$result) {
+    if (!$result) {
 
-            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That custom field no longer exists.') . '<BR>';
-            header("Location: index.php");
-            exit;
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That custom field no longer exists.') . '<BR>';
+        header("Location: index.php");
+        exit;
 
-        }
+    }
+
+    $new_field_name = $result->field_name;
+    $new_field_type = $result->field_type;
+
+    if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
         $new_name = $result->name;
-        $new_field_name = $result->field_name;
         $new_description = $result->description;
         $new_notes = $result->notes;
-        $new_field_type = $result->field_type;
 
     }
 

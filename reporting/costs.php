@@ -183,6 +183,8 @@ if ($is_month) {
 if ($total_rows > 0 && $export_data) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile($cost_grouping['export'],
         $is_month ? $new_start_date . '--' . $new_end_date : strtotime($time->stamp()));
 

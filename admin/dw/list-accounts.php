@@ -168,9 +168,11 @@ if ($export_data === 1) {
 
         foreach ($result as $row) {
 
+            // The server's name and host were typed into DomainMOD and stored HTML-escaped, so they're decoded, while
+            // the account details are written as the server sent them
             $row_contents = array(
-                $row->dw_server_name,
-                $row->dw_server_host,
+                DomainMOD\Export::decodeCell($row->dw_server_name),
+                DomainMOD\Export::decodeCell($row->dw_server_host),
                 $row->domain,
                 $row->ip,
                 $row->owner,

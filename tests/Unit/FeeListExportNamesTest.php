@@ -36,8 +36,9 @@ class FeeListExportNamesTest extends TestCase
         );
     }
 
-    // Names are stored HTML-escaped, so a CSV row writes them unescaped ("Acme & Sons", not "Acme &amp; Sons"), as
-    // the title row does
+    // Names are stored HTML-escaped, and these exports call Export::decodesStoredText(), so Export::writeRow() decodes
+    // their cells ("Acme & Sons", not "Acme &amp; Sons") and the rows pass them as stored, without decoding them first
+    // (twice would change a name typed as "R&amp;D")
     #[DataProvider('pages')]
     public function testTheExportRowsWriteNamesUnescaped(string $page, array $names, int $rows): void
     {
@@ -45,8 +46,8 @@ class FeeListExportNamesTest extends TestCase
         $export = substr($source, strpos($source, 'if ($export_data === 1) {'));
         $export = substr($export, 0, strpos($export, '$export->closeFile('));
         foreach ($names as $name) {
-            $this->assertSame($rows, substr_count($export, '$unsanitize->text(' . $name . '),'), $page . ': ' . $name);
-            $this->assertSame(0, preg_match('/^\s*' . preg_quote($name, '/') . ',$/m', $export), $page . ': ' . $name . ' written as stored');
+            $this->assertSame($rows, preg_match_all('/^\s*' . preg_quote($name, '/') . ',$/m', $export), $page . ': ' . $name);
+            $this->assertStringNotContainsString('$unsanitize->text(' . $name . ')', $export, $page . ': ' . $name . ' decoded twice');
         }
     }
 }

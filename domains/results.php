@@ -81,6 +81,8 @@ if ($export_data === 1) {
     // A streamed export (see Export::begin()), read and written in chunks, so PHP holds only a chunk of the rows at once.
     // An export that fails before its file starts sends the user back to this page.
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export->begin('results.php?' . http_build_query(array('type' => $type, 'segid' => $segid)));
 
     try {

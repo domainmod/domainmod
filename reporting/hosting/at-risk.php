@@ -139,6 +139,8 @@ $intro = sprintf(_('Hosting services past their renewal date, plus those renewin
 if ($export_data === 1 && $list) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('hosting_at_risk_services_report'), $today);
 
     $row_contents = array($page_title);

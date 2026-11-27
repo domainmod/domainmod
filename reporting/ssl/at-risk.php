@@ -121,6 +121,8 @@ $intro = sprintf(_('SSL certificates expiring in the next %1$s days, plus any pa
 if ($export_data === 1 && $list) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('ssl_at_risk_certificates_report'), $today);
 
     $row_contents = array($page_title);

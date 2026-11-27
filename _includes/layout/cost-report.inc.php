@@ -182,6 +182,8 @@ $cost_cell = function ($column, $row) use ($cost_list, $cost_subtotals, $money, 
 if ($submission_failed != 1 && $total_rows > 0 && $export_data) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
 
     if ($daterange == '') {
 

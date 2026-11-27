@@ -92,6 +92,8 @@ if ($export_data === 1) {
     }
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile($base_filename, strtotime($time->stamp()));
 
     if ($segid !== 0) {

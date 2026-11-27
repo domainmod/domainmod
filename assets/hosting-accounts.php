@@ -87,6 +87,8 @@ $default_account = (int) ($_SESSION['s_default_hosting_provider_account'] ?? 0);
 if ($export_data === 1) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('hosting_account_list'), strtotime($time->stamp()));
 
     $row_contents = array($page_title);

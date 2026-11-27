@@ -83,10 +83,12 @@ $result = $stmt->fetchAll();
 if ($export_data === 1) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('registrar_fee_list'), strtotime($time->stamp()));
 
     // The title without its markup, and the name unescaped
-    $row_contents = array(html_entity_decode(strip_tags($page_title), ENT_QUOTES, 'UTF-8'));
+    $row_contents = array(DomainMOD\Export::decoded(html_entity_decode(strip_tags($page_title), ENT_QUOTES, 'UTF-8')));
     $export->writeRow($export_file, $row_contents);
 
     $export->writeBlankRow($export_file);
@@ -110,7 +112,7 @@ if ($export_data === 1) {
         foreach ($result as $row) {
 
             $row_contents = array(
-                $unsanitize->text($registrar_name),
+                $registrar_name,
                 $row->tld,
                 $row->initial_fee,
                 $row->renewal_fee,

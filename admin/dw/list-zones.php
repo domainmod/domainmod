@@ -198,9 +198,11 @@ if ($export_data === 1) {
 
             foreach ($result_get_records as $row_get_records) {
 
+                // The server's name and host were typed into DomainMOD and stored HTML-escaped, so they're decoded,
+                // while the records are written as the server sent them
                 $row_contents = array(
-                    $row_dw_dns_zone_temp->dw_server_name,
-                    $row_dw_dns_zone_temp->dw_server_host,
+                    DomainMOD\Export::decodeCell($row_dw_dns_zone_temp->dw_server_name),
+                    DomainMOD\Export::decodeCell($row_dw_dns_zone_temp->dw_server_host),
                     $row_get_records->domain,
                     $row_get_records->zonefile,
                     $row_get_records->mname,

@@ -160,6 +160,8 @@ if ($status_available) {
 if ($export_data === 1 && $list) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('at_risk_domains_report'), $today);
 
     $row_contents = array($page_title);

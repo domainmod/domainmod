@@ -112,6 +112,8 @@ $query_string = function ($extra) use ($tld, $price_type) {
 if ($export_data === 1 && $overview['rows']) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('tld_price_comparison_report'), strtotime($time->stamp()));
 
     $row_contents = array($page_title);

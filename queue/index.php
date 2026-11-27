@@ -92,6 +92,8 @@ if ($export_data === 1) {
 
         // list queue
         $export = new DomainMOD\Export();
+        // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+        $export->decodesStoredText();
         $export_file = $export->openFile(_('domain_list_queue'), strtotime($time->stamp()));
 
         $row_contents = array(_('Domain List Queue'));
@@ -159,6 +161,8 @@ if ($export_data === 1) {
 
         // domain queue
         $export = new DomainMOD\Export();
+        // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+        $export->decodesStoredText();
         $export_file = $export->openFile(_('domain_queue'), strtotime($time->stamp()));
 
         $row_contents = array(_('Domain Queue'));

@@ -250,6 +250,8 @@ if ($export_data == 1) {
 
     // A streamed export (see Export::begin()), read and written in chunks, so PHP holds only a chunk of the rows at once
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export->begin($back_url);
 
     // The table's search box, when the link carries it (js/server-list.js adds it), so the export holds the rows the
@@ -284,7 +286,7 @@ if ($export_data == 1) {
 
             $row_contents = array(
                 _('Keyword Search') . ':',
-                DomainMOD\FilterToolbar::decode($list_search_for)
+                $list_search_for
             );
             $search_filter_rows[] = $row_contents;
 
@@ -294,7 +296,7 @@ if ($export_data == 1) {
 
             $row_contents = array(
                 _('Table Search') . ':',
-                $export->protectFormula($table_search_for)
+                DomainMOD\Export::decoded($export->protectFormula($table_search_for))
             );
             $search_filter_rows[] = $row_contents;
 
@@ -442,8 +444,8 @@ if ($export_data == 1) {
         foreach ($cf->describe($cf_state) as $cf_described) {
 
             $row_contents = array(
-                $export->protectFormula($cf_described['name'] . ':'),
-                $export->protectFormula($cf_described['label'])
+                DomainMOD\Export::decoded($export->protectFormula($cf_described['name'] . ':')),
+                DomainMOD\Export::decoded($export->protectFormula($cf_described['label']))
             );
             $search_filter_rows[] = $row_contents;
 

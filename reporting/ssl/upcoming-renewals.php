@@ -105,6 +105,8 @@ $window_title = sprintf(_('Overdue SSL certificates and SSL certificates expirin
 if ($export_data === 1 && $list) {
 
     $export = new DomainMOD\Export();
+    // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
+    $export->decodesStoredText();
     $export_file = $export->openFile(_('ssl_upcoming_renewals_report'), $days . '_' . _('days') . '_' . $today);
 
     $row_contents = array($page_title);

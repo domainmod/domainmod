@@ -43,6 +43,8 @@ class Export
     protected $back_url = '';
     protected $list = null;
     protected $in_snapshot = false;
+    // Whether writeRow() decodes the cells' stored text (see decodesStoredText())
+    protected $decode_stored = false;
 
     // Opens the file as a download, and returns it, or false when it can't be opened or its first bytes (the BOM) can't
     // be written. A direct export closes the session here, before anything is sent, so a long export doesn't hold up
@@ -85,11 +87,42 @@ class Export
     public function writeRow($open_file, $row_contents)
     {
         // Without the left-to-right isolation marks Currency::format() adds to amounts in right-to-left languages, which
-        // only matter on screen
+        // only matter on screen, and, for an export that writes stored text, with that text decoded (see decodeCell())
         $row_contents = array_map(function ($value) {
-            return is_string($value) ? self::protectCell(str_replace(array("\u{2066}", "\u{2069}"), '', $value)) : $value;
+            if ($value instanceof ExportDecodedText) return self::protectCell($value->text);
+            if (!is_string($value)) return $value;
+            $value = str_replace(array("\u{2066}", "\u{2069}"), '', $value);
+            return self::protectCell($this->decode_stored ? self::decodeCell($value) : $value);
         }, $row_contents);
         return $this->checkWritten(fputcsv($open_file, $row_contents, ',', '"', ''));
+    }
+
+    /*
+     * A cell's text as people typed it. Names, notes, and other text are stored HTML-escaped (Sanitize::text()), and
+     * the exports read them as stored, so a CSV cell once showed Acme &amp; Sons. An export of that stored text calls
+     * decodesStoredText() once, and writeRow() then undoes the escaping, the way Unsanitize::text() does it, in every
+     * cell but one marked as decoded already (see decoded()), such as text typed into the page. Exports of text kept
+     * as it came (the Debug Log, and the Data Warehouse's account and DNS records, whose exports decode only the
+     * server's own name and host with decodeCell()) and exports that decode their own cells (the Change History, the
+     * Renewal Calendar, the SSL Queue, and the Watch List) don't call it, so their text is never decoded twice.
+     */
+    public function decodesStoredText()
+    {
+        $this->decode_stored = true;
+        return $this;
+    }
+
+    // One cell's stored text, decoded (see decodesStoredText())
+    public static function decodeCell($value)
+    {
+        return htmlspecialchars_decode((string) $value, ENT_QUOTES);
+    }
+
+    // Text in an export that decodes its stored text, but that isn't stored text itself (such as the lists' Table
+    // Search, as typed, whose "&amp;" decoding would change), which writeRow() writes without decoding it
+    public static function decoded($text)
+    {
+        return new ExportDecodedText((string) $text);
     }
 
     public function writeBlankRow($open_file)

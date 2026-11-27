@@ -36,13 +36,15 @@ class ExportKeywordSearchTest extends TestCase
         );
     }
 
-    // The keyword is kept HTML-escaped in the session, so the export's Keyword Search line decodes it ("R&D", not
-    // "R&amp;D"), as the filter chips and the filter form do
+    // The keyword is kept HTML-escaped in the session, and these exports call Export::decodesStoredText(), so
+    // Export::writeRow() decodes their cells ("R&D", not "R&amp;D") and the Keyword Search line passes it as stored,
+    // without decoding it first
     #[DataProvider('lists')]
     public function testTheKeywordSearchLineIsDecoded(string $page, string $keyword): void
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
-        $this->assertSame(1, preg_match("/_\('Keyword Search'\) \. ':',\s*DomainMOD\\\\FilterToolbar::decode\(" . preg_quote($keyword, '/') . '\)/', $source), $page);
+        $this->assertSame(1, preg_match("/_\('Keyword Search'\) \. ':',\s*" . preg_quote($keyword, '/') . '\s*\)/', $source), $page);
+        $this->assertSame(0, preg_match("/_\('Keyword Search'\) \. ':',\s*DomainMOD\\\\FilterToolbar::decode/", $source), $page);
     }
 
     public function testDecodeTurnsTheStoredKeywordBackIntoWhatWasTyped(): void
