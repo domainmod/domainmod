@@ -675,6 +675,7 @@ if ($del === 1) {
 
         // The Refresh Domains task's schedule for it, and its stored live DNS check (its history stays)
         (new DomainMOD\DomainRefresh())->deleteStatus(array($did));
+        DomainMOD\SslFind::deleteStatus($pdo, array($did));
         DomainMOD\LiveDns::deleteRows($pdo, array($did));
 
         $maint->updateSegments();

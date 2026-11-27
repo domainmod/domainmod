@@ -126,12 +126,14 @@ class Maintenance
             } catch (\Throwable $log_error) {
             }
         }
-        // Refresh SSL Certificates schedules whose certificate is gone (a failure is logged, so the rest of the run goes on)
+        // Refresh SSL Certificates schedules whose certificate is gone, and Find Missing SSL Certificates rows whose
+        // domain is gone (a failure is logged, so the rest of the run goes on)
         try {
             SslRefresh::deleteOrphanStatus($pdo);
+            SslFind::deleteOrphanStatus($pdo);
         } catch (\Throwable $e) {
             try {
-                $this->log->warning('Unable to delete orphaned Refresh SSL Certificates schedules', array('Error' => $e->getMessage()));
+                $this->log->warning('Unable to delete orphaned SSL certificate schedules', array('Error' => $e->getMessage()));
             } catch (\Throwable $log_error) {
             }
         }

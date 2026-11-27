@@ -125,7 +125,12 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
                 // Read the task again now that it's locked, since another run may have just finished it.
                 $task = $schedule->getTask($row->id);
                 if (!$task || $task->active != '1' || $task->next_run > $time->stamp()) continue;
-                DomainMOD\Scheduler::noteRan($row->slug);
+                // Find Missing SSL Certificates is skipped while it can't run, as an inactive task is, and while PHP's
+                // time limit leaves no room for its lookups, it runs with whatever time is left and never counts as its
+                // turn (see DomainMOD\SslFind). It counts as its turn only once its run has checked something, below.
+                if ($row->slug == 'ssl-find' && !DomainMOD\SslFind::isReady($pdo)) continue;
+                $find_left_out = $row->slug == 'ssl-find' && !DomainMOD\SslFind::fitsTimeLimit();
+                if ($row->slug != 'ssl-find') DomainMOD\Scheduler::noteRan($row->slug);
 
                 $started = $time->stamp();
                 $log_extra = array('Task ID' => $row->id, 'Name' => $row->name, 'Slug' => $row->slug, 'Expression' => $row->expression, 'Active' => $row->active, 'Next Run' => $task->next_run);
@@ -272,6 +277,23 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
 
                     $log_message = sprintf('[%s]' . _('Refresh SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
                     $log->notice($log_message, $ssl_refresh_summary);
+
+                } elseif ($row->slug == 'ssl-find') {
+
+                    $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('Start')));
+                    $log->notice($log_message, $log_extra);
+
+                    $ssl_find = new DomainMOD\SslFind();
+                    $schedule->isRunning($row->id);
+                    $ssl_find_summary = $ssl_find->run();
+                    $schedule->finishTask($row->id, $started);
+                    // A run left too little time to check a domain doesn't count as its turn, and sets the time limit note
+                    $find_left_out = $find_left_out || $ssl_find->tooShort();
+                    if (!$find_left_out) DomainMOD\Scheduler::noteRan($row->slug);
+                    DomainMOD\SslFind::noteTimeLimit($find_left_out);
+
+                    $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
+                    $log->notice($log_message, $ssl_find_summary);
 
                 } elseif ($row->slug == 'watch-list') {
 

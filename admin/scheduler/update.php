@@ -60,7 +60,7 @@ if ($a == 'da' || $a == 'ea') {
 
     $enable = $a == 'ea';
     $counts = $enable ? $schedule->enableAll() : $schedule->disableAll();
-    list($type, $text) = DomainMOD\Scheduler::changeAllMessage($enable, $counts['changed'], $counts['running']);
+    list($type, $text) = DomainMOD\Scheduler::changeAllMessage($enable, $counts['changed'], $counts['running'], $counts['skipped']);
     $_SESSION['s_message_' . $type] = ($_SESSION['s_message_' . $type] ?? '') . $text . '<BR>';
     header("Location: index.php");
     exit;
@@ -126,8 +126,14 @@ if ($a == 'u') {
 } elseif ($a == 'e') {
 
     $task = $schedule->getTask($id);
+    $find_reason = ($task && ($task->slug ?? '') === 'ssl-find') ? DomainMOD\SslFind::notReadyReason($pdo) : '';
 
-    if ($task) {
+    // Find Missing SSL Certificates can't be turned on until it can run (see DomainMOD\SslFind::isReady())
+    if ($find_reason !== '') {
+
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . $find_reason . '<BR>';
+
+    } elseif ($task) {
 
         $next_run = $schedule->getNextRun($task->expression, $task->timezone);
 

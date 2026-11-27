@@ -238,7 +238,7 @@ class SslQueueSameAsDomainTest extends TestCase
         $choices = array('owner_id' => 0, 'account_id' => 0, 'provider_id' => 0, 'type_id' => 2, 'cat_id' => 0, 'ip_id' => 0);
 
         $this->assertTrue($this->call($this->queue($pdo), 'upgradeRow', 14, 'example.com', $choices, 6, '2026-11-21 10:00:00'));
-        $this->assertStringContainsString('created_by = :created_by', $pdo->queries[0]);
+        $this->assertStringContainsString('created_by = :created_by', end($pdo->queries));
         $this->assertSame(6, $pdo->bound['created_by']);
         $this->assertSame(14, $pdo->bound['id']);
 

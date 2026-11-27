@@ -152,8 +152,9 @@ class ChangeHistory
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
             'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'timezones', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
-        // 4.28.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), and ssl_refresh_status, the
-        // Refresh SSL Certificates task's schedule (SslRefresh)
+        // 4.28.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), ssl_refresh_status, the
+        // Refresh SSL Certificates task's schedule (SslRefresh), and ssl_find_status, what Find Missing SSL Certificates
+        // last found for each domain (SslFind)
         '4.28.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
@@ -164,7 +165,7 @@ class ChangeHistory
             'languages', 'log', 'owners',
             'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
-            'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status', 'timezones', 'user_recovery_codes',
+            'ssl_find_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status', 'timezones', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'));
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())

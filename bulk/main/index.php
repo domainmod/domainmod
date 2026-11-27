@@ -1427,6 +1427,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             // The Refresh Domains task's schedules for them, and their stored live DNS checks (their
                             // history stays)
                             (new DomainMOD\DomainRefresh())->deleteStatus($domain_id_list);
+                            DomainMOD\SslFind::deleteStatus($pdo, $domain_id_list);
                             DomainMOD\LiveDns::deleteRows($pdo, $domain_id_list);
                             // and their hosting links (their delete rows' snapshots list them)
                             if ($links_available) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains($domain_id_list);

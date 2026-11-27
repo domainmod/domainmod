@@ -48,7 +48,7 @@ class SchedulerChangeAllTest extends TestCase
         $pdo = $this->pdo(array(1, 2, 3));
         $counts = $this->scheduler($pdo)->disableAll();
 
-        $this->assertSame(array('changed' => 3, 'running' => 0), $counts);
+        $this->assertSame(array('changed' => 3, 'running' => 0, 'skipped' => 0), $counts);
         $updates = $pdo->statementsWith('UPDATE scheduler');
         $this->assertSame(array(1, 2, 3), array_column(array_column($updates, 'params'), 'id'));
         $this->assertStringContainsString("SET active = '0',", $updates[0]['sql']);
@@ -65,7 +65,7 @@ class SchedulerChangeAllTest extends TestCase
         $pdo = $this->pdo(array(4, 5));
         $counts = $this->scheduler($pdo)->enableAll();
 
-        $this->assertSame(array('changed' => 2, 'running' => 0), $counts);
+        $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0), $counts);
         $this->assertStringContainsString("WHERE active = '0'", $pdo->statementsWith('WHERE active =')[0]['sql']);
         $updates = $pdo->statementsWith('UPDATE scheduler');
         $this->assertSame(array(4, 5), array_column(array_column($updates, 'params'), 'id'));
@@ -85,7 +85,7 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array(1, 2, 3), array(), array(2));
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 2, 'running' => 0), $counts, $method);
+            $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0), $counts, $method);
             $this->assertCount(3, $pdo->statementsWith('RELEASE_LOCK'));
         }
     }
@@ -98,7 +98,7 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array(1, 2, 3), array(2));
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 2, 'running' => 1), $counts, $method);
+            $this->assertSame(array('changed' => 2, 'running' => 1, 'skipped' => 0), $counts, $method);
             $this->assertSame(array(1, 3), array_column(array_column($pdo->statementsWith('UPDATE scheduler'), 'params'), 'id'));
             $released = array_column(array_column($pdo->statementsWith('RELEASE_LOCK'), 'params'), 'lock_name');
             $this->assertCount(2, $released);
@@ -114,7 +114,7 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array());
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 0, 'running' => 0), $counts, $method);
+            $this->assertSame(array('changed' => 0, 'running' => 0, 'skipped' => 0), $counts, $method);
             $this->assertSame(array(), $pdo->statementsWith('UPDATE scheduler'));
             $this->assertSame(array(), $pdo->statementsWith('GET_LOCK'));
         }
@@ -249,7 +249,7 @@ class SchedulerChangeAllTest extends TestCase
         // Enable All for 'ea', and the result saved as its own type of message before going back to the page
         $this->assertStringEndsWith("\$enable = \$a == 'ea';\n    ", $refusal);
         $result = substr($source, $change, strpos($source, '// A change waits for a running task') - $change);
-        $this->assertStringContainsString("DomainMOD\\Scheduler::changeAllMessage(\$enable, \$counts['changed'], \$counts['running']);", $result);
+        $this->assertStringContainsString("DomainMOD\\Scheduler::changeAllMessage(\$enable, \$counts['changed'], \$counts['running'], \$counts['skipped']);", $result);
         $this->assertStringContainsString("\$_SESSION['s_message_' . \$type] = (\$_SESSION['s_message_' . \$type] ?? '') . \$text . '<BR>';", $result);
         $this->assertStringContainsString("header(\"Location: index.php\");\n    exit;", $result);
         // They take their own locks, so the one-task lock check before the other actions leaves them out

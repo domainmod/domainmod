@@ -36,7 +36,7 @@ class Scheduler
      * The tasks that take turns in a cron run with a time limit (see turn()), in the order a run reaches them (their sort
      * order) and in the order the turn passes between them
      */
-    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'ssl-refresh', 'watch-list');
+    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'ssl-refresh', 'ssl-find', 'watch-list');
 
     // How long a run keeps trying for a turn lock held with no claims (see takeTurn())
     const TURN_RETRY_WAIT = 2;
@@ -67,6 +67,11 @@ class Scheduler
      */
     public function turn(array $due_slugs)
     {
+        // Find Missing SSL Certificates takes no turn while it isn't ready, or while PHP's time limit leaves no room for
+        // a domain's lookups (it then runs only with whatever time is left, see cron.php), so no task keeps time for it
+        if (in_array('ssl-find', $due_slugs, true) && (!SslFind::fitsTimeLimit() || !SslFind::isReady())) {
+            $due_slugs = array_values(array_diff($due_slugs, array('ssl-find')));
+        }
         $due_turns = array_values(array_intersect(self::TURN_TASKS, $due_slugs));
         self::$turn = array('owner' => '', 'handle' => null, 'turn_lock' => false, 'claims' => array(), 'pointer' => '',
             'stored' => '', 'ran' => array(), 'locked_out' => false, 'due' => $due_turns);
@@ -253,6 +258,8 @@ class Scheduler
                 return DomainRefresh::reserveNeeded($pdo);
             case 'ssl-refresh':
                 return SslRefresh::reserveNeeded($pdo);
+            case 'ssl-find':
+                return SslFind::reserveNeeded($pdo);
             case 'watch-list':
                 return WatchCheck::reserveNeeded($pdo);
         }
@@ -264,7 +271,7 @@ class Scheduler
     public static function turnNeeds($slug)
     {
         $needs = array('ssl-queue' => SslQueue::SSL_QUEUE_NEEDS, 'domain-refresh' => DomainRefresh::REFRESH_NEEDS,
-            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS);
+            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'ssl-find' => SslFind::FIND_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS);
         return $needs[$slug] ?? 0;
     }
 
@@ -977,6 +984,7 @@ class Scheduler
 
         $changed = 0;
         $running = 0;
+        $skipped = 0;
 
         foreach ($ids as $task_id) {
 
@@ -993,6 +1001,12 @@ class Scheduler
 
                     $task = $this->getTask($task_id);
                     if (!$task) continue;
+
+                    // Find Missing SSL Certificates is left off until it can run (see SslFind::isReady())
+                    if (($task->slug ?? '') === 'ssl-find' && !SslFind::isReady($pdo)) {
+                        $skipped++;
+                        continue;
+                    }
 
                     $stmt = $pdo->prepare("
                         UPDATE scheduler
@@ -1026,15 +1040,28 @@ class Scheduler
 
         }
 
-        return array('changed' => $changed, 'running' => $running);
+        return array('changed' => $changed, 'running' => $running, 'skipped' => $skipped);
     }
 
     /*
      * Disable All's or Enable All's result as one message: its type ('success', or 'warning' when a running task was
      * left as it was) and its text, from the counts disableAll() or enableAll() returns.
      */
-    public static function changeAllMessage($enable, $changed, $running)
+    public static function changeAllMessage($enable, $changed, $running, $skipped = 0)
     {
+        // Enable All leaves Find Missing SSL Certificates off while it can't run, and says why (see SslFind::isReady())
+        if ($enable && $skipped > 0) {
+            // "All tasks" would be wrong with one left off, so it's "the other tasks" then
+            if ($running === 0) {
+                $text = $changed > 0 ? _('The other tasks are now enabled.') : _('The other tasks were already enabled.');
+            } else {
+                list($type, $text) = self::changeAllMessage($enable, $changed, $running);
+            }
+            $left = _("Find Missing SSL Certificates was left disabled, since it can't run yet.") . ' '
+                . html_entity_decode(strip_tags(SslFind::notReadyReason()), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            return array('warning', $text . ' ' . trim($left));
+        }
+
         if ($running === 0) {
             if ($enable) {
                 return array('success', $changed > 0 ? _('All tasks are now enabled.') : _('All tasks were already enabled.'));
@@ -1132,6 +1159,9 @@ class Scheduler
             'ssl-refresh' => array(
                 'name' => _('Refresh SSL Certificates'),
                 'description' => _('Refreshes the expiry date and status of each live or recently expired SSL certificate from the certificate its site serves now, a few certificates at a time.')),
+            'ssl-find' => array(
+                'name' => _('Find Missing SSL Certificates'),
+                'description' => _('Looks up the sites of live domains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few domains at a time.')),
             'watch-list' => array(
                 'name' => _('Check Watch List'),
                 'description' => _('Checks the domains on the Watch List with public RDAP and WHOIS servers, a few at a time: weekly while a domain is far from expiry, daily near and after expiry, and more often once deletion is pending.')),
@@ -1173,13 +1203,16 @@ class Scheduler
      * and replaces the whole card with the result (see taskCard()), with the spinner that shows while it runs. These
      * links change data, so they carry the session's security token (see Csrf).
      */
-    public function createActive($active, $task_id)
+    public function createActive($active, $task_id, $can_enable = true)
     {
         $task_id = (int) $task_id;
         $token = (new Csrf())->query();
         $layout = new Layout();
 
-        if ($active == '0') {
+        // A task that can't run yet (see SslFind::isReady()) has no Enable button while it's off
+        if ($active == '0' && !$can_enable) {
+            $toggle = '';
+        } elseif ($active == '0') {
             $toggle = $layout->linkButton('update.php?a=e&id=' . $task_id . '&' . $token, _('Enable'), 'secondary', 'bi-toggle-off');
         } else {
             $toggle = $layout->linkButton('update.php?a=d&id=' . $task_id . '&' . $token, _('Disable'), 'secondary', 'bi-toggle-on');
@@ -1209,6 +1242,7 @@ class Scheduler
         $task_id = (int) $task->id;
         $slug = $task->slug ?? '';
         $name = self::taskText($slug, 'name', $task->name);
+        $find_reason = $slug === 'ssl-find' ? SslFind::notReadyReason() : '';
 
         if ($task->active == '1') {
             $badge = $layout->statusBadge(htmlspecialchars(_('Active'), ENT_QUOTES, 'UTF-8'), _('This task runs on its schedule.'), 'success');
@@ -1243,7 +1277,14 @@ class Scheduler
                         <div data-domainmod-focus><?php echo $messages; ?></div><?php
                     } ?>
 
-                    <p><?php echo htmlspecialchars(self::taskText($slug, 'description', $task->description), ENT_QUOTES, 'UTF-8'); ?></p>
+                    <p><?php echo htmlspecialchars(self::taskText($slug, 'description', $task->description), ENT_QUOTES, 'UTF-8'); ?></p><?php
+                    // Find Missing SSL Certificates says why it can't run, or that cron.php leaves it out for PHP's time
+                    // limit (see SslFind)
+                    if ($slug === 'ssl-find' && $find_reason !== '') { ?>
+                        <p class="text-body-secondary"><?php echo $find_reason; ?></p><?php
+                    } elseif ($slug === 'ssl-find' && SslFind::timeLimitNoted()) { ?>
+                        <p class="text-body-secondary"><?php echo htmlspecialchars(_("PHP's time limit is too short for this task to run reliably."), ENT_QUOTES, 'UTF-8'); ?></p><?php
+                    } ?>
                     <?php echo $layout->factList($facts); ?><?php
 
                     if ($task->interval == 'Daily' && $task->active == '1') {
@@ -1270,7 +1311,7 @@ class Scheduler
 
                 </div>
                 <div class="card-footer">
-                    <?php echo $this->createActive($task->active, $task_id); ?>
+                    <?php echo $this->createActive($task->active, $task_id, $find_reason === ''); ?>
                 </div>
             </div>
         </div><?php

@@ -690,7 +690,7 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Live DNS's, the hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, the hosting links', then every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
@@ -701,6 +701,7 @@ class RestoreRecovery
         self::watchCleanup($pdo, $restore_id);
         self::refreshCleanup($pdo, $restore_id);
         self::sslRefreshCleanup($pdo, $restore_id);
+        self::sslFindCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
 
@@ -975,6 +976,80 @@ class RestoreRecovery
         }
 
         SslRefresh::resetScheduleAvailable();
+    }
+
+    /*
+     * Find Missing SSL Certificates after a restore. Whatever version the restored database reports, and whatever state
+     * ssl_queue_history is in, a bound row in ssl_queue that isn't a finished success (an unfinished one, or a failed one
+     * Retry Failed could reopen) is deleted unless the Change History's check kept the restored history, so a binding
+     * from before the restore can never import into the restored portfolio, even when a restored domain has the same id
+     * and name. For a 4.28.0 or later database: bound_domain_id is added to whichever queue table exists without it (a
+     * missing table is left to the restore's handling of missing tables), a missing ssl_find_status, or one without
+     * every column, is created again empty, one that's there is emptied unless the history was kept, and a missing task
+     * row is added, off. The task is turned off whenever its table is created again or emptied, as refreshCleanup()
+     * turns Refresh Domains off, so an old enabled row never starts looking up a restored portfolio by itself.
+     */
+    public static function sslFindCleanup(\PDO $pdo, $restore_id)
+    {
+        $kept = self::historyKept($pdo, $restore_id);
+
+        $stmt = $pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('ssl_find_status', 'ssl_queue', 'ssl_queue_history', 'scheduler')");
+        $columns = array();
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $columns[$row[0]][] = strtolower($row[1]);
+        $stmt->closeCursor();
+
+        if (!$kept && in_array('bound_domain_id', $columns['ssl_queue'] ?? array(), true)) {
+            $pdo->exec("
+                DELETE FROM ssl_queue
+                WHERE bound_domain_id > 0
+                  AND NOT (finished = '1' AND failed = '0')");
+        }
+
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, SslFind::AVAILABLE_FROM, '<')) return;
+
+        foreach (array('ssl_queue', 'ssl_queue_history') as $table) {
+            if (isset($columns[$table]) && !in_array('bound_domain_id', $columns[$table], true)) {
+                $pdo->exec("ALTER TABLE `" . $table . "` ADD `bound_domain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0'");
+            }
+        }
+
+        $reset = false;
+        if (!isset($columns['ssl_find_status']) || array_diff(SslFind::STATUS_COLUMNS, $columns['ssl_find_status'])) {
+            $pdo->exec("DROP TABLE IF EXISTS `ssl_find_status`");
+            $pdo->exec(SslFind::tableSql());
+            $reset = true;
+        } elseif (!$kept) {
+            $pdo->exec("TRUNCATE TABLE `ssl_find_status`");
+            $reset = true;
+        }
+
+        if (isset($columns['scheduler'])) {
+            $exists = (int) $pdo->query("SELECT count(*) FROM scheduler WHERE slug = 'ssl-find'")->fetchColumn() > 0;
+            if (!$exists) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO scheduler
+                    (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                     insert_time)
+                     VALUES
+                    (:name, :description, 'Every 10 Minutes', '*/10 * * * *', 'ssl-find', '128', '0', '0', 'UTC',
+                     :next_run, :insert_time)");
+                $stmt->bindValue('name', SslFind::TASK_NAME, \PDO::PARAM_STR);
+                $stmt->bindValue('description', SslFind::TASK_DESCRIPTION, \PDO::PARAM_STR);
+                $stmt->bindValue('next_run', (new Scheduler())->getNextRun('*/10 * * * *', 'UTC'), \PDO::PARAM_STR);
+                $stmt->bindValue('insert_time', gmdate('Y-m-d H:i:s'), \PDO::PARAM_STR);
+                $stmt->execute();
+            } elseif ($reset) {
+                $pdo->exec("UPDATE scheduler SET active = '0' WHERE slug = 'ssl-find'");
+            }
+        }
+
+        SslFind::resetReady();
+        SslQueue::resetBoundColumns();
     }
 
     /*

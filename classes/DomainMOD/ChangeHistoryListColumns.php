@@ -739,6 +739,7 @@ class ChangeHistoryListColumns extends ListColumns
             'queue_edit' => _('Fix and Import'),
             'domain_refresh' => '',
             'ssl_refresh' => '',
+            'ssl_find' => _('Find Missing SSL Certificates'),
             'registrar_fee_add' => _('Fee Added'),
             'registrar_fee_edit' => _('Fee Changed'),
             'ssl_fee_add' => _('Fee Added'),

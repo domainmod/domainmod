@@ -82,6 +82,10 @@ class SslQueue
     public static $test_before_save = null;
 
     protected $queue_locked = false;
+    // A bound row's match, from boundMatch() to finishBoundAlready()
+    protected $bound_match = 0;
+    // What hasBoundColumns() worked out, by connection, so it's checked once per request
+    protected static $bound_columns = array();
     protected $queued_domains = null; // the Domain Queue's unfinished, valid domains, read once per add or waiting check
     protected $ascii_names = array(); // each certificate name's asciiHostname(), by the name's stored text, for the run
 
@@ -171,6 +175,14 @@ class SslQueue
             $message = _("A date in this certificate can't be stored.");
         } elseif ($code === 'save_failed') {
             $message = _("The certificate couldn't be saved.");
+        } elseif ($code === 'domain_gone') {
+            $message = _('The domain no longer exists.');
+        } elseif ($code === 'domain_not_live') {
+            $message = _('The domain is no longer live.');
+        } elseif ($code === 'domain_has_cert') {
+            $message = _('The domain already has a live SSL certificate.');
+        } elseif ($code === 'bound_expired') {
+            $message = _("The certificate wasn't imported because it has expired.");
         } else {
             $message = _('The lookup failed.');
         }
@@ -601,6 +613,154 @@ class SslQueue
     }
 
     /*
+     * The choices for the certificates Find Missing SSL Certificates queues, from the system's settings alone, since a
+     * task has no user: issuer matching (account 0), the system's default SSL type, then the install's first type, and
+     * SAME_AS_DOMAIN for the owner, category, and IP address. Null when the types, categories, owners, or IP addresses
+     * have no rows at all, as defaultChoices() is.
+     */
+    public function taskChoices()
+    {
+        $system_type = $this->deeb->cnxx->query("
+            SELECT default_ssl_type
+            FROM settings
+            ORDER BY id
+            LIMIT 1")->fetchColumn();
+        $type_id = $this->defaultId('ssl_cert_types', array($system_type === false ? 0 : (int) $system_type));
+
+        if ($type_id === 0) return null;
+
+        foreach (array('owners', 'categories', 'ip_addresses') as $table) {
+            if ($this->defaultId($table, array()) === 0) return null;
+        }
+
+        return array('owner_id' => self::SAME_AS_DOMAIN, 'account_id' => 0, 'type_id' => $type_id,
+            'cat_id' => self::SAME_AS_DOMAIN, 'ip_id' => self::SAME_AS_DOMAIN);
+    }
+
+    /*
+     * Adds a row Find Missing SSL Certificates found a certificate for, bound to the domain it was found for ($domain_id
+     * and $domain_name, see SslFind): the row keeps that domain through its claim, its import, and Retry Failed, and is
+     * never matched to another. It's added under the SSL Queue's named lock, in a transaction in which $after_add (a
+     * callable, given the PDO connection) also runs, so the task's own record of the find is written with it. A host
+     * that already has an unfinished row of any kind isn't added, and nor is one whose domain was deleted or is no
+     * longer live (it's locked first, as every certificate writer locks the domain first). Returns 'added', 'queued'
+     * (the host was already waiting), 'full' (MAX_WAITING unfinished rows), 'gone' (the domain was deleted or is no
+     * longer live), or 'failed' (an error, logged, with nothing changed).
+     */
+    public function addForDomain($host, $domain_id, $domain_name, $choices, callable $after_add)
+    {
+        $pdo = $this->deeb->cnxx;
+
+        try {
+
+            $this->getQueueLock();
+            $pdo->beginTransaction();
+
+            // The domain may have been deleted, or marked as no longer live, while its site was being read
+            $domain = $this->lockRow('domains', 'id', (int) $domain_id, 'active');
+            if (!$domain || !self::isLive($domain->active)) {
+                $pdo->rollback();
+                $this->releaseQueueLock();
+                return 'gone';
+            }
+
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM ssl_queue
+                WHERE host = :host
+                  AND finished = '0'
+                LIMIT 1
+                FOR UPDATE");
+            $stmt->bindValue('host', (string) $host, \PDO::PARAM_STR);
+            $stmt->execute();
+            $waiting = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            if ($waiting !== false) {
+                $pdo->rollback();
+                $this->releaseQueueLock();
+                return 'queued';
+            }
+
+            $unfinished = (int) $pdo->query("
+                SELECT COUNT(*)
+                FROM ssl_queue
+                WHERE finished = '0'")->fetchColumn();
+
+            if ($unfinished >= self::MAX_WAITING) {
+                $pdo->rollback();
+                $this->releaseQueueLock();
+                return 'full';
+            }
+
+            $choices = $this->resolveChoices($choices);
+            if ($choices === null) throw new \RuntimeException('The chosen SSL provider account no longer exists');
+
+            $this->insertRow(array('host' => (string) $host, 'domain_id' => (int) $domain_id, 'domain_name' => (string) $domain_name,
+                'bound_domain_id' => (int) $domain_id, 'created_by' => 0, 'insert_time' => $this->time->stamp()) + $choices);
+            call_user_func($after_add, $pdo);
+
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            $this->cleanUp();
+            $this->logError('Unable to add a hostname Find Missing SSL Certificates found to the SSL Queue', (string) $host, $e);
+
+            return 'failed';
+
+        }
+
+        $this->cleanUp();
+
+        try {
+            $this->checkSslQueue();
+        } catch (\Throwable $e) {
+            $this->logError('Unable to check whether the SSL Queue has rows', '', $e);
+        }
+
+        return 'added';
+    }
+
+    /*
+     * Whether both queue tables have bound_domain_id (from the 4.28.0 update), worked out once per request and
+     * connection. Without it, every queue path uses the column lists it had before, and Find Missing SSL Certificates
+     * isn't ready (see SslFind::isReady()).
+     */
+    public function hasBoundColumns()
+    {
+        $pdo = $this->deeb->cnxx;
+        $key = spl_object_id($pdo);
+        if (isset(self::$bound_columns[$key])) return self::$bound_columns[$key];
+
+        try {
+            $count = (int) $pdo->query("
+                SELECT COUNT(*)
+                FROM `INFORMATION_SCHEMA`.`COLUMNS`
+                WHERE `TABLE_SCHEMA` = DATABASE()
+                  AND `TABLE_NAME` IN ('ssl_queue', 'ssl_queue_history')
+                  AND `COLUMN_NAME` = 'bound_domain_id'")->fetchColumn();
+            $found = $count === 2;
+        } catch (\Throwable $e) {
+            $found = false;
+        }
+
+        return self::$bound_columns[$key] = $found;
+    }
+
+    // Forgets what hasBoundColumns() worked out (after the database update or a restore, and for tests)
+    public static function resetBoundColumns()
+    {
+        self::$bound_columns = array();
+    }
+
+    // Whether a row is one Find Missing SSL Certificates queued, bound to its domain
+    public static function isBound($row)
+    {
+        return (int) ($row->bound_domain_id ?? 0) > 0;
+    }
+
+    /*
      * The SSL defaults a certificate takes for a SAME_AS_DOMAIN owner, category, or IP address when it has no domain, as
      * array('owner_id', 'cat_id', 'ip_id'): the default of the user who queued it, then the system's, then the install's
      * first row (the lowest id), the order the add form picks its type's default in. Read when the certificate is saved,
@@ -813,9 +973,11 @@ class SslQueue
         return array($state, $label, $flag, $detail);
     }
 
-    // The person who queued a row (a row with first_name and last_name), or [unknown] when they're gone
+    // The person who queued a row (a row with first_name and last_name), the Task Scheduler for a row with no user (one
+    // Find Missing SSL Certificates queued), or [unknown] when they're gone
     public static function addedBy($row)
     {
+        if (isset($row->created_by) && (int) $row->created_by === 0) return _('Task Scheduler');
         if ($row->first_name === null) return '[' . Format::toLower(_('Unknown')) . ']';
         return $row->first_name . ' ' . $row->last_name;
     }
@@ -895,6 +1057,8 @@ class SslQueue
             `wait_for_domain`, `wait_domain`, `wait_since`, `exact_domain`, `expiry_date`, `issuer`, `fingerprint`, `finished`,
             `already_in_ssl`, `already_in_queue`, `failed`, `message`, `attempts`, `last_attempt`, `new_ssl_id`, `created_by`,
             `insert_time`';
+        // A bound row keeps its domain in the history too (see addForDomain())
+        if ($this->hasBoundColumns()) $columns .= ', `bound_domain_id`';
 
         try {
 
@@ -1008,8 +1172,14 @@ class SslQueue
 
             foreach ($failed_rows as $row) {
 
-                // a row reopened earlier in this loop is one of the host's unfinished rows by now (a current read)
-                $action = self::retryAction($row, $this->unfinishedRows($row->host));
+                // a row reopened earlier in this loop is one of the host's unfinished rows by now (a current read). A
+                // bound row is reopened as itself, and only another unfinished bound row for the same host and domain
+                // counts as a duplicate, while an ordinary row never counts a bound one
+                if (self::isBound($row)) {
+                    $action = $this->unfinishedRows($row->host, (int) $row->bound_domain_id) ? array('mark') : array('reopen');
+                } else {
+                    $action = self::retryAction($row, $this->unfinishedRows($row->host));
+                }
 
                 if ($action[0] === 'mark_upgrade') {
 
@@ -1205,17 +1375,24 @@ class SslQueue
         return array('new_exact');
     }
 
-    // The host's unfinished rows, locked
-    protected function unfinishedRows($host)
+    /*
+     * The host's unfinished rows, locked. Once the queue has bound rows (see addForDomain()), they're kept apart: with
+     * $bound_domain_id 0, only the ordinary rows, so a person's paste or Retry Failed never picks, upgrades, or is
+     * absorbed by a row Find Missing SSL Certificates queued, and otherwise only the bound rows for that domain.
+     */
+    protected function unfinishedRows($host, $bound_domain_id = 0)
     {
+        $bound = $this->hasBoundColumns() ? "
+              AND bound_domain_id = :bound_domain_id" : "";
         $stmt = $this->deeb->cnxx->prepare("
             SELECT id, exact_domain, processing
             FROM ssl_queue
             WHERE host = :host
-              AND finished = '0'
+              AND finished = '0'" . $bound . "
             ORDER BY id
             FOR UPDATE");
         $stmt->bindValue('host', $host, \PDO::PARAM_STR);
+        if ($bound !== '') $stmt->bindValue('bound_domain_id', (int) $bound_domain_id, \PDO::PARAM_INT);
         $stmt->execute();
 
         return $stmt->fetchAll();
@@ -1247,7 +1424,8 @@ class SslQueue
                 message = ''
             WHERE id = :id
               AND processing = '0'
-              AND finished = '0'");
+              AND finished = '0'" . ($this->hasBoundColumns() ? "
+              AND bound_domain_id = '0'" : ""));
         $stmt->bindValue('host', $host, \PDO::PARAM_STR);
         $stmt->bindValue('now', $now, \PDO::PARAM_STR);
         foreach (array('owner_id', 'account_id', 'provider_id', 'type_id', 'cat_id', 'ip_id') as $column) {
@@ -1541,7 +1719,8 @@ class SslQueue
                 $attempted++;
                 $this->queued_domains = null;
                 $row = $this->prepareClaimed($row);
-                $noted = $row ? $this->noteRevisions($row) : array();
+                // A bound row never matches the records these note (see boundMatch()), so they aren't read for it
+                $noted = ($row && !self::isBound($row)) ? $this->noteRevisions($row) : array();
                 $this->releaseQueueLock();
 
                 if (!$row) continue;
@@ -1650,6 +1829,9 @@ class SslQueue
      */
     protected function prepareClaimed($row)
     {
+        // A bound row keeps the domain it was found for, which the import checks (see importBound())
+        if (self::isBound($row)) return $row;
+
         $exact = (int) $row->exact_domain === 1;
         $target = $exact ? (string) $row->wait_domain : (string) $row->host;
 
@@ -1840,7 +2022,8 @@ class SslQueue
      * every id the certificate uses are locked and rechecked, then the certificate is matched to an existing record
      * (see existingMatch()) or inserted. The certificates with no domain, and the SSL defaults a SAME_AS_DOMAIN choice
      * falls back to (fallbackChoices()), are read after the lock and before the transaction, so the reads see everything
-     * committed by then.
+     * committed by then. A bound row (see addForDomain()) doesn't read the certificates with no domain, which it never
+     * takes, and one that matches an existing record is finished in a transaction of its own (finishBoundAlready()).
      * Any error rolls back and counts as save_failed (tried again next run). A save that met another request's write is
      * also noted for hadConflict(), so Run Now can say so.
      */
@@ -1853,7 +2036,9 @@ class SslQueue
         try {
 
             $this->getQueueLock();
-            $candidates = $this->noDomainCandidates(array(strtolower(Domain::forApi($details['host']))), true);
+            // A bound row never takes one of these (see boundMatch()), so they aren't read for it
+            $candidates = array();
+            if (!self::isBound($row)) $candidates = $this->noDomainCandidates(array(strtolower(Domain::forApi($details['host']))), true);
             $fallback = in_array(self::SAME_AS_DOMAIN, array((int) $row->owner_id, (int) $row->cat_id, (int) $row->ip_id), true)
                 ? $this->fallbackChoices((int) $row->created_by) : array();
             if (self::$test_before_save) call_user_func(self::$test_before_save, 'read', $row);
@@ -1893,6 +2078,10 @@ class SslQueue
             $_SESSION['s_missing_ssl_fees'] = $this->system->checkForRows((new QueryBuild())->missingFees('ssl_certs'));
             $this->system->checkExistingAssets();
 
+        } elseif ($outcome === 'bound_already') {
+
+            $this->finishBoundAlready($row, $code, $details);
+
         } elseif ($outcome !== 'gone') {
 
             $this->writeResult($row, $outcome);
@@ -1912,8 +2101,11 @@ class SslQueue
         $pdo = $this->deeb->cnxx;
 
         // The import is recorded in the Change History, in this transaction, started before any row is locked, so it
-        // takes the custom field definitions' locks first, as every writer does
-        $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_SSL_QUEUE, (int) $row->created_by);
+        // takes the custom field definitions' locks first, as every writer does. A row Find Missing SSL Certificates
+        // queued is recorded with its action, so the history says which task asked for it.
+        $bound = self::isBound($row);
+        $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_SSL_QUEUE, (int) $row->created_by,
+            $bound ? 'ssl_find' : '');
 
         $current = $this->lockRow('ssl_queue', 'id', (int) $row->id, '*');
         if (!$current || (int) $current->processing !== 1 || (int) $current->finished !== 0) return 'gone';
@@ -1923,7 +2115,15 @@ class SslQueue
         // order than a bulk delete: the row goes back to the queue without it, and its next claim finds its domain.
         $domain = null;
 
-        if ((int) $row->domain_id > 0) {
+        if ($bound) {
+
+            // A bound row's domain, locked before any certificate, has to still need a certificate (see lockBoundDomain()),
+            // and only a certificate within its dates is imported, so every certificate the task adds is Active
+            list($refusal, $domain) = $this->lockBoundDomain((int) $row->bound_domain_id);
+            if ($refusal !== '') return $refusal;
+            if ($code === 'expired') return 'bound_expired';
+
+        } elseif ((int) $row->domain_id > 0) {
 
             $domain = $this->lockRow('domains', 'id', (int) $row->domain_id, 'domain, owner_id, cat_id, ip_id');
             if (!$domain || (string) $domain->domain !== (string) $row->domain_name) return 'domain_changed';
@@ -1957,7 +2157,15 @@ class SslQueue
         }
 
         $now = $this->time->stamp();
-        list($match_id, $name_match, $finish_domain) = $this->existingMatch($row, $details, $domain, $candidates);
+
+        // A bound row matches more widely, and never relinks or reactivates what it finds (see boundMatch())
+        if ($bound) {
+            $this->bound_match = $this->boundMatch($details);
+            if ($this->bound_match > 0) return 'bound_already';
+        }
+
+        list($match_id, $name_match, $finish_domain) = $bound ? array(0, null, null)
+            : $this->existingMatch($row, $details, $domain, $candidates);
 
         if (self::$test_before_save) call_user_func(self::$test_before_save, 'locked', $row);
 
@@ -2051,6 +2259,200 @@ class SslQueue
         $history_op->finish();
 
         return 'saved';
+    }
+
+    /*
+     * A bound row's domain (see addForDomain()), locked FOR UPDATE inside the import's transaction before any
+     * certificate, as array(refusal, domain): the refusal is '' when the domain still exists, is live, and has no live
+     * certificate linked, and otherwise domain_gone, domain_not_live, or domain_has_cert, written to the row as a
+     * failure. Every writer that links a certificate to a domain locks the domain first, so a certificate someone adds
+     * at the same moment is seen here.
+     */
+    protected function lockBoundDomain($domain_id)
+    {
+        $domain = $this->lockRow('domains', 'id', (int) $domain_id, 'domain, owner_id, cat_id, ip_id, active');
+        if (!$domain) return array('domain_gone', null);
+        if (!self::isLive($domain->active)) return array('domain_not_live', null);
+
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT id
+            FROM ssl_certs
+            WHERE domain_id = :domain_id
+              AND active IN ('" . implode("', '", self::LIVE_STATUSES) . "')
+            LIMIT 1
+            FOR UPDATE");
+        $stmt->bindValue('domain_id', (int) $domain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $live = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        if ($live !== false) return array('domain_has_cert', null);
+
+        return array('', $domain);
+    }
+
+    /*
+     * A bound row's match, inside the import's transaction, as the matched record's id, or 0 when there's none. A record
+     * holding the same fingerprint matches first (the lowest id), in any status and linked to any domain or none, so the
+     * very certificate is never added twice. Otherwise, a live record (see isLive()) with the same hostname matches (the
+     * lowest id), linked to another domain or none, since the domain itself has no live certificate (lockBoundDomain()).
+     * What this finds is never relinked or reactivated: the row finishes as already in SSL (see finishBoundAlready()).
+     * A record with the same hostname that isn't live and holds another certificate doesn't match. The new certificate
+     * is imported as a new record and that one is left as it is, as history, because the task stops reading a record
+     * once it has been expired for a while, and a renewed certificate would otherwise never be tracked.
+     */
+    protected function boundMatch($details)
+    {
+        $pdo = $this->deeb->cnxx;
+        $fingerprint = (string) $details['fingerprint'];
+
+        // The records holding the fingerprint
+        $by_fingerprint = array();
+
+        if ($fingerprint !== '') {
+            $stmt = $pdo->prepare("
+                SELECT c.id
+                FROM ssl_certs AS c
+                JOIN ssl_cert_status AS s ON s.ssl_id = c.id
+                WHERE s.fingerprint = :fingerprint
+                ORDER BY c.id");
+            $stmt->bindValue('fingerprint', $fingerprint, \PDO::PARAM_STR);
+            $stmt->execute();
+            $by_fingerprint = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+        }
+
+        // The records with the hostname: the host in its stored form (lowercase Unicode, see Domain::normalize()) and in
+        // punycode, since a record can hold either, each compared exactly (ignoring case) as well, since the column's
+        // collation would also match a name differing only in accents (munchen.de and münchen.de)
+        $stored = Domain::normalizeOrKeep((string) $details['host']);
+        $ascii = strtolower(Domain::forApi((string) $details['host']));
+        $exact = array('name_stored' => $stored, 'name_ascii' => $ascii, 'exact_stored' => mb_strtolower($stored, 'UTF-8'),
+            'exact_ascii' => $ascii);
+        $same_name = "(`name` IN (:name_stored, :name_ascii) AND BINARY LOWER(`name`) IN (:exact_stored, :exact_ascii))";
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM ssl_certs
+            WHERE " . $same_name . "
+            ORDER BY id");
+        foreach ($exact as $name => $value) $stmt->bindValue($name, $value, \PDO::PARAM_STR);
+        $stmt->execute();
+        $by_name = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+
+        $ids = array_unique(array_merge($by_fingerprint, $by_name));
+        if (!$ids) return 0;
+        sort($ids);
+
+        // Those records, then their status rows, are locked (by their primary keys, lowest id first, the record before
+        // its status row, as every writer locks them) and read again, since one could have been deleted, renamed, marked
+        // live or Expired, or given another certificate after this transaction's snapshot
+        $stmt = $pdo->prepare("
+            SELECT id, active, " . $same_name . " AS same_name
+            FROM ssl_certs
+            WHERE id IN (" . implode(', ', $ids) . ")
+            ORDER BY id
+            FOR UPDATE");
+        foreach ($exact as $name => $value) $stmt->bindValue($name, $value, \PDO::PARAM_STR);
+        $stmt->execute();
+        $current = $stmt->fetchAll();
+        $stmt->closeCursor();
+
+        // The fingerprint is read again on every record still there, since one found by its hostname could have been
+        // given this certificate after the snapshot. Only the status rows that exist are locked, by the primary key
+        // alone, and compared here (exactly, as the column's collation does), so no index gap is locked, which would
+        // hold up another request adding a certificate's first status row.
+        $holding = array_map('intval', array_column($current, 'id'));
+
+        if ($fingerprint !== '' && $holding) {
+            $stmt = $pdo->query("
+                SELECT ssl_id
+                FROM ssl_cert_status
+                WHERE ssl_id IN (" . implode(', ', $holding) . ")
+                ORDER BY ssl_id");
+            $with_status = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+
+            if ($with_status) {
+                $stmt = $pdo->query("
+                    SELECT ssl_id, fingerprint
+                    FROM ssl_cert_status
+                    WHERE ssl_id IN (" . implode(', ', $with_status) . ")
+                    ORDER BY ssl_id
+                    FOR UPDATE");
+                $statuses = $stmt->fetchAll();
+                $stmt->closeCursor();
+                foreach ($statuses as $status) {
+                    if ((string) $status->fingerprint === $fingerprint) return (int) $status->ssl_id;
+                }
+            }
+        }
+
+        foreach ($current as $certificate) {
+            if ((int) $certificate->same_name === 1 && self::isLive($certificate->active)) return (int) $certificate->id;
+        }
+
+        return 0;
+    }
+
+    /*
+     * Finishes a bound row whose certificate is already in SSL Certificates (boundMatch()), in a transaction of its own
+     * once the import's is rolled back, as long as boundMatch() still finds that certificate (otherwise it's written as a
+     * failed save, tried again while the row has attempts left): the claimed row is marked finished and already in SSL,
+     * as finishRow() marks one, and only when that write completed it, the domain's Find schedule is set to
+     * already_in_ssl with its next check FIND_RECHECK_DAYS after the row was queued, unless a newer Find check has been
+     * recorded since (tested in the UPDATE's own WHERE clause), so it isn't looked up again and again.
+     */
+    protected function finishBoundAlready($row, $code, $details)
+    {
+        $pdo = $this->deeb->cnxx;
+
+        try {
+
+            $pdo->beginTransaction();
+
+            // The match is worked out again, since the import's transaction has ended: when it's changed (the record
+            // was deleted, or marked Expired, or another one now matches), the claim is cleared as a failed save, so the
+            // row is tried again while it has attempts left
+            if ($this->boundMatch($details) !== (int) $this->bound_match) {
+                $pdo->rollback();
+                $this->writeResult($row, 'save_failed');
+                return;
+            }
+
+            $values = array('processing' => 0, 'finished' => 1, 'already_in_ssl' => 1, 'new_ssl_id' => (int) $this->bound_match,
+                'expiry_date' => $details['expiry_date'], 'issuer' => $this->storedText($details['issuer'], 255),
+                'fingerprint' => $details['fingerprint'], 'message' => $code);
+            $completed = $this->updateRow((int) $row->id, $values, "processing = '1' AND finished = '0'") === 1;
+
+            if ($completed && SslFind::statusAvailable($pdo)) {
+                $stmt = $pdo->prepare("
+                    UPDATE ssl_find_status
+                    SET last_result = 'already_in_ssl',
+                        next_due = :next_due,
+                        revision = revision + 1
+                    WHERE domain_id = :domain_id
+                      AND last_check <= :insert_time");
+                $stmt->bindValue('next_due', gmdate('Y-m-d H:i:s', strtotime((string) $row->insert_time . ' UTC')
+                    + SslFind::FIND_RECHECK_DAYS * 86400), \PDO::PARAM_STR);
+                $stmt->bindValue('domain_id', (int) $row->bound_domain_id, \PDO::PARAM_INT);
+                $stmt->bindValue('insert_time', (string) $row->insert_time, \PDO::PARAM_STR);
+                $stmt->execute();
+            }
+
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            $this->cleanUp();
+            $this->logError('Unable to finish a row whose certificate is already in SSL Certificates', $row->host, $e);
+            if (function_exists('domainmod_restore_is_conflict') && domainmod_restore_is_conflict($e)) $this->had_conflict = true;
+            // the claim is cleared, so the row is tried again
+            try {
+                $this->writeResult($row, 'save_failed');
+            } catch (\Throwable $write_error) {
+            }
+
+        }
     }
 
     /*

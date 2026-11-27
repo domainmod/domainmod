@@ -175,7 +175,7 @@ class SchedulerTurnTest extends TestCase
         $this->assertSame(array('', 'domain-queue', 'ssl-queue', 'domain-refresh', 'watch-list'), $this->parts($pdo, 'GET_LOCK'));
         // A task before them keeps time for the largest needs of the turn tasks that haven't run
         Scheduler::noteRan('ssl-queue');
-        $this->assertSame(max(Scheduler::turnNeeds('domain-refresh'), Scheduler::turnNeeds('watch-list')),
+        $this->assertSame(max(array_map(array(Scheduler::class, 'turnNeeds'), array_diff(Scheduler::TURN_TASKS, array('ssl-queue')))),
             Scheduler::reserveFor('cleanup'));
 
         // This run is done with the SSL Queue, and the holder with the Watch List, which this run can now claim (its own
