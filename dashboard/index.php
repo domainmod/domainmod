@@ -93,6 +93,12 @@ $show_getting_started = $dashboard->showGettingStarted();
 // Administrators are warned when cron.php has stopped running (or, once there are domains, has never run)
 echo $schedule->healthAlert('dashboard', $show_getting_started);
 
+// Administrators of an install upgraded with Refresh Domains off are asked once to turn it on, since new installs have it
+// on from 4.28.0 (see DomainMOD\RefreshSuggestion)
+if (DomainMOD\RefreshSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)) {
+    echo DomainMOD\RefreshSuggestion::html($system, (new DomainMOD\Csrf())->field());
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // The totals strip: each total's icon, number, and label, the label linking to its list (Greg's choice, 2026-11-21)
 ////////////////////////////////////////////////////////////////////////////////////////////////////

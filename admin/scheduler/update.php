@@ -60,6 +60,8 @@ if ($a == 'da' || $a == 'ea') {
 
     $enable = $a == 'ea';
     $counts = $enable ? $schedule->enableAll() : $schedule->disableAll();
+    // Enable All clears the Dashboard's suggestion to turn on Refresh Domains, once it has turned the task on
+    if ($enable) DomainMOD\RefreshSuggestion::clearIfOn($pdo);
     list($type, $text) = DomainMOD\Scheduler::changeAllMessage($enable, $counts['changed'], $counts['running'], $counts['skipped']);
     $_SESSION['s_message_' . $type] = ($_SESSION['s_message_' . $type] ?? '') . $text . '<BR>';
     header("Location: index.php");
@@ -145,6 +147,9 @@ if ($a == 'u') {
         $stmt->bindValue('next_run', $next_run, PDO::PARAM_STR);
         $stmt->bindValue('id', $id, PDO::PARAM_INT);
         $stmt->execute();
+
+        // Turning on Refresh Domains clears the Dashboard's suggestion to turn it on, for good
+        if (($task->slug ?? '') === DomainMOD\RefreshSuggestion::TASK_SLUG) DomainMOD\RefreshSuggestion::clear($pdo);
 
         $message = _('Task Enabled') . '<BR>';
 

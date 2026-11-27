@@ -1,0 +1,147 @@
+<?php
+/**
+ * /classes/DomainMOD/RefreshSuggestion.php
+ *
+ * This file is part of DomainMOD, an open source domain and internet asset manager.
+ * Copyright (c) 2010-2026 Greg Chetcuti <greg@chetcuti.com>
+ *
+ * Project: http://domainmod.org   Author: https://greg.ca
+ *
+ * DomainMOD is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+ * License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+ * version.
+ *
+ * DomainMOD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with DomainMOD. If not, see
+ * http://www.gnu.org/licenses/.
+ *
+ */
+//@formatter:off
+namespace DomainMOD;
+
+
+/*
+ * The Dashboard's one-time suggestion to turn on Refresh Domains. New installs have the task on from 4.28.0, while an
+ * install upgraded from an earlier version keeps the setting it had. The 4.28.0 database update sets
+ * settings.refresh_suggestion on an install whose Refresh Domains is off at that moment (flagOnUpgrade()), and
+ * administrators see the suggestion on the Dashboard while the flag is set and the task is still off. Turning the task
+ * on, or the suggestion's "Don't show this again" button, clears the flag for good. A fresh install never sets it.
+ */
+class RefreshSuggestion
+{
+    const AVAILABLE_FROM = '4.28.0';
+    const TASK_SLUG = 'domain-refresh';
+
+    // Whether the database has settings.refresh_suggestion: version AVAILABLE_FROM or later (code can arrive before the
+    // database update that adds the column). A database that can't be read has no suggestion.
+    public static function isAvailable(\PDO $pdo)
+    {
+        try {
+            $version = (string) $pdo->query("
+                SELECT db_version
+                FROM settings")->fetchColumn();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return $version !== '' && version_compare($version, self::AVAILABLE_FROM, '>=');
+    }
+
+    /*
+     * Run by the 4.28.0 database update, inside its transaction: sets the flag when Refresh Domains is off, and leaves it
+     * clear otherwise. It only reads the task's row, so the upgrade never changes whether Refresh Domains runs.
+     */
+    public static function flagOnUpgrade(\PDO $pdo)
+    {
+        $stmt = $pdo->prepare("
+            UPDATE settings
+            SET refresh_suggestion = CASE WHEN EXISTS (
+                    SELECT 1
+                    FROM scheduler
+                    WHERE slug = :slug
+                      AND active = '0') THEN 1 ELSE 0 END");
+        $stmt->bindValue('slug', self::TASK_SLUG, \PDO::PARAM_STR);
+        $stmt->execute();
+    }
+
+    /*
+     * Whether to show the suggestion: to administrators who aren't read-only, never on the demo, once the database has
+     * the column, while the flag is set and Refresh Domains is off. A flag left set after the task was turned on some
+     * other way is cleared here, so it can't come back if the task is turned off again later.
+     */
+    public static function shows(\PDO $pdo, $is_admin, $read_only, $demo)
+    {
+        if ($demo || (int) $is_admin !== 1 || (string) $read_only === '1') return false;
+        if (!self::isAvailable($pdo)) return false;
+
+        try {
+            $flag = (int) $pdo->query("
+                SELECT refresh_suggestion
+                FROM settings")->fetchColumn();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if ($flag !== 1) return false;
+
+        $active = self::taskActive($pdo);
+        if ($active === null) return false; // no task row to turn on, or it couldn't be read
+        if ($active !== '0') {
+            self::clear($pdo);
+            return false;
+        }
+        return true;
+    }
+
+    // Clears the flag for good (the suggestion's button, or Refresh Domains being turned on). Returns whether it saved.
+    public static function clear(\PDO $pdo)
+    {
+        if (!self::isAvailable($pdo)) return false;
+        try {
+            $pdo->exec("
+                UPDATE settings
+                SET refresh_suggestion = 0");
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return true;
+    }
+
+    // Clears the flag once Refresh Domains is on (after Enable All, which can leave a task it couldn't lock as it was)
+    public static function clearIfOn(\PDO $pdo)
+    {
+        $active = self::taskActive($pdo);
+        return $active !== null && $active !== '0' && self::clear($pdo);
+    }
+
+    // Refresh Domains' active flag ('0' or '1'), or null when it has no row or can't be read
+    protected static function taskActive(\PDO $pdo)
+    {
+        try {
+            $stmt = $pdo->prepare("
+                SELECT active
+                FROM scheduler
+                WHERE slug = :slug");
+            $stmt->bindValue('slug', self::TASK_SLUG, \PDO::PARAM_STR);
+            $stmt->execute();
+            $active = $stmt->fetchColumn();
+            $stmt->closeCursor();
+        } catch (\Throwable $e) {
+            return null;
+        }
+        return $active === false ? null : (string) $active;
+    }
+
+    // The suggestion, as an info message with a link to the Task Scheduler and a form that clears it for good
+    public static function html(System $system, $csrf_field)
+    {
+        $message = sprintf(_("Refresh Domains keeps the expiry dates, DNS servers, and other details of your domains up to date in the background, and new installations have it on by default. It's off on this installation, and you can turn it on in the %sTask Scheduler%s."),
+                '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>')
+            . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
+            . $csrf_field
+            . '<button type="submit" class="btn btn-link p-0 align-baseline">' . htmlspecialchars(_("Don't show this again"), ENT_QUOTES, 'UTF-8') . '</button>'
+            . '</form>';
+        return $system->showMessageInfo($message);
+    }
+
+} //@formatter:on
