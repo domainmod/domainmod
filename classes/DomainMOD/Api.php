@@ -23,6 +23,10 @@ namespace DomainMOD;
 
 class Api
 {
+    // The registrar APIs whose accounts keep a secret in the Account ID (OVH's is its consumer key), which a registrar
+    // account's edit page never shows (see accountIdIsSecret()).
+    const SECRET_ACCOUNT_ID_APIS = array('OVH');
+
     public $assets;
     public $deeb;
     public $error;
@@ -291,6 +295,41 @@ class Api
             return $result;
 
         }
+    }
+
+    /*
+     * Whether a registrar's accounts keep a secret in their Account ID, from the registrar's API (OVH's is its consumer
+     * key). A registrar without an API, or one that isn't found, doesn't.
+     */
+    public function accountIdIsSecret($registrar_id)
+    {
+        $pdo = $this->deeb->cnxx;
+
+        $stmt = $pdo->prepare("
+            SELECT apir.name
+            FROM registrars AS r, api_registrars AS apir
+            WHERE r.api_registrar_id = apir.id
+              AND r.id = :registrar_id");
+        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $result = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return is_string($result) && in_array($result, self::SECRET_ACCOUNT_ID_APIS, true);
+    }
+
+    /*
+     * What a registrar account's edit page saves in the Account ID. A plain one is saved as typed. A secret one (see
+     * accountIdIsSecret()) works like the API Key, through Form::savedSecretToStore(), where null keeps the saved
+     * value, except that moving the account to a registrar whose Account ID isn't a secret blanks it, so the old secret
+     * can't turn up in that registrar's plain Account ID field.
+     */
+    public static function accountIdToStore($typed, $remove, $is_secret, $new_registrar_is_secret)
+    {
+        if (!$is_secret) return (string) $typed;
+
+        $to_store = Form::savedSecretToStore($typed, $remove);
+        return ($to_store === null && !$new_registrar_is_secret) ? '' : $to_store;
     }
 
 } //@formatter:on

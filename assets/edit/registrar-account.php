@@ -56,6 +56,7 @@ $new_password = isset($_POST['new_password']) ? $sanitize->text($_POST['new_pass
 // after a failed save doesn't tick it under a value that has to be typed again)
 $new_password_remove = (int) ($_POST['new_password_remove'] ?? 0) === 1 && $new_password === '';
 $new_account_id = isset($_POST['new_account_id']) ? $sanitize->text($_POST['new_account_id']) : '';
+$new_account_id_remove = (int) ($_POST['new_account_id_remove'] ?? 0) === 1 && $new_account_id === '';
 $new_reseller = (int) ($_POST['new_reseller'] ?? 0);
 $new_reseller_id = isset($_POST['new_reseller_id']) ? $sanitize->text($_POST['new_reseller_id']) : '';
 $new_api_app_name = isset($_POST['new_api_app_name']) ? $sanitize->text($_POST['new_api_app_name']) : '';
@@ -66,6 +67,20 @@ $new_api_secret_remove = (int) ($_POST['new_api_secret_remove'] ?? 0) === 1 && $
 $new_api_ip_id = (int) ($_POST['new_api_ip_id'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_raid = (int) ($_POST['new_raid'] ?? 0);
+
+// OVH keeps its API consumer key in the Account ID, so for a registrar whose API does that, the field works like the
+// API Key: the saved value is never put in the page, an empty field keeps it, and its Remove box blanks it. It follows
+// the account's saved registrar, as the API fields below do.
+$api = new DomainMOD\Api();
+$stmt = $pdo->prepare("
+    SELECT registrar_id
+    FROM registrar_accounts
+    WHERE id = :raid");
+$stmt->bindValue('raid', $_SERVER['REQUEST_METHOD'] == 'POST' ? $new_raid : $raid, PDO::PARAM_INT);
+$stmt->execute();
+$saved_registrar_id = (int) $stmt->fetchColumn();
+$stmt->closeCursor();
+$account_id_is_secret = $api->accountIdIsSecret($saved_registrar_id);
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -105,11 +120,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 
             // An empty Password, API Key, or API Secret field keeps the saved value, so each column is only set when
-            // something is typed or its Remove box is ticked
+            // something is typed or its Remove box is ticked. So does a secret Account ID (see
+            // Api::accountIdToStore()).
             $password_to_store = DomainMOD\Form::savedSecretToStore($new_password, $new_password_remove);
+            $account_id_to_store = DomainMOD\Api::accountIdToStore($new_account_id, $new_account_id_remove,
+                $account_id_is_secret, $account_id_is_secret && $api->accountIdIsSecret($new_registrar_id));
             $api_key_to_store = DomainMOD\Form::savedSecretToStore($new_api_key, $new_api_key_remove);
             $api_secret_to_store = DomainMOD\Form::savedSecretToStore($new_api_secret, $new_api_secret_remove);
             $password_column = $password_to_store !== null ? '`password` = :new_password,' : '';
+            $account_id_column = $account_id_to_store !== null ? 'account_id = :new_account_id,' : '';
             $api_key_column = $api_key_to_store !== null ? 'api_key = :new_api_key,' : '';
             $api_secret_column = $api_secret_to_store !== null ? 'api_secret = :new_api_secret,' : '';
 
@@ -120,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     email_address = :new_email_address,
                     username = :new_username,
                     " . $password_column . "
-                    account_id = :new_account_id,
+                    " . $account_id_column . "
                     reseller = :new_reseller,
                     reseller_id = :new_reseller_id,
                     api_app_name = :new_api_app_name,
@@ -135,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
             $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
             if ($password_to_store !== null) $stmt->bindValue('new_password', $password_to_store, PDO::PARAM_STR);
-            $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_STR);
+            if ($account_id_to_store !== null) $stmt->bindValue('new_account_id', $account_id_to_store, PDO::PARAM_STR);
             $stmt->bindValue('new_reseller', $new_reseller, PDO::PARAM_INT);
             $stmt->bindValue('new_reseller_id', $new_reseller_id, PDO::PARAM_STR);
             $stmt->bindValue('new_api_app_name', $new_api_app_name, PDO::PARAM_STR);
@@ -234,12 +253,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $form->addFieldError('new_username', _('Enter the username'));
         }
 
-        // A typed password, API key, or API secret isn't put back in the field, so it has to be typed again
-        foreach (array('new_password' => $new_password, 'new_api_key' => $new_api_key, 'new_api_secret' => $new_api_secret) as $secret_field => $typed_secret) {
+        // A typed password, API key, API secret, or secret Account ID isn't put back in the field, so it has to be
+        // typed again. The Account ID counts as secret when the saved registrar's API or the chosen one's keeps a
+        // secret in it, so a consumer key typed while moving an account to OVH isn't shown in the plain field either.
+        $typed_account_id_is_secret = $account_id_is_secret || $api->accountIdIsSecret($new_registrar_id);
+        $typed_secrets = array('new_password' => $new_password, 'new_api_key' => $new_api_key,
+            'new_api_secret' => $new_api_secret);
+        if ($typed_account_id_is_secret) $typed_secrets['new_account_id'] = $new_account_id;
+        foreach ($typed_secrets as $secret_field => $typed_secret) {
             if ($typed_secret !== '') {
                 $form->addFieldError($secret_field, _('Enter the new value again'));
             }
         }
+        if ($typed_account_id_is_secret) $new_account_id = '';
 
     }
 
@@ -261,7 +287,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_registrar_id = $result->registrar_id;
         $new_email_address = $result->email_address;
         $new_username = $result->username;
-        $new_account_id = $result->account_id;
+        // A secret Account ID never goes into the page (see $account_id_is_secret), worked out again from this row's own
+        // registrar, so an account moved to OVH since the check above is still covered.
+        $account_id_is_secret = $account_id_is_secret || $api->accountIdIsSecret($result->registrar_id);
+        $new_account_id = $account_id_is_secret ? '' : $result->account_id;
         $new_reseller = $result->reseller;
         $new_reseller_id = $result->reseller_id;
         $new_api_app_name = $result->api_app_name;
@@ -356,10 +385,10 @@ if ($del === 1) {
 
 }
 
-// Whether the account has a saved password, API key, and API secret, for their fields' notes and the API requirements
-// (the fields themselves never show them)
+// Whether the account has a saved password, Account ID, API key, and API secret, for their fields' notes and the API
+// requirements (the secret fields themselves never show them).
 $stmt = $pdo->prepare("
-    SELECT `password`, api_key, api_secret
+    SELECT `password`, account_id, api_key, api_secret
     FROM registrar_accounts
     WHERE id = :raid");
 $stmt->bindValue('raid', $raid, PDO::PARAM_INT);
@@ -367,6 +396,7 @@ $stmt->execute();
 $result = $stmt->fetch();
 $stmt->closeCursor();
 $has_saved_password = $result && (string) $result->password !== '';
+$has_saved_account_id = $result && (string) $result->account_id !== '';
 $has_saved_api_key = $result && (string) $result->api_key !== '';
 $has_saved_api_secret = $result && (string) $result->api_secret !== '';
 
@@ -466,7 +496,16 @@ if ($result) {
 echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($new_email_address), '100', '', '', '', '');
 echo $form->showInputText('new_username', _('Username') . ' (100)', '', $unsanitize->text($new_username), '100', '', '1', '', '');
 echo $form->showSavedPassword('new_password', _('Password') . ' (255)', $has_saved_password, '255', $new_password_remove);
-echo $form->showInputText('new_account_id', _('Account ID') . ' (255)', '', $unsanitize->text($new_account_id), '255', '', '', '', '');
+// A secret Account ID (see $account_id_is_secret) is a saved-value field, like the API Key.
+if ($account_id_is_secret) {
+
+    echo $form->showSavedPassword('new_account_id', _('Account ID') . ' (255)', $has_saved_account_id, '255', $new_account_id_remove);
+
+} else {
+
+    echo $form->showInputText('new_account_id', _('Account ID') . ' (255)', '', $unsanitize->text($new_account_id), '255', '', '', '', '');
+
+}
 // The switch is one grid item, with the same spacing as the other fields
 echo $form->showSwitch(_('Reseller Account') . '?', '', 'new_reseller', $new_reseller, '<div class="mb-3">', '</div>');
 echo $form->showInputText('new_reseller_id', _('Reseller ID') . ' (100)', '', $unsanitize->text($new_reseller_id), '100', '', '', '', '');
@@ -486,7 +525,7 @@ if ($has_api_support >= 1) {
         $requirements = array(
             array($req_account_username, _('Registrar Account Username'), $new_username == ''),
             array($req_account_password, _('Registrar Account Password'), !$has_saved_password),
-            array($req_account_id, _('Registrar Account ID'), $new_account_id == ''),
+            array($req_account_id, _('Registrar Account ID'), $account_id_is_secret ? !$has_saved_account_id : $new_account_id == ''),
             array($req_reseller_id, _('Reseller ID'), $new_reseller_id == '' || $new_reseller_id == '0'),
             array($req_api_app_name, _('API Application Name'), $new_api_app_name == ''),
             array($req_api_key, _('API Key'), !$has_saved_api_key),
