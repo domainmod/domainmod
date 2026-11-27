@@ -51,9 +51,11 @@ $rdap_api_registrar_id = $queue->getRdapApiRegistrarId();
 $max_domains = 1000;
 $raw_domain_list = isset($_POST['raw_domain_list']) ? $sanitize->text($_POST['raw_domain_list']) : '';
 $new_owner_id = (int) ($_POST['new_owner_id'] ?? ($_SESSION['s_default_owner_domains'] ?? 0));
-// The SSL tick box, ticked when the form is first shown, and shown once the database update adds the SSL Queue
-$new_import_ssl = ($_SERVER['REQUEST_METHOD'] == 'POST') ? (int) isset($_POST['new_import_ssl']) : 1;
+// The SSL tick box, shown once the database update adds the SSL Queue, and ticked when the form is first shown
+// unless Find Missing SSL Certificates is on (it then looks for these certificates too)
 $ssl_queue_available = $ssl_queue->isAvailable();
+$ssl_find_on = $ssl_queue_available && DomainMOD\SslFind::isOn();
+$new_import_ssl = ($_SERVER['REQUEST_METHOD'] == 'POST') ? (int) isset($_POST['new_import_ssl']) : ($ssl_find_on ? 0 : 1);
 
 // Importing a domain from the Watch List (watch=ID, from a watched domain's "I own this now"): the entry is read by its
 // id, and its domain fills in the list when the form is first shown (not while the Watch List is turned off)
@@ -192,7 +194,9 @@ if (!$rdap_api_registrar_id) {
         . _("Some country-code registries (such as .de, .nl, and .au) don't publish expiry dates, so those domains can't be looked up this way. If they fail in the queue, you can finish them by hand with Fix and Import.");
     echo $form->showInputTextarea('raw_domain_list', sprintf(_('Domains to add (one per line, up to %s)'), number_format($max_domains)), $list_help, $unsanitize->text($raw_domain_list), '1', '', '');
     // TRANSLATORS: %s is the app's name, DomainMOD.
-    if ($ssl_queue_available) echo $form->showSwitch(_("Also import each domain's SSL certificate"), sprintf(_("Each domain's site is checked once the domain has been imported. When %s has just one record of that domain, a new certificate is linked to it and gets the domain's owner, category, and IP address. Otherwise, such as when the domain isn't imported, the site is still checked, and a new certificate is added without a domain, using your SSL defaults."), SOFTWARE_TITLE), 'new_import_ssl', $new_import_ssl, '<div class="mb-3">', '</div>');
+    $ssl_switch_help = sprintf(_("Each domain's site is checked once the domain has been imported. When %s has just one record of that domain, a new certificate is linked to it and gets the domain's owner, category, and IP address. Otherwise, such as when the domain isn't imported, the site is still checked, and a new certificate is added without a domain, using your SSL defaults."), SOFTWARE_TITLE);
+    if ($ssl_find_on) $ssl_switch_help .= ' ' . _("Find Missing SSL Certificates is on, so it also looks for the certificates of the domains you import over its next runs.");
+    if ($ssl_queue_available) echo $form->showSwitch(_("Also import each domain's SSL certificate"), $ssl_switch_help, 'new_import_ssl', $new_import_ssl, '<div class="mb-3">', '</div>');
 
     // Go Back and the main button in one row, Back on the start side (css/base.css)
     echo '<div class="domainmod-back-next">' . $layout->linkButton('../', _('Go Back'), 'secondary', 'bi-arrow-left');

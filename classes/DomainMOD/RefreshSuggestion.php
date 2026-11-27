@@ -28,13 +28,15 @@ namespace DomainMOD;
  * settings.refresh_suggestion on an install whose Refresh Domains is off at that moment (flagOnUpgrade()), and
  * administrators see the suggestion on the Dashboard while the flag is set and the task is still off. Turning the task
  * on, or the suggestion's "Don't show this again" button, clears the flag for good. A fresh install never sets it.
+ * SslFindSuggestion asks the same way about Find Missing SSL Certificates, with its own task and flag (COLUMN).
  */
 class RefreshSuggestion
 {
     const AVAILABLE_FROM = '4.28.0';
     const TASK_SLUG = 'domain-refresh';
+    const COLUMN = 'refresh_suggestion';
 
-    // Whether the database has settings.refresh_suggestion: version AVAILABLE_FROM or later (code can arrive before the
+    // Whether the database has the settings flag (COLUMN): version AVAILABLE_FROM or later (code can arrive before the
     // database update that adds the column). A database that can't be read has no suggestion.
     public static function isAvailable(\PDO $pdo)
     {
@@ -56,12 +58,12 @@ class RefreshSuggestion
     {
         $stmt = $pdo->prepare("
             UPDATE settings
-            SET refresh_suggestion = CASE WHEN EXISTS (
+            SET `" . static::COLUMN . "` = CASE WHEN EXISTS (
                     SELECT 1
                     FROM scheduler
                     WHERE slug = :slug
                       AND active = '0') THEN 1 ELSE 0 END");
-        $stmt->bindValue('slug', self::TASK_SLUG, \PDO::PARAM_STR);
+        $stmt->bindValue('slug', static::TASK_SLUG, \PDO::PARAM_STR);
         $stmt->execute();
     }
 
@@ -73,48 +75,48 @@ class RefreshSuggestion
     public static function shows(\PDO $pdo, $is_admin, $read_only, $demo)
     {
         if ($demo || (int) $is_admin !== 1 || (string) $read_only === '1') return false;
-        if (!self::isAvailable($pdo)) return false;
+        if (!static::isAvailable($pdo)) return false;
 
         try {
             $flag = (int) $pdo->query("
-                SELECT refresh_suggestion
+                SELECT `" . static::COLUMN . "`
                 FROM settings")->fetchColumn();
         } catch (\Throwable $e) {
             return false;
         }
         if ($flag !== 1) return false;
 
-        $active = self::taskActive($pdo);
+        $active = static::taskActive($pdo);
         if ($active === null) return false; // no task row to turn on, or it couldn't be read
         if ($active !== '0') {
-            self::clear($pdo);
+            static::clear($pdo);
             return false;
         }
         return true;
     }
 
-    // Clears the flag for good (the suggestion's button, or Refresh Domains being turned on). Returns whether it saved.
+    // Clears the flag for good (the suggestion's button, or its task being turned on). Returns whether it saved.
     public static function clear(\PDO $pdo)
     {
-        if (!self::isAvailable($pdo)) return false;
+        if (!static::isAvailable($pdo)) return false;
         try {
             $pdo->exec("
                 UPDATE settings
-                SET refresh_suggestion = 0");
+                SET `" . static::COLUMN . "` = 0");
         } catch (\Throwable $e) {
             return false;
         }
         return true;
     }
 
-    // Clears the flag once Refresh Domains is on (after Enable All, which can leave a task it couldn't lock as it was)
+    // Clears the flag once its task is on (after Enable All, which can leave a task it couldn't lock as it was)
     public static function clearIfOn(\PDO $pdo)
     {
-        $active = self::taskActive($pdo);
-        return $active !== null && $active !== '0' && self::clear($pdo);
+        $active = static::taskActive($pdo);
+        return $active !== null && $active !== '0' && static::clear($pdo);
     }
 
-    // Refresh Domains' active flag ('0' or '1'), or null when it has no row or can't be read
+    // The task's active flag ('0' or '1'), or null when it has no row or can't be read
     protected static function taskActive(\PDO $pdo)
     {
         try {
@@ -122,7 +124,7 @@ class RefreshSuggestion
                 SELECT active
                 FROM scheduler
                 WHERE slug = :slug");
-            $stmt->bindValue('slug', self::TASK_SLUG, \PDO::PARAM_STR);
+            $stmt->bindValue('slug', static::TASK_SLUG, \PDO::PARAM_STR);
             $stmt->execute();
             $active = $stmt->fetchColumn();
             $stmt->closeCursor();
@@ -132,13 +134,26 @@ class RefreshSuggestion
         return $active === false ? null : (string) $active;
     }
 
-    // The suggestion, as an info message with a link to the Task Scheduler and a form that clears it for good
+    // The suggestion's text, with %s placeholders around the Task Scheduler link
+    protected static function message()
+    {
+        return _("Refresh Domains keeps the expiry dates, DNS servers, and other details of your domains up to date in the background, and new installations have it on by default. It's off on this installation, and you can turn it on in the %sTask Scheduler%s.");
+    }
+
+    // The message shown once the suggestion is hidden for good, with %s placeholders around the Task Scheduler link
+    public static function clearedMessage()
+    {
+        return _("The suggestion won't be shown again. You can turn on Refresh Domains in the %sTask Scheduler%s at any time.");
+    }
+
+    // The suggestion, as an info message with a link to the Task Scheduler and a form that clears it for good (the form
+    // names its task, so admin/scheduler/suggestion.php clears this suggestion and not another)
     public static function html(System $system, $csrf_field)
     {
-        $message = sprintf(_("Refresh Domains keeps the expiry dates, DNS servers, and other details of your domains up to date in the background, and new installations have it on by default. It's off on this installation, and you can turn it on in the %sTask Scheduler%s."),
-                '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>')
+        $message = sprintf(static::message(), '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>')
             . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
             . $csrf_field
+            . '<input type="hidden" name="task" value="' . htmlspecialchars(static::TASK_SLUG, ENT_QUOTES, 'UTF-8') . '">'
             . '<button type="submit" class="btn btn-link p-0 align-baseline">' . htmlspecialchars(_("Don't show this again"), ENT_QUOTES, 'UTF-8') . '</button>'
             . '</form>';
         return $system->showMessageInfo($message);

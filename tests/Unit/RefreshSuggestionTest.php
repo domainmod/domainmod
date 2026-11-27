@@ -186,6 +186,24 @@ class RefreshSuggestionTest extends TestCase
         $this->assertStringContainsString('<form method="post" action="/dm/admin/scheduler/suggestion.php"', $html);
         $this->assertStringContainsString('<input type="hidden" name="csrf" value="t">', $html);
         $this->assertStringContainsString("Don&#039;t show this again", $html);
+        $this->assertStringContainsString('<input type="hidden" name="task" value="domain-refresh">', $html);
+    }
+
+    // The dismissal clears the suggestion its form names, a form that names none (one from before the form named its
+    // task) clears Refresh Domains', and any other value (another word, or an array) clears nothing
+    public function testTheDismissalClearsTheSuggestionItsFormNames()
+    {
+        $source = file_get_contents(DIR_ROOT . '/admin/scheduler/suggestion.php');
+        $this->assertStringContainsString("\$task = \$_POST['task'] ?? DomainMOD\\RefreshSuggestion::TASK_SLUG;", $source);
+        $guard = strpos($source, 'if (!is_string($task) || !isset($suggestions[$task])) {');
+        $this->assertNotFalse($guard);
+        $branch = substr($source, $guard, strpos($source, '}', $guard) - $guard);
+        $this->assertStringContainsString("header('Location: ' . \$dashboard_url);", $branch);
+        $this->assertStringContainsString('exit;', $branch);
+        $this->assertStringNotContainsString('clear(', $branch);
+        $this->assertStringContainsString('$suggestion = $suggestions[$task];', $source);
+        $this->assertLessThan(strpos($source, '$suggestion::clear('), strpos($source, 'if (!is_string($task) || !isset($suggestions[$task])) {'));
+        $this->assertStringContainsString('sprintf($suggestion::clearedMessage(),', $source);
     }
 
     // The dismissal changes nothing unless it's a POST from an administrator who isn't read-only, with the session's
@@ -193,7 +211,7 @@ class RefreshSuggestionTest extends TestCase
     public function testTheDismissalChecksComeBeforeItClears()
     {
         $source = file_get_contents(DIR_ROOT . '/admin/scheduler/suggestion.php');
-        $clear = strpos($source, 'RefreshSuggestion::clear(');
+        $clear = strpos($source, '$suggestion::clear(');
         $this->assertNotFalse($clear);
         foreach (array('$system->authCheck();', "!== 'POST'", '$system->checkAdminUser(', '$csrf->check(', '$system->readOnlyCheck(', 'DEMO_INSTALLATION == true') as $check) {
             $at = strpos($source, $check);
@@ -206,7 +224,7 @@ class RefreshSuggestionTest extends TestCase
     public function testTurningTheTaskOnClearsTheSuggestion()
     {
         $source = file_get_contents(DIR_ROOT . '/admin/scheduler/update.php');
-        $this->assertStringContainsString("if (\$enable) DomainMOD\\RefreshSuggestion::clearIfOn(\$pdo);", $source);
+        $this->assertMatchesRegularExpression('/if \(\$enable\) \{\s+DomainMOD\\\\RefreshSuggestion::clearIfOn\(\$pdo\);/', $source);
         $this->assertStringContainsString("if ((\$task->slug ?? '') === DomainMOD\\RefreshSuggestion::TASK_SLUG) DomainMOD\\RefreshSuggestion::clear(\$pdo);", $source);
     }
 

@@ -154,6 +154,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $dwsid = $new_dwsid;
 
         $_SESSION['s_message_success'] .= sprintf(_('Server %s (%s) updated'), $new_name, $new_host) . '<BR>';
+        $http_warning = DomainMOD\DwServers::httpWarning($new_protocol, $new_name);
+        if ($http_warning !== '') $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . $http_warning . '<BR>';
 
         header("Location: servers.php");
         exit;

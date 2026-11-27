@@ -392,6 +392,15 @@ class Hosting
         return round((float) $cost * 12 / (int) $term, 2);
     }
 
+    /*
+     * The Hosting list's Average Monthly Cost: its total yearly cost over 12, worked out from the unrounded total (a
+     * NULL total, with nothing costed, is 0), so it matches the monthly fees added up, not a rounded total over 12
+     */
+    public static function averageMonthlyCost($yearly_total)
+    {
+        return (float) ($yearly_total ?? 0) / 12;
+    }
+
     // The SQL for the yearly figure of a cost column, given the table alias (an invalid term gives NULL, left out of SUM())
     public static function yearlyCostSql($alias = 'hs', $cost_sql = null)
     {

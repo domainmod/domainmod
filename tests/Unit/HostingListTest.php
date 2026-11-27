@@ -21,6 +21,7 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\Hosting;
 use DomainMOD\HostingList;
 use DomainMOD\ListQuery;
 use DomainMOD\Tests\Support\Instance;
@@ -197,6 +198,27 @@ class HostingListTest extends TestCase
         $this->assertStringContainsString('SUM((CASE WHEN hs.billing_term IN (1, 3, 6, 12, 24, 36) THEN hs.total_cost * cc.conversion', $sql);
         $this->assertStringContainsString('AS grand_total', $sql);
         $this->assertStringContainsString('COALESCE(SUM(CASE WHEN f.id IS NULL THEN 1 ELSE 0 END), 0) AS no_fee_count', $sql);
+    }
+
+    // The Average Monthly Cost is the unrounded yearly total over 12, so it's what the monthly fees add up to
+    public function testTheAverageMonthlyCostIsTheUnroundedYearlyTotalOverTwelve()
+    {
+        $this->assertEqualsWithDelta(89.6375, Hosting::averageMonthlyCost(5 * 17.9275 * 12), 0.000001);
+        $this->assertEqualsWithDelta(30.0, Hosting::averageMonthlyCost('360.0000'), 0.000001);
+        $this->assertSame(0.0, Hosting::averageMonthlyCost(null));
+        // A monthly, a quarterly, and a yearly service: 10 + 30 / 3 + 120 / 12 = 30 a month
+        $yearly = Hosting::yearlyCost(10, 1) + Hosting::yearlyCost(30, 3) + Hosting::yearlyCost(120, 12);
+        $this->assertEqualsWithDelta(30.0, Hosting::averageMonthlyCost($yearly), 0.000001);
+    }
+
+    // The list and its export show the Average Monthly Cost under the Total Yearly Cost, both from the unrounded total
+    public function testTheListAndItsExportShowTheAverageMonthlyCost()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/hosting/index.php');
+        $this->assertStringContainsString('$currency->format(DomainMOD\\Hosting::averageMonthlyCost($list_totals->grand_total),', $source);
+        $this->assertStringContainsString('$currency->format(DomainMOD\\Hosting::averageMonthlyCost($export_totals->grand_total),', $source);
+        $this->assertStringContainsString("array(_('Average Monthly Cost') . ':', \$average_monthly, \$_SESSION['s_default_currency'])", $source);
+        $this->assertStringContainsString("<strong><?php echo _('Average Monthly Cost'); ?>:</strong> <?php echo htmlentities(\$average_monthly, ENT_QUOTES, 'UTF-8'); ?>", $source);
     }
 
     // The no-fee cell's link reads provider_id, and the reserved column names follow the new columns

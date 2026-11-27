@@ -200,6 +200,29 @@ class SslFind
         return self::$ready[$key] = self::statusAvailable($pdo) && self::blocker($pdo) === '';
     }
 
+    /*
+     * Whether the task is on and able to run, so the Domain Queue's SSL switch can say the task also looks for the
+     * imported domains' certificates (Greg's choice, 2026-11-27). It follows cron.php: the row is active ('1'), the
+     * task is ready, and cron.php didn't last leave it out for PHP's time limit (the cron request's own limit, not
+     * this page's). False when its row is off, missing, or can't be read.
+     */
+    public static function isOn($pdo = null)
+    {
+        try {
+            $pdo = $pdo ?? Database::getInstance()->cnxx;
+            $stmt = $pdo->prepare("
+                SELECT active
+                FROM scheduler
+                WHERE slug = 'ssl-find'");
+            $stmt->execute();
+            $active = $stmt->fetchColumn();
+            $stmt->closeCursor();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return $active !== false && (string) $active === '1' && self::isReady($pdo) && !self::timeLimitNoted();
+    }
+
     // Forgets what isReady() and statusAvailable() worked out (after the database update or a restore, and for tests)
     public static function resetReady()
     {

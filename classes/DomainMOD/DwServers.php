@@ -30,6 +30,17 @@ class DwServers
         $this->deeb = Database::getInstance();
     }
 
+    /*
+     * The warning shown when a server is saved with http: each build sends the server's API token or remote access key
+     * in its Authorization header, which http leaves unencrypted. It's a warning rather than a refusal, so a server
+     * that only answers on http still works. Empty for any other protocol. $name is the stored (escaped) name.
+     */
+    public static function httpWarning($protocol, $name)
+    {
+        if ($protocol !== 'http') return '';
+        return sprintf(_('Server %s is saved with http, so its API token or remote access key is sent unencrypted each time the Data Warehouse is built. Use https if the server supports it.'), $name);
+    }
+
     public function get()
     {
         return $this->deeb->cnxx->query("

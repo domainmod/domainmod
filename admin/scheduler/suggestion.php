@@ -34,9 +34,12 @@ require_once DIR_INC . '/config-demo.inc.php';
 require_once DIR_INC . '/debug.inc.php';
 
 /*
- * Clears the Dashboard's suggestion to turn on Refresh Domains for good (see DomainMOD\RefreshSuggestion), from its
- * "Don't show this again" button, then goes back to the Dashboard. Only an administrator who isn't read-only can clear
- * it, only with a POST carrying the session's token, and never on the demo, where every visitor shares one install.
+ * Clears one of the Dashboard's suggestions to turn on a task for good (Refresh Domains, see
+ * DomainMOD\RefreshSuggestion, or Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion), from its "Don't show
+ * this again" button, then goes back to the Dashboard. The button's form names its task. A form without one, from a
+ * Dashboard opened before the forms named their task, clears the Refresh Domains suggestion, the only one there was,
+ * and any other task clears nothing. Only an administrator who isn't read-only can clear it, only with a POST carrying
+ * the session's token, and never on the demo, where every visitor shares one install.
  */
 $system->authCheck();
 $dashboard_url = WEB_ROOT . '/dashboard/';
@@ -61,9 +64,21 @@ if (DEMO_INSTALLATION == true) {
 
 }
 
-if (DomainMOD\RefreshSuggestion::clear($deeb->cnxx)) {
+// A form without a task is an older Refresh Domains one, and a task that isn't one of the two clears nothing
+$task = $_POST['task'] ?? DomainMOD\RefreshSuggestion::TASK_SLUG;
+$suggestions = array(DomainMOD\RefreshSuggestion::TASK_SLUG => DomainMOD\RefreshSuggestion::class,
+    DomainMOD\SslFindSuggestion::TASK_SLUG => DomainMOD\SslFindSuggestion::class);
+if (!is_string($task) || !isset($suggestions[$task])) {
 
-    $_SESSION['s_message_success'] = ($_SESSION['s_message_success'] ?? '') . sprintf(_("The suggestion won't be shown again. You can turn on Refresh Domains in the %sTask Scheduler%s at any time."), '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>') . '<BR>';
+    header('Location: ' . $dashboard_url);
+    exit;
+
+}
+$suggestion = $suggestions[$task];
+
+if ($suggestion::clear($deeb->cnxx)) {
+
+    $_SESSION['s_message_success'] = ($_SESSION['s_message_success'] ?? '') . sprintf($suggestion::clearedMessage(), '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>') . '<BR>';
 
 } else {
 

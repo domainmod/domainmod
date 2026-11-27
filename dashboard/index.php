@@ -99,6 +99,11 @@ if (DomainMOD\RefreshSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SES
     echo DomainMOD\RefreshSuggestion::html($system, (new DomainMOD\Csrf())->field());
 }
 
+// And once to turn on Find Missing SSL Certificates, new in 4.28.0 and off by default (see DomainMOD\SslFindSuggestion)
+if (DomainMOD\SslFindSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)) {
+    echo DomainMOD\SslFindSuggestion::html($system, (new DomainMOD\Csrf())->field());
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // The totals strip: each total's icon, number, and label, the label linking to its list (Greg's choice, 2026-11-21)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
