@@ -102,6 +102,12 @@ register_shutdown_function(function () use ($backup_file) {
 
 });
 
+// Every check has passed and the locks are held, so the session is released for the dump and the download, and the
+// user's other pages and tabs can carry on meanwhile (see DomainMOD\SessionLock). Nothing after this writes to the
+// session. A failed backup's error goes to the restore gate's handler, which only reads the session, or on to PHP's
+// own error handling.
+DomainMOD\SessionLock::release();
+
 try {
 
     $DumpSettings = array(

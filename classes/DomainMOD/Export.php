@@ -45,9 +45,12 @@ class Export
     protected $in_snapshot = false;
 
     // Opens the file as a download, and returns it, or false when it can't be opened or its first bytes (the BOM) can't
-    // be written
+    // be written. A direct export closes the session here, before anything is sent, so a long export doesn't hold up
+    // the user's other tabs. A streamed export has already closed it in openStream(). The pages write nothing to the
+    // session after this.
     public function openFile($base_filename, $append_data)
     {
+        if (!$this->streaming) $this->closeSession();
         $this->sendHeader('Content-Encoding: UTF-8');
         $this->sendHeader('Content-Type: text/csv; charset=UTF-8');
         $this->sendHeader("Content-Disposition: attachment; filename=\"" . $base_filename . "_" . $append_data . ".csv\"");

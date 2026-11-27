@@ -84,6 +84,90 @@ class ExportStreamTest extends TestCase
         }
     }
 
+    /*
+     * Returns the code that can run after each export in a page opens its file (openFile() or openStream()), with the
+     * comments left out. It runs to the end of the block that both opens and closes the file (closeFile() or finish()).
+     * When that block is a try, it also takes in the catch and finally blocks and the rest of the block around them,
+     * since they can run after the session has closed, whether or not a file was produced (a failure goes to
+     * Export::fail(), which ends the request). Braces are counted from PHP's own tokens, so a brace in a string or a
+     * comment can't end it early.
+     */
+    private function exportPaths($source)
+    {
+        $tokens = token_get_all($source);
+        $count = count($tokens);
+        $text = function ($i) use ($tokens) { return is_array($tokens[$i]) ? $tokens[$i][1] : $tokens[$i]; };
+        $id = function ($i) use ($tokens) { return is_array($tokens[$i]) ? $tokens[$i][0] : null; };
+        $next = function ($i) use ($count, $id) {
+            $i++;
+            while ($i < $count && in_array($id($i), array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) {
+                $i++;
+            }
+            return $i;
+        };
+
+        // This records each block's matching closing brace, and whether each block is a try block.
+        $close = array();
+        $is_try = array();
+        $open = array();
+        $last = null;
+        for ($i = 0; $i < $count; $i++) {
+            $t = $text($i);
+            if ($t === '{' || in_array($id($i), array(T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES), true)) {
+                $open[] = $i;
+                $is_try[$i] = $last !== null && $id($last) === T_TRY;
+            } elseif ($t === '}' && $open) {
+                $close[array_pop($open)] = $i;
+            }
+            if (!in_array($id($i), array(T_WHITESPACE, T_COMMENT, T_DOC_COMMENT), true)) $last = $i;
+        }
+
+        $paths = array();
+        for ($i = 0; $i < $count; $i++) {
+            if ($id($i) !== T_STRING || !in_array($text($i), array('openFile', 'openStream'), true)) continue;
+            if ($i === 0 || $id($i - 1) !== T_OBJECT_OPERATOR) continue;
+            $end = $count;
+            $from = $i;
+            while (true) {
+                // This finds the innermost block around $from.
+                $inner = null;
+                foreach ($close as $opening => $closing) {
+                    if ($opening < $from && $closing > $from && ($inner === null || $opening > $inner)) {
+                        $inner = $opening;
+                    }
+                }
+                if ($inner === null) break;
+                $end = $close[$inner];
+                if (!$is_try[$inner]) {
+                    // A block that only picks how the file opens (such as its name) doesn't end the export, so the
+                    // scan carries on out to the block that also writes and closes the file.
+                    $ends = false;
+                    for ($k = $i; $k < $end && !$ends; $k++) {
+                        $ends = $id($k) === T_STRING && in_array($text($k), array('closeFile', 'finish'), true);
+                    }
+                    if ($ends) break;
+                    $from = $end;
+                    continue;
+                }
+                // A try block's scan goes on through its catch and finally blocks, then out to the block around it.
+                $j = $next($end);
+                while ($j < $count && in_array($id($j), array(T_CATCH, T_FINALLY), true)) {
+                    while ($j < $count && $text($j) !== '{') $j++;
+                    if (!isset($close[$j])) break;
+                    $end = $close[$j];
+                    $j = $next($end);
+                }
+                $from = $end;
+            }
+            $code = '';
+            for ($k = $i; $k < $end; $k++) {
+                if (!in_array($id($k), array(T_COMMENT, T_DOC_COMMENT), true)) $code .= $text($k);
+            }
+            $paths[] = $code;
+        }
+        return $paths;
+    }
+
     private function statements()
     {
         return array_column($this->pdo->log, 'sql');
@@ -444,6 +528,57 @@ class ExportStreamTest extends TestCase
         fclose($file);
 
         $this->assertLessThan(8 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
+    // A direct export closes the session as its file opens, so a long one doesn't hold up the user's other tabs. A
+    // streamed one closes it only once, in openStream().
+    public function testADirectExportClosesTheSessionAsItsFileOpens()
+    {
+        $direct = new RecordingExport($this->pdo);
+        try {
+            $direct->openFile('domain_results', '1');
+            $this->assertSame(array('open', 'close session'), $direct->events);
+            // The session closes before any header is sent or the BOM is written, so a failure there can't leave it
+            // held.
+            $this->assertSame(0, $direct->headers_at_close);
+            $this->assertFalse($direct->stream_at_close);
+        } finally {
+            $direct->removeFile();
+        }
+
+        $this->stream(3, 3);
+        $this->assertSame(1, count(array_keys($this->export->events, 'close session', true)));
+    }
+
+    // No page writes to the session, or opens it again, once its export file is open (direct or streamed), since the
+    // session is closed by then.
+    public function testNoExportPageWritesToTheSessionAfterItsFileOpens()
+    {
+        $root = dirname(__DIR__, 2);
+        $found = array();
+        $pages = 0;
+        $skip = array('.data', '.git', 'locales', 'node_modules', 'temp', 'tests', 'theme', 'vendor');
+        $files = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            function ($file, $key, $iterator) use ($skip) {
+                return !($iterator->hasChildren() && in_array($file->getFilename(), $skip, true));
+            }));
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php') continue;
+            $path = str_replace('\\', '/', substr($file->getPathname(), strlen($root)));
+            // Export itself is skipped, and so are the git-ignored scratch files used for testing by hand.
+            $skipped = array('/classes/DomainMOD/Export.php', '/test.php', '/modules/test.php');
+            if (in_array($path, $skipped, true)) continue;
+            foreach ($this->exportPaths(file_get_contents($file->getPathname())) as $code) {
+                $pages++;
+                $writes = '/\$_SESSION(\[[^\]]*\])*\s*[.+\-]?=[^=>]|unset\(\s*\$_SESSION|session_start\(/';
+                if (preg_match($writes, $code)) {
+                    $found[] = $path;
+                }
+            }
+        }
+        $this->assertSame(array(), $found);
+        $this->assertGreaterThan(40, $pages);
     }
 
 } //@formatter:on

@@ -40,6 +40,8 @@ class RecordingExport extends Export
     public $stream;
     public $opened_after = null;
     public $headers = array();
+    public $headers_at_close = null;
+    public $stream_at_close = null;
     protected $path;
     protected $pdo;
 
@@ -103,6 +105,9 @@ class RecordingExport extends Export
     protected function closeSession()
     {
         $this->events[] = 'close session';
+        // The number of headers sent, and whether the output stream was open, when the session was closed.
+        $this->headers_at_close = count($this->headers);
+        $this->stream_at_close = $this->stream !== null && $this->stream !== false;
     }
 
     protected function reopenSession()

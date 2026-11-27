@@ -38,6 +38,17 @@ class SessionLockTest extends TestCase
         return file_get_contents(dirname(__DIR__, 2) . '/' . $path);
     }
 
+    // Returns a file's code with its comments left out, so a line that's commented out doesn't count as running.
+    private function code($path)
+    {
+        $code = '';
+        foreach (token_get_all($this->source($path)) as $token) {
+            if (is_array($token) && in_array($token[0], array(T_COMMENT, T_DOC_COMMENT), true)) continue;
+            $code .= is_array($token) ? $token[1] : $token;
+        }
+        return $code;
+    }
+
     public function testMessagesKeepOnlyTheTextAddedWhileReleased()
     {
         $changes = SessionLock::changes(
@@ -294,6 +305,62 @@ class SessionLockTest extends TestCase
         $lookup = strpos($class, '$answer = $this->lookup($row, microtime(true) + self::CHECK_NOW_BUDGET, $state);', $start);
         $this->assertNotFalse($call);
         $this->assertTrue($throttle < $lock && $lock < $call && $call < $lookup);
+    }
+
+    // The backup releases the session once every check has passed and its custom field locks are held, for the dump and
+    // the download, and never reopens it. A failed backup's error goes to the restore gate's handler, which only reads
+    // the session.
+    public function testTheBackupLetsGoOfTheSessionWhileItDumps()
+    {
+        $page = $this->code('admin/backup/download/index.php');
+
+        // debug.inc.php checks the CSRF token on a signed-in POST.
+        $csrf = strpos($page, "require_once DIR_INC . '/debug.inc.php';");
+        $admin = strpos($page, "\$system->checkAdminUser(\$system->authFlags()['admin']);");
+        $locks = strpos($page, 'DomainMOD\ChangeHistory::lockCustomFields(');
+        // This is the first line after the lock loop, so every custom field lock is held before the release.
+        $after_locks = strpos($page, '$backup_version = (string) $system->getDbVersion();');
+        $release = strpos($page, 'DomainMOD\SessionLock::release();');
+        $dump = strpos($page, '$dump->start($backup_file);');
+
+        foreach (array($csrf, $admin, $locks, $after_locks, $release, $dump) as $at) {
+            $this->assertNotFalse($at);
+        }
+        $this->assertTrue($csrf < $admin && $admin < $locks && $locks < $after_locks && $after_locks < $release
+            && $release < $dump,
+            'The session is released after the checks and the custom field locks, and before the dump.');
+        $this->assertLessThan($release, strrpos($page, 'domainmod_restore_refuse('));
+        $this->assertSame(1, substr_count($page, 'SessionLock::release()'));
+        $this->assertSame(0, substr_count($page, 'SessionLock::reacquire()'));
+        $this->assertStringNotContainsString('$_SESSION', substr($page, $release));
+        $this->assertStringNotContainsString('session_start(', substr($page, $release));
+    }
+
+    // A restore and Finish Restore close the session just before their long work, and reopen it afterwards to save the
+    // sign-in notice.
+    public function testTheRestoreClosesTheSessionBeforeItsLongWork()
+    {
+        $page = $this->code('admin/backup/index.php');
+
+        foreach (array('DomainMOD\RestoreRecovery::restore(', 'DomainMOD\RestoreRecovery::recover(') as $call) {
+            $at = strpos($page, $call);
+            $this->assertNotFalse($at, $call);
+            $close = strrpos(substr($page, 0, $at), 'session_write_close();');
+            $this->assertNotFalse($close, $call);
+            $between = substr($page, $close, $at - $close);
+            // The session is closed just before the call, with nothing between them that opens it or writes to it, and
+            // it's reopened after the call, just before the sign-in notice and in the same block.
+            $this->assertStringNotContainsString('= DomainMOD\RestoreRecovery::', $between, $call);
+            $this->assertStringNotContainsString('$_SESSION[', $between, $call);
+            $this->assertStringNotContainsString('session_start(', $between, $call);
+            $this->assertStringNotContainsString('$add_messages(', $between, $call);
+            $notice = strpos($page, "\$_SESSION['s_restore_signin']", $at);
+            $this->assertNotFalse($notice, $call);
+            $reopen = strrpos(substr($page, 0, $notice), '@session_start();');
+            $this->assertNotFalse($reopen, $call);
+            $this->assertGreaterThan($at, $reopen, $call);
+            $this->assertDoesNotMatchRegularExpression('/[{}]/', substr($page, $reopen, $notice - $reopen), $call);
+        }
     }
 
 } //@formatter:on
