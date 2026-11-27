@@ -24,8 +24,14 @@ namespace DomainMOD;
 class Sanitize
 {
 
+   /*
+    * Text from a form or link, escaped for HTML. A value that isn't a scalar (a string, number, or true or false), such
+    * as the array a crafted link sends with ?search_for[]=x, is read as empty, as a missing value is, instead of
+    * raising a TypeError.
+    */
    public function text($text)
     {
+        if (!is_scalar($text)) return '';
         $sanitize = new \GJClasses\Sanitize();
         return $sanitize->text($text);
     }

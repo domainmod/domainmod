@@ -230,6 +230,24 @@ class DwDisplayTest extends TestCase
         $this->assertStringContainsString('href="list-zones.php?domain=a%26b%22.example.com"', DwDisplay::accountCells($account)[0]);
     }
 
+    // An array passed straight to chooseServer() clears the view, as an unknown server does, with no "Array to string
+    // conversion" warning and without reading the database (the list pages don't call it for an array, see
+    // CraftedLinkInputsTest)
+    public function testChooseServerClearsTheViewForAValueThatIsntAString()
+    {
+        $_SESSION['s_dw_view_all'] = 1;
+        $_SESSION['s_dw_server_id'] = 3;
+        $display = (new \ReflectionClass(DwDisplay::class))->newInstanceWithoutConstructor();
+        set_error_handler(function ($severity, $message) { throw new \ErrorException($message, 0, $severity); });
+        try {
+            $display->chooseServer(array('all'));
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertArrayNotHasKey('s_dw_view_all', $_SESSION);
+        $this->assertArrayNotHasKey('s_dw_server_id', $_SESSION);
+    }
+
     private function account()
     {
         return (object) array('domain' => 'example.com', 'dw_server_name' => 'Tom &amp; Jerry&#039;s',

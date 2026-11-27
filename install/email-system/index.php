@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
 } else {
 
-    $new_system_email = trim((string) ($_POST['new_system_email'] ?? ''));
+    $new_system_email = trim(is_string($_POST['new_system_email'] ?? null) ? $_POST['new_system_email'] : '');
 
 }
 

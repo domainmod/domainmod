@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 // Only a plain string counts (a crafted request could send an array, which the form below can't print back)
 $new_username = is_string($_POST['new_username'] ?? null) ? $_POST['new_username'] : '';
-$new_password = $_POST['new_password'] ?? '';
+$new_password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password != "") {
 

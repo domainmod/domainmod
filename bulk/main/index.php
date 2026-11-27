@@ -51,7 +51,7 @@ $pdo = $deeb->cnxx;
 
 $action = isset($_REQUEST['action']) ? $sanitize->text($_REQUEST['action']) : '';
 $raw_domain_list = isset($_POST['raw_domain_list']) ? $sanitize->text($_POST['raw_domain_list']) : '';
-$new_expiry_date = $_POST['datepick'] ?? '';
+$new_expiry_date = is_string($_POST['datepick'] ?? null) ? $_POST['datepick'] : '';
 $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_function']) : '';
 $new_pcid = (int) ($_POST['new_pcid'] ?? 0);
 $new_dnsid = (int) ($_POST['new_dnsid'] ?? 0);

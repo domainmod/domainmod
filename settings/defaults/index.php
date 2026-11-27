@@ -41,19 +41,24 @@ require_once DIR_INC . '/settings/settings-defaults.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$new_default_category_domains = $_POST['new_default_category_domains'] ?? 0;
-$new_default_category_ssl = $_POST['new_default_category_ssl'] ?? 0;
-$new_default_dns = $_POST['new_default_dns'] ?? 0;
-$new_default_host = $_POST['new_default_host'] ?? 0;
-$new_default_ip_address_domains = $_POST['new_default_ip_address_domains'] ?? 0;
-$new_default_ip_address_ssl = $_POST['new_default_ip_address_ssl'] ?? 0;
-$new_default_owner_domains = $_POST['new_default_owner_domains'] ?? 0;
-$new_default_owner_ssl = $_POST['new_default_owner_ssl'] ?? 0;
-$new_default_registrar = $_POST['new_default_registrar'] ?? 0;
-$new_default_registrar_account = $_POST['new_default_registrar_account'] ?? 0;
-$new_default_ssl_provider_account = $_POST['new_default_ssl_provider_account'] ?? 0;
-$new_default_ssl_type = $_POST['new_default_ssl_type'] ?? 0;
-$new_default_ssl_provider = $_POST['new_default_ssl_provider'] ?? 0;
+// A default chosen on the form, or 0 when it's missing or isn't a string (a crafted form could send an array)
+$posted_default = function ($name) {
+    $value = $_POST[$name] ?? 0;
+    return is_string($value) ? $value : 0;
+};
+$new_default_category_domains = $posted_default('new_default_category_domains');
+$new_default_category_ssl = $posted_default('new_default_category_ssl');
+$new_default_dns = $posted_default('new_default_dns');
+$new_default_host = $posted_default('new_default_host');
+$new_default_ip_address_domains = $posted_default('new_default_ip_address_domains');
+$new_default_ip_address_ssl = $posted_default('new_default_ip_address_ssl');
+$new_default_owner_domains = $posted_default('new_default_owner_domains');
+$new_default_owner_ssl = $posted_default('new_default_owner_ssl');
+$new_default_registrar = $posted_default('new_default_registrar');
+$new_default_registrar_account = $posted_default('new_default_registrar_account');
+$new_default_ssl_provider_account = $posted_default('new_default_ssl_provider_account');
+$new_default_ssl_type = $posted_default('new_default_ssl_type');
+$new_default_ssl_provider = $posted_default('new_default_ssl_provider');
 // The Hosting defaults (DomainMOD\Hosting), saved only when the form offered them (from the 4.27.0 database update
 // on), so a form loaded before that update can't change them
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);

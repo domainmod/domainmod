@@ -47,10 +47,10 @@ $software_section = "resetpassword";
 // How long a password reset link stays valid, in seconds
 $reset_link_lifetime = 3600;
 
-$user_identifier = $_POST['user_identifier'] ?? '';
+$user_identifier = is_string($_POST['user_identifier'] ?? null) ? $_POST['user_identifier'] : '';
 $reset_id = (int) ($_REQUEST['id'] ?? 0);
 $reset_expires = (int) ($_REQUEST['expires'] ?? 0);
-$reset_token = (string) ($_REQUEST['token'] ?? '');
+$reset_token = is_string($_REQUEST['token'] ?? null) ? $_REQUEST['token'] : '';
 $show_confirm = false;
 
 if ($reset_id > 0 || $reset_token !== '') {

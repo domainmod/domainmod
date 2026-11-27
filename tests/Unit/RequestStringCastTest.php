@@ -26,13 +26,11 @@ use PHPUnit\Framework\TestCase;
 /*
  * Form values are read only when they're strings, so a crafted form that posts an array (such as reason_was[]=x) is
  * handled like an empty or stale form instead of raising an "Array to string conversion" warning. No page casts a
- * request value straight to a string unless the same statement has checked it first, apart from three older pages
- * still to be changed. AtRiskShowFilterTest covers $_GET.
+ * request value straight to a string unless the same statement has checked it first. AtRiskShowFilterTest covers
+ * $_GET.
  */
 class RequestStringCastTest extends TestCase
 {
-    // Older pages that still cast a form value straight to a string, to be changed in a later release
-    const OLDER_PAGES = array('/install/administrator/index.php', '/install/email-system/index.php', '/reset.php');
 
     // The Watch List edit page's draft: a "was" value that isn't a string counts as empty, so that field keeps what was
     // typed, with no warning
@@ -71,15 +69,15 @@ class RequestStringCastTest extends TestCase
         $this->assertSame('', self::valueAfter($line, array('finish_restore' => array('a' => array('flag'))), $result));
     }
 
-    // No page apart from the older ones above casts a $_POST, $_REQUEST, or $_COOKIE value to a string (which warns for
-    // an array), unless the same statement has checked it with is_string() or is_scalar() first
+    // No page casts a $_POST, $_REQUEST, or $_COOKIE value to a string (which warns for an array), unless the same
+    // statement has checked it with is_string() or is_scalar() first
     public function testNoPageCastsAFormValueToAString()
     {
         $root = dirname(__DIR__, 2);
         $found = array();
         $skip = array('.data', '.git', 'locales', 'node_modules', 'temp', 'tests', 'theme', 'vendor');
         // Local scratch files for trying out classes by hand, which git ignores (as in SecurityPageTest)
-        $skip_files = array_merge(array('/modules/test.php', '/test.php'), self::OLDER_PAGES);
+        $skip_files = array('/modules/test.php', '/test.php');
         $files = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
             new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
             function ($file, $key, $iterator) use ($skip) {

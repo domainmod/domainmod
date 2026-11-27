@@ -158,11 +158,12 @@ class DwDisplay
      * The view the Data Warehouse page's Servers table links to (?server=<id>, or all): a known server's id views that
      * server's accounts or DNS zones, "all" views every server's, and anything else clears the view, so the list shows
      * its "Choose what to view" message rather than a server chosen earlier. The view is kept in the session, as the
-     * lists' Export and domain links expect.
+     * lists' Export and domain links expect. A value that isn't a string clears the view as anything else unknown does
+     * (the list pages only call this for a string, so a crafted ?server[]=1 keeps the view chosen earlier).
      */
     public function chooseServer($server)
     {
-        $server = (string) $server;
+        $server = is_string($server) ? $server : '';
 
         if ($server === 'all') {
 

@@ -49,7 +49,7 @@ $has_saved_password = ($_SESSION['s_installation_admin_hash'] ?? '') !== '';
 $values = array();
 foreach ($fields as $field => $maxlength) {
     if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-        $values[$field] = trim((string) ($_POST['new_admin_' . $field] ?? ''));
+        $values[$field] = trim(is_string($_POST['new_admin_' . $field] ?? null) ? $_POST['new_admin_' . $field] : '');
     } else {
         $values[$field] = $unsanitize->text($_SESSION['s_installation_admin_' . $field] ?? '');
     }
@@ -62,8 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $csrf->check($_SERVER['REQUEST_URI'] ?? '');
 
     // As typed, since it's only ever hashed
-    $new_password = (string) ($_POST['new_admin_password'] ?? '');
-    $new_password_confirmation = (string) ($_POST['new_admin_password_confirmation'] ?? '');
+    $new_password = is_string($_POST['new_admin_password'] ?? null) ? $_POST['new_admin_password'] : '';
+    $new_password_confirmation = is_string($_POST['new_admin_password_confirmation'] ?? null)
+        ? $_POST['new_admin_password_confirmation'] : '';
 
     if ($values['first_name'] === '') $form->addFieldError('new_admin_first_name', _("Enter the administrator's first name"));
     if ($values['last_name'] === '') $form->addFieldError('new_admin_last_name', _("Enter the administrator's last name"));

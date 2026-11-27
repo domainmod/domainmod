@@ -44,8 +44,8 @@ $pdo = $deeb->cnxx;
 $page_title = 'Reset Password';
 $software_section = 'system';
 
-$new_username = $_GET['new_username'] ?? '';
-$display = $_GET['display'] ?? '';
+$new_username = is_string($_GET['new_username'] ?? null) ? $_GET['new_username'] : '';
+$display = is_string($_GET['display'] ?? null) ? $_GET['display'] : '';
 $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
 $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
 

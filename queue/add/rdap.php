@@ -143,15 +143,29 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $rdap_api_registrar_id) {
             header('Location: ../../queue/');
             exit;
 
+        } catch (DomainMOD\RestoreLockException $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+
         } catch (Exception $e) {
 
             if ($pdo->InTransaction()) $pdo->rollback();
 
-            $log_message = 'Unable to add domains to queue';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
+            // Another request changed the same rows at the same moment: nothing was saved, and the form shows again
+            // with what was typed (see domainmod_restore_is_conflict())
+            if (domainmod_restore_is_conflict($e)) {
+                $_SESSION['s_message_danger'] .= domainmod_restore_conflict_form_message() . '<BR>';
+            } else {
 
-            $_SESSION['s_message_danger'] .= _('Unable to add domains to queue') . '<BR>';
+                $log_message = 'Unable to add domains to queue';
+                $log_extra = array('Error' => $e);
+                $log->critical($log_message, $log_extra);
+
+                $_SESSION['s_message_danger'] .= _('Unable to add domains to queue') . '<BR>';
+
+            }
 
         }
 

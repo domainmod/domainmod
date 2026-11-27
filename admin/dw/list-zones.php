@@ -50,7 +50,7 @@ $pdo = $deeb->cnxx;
 
 // The Data Warehouse page's Servers table links here with ?server=<id> (or all) to choose what to view, then the page
 // comes back without it, so Export and the domain links keep working from the session as before
-if (isset($_GET['server'])) {
+if (isset($_GET['server']) && is_string($_GET['server'])) {
 
     $dwdisplay = new DomainMOD\DwDisplay();
     $dwdisplay->chooseServer($_GET['server']);
@@ -60,6 +60,7 @@ if (isset($_GET['server'])) {
 }
 
 $domain = $_GET['domain'] ?? '';
+$domain = is_string($domain) ? $domain : '';
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
 // The server chosen on the Data Warehouse page (none yet if this page was opened directly).

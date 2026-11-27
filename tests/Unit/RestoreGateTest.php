@@ -117,6 +117,22 @@ class RestoreGateTest extends TestCase
         $this->assertSame(array(), RestoreRecovery::firstTuple('nothing'));
     }
 
+    // The RDAP queue page's failed save gives the same messages as the other forms: a refused write's own message, and
+    // the conflict message when another request changed the same rows, instead of "Unable to add domains to queue" for
+    // both
+    public function testTheRdapQueuePageShowsTheConflictAndRefusalMessages()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/queue/add/rdap.php');
+
+        $this->assertMatchesRegularExpression('/\} catch \(DomainMOD\\\\RestoreLockException \$e\) \{\s*'
+            . 'if \(\$pdo->InTransaction\(\)\) \$pdo->rollback\(\);\s*'
+            . '\$_SESSION\[\'s_message_danger\'\] \.= htmlspecialchars\(\$e->getMessage\(\), ENT_QUOTES, \'UTF-8\'\)/',
+            $source);
+        $this->assertMatchesRegularExpression('/if \(domainmod_restore_is_conflict\(\$e\)\) \{\s*\$_SESSION\['
+            . '\'s_message_danger\'\] \.= domainmod_restore_conflict_form_message\(\) \. \'<BR>\';\s*\} else \{/',
+            $source);
+    }
+
     private function dump($footer = true, $manifest = true, $tables = array('settings', 'change_history', 'change_operations'))
     {
         $file = tempnam(sys_get_temp_dir(), 'restore-test-');

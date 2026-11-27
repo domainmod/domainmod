@@ -51,7 +51,7 @@ $pdo = $deeb->cnxx;
 $edited_creation_type_id = $queue->getEditedCreationTypeId();
 
 $qid = (int) ($_REQUEST['qid'] ?? 0);
-$new_expiry_date = $_POST['datepick'] ?? '';
+$new_expiry_date = is_string($_POST['datepick'] ?? null) ? $_POST['datepick'] : '';
 $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_function']) : '';
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);

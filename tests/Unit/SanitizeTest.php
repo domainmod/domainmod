@@ -51,4 +51,20 @@ class SanitizeTest extends TestCase
         $this->assertSame('', (new Sanitize())->text("bad \xC3\x28 bytes"));
     }
 
+    // A crafted link or form can send an array (?search_for[]=x), and a caller can pass null: either reads as empty, as
+    // a missing value does, with no TypeError or deprecation notice, while a number is kept as text
+    public function testTextReadsAValueThatIsntAScalarAsEmpty()
+    {
+        $sanitize = new Sanitize();
+        set_error_handler(function ($severity, $message) { throw new \ErrorException($message, 0, $severity); });
+        try {
+            $this->assertSame('', $sanitize->text(array('x')));
+            $this->assertSame('', $sanitize->text(array('a' => array('b'))));
+            $this->assertSame('', $sanitize->text(null));
+            $this->assertSame('42', $sanitize->text(42));
+        } finally {
+            restore_error_handler();
+        }
+    }
+
 } //@formatter:on

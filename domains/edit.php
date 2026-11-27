@@ -50,7 +50,7 @@ $did = (int) ($_REQUEST['did'] ?? 0);
 $del = (int) ($_GET['del'] ?? 0);
 
 $new_domain = isset($_POST['new_domain']) ? $sanitize->text($_POST['new_domain']) : '';
-$new_tld = $_POST['new_tld'] ?? '';
+$new_tld = is_string($_POST['new_tld'] ?? null) ? $_POST['new_tld'] : '';
 
 // the domain can't be changed here, so use the stored name and work out its TLD, rather than trusting the posted
 // hidden fields (a form opened before an upgrade can hold an old TLD)
@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $did !== 0) {
     }
 
 }
-$new_expiry_date = $_POST['datepick'] ?? '';
+$new_expiry_date = is_string($_POST['datepick'] ?? null) ? $_POST['datepick'] : '';
 $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_function']) : '';
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
