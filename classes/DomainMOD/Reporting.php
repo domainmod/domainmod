@@ -630,7 +630,7 @@ class Reporting
     }
 
     /*
-     * A possible saving's "% Saved": the saving as a share of the domain's current cost, as the table shows them (each
+     * A potential saving's "% Saved": the saving as a share of the domain's current cost, as the table shows them (each
      * rounded to the cent), as its text and its sort value (see Format::percent()), so a $0.09 saving on $20.00 is 0.5%
      * even when the unrounded saving is a hair under $0.09. It's "-" (with an empty sort value) unless the current cost
      * is above zero and the destination's cost isn't negative.
@@ -644,7 +644,7 @@ class Reporting
     }
 
     /*
-     * TLD Price Comparison's possible savings from tldPrices(): every live domain on a TLD with fees (with rates) at
+     * TLD Price Comparison's potential savings from tldPrices(): every live domain on a TLD with fees (with rates) at
      * two or more registrars where another registrar's full yearly cost for that domain (renewal and misc, plus privacy
      * when the domain has privacy on) is lower than its current cost. The destination is the registrar with the lowest
      * full cost for that domain (ties: the first by name), worked out per domain. Sorted by saving, largest first. Also

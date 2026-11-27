@@ -92,6 +92,6 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '-overview\', {
                           "drawCallback": function (settings) {
                             // Each paged table names its paging, so the navigation landmarks on the page can be told apart
                             var paging = new DataTable.Api(settings).table().container().querySelector(".dt-paging nav");
-                            if (paging) paging.setAttribute("aria-label", ' . json_encode(sprintf(_('Pages of %s'), _('Possible Savings')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ');
+                            if (paging) paging.setAttribute("aria-label", ' . json_encode(sprintf(_('Pages of %s'), _('Potential Savings')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ');
                           }
                       });';

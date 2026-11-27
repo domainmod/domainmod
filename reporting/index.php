@@ -49,7 +49,19 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
-<h2 class="h5 mb-3"><?php echo _('Renewals'); ?></h2>
+<h2 class="h5 mb-3"><?php echo _('Needs Attention'); ?></h2>
+<div class="row g-3"><?php
+    if ($hosting_available) {
+        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days, and hosting renewals to confirm"), DomainMOD\Reporting::AT_RISK_DAYS);
+    } else {
+        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days"), DomainMOD\Reporting::AT_RISK_DAYS);
+    }
+    echo $layout->landingLinks(_('At-Risk Renewals'), $atrisk_description, DomainMOD\ReportTypes::menu('atrisk', $hosting_available), 'bi-exclamation-triangle', 'warning');
+    // To show this tile to admins only (as the sidebar's Data Warehouse section is), wrap it in
+    // if (isset($_SESSION['s_is_admin']) && $_SESSION['s_is_admin'] === 1) { ... }
+    echo $layout->landingTile('/reporting/dw/potential-problems.php', _('Potential Problems'), _('Data Warehouse accounts and zones that need a look'), 'bi-heart-pulse', 'info'); ?>
+</div>
+<h2 class="h5 mt-4 mb-3"><?php echo _('Renewals'); ?></h2>
 <div class="row g-3"><?php
     // Every report that comes in more than one type is a menu card listing them, with All first where there's a view of
     // every type together, and a single report is a tile (Greg's choice, 2026-11-26). Each report's switch reaches the
@@ -62,23 +74,11 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
     // Every cost report together (Greg's choice, 2026-11-26): the cost reports for every type together and for each
     // type (each report's Group By menu chooses the grouping), the fees report for each type, and the two price
     // comparisons
-    echo $layout->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\ReportTypes::menu('costs', $hosting_available), 'bi-pie-chart');
+    echo $layout->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\ReportTypes::menu('costs', $hosting_available), 'bi-wallet2');
     echo $layout->landingLinks(_('Registrar and Provider Fees'), _('Fees in use, and any that are missing'), DomainMOD\ReportTypes::menu('fees', $hosting_available, array('all' => 0)), 'bi-cash-coin');
-    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD, with possible savings, and the cheapest provider for each SSL certificate type'), array(
+    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD, with potential savings, and the cheapest provider for each SSL certificate type'), array(
         array('/reporting/domains/tld-pricing.php', _('TLDs'), _('TLD Price Comparison'), 'bi-diagram-3'),
         array('/reporting/ssl/ssl-pricing.php', _('SSL Certificates'), _('SSL Price Comparison'), 'bi-lock')), 'bi-tags'); ?>
-</div>
-<h2 class="h5 mt-4 mb-3"><?php echo _('Needs Attention'); ?></h2>
-<div class="row g-3"><?php
-    if ($hosting_available) {
-        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days, and hosting renewals to confirm"), DomainMOD\Reporting::AT_RISK_DAYS);
-    } else {
-        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days"), DomainMOD\Reporting::AT_RISK_DAYS);
-    }
-    echo $layout->landingLinks(_('At-Risk Renewals'), $atrisk_description, DomainMOD\ReportTypes::menu('atrisk', $hosting_available), 'bi-exclamation-triangle', 'warning');
-    // To show this tile to admins only (as the sidebar's Data Warehouse section is), wrap it in
-    // if (isset($_SESSION['s_is_admin']) && $_SESSION['s_is_admin'] === 1) { ... }
-    echo $layout->landingTile('/reporting/dw/potential-problems.php', _('Potential Problems'), _('Data Warehouse accounts and zones that need a look'), 'bi-heart-pulse', 'info'); ?>
 </div>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

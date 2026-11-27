@@ -255,16 +255,17 @@ class ReportTypesTest extends TestCase
         $this->assertStringContainsString('/history/', file_get_contents($root . '/_includes/layout/menu-main.inc.php'));
     }
 
-    // Every cost report is in the Reporting page's Costs section (Greg's choice, 2026-11-26), between Renewals and
-    // Needs Attention: Total Costs, the fees report, and the price comparisons, each as a menu card. Renewals holds two
-    // menu cards, and Needs Attention holds At-Risk Renewals' menu card and the Potential Problems tile.
+    // Every cost report is in the Reporting page's Costs section (Greg's choice, 2026-11-26), last on the page after
+    // Needs Attention and Renewals (Greg's choice, 2026-11-27, so what needs action comes first): Total Costs, the fees
+    // report, and the price comparisons, each as a menu card. Renewals holds two menu cards, and Needs Attention holds
+    // At-Risk Renewals' menu card and the Potential Problems tile.
     public function testTheReportingPageGroupsEveryCostReportUnderCosts(): void
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
         preg_match_all('~<h2 class="h5[^"]*"><\?php echo _\(\'([^\']+)\'\); \?></h2>~', $source, $matches);
-        $this->assertSame(array('Renewals', 'Costs', 'Needs Attention'), $matches[1]);
+        $this->assertSame(array('Needs Attention', 'Renewals', 'Costs'), $matches[1]);
         $start = strpos($source, "_('Costs'); ?></h2>");
-        $costs = substr($source, $start, strpos($source, "_('Needs Attention'); ?></h2>") - $start);
+        $costs = substr($source, $start);
         $last = -1;
         foreach (array("->landingLinks(_('Total Costs')", "->landingLinks(_('Registrar and Provider Fees')",
             "->landingLinks(_('Price Comparisons')") as $item) {
@@ -276,7 +277,8 @@ class ReportTypesTest extends TestCase
         $this->assertSame(3, substr_count($costs, '->landingLinks('));
         $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\\ReportTypes::menu('costs', \$hosting_available), "));
         $this->assertSame(0, substr_count($costs, '->landingTile('));
-        $attention = substr($source, strpos($source, "_('Needs Attention'); ?></h2>"));
+        $start = strpos($source, "_('Needs Attention'); ?></h2>");
+        $attention = substr($source, $start, strpos($source, "_('Renewals'); ?></h2>") - $start);
         $this->assertSame(1, substr_count($attention, "->landingLinks(_('At-Risk Renewals')"));
         $this->assertSame(1, substr_count($attention, '->landingTile('));
         $this->assertStringContainsString("_('Potential Problems')", $attention);

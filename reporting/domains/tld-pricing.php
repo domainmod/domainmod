@@ -155,7 +155,7 @@ if ($export_data === 1 && $overview['rows']) {
 
     $export->writeBlankRow($export_file);
 
-    $row_contents = array(_('Possible Savings'));
+    $row_contents = array(_('Potential Savings'));
     $export->writeRow($export_file, $row_contents);
 
     $row_contents = array(_('Total Yearly Saving') . ':', $money($total_saving));
@@ -256,7 +256,7 @@ if (!$overview['rows']) {
 } else { ?>
 
     <div class="row gy-4"><?php
-        echo $dashboard->displayPanel(_('Possible Yearly Savings'), count($savings['rows']), 'success', 'bi-piggy-bank', '/reporting/domains/tld-pricing.php?' . $query_string(array()) . '#savings', _('TLD Price Comparison'), $money($total_saving));
+        echo $dashboard->displayPanel(_('Potential Yearly Savings'), count($savings['rows']), 'success', 'bi-piggy-bank', '/reporting/domains/tld-pricing.php?' . $query_string(array()) . '#savings', _('TLD Price Comparison'), $money($total_saving));
         echo $dashboard->displayPanel(_('TLDs Compared'), $savings['tlds_compared'], 'secondary', 'bi-tags', '/reporting/domains/tld-pricing.php?' . $query_string(array()) . '#overview', _('TLD Price Comparison')); ?>
     </div>
 
@@ -389,7 +389,7 @@ if (!$overview['rows']) {
 
     </div>
 
-    <h2 class="h4 mt-5" id="savings"><?php echo _('Possible Savings'); ?></h2><?php
+    <h2 class="h4 mt-5" id="savings"><?php echo _('Potential Savings'); ?></h2><?php
 
     if ($savings['rows']) { ?>
 
