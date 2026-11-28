@@ -273,6 +273,17 @@ class ChangeHistory
         'setting' => array('smtp_password'));
 
     /*
+     * The secrets stored encrypted (see SecretBox): compared by a hash of the opened value, in PHP, since a value sealed
+     * again has new stored bytes but holds the same value (see ChangeHistoryOperation::readImages()). A registrar
+     * account's Account ID is opened too, so a plain one is recorded as its text, never its envelope. The other SECRET
+     * columns, which aren't encrypted, keep their hash worked out by the database.
+     */
+    const ENCRYPTED = array(
+        'reg_acct' => array('password', 'api_key', 'api_secret', 'account_id'),
+        'ssl_acct' => array('password'),
+        'setting' => array('smtp_password'));
+
+    /*
      * The columns of each audited table that are never recorded: the row's id and update time, hashes and tokens, the
      * stored columns whose changes are recorded as derived events (a user's password and two-factor columns),
      * bookkeeping DomainMOD writes as it runs, and fixed metadata it sets itself. A unit test checks that every column
@@ -306,7 +317,7 @@ class ChangeHistory
         // Dashboard suggestions' one-time flags
         'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
             'cron_last_run', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
-            'insert_time', 'update_time'),
+            'current_key_fingerprint', 'key_history', 'insert_time', 'update_time'),
         // The password and two-factor columns' changes are the derived events (see EVENT_FIELDS), and the rest is
         // sign-in bookkeeping, which belongs to the Sign-in Log
         'user' => array('id', 'password', 'new_password', 'number_of_logins', 'last_login', 'two_factor_secret',
@@ -384,7 +395,7 @@ class ChangeHistory
     const EVENT_FIELDS = array(
         'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten'),
         'system' => array('clear_log', 'clear_queues', 'clear_processing', 'backup_made', 'history_clear',
-            'history_clear_done'));
+            'history_clear_done', 'credentials_encrypted', 'key_used_again', 'encryption_stopped'));
 
     // Clear Change History's records, which no clear or pruning ever removes (see removePrefix())
     const PERMANENT_FIELDS = array('history_clear', 'history_clear_done');

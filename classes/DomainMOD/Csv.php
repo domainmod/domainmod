@@ -47,6 +47,13 @@ class Csv
     // columns, and how many such rows there are in all.
     public $invalid_rows = array();
     public $invalid_row_count = 0;
+    // The first row (counted the same way) whose credential starts with SecretBox's prefix, which is refused so a new
+    // import can't be mistaken for a sealed value, or 0
+    public $encrypted_row = 0;
+    // Why nothing was imported when a credential couldn't be stored (see CredentialWriter), or ''
+    public $credential_error = '';
+    // The template's credential columns: the registrar account's password, Account ID, API key, and API secret
+    const CREDENTIAL_COLUMNS = array(26, 27, 32, 33);
 
     public function __construct()
     {
@@ -67,6 +74,7 @@ class Csv
     public function parse($filename, $user_id)
     {
         if (!$this->checkColumns($filename)) return false;
+        if (!$this->checkCredentials($filename)) return false;
 
         // Whether the hosting tables are there, and whether domains still has its old hosting_id column, asked before the
         // transaction (Domain::addDomain() reads the cached answers), so their plain reads never open the transaction's
@@ -94,6 +102,9 @@ class Csv
         $history_op = (new ChangeHistory($this->deeb->cnxx))->start(ChangeHistory::SOURCE_CSV_IMPORT, $user_id);
         // One fee change at a time (the import adds fees, and the fee pages take the same lock first)
         $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+        // The settings lock, after the action's start and the fee lock and before any other row, for the accounts whose
+        // credentials the import seals (see KeyState)
+        $this->domainadd->credential_writer = KeyState::writer($this->deeb->cnxx);
         $history_costs = $history_op->captureCosts('domain');
         $this->domainadd->domain->history_op = $history_op;
 
@@ -190,17 +201,28 @@ class Csv
                 // Against the domains stored before this name, and listed only once it's really added
                 $parent = $subdomains_on ? Subdomains::bestParent($this->deeb->cnxx, $domain) : null;
 
-                $added = $this->domainadd->addDomainFull($user_id, $creation_type, $domain, $expiry, $function,
-                    $auto_renewal, $privacy, $status, $registration_fee, $renewal_fee, $transfer_fee, $privacy_fee,
-                    $misc_fee, $fee_currency, $domain_notes, $category, $stakeholder, $category_notes, $registrar,
-                    $registrar_url, $registrar_notes, $registrar_account_owner, $registrar_account_owner_notes,
-                    $registrar_account_email_address, $registrar_username, $registrar_password, $registrar_account_id,
-                    $registrar_reseller, $registrar_reseller_id, $registrar_account_notes, $api_app_name, $api_key,
-                    $api_secret, $api_ip_address_name, $api_ip_address, $api_ip_address_rdns, $api_ip_address_notes,
-                    $domain_ip_address_name, $domain_ip_address, $domain_ip_address_rdns, $domain_ip_address_notes,
-                    $dns_server_name, $dns_server_1, $dns_server_2, $dns_server_3, $dns_server_4, $dns_server_5,
-                    $dns_server_6, $dns_server_7, $dns_server_8, $dns_server_9, $dns_server_10, $dns_notes, $dns_ip_1,
-                    $dns_ip_2, $dns_ip_3, $dns_ip_4, $dns_ip_5, $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10);
+                try {
+                    $added = $this->domainadd->addDomainFull($user_id, $creation_type, $domain, $expiry, $function,
+                        $auto_renewal, $privacy, $status, $registration_fee, $renewal_fee, $transfer_fee, $privacy_fee,
+                        $misc_fee, $fee_currency, $domain_notes, $category, $stakeholder, $category_notes, $registrar,
+                        $registrar_url, $registrar_notes, $registrar_account_owner, $registrar_account_owner_notes,
+                        $registrar_account_email_address, $registrar_username, $registrar_password, $registrar_account_id,
+                        $registrar_reseller, $registrar_reseller_id, $registrar_account_notes, $api_app_name, $api_key,
+                        $api_secret, $api_ip_address_name, $api_ip_address, $api_ip_address_rdns, $api_ip_address_notes,
+                        $domain_ip_address_name, $domain_ip_address, $domain_ip_address_rdns, $domain_ip_address_notes,
+                        $dns_server_name, $dns_server_1, $dns_server_2, $dns_server_3, $dns_server_4, $dns_server_5,
+                        $dns_server_6, $dns_server_7, $dns_server_8, $dns_server_9, $dns_server_10, $dns_notes, $dns_ip_1,
+                        $dns_ip_2, $dns_ip_3, $dns_ip_4, $dns_ip_5, $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10);
+                } catch (CredentialSaveException $e) {
+                    // A credential that couldn't be stored: nothing is imported
+                    if ($this->deeb->cnxx->InTransaction()) $this->deeb->cnxx->rollBack();
+                    $this->domainadd->domain->history_op = null;
+                    $this->domainadd->credential_writer = null;
+                    if ($subdomains_on) Subdomains::unlockHostnames($this->deeb->cnxx);
+                    fclose($handle);
+                    $this->credential_error = $e->getMessage();
+                    return false;
+                }
                 if ($added === true && $parent) $this->look_like_subdomains[$domain] = $parent['name'];
 
             }
@@ -212,6 +234,7 @@ class Csv
         $this->maint->updateDomainFees();
         $history_op->compareCosts($history_costs);
         $this->domainadd->domain->history_op = null;
+        $this->domainadd->credential_writer = null;
 
         $this->conversion->updateRates($user_currency, $user_id);
 
@@ -226,6 +249,31 @@ class Csv
         if ($this->deeb->cnxx->InTransaction()) $this->deeb->cnxx->commit();
         if ($subdomains_on) Subdomains::unlockHostnames($this->deeb->cnxx);
 
+        return true;
+    }
+
+    /*
+     * Whether no row's credential starts with SecretBox's prefix. Credentials are imported as they are in the file, so
+     * one that starts with it would be taken for a sealed value, and the first such row is named instead
+     * ($encrypted_row). Blank lines are skipped.
+     */
+    public function checkCredentials($filename)
+    {
+        $handle = fopen($filename, "r");
+        if ($handle === false) return true;
+        $row_number = 0;
+        while (($row = fgetcsv($handle, null, ',', '"', '')) !== false) {
+            $row_number++;
+            if ($row_number === 1 || $this->isBlankRow($row)) continue;
+            foreach (self::CREDENTIAL_COLUMNS as $column) {
+                if (SecretBox::isSealed((string) ($row[$column] ?? ''))) {
+                    fclose($handle);
+                    $this->encrypted_row = $row_number;
+                    return false;
+                }
+            }
+        }
+        fclose($handle);
         return true;
     }
 

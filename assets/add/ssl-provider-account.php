@@ -52,6 +52,7 @@ $new_password = isset($_POST['new_password']) ? $sanitize->text($_POST['new_pass
 $new_reseller = (int) ($_POST['new_reseller'] ?? 0);
 $new_reseller_id = isset($_POST['new_reseller_id']) ? $sanitize->text($_POST['new_reseller_id']): '';
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']): '';
+$credential_error = '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -64,6 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // One asset action, started before the parent's row is locked (see DomainMOD\ChangeHistory::start()), with the new
         // account's create row and its snapshot, which leaves its secrets out
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+        // The settings lock first, before the provider, since the password is sealed below (see DomainMOD\KeyState)
+        $credential_writer = DomainMOD\KeyState::writer($pdo);
         $stmt = $pdo->prepare("
             SELECT id
             FROM ssl_providers
@@ -83,6 +86,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         }
 
+        // A password that can't be stored (see DomainMOD\CredentialWriter) adds nothing
+        try {
+            $credential_writer->check('ssl_accounts', 'password', $new_password);
+        } catch (DomainMOD\CredentialSaveException $e) {
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $credential_error = $e->getMessage();
+        }
+
+    }
+
+    if ($credential_error === '' && $validate->text($new_username) && $new_owner_id !== 0 && $new_ssl_provider_id !== 0) {
+
+        // The account is added with its password empty, then it's sealed with the new id and saved, in the same
+        // transaction (see DomainMOD\SecretBox::context())
         $stmt = $pdo->prepare("
             INSERT INTO ssl_accounts
             (owner_id, ssl_provider_id, email_address, username, `password`, reseller, reseller_id, notes, created_by,
@@ -94,7 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $stmt->bindValue('new_ssl_provider_id', $new_ssl_provider_id, PDO::PARAM_INT);
         $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
         $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('new_password', $new_password, PDO::PARAM_STR);
+        $stmt->bindValue('new_password', '', PDO::PARAM_STR);
         $stmt->bindValue('new_reseller', $new_reseller, PDO::PARAM_INT);
         $stmt->bindValue('new_reseller_id', $new_reseller_id, PDO::PARAM_STR);
         $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
@@ -102,7 +119,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
-        $history_op->created('ssl_acct', $pdo->lastInsertId());
+        $new_sslpaid = (int) $pdo->lastInsertId();
+        $stmt = $pdo->prepare("
+            UPDATE ssl_accounts
+            SET `password` = :new_password
+            WHERE id = :new_sslpaid");
+        $stmt->bindValue('new_password', $credential_writer->store('ssl_accounts', 'password', $new_sslpaid, $new_password), PDO::PARAM_STR);
+        $stmt->bindValue('new_sslpaid', $new_sslpaid, PDO::PARAM_INT);
+        $stmt->execute();
+        $history_op->created('ssl_acct', $new_sslpaid);
         $history_op->finish();
         if ($pdo->InTransaction()) $pdo->commit();
 
@@ -122,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
         exit;
 
-    } else {
+    } elseif ($credential_error === '') {
 
         if ($new_owner_id === 0) {
 
@@ -137,6 +162,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
         if (!$validate->text($new_username)) { $form->addFieldError('new_username', _('Enter a username')); }
+
+    }
+
+    if ($credential_error !== '') $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($credential_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+
+    // A failed save never sends a typed password back in the page
+    if ($new_password !== '') {
+        $form->addFieldError('new_password', _('Enter the new value again'));
+        $new_password = '';
 
     }
 

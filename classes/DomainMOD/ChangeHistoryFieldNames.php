@@ -173,7 +173,9 @@ class ChangeHistoryFieldNames
             case 'system':
                 return array('clear_log' => _('Debug Log Cleared'), 'clear_queues' => _('Queues Cleared'),
                     'clear_processing' => _('Queue Processing Cleared'), 'backup_made' => _('Backup Made'),
-                    'history_clear' => _('Clearing Change History Started'), 'history_clear_done' => _('Change History Cleared'));
+                    'history_clear' => _('Clearing Change History Started'), 'history_clear_done' => _('Change History Cleared'),
+                    'credentials_encrypted' => _('Saved Credentials Encrypted'), 'key_used_again' => _('Key Used Again'),
+                    'encryption_stopped' => _('Encryption Stopped'));
         }
         return null;
     }

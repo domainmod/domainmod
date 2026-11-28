@@ -47,7 +47,7 @@ class SslFindTest extends TestCase
         if (!is_dir(DIR_TEMP)) mkdir(DIR_TEMP, 0700, true);
         if (!function_exists('domainmod_restore_path')) {
             eval('function domainmod_restore_path($name) { $names = array(\'lock\' => \'restore.lock\', \'flag\' => \'restore.flag\', '
-                . '\'staged\' => \'restore.staged.php\', \'result\' => \'restore.result.php\'); return DIR_TEMP . \'/\' . $names[$name]; }');
+                . '\'staged\' => \'restore.staged.php\', \'result\' => \'restore.result.php\', \'keys\' => \'restore.keys.php\'); return DIR_TEMP . \'/\' . $names[$name]; }');
         }
         @unlink(domainmod_restore_path('result'));
         SslFind::resetReady();

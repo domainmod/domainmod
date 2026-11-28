@@ -67,9 +67,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     /*
      * An empty API Token or Remote Access Key/Hash field keeps the saved value, so each column is only set when
      * something is typed or its Remove box is ticked. The server still needs one of them once it's saved. The row is
-     * locked until the save, so two saves at once can't each remove a different one and leave neither.
+     * locked until the save, so two saves at once can't each remove a different one and leave neither. The settings
+     * lock comes first, since the credentials are sealed with the server's id (see DomainMOD\KeyState).
      */
     $pdo->beginTransaction();
+    $credential_writer = DomainMOD\KeyState::writer($pdo);
 
     $stmt = $pdo->prepare("
         SELECT api_token, `hash`
@@ -118,6 +120,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
 
     } else {
+
+        try {
+            if ($api_token_to_store !== null) $api_token_to_store = $credential_writer->store('dw_servers', 'api_token', $new_dwsid, $api_token_to_store);
+            if ($hash_to_store !== null) $hash_to_store = $credential_writer->store('dw_servers', 'hash', $new_dwsid, $hash_to_store);
+        } catch (DomainMOD\CredentialSaveException $e) {
+            // A credential that couldn't be stored (see DomainMOD\CredentialWriter): nothing is saved
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header("Location: edit-server.php?dwsid=" . urlencode($new_dwsid));
+            exit;
+        }
 
         $api_token_column = $api_token_to_store !== null ? 'api_token = :new_api_token,' : '';
         $hash_column = $hash_to_store !== null ? '`hash` = :new_hash,' : '';
@@ -243,7 +256,7 @@ if ($del === 1) {
 }
 
 // Whether the server has a saved API token and remote access key/hash, for their fields' notes (the fields themselves
-// never show them)
+// never show them), and whether each can be read with this installation's key (see DomainMOD\SecretBox)
 $stmt = $pdo->prepare("
     SELECT api_token, `hash`
     FROM dw_servers
@@ -252,8 +265,10 @@ $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
 $stmt->execute();
 $result = $stmt->fetch();
 $stmt->closeCursor();
-$has_saved_api_token = $result && (string) $result->api_token !== '';
-$has_saved_hash = $result && (string) $result->hash !== '';
+$saved_api_token = DomainMOD\SecretBox::open($result ? (string) $result->api_token : '', DomainMOD\SecretBox::context('dw_servers', 'api_token', $dwsid));
+$saved_hash = DomainMOD\SecretBox::open($result ? (string) $result->hash : '', DomainMOD\SecretBox::context('dw_servers', 'hash', $dwsid));
+$has_saved_api_token = !$saved_api_token->isEmpty();
+$has_saved_hash = !$saved_hash->isEmpty();
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -281,10 +296,10 @@ echo $layout->formSection(_('Server'), 'server', ob_get_clean());
 ob_start(); ?>
 <p class="domainmod-span-all"><?php echo _('Enter an API token or a remote access key. Only one is needed, and an API token is the better choice if your WHM supports it.'); ?></p><?php
 echo $form->showInputText('new_username', _('Username') . ' (100)', _('Enter the username for your WHM installation.'), $unsanitize->text($new_username), '100', '', '1', '', '');
-echo $form->showSavedPassword('new_api_token', _('API Token') . ' (255)', $has_saved_api_token, '255', $new_api_token_remove, _('Enter the API token.'));
+echo $form->showSavedPassword('new_api_token', _('API Token') . ' (255)', $has_saved_api_token, '255', $new_api_token_remove, _('Enter the API token.'), $saved_api_token->isUnreadable());
 // A password field, so the key is hidden like the API token. It drops the line breaks of a pasted key, which WHM
 // doesn't need (DwBuild::apiGet() removes them anyway).
-echo '<div class="domainmod-span-all">' . $form->showSavedPassword('new_hash', _('Remote Access Key/Hash'), $has_saved_hash, '', $new_hash_remove, _('Enter the remote access key/hash for your WHM installation. You can retrieve this from your WHM by logging in and searching for "Remote Access". Click on the "Setup Remote Access Key" option on the left, and your hash will be displayed on the right-hand side of the screen.')) . '</div>';
+echo '<div class="domainmod-span-all">' . $form->showSavedPassword('new_hash', _('Remote Access Key/Hash'), $has_saved_hash, '', $new_hash_remove, _('Enter the remote access key/hash for your WHM installation. You can retrieve this from your WHM by logging in and searching for "Remote Access". Click on the "Setup Remote Access Key" option on the left, and your hash will be displayed on the right-hand side of the screen.'), $saved_hash->isUnreadable()) . '</div>';
 echo $layout->formSection(_('Credentials'), 'credentials', ob_get_clean());
 
 ob_start();

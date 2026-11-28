@@ -120,6 +120,20 @@ class Maintenance
         }
         $this->zeroInvalidIpIds((int) $user_id);
 
+        /*
+         * The saved credentials and MFA secrets stored without encryption, or with the previous key, sealed with the key
+         * recorded as current (see CredentialCleanup::encrypt()), in a transaction of its own. Anything it can't do (no
+         * key, encryption stopped, or a process still running with an older key) is left for a later run, and a failure
+         * is logged, so the rest of the clean-up still runs.
+         */
+        try {
+            KeyState::settle($pdo);
+            $encrypted = CredentialCleanup::encrypt($pdo);
+            if ($encrypted['count'] > 0) $this->log->info('Saved credentials encrypted', array('Count' => $encrypted['count']));
+        } catch (\Throwable $e) {
+            $this->log->error('Unable to encrypt the saved credentials', array('Error' => $e->getMessage()));
+        }
+
         // The Change History's pruning, and any custom field columns a delete or add left part-way
         (new ChangeHistory($pdo))->prune();
         $this->dropOrphanCustomFieldColumns();

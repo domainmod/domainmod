@@ -145,7 +145,7 @@ class SecretKeyTest extends TestCase
         $pdo = $this->database(array(1 => $this->stored(self::KEY, 1), 2 => $this->stored(self::OTHER_KEY, 2),
             3 => $this->stored('', 3), 4 => 'raw:ABC', 5 => ''));
         $this->assertSame(array('fine' => 1, 'unreadable' => 1, 'encrypted' => 0, 'raw' => 1, 'damaged' => 1), SecretKey::counts($pdo, self::KEY));
-        $this->assertStringContainsString("WHERE two_factor_secret <> ''", $pdo->log[0]['sql']);
+        $this->assertStringContainsString("WHERE LENGTH(two_factor_secret) > 0", $pdo->log[0]['sql']);
         $this->assertSame(array('fine' => 0, 'unreadable' => 0, 'encrypted' => 2, 'raw' => 1, 'damaged' => 1), SecretKey::counts($pdo, ''));
         $this->assertTrue(SecretKey::encryptedSecretsExist($pdo));
         $this->assertSame(1, SecretKey::damagedSecretsCount($pdo));
@@ -169,6 +169,19 @@ class SecretKeyTest extends TestCase
         $this->assertSame('set', SecretKey::state($counts, self::KEY));
     }
 
+    // The "Key missing" words name the current key when a previous key is set, and warn against a new key unless the
+    // previous key opens every value that isn't damaged (no key opens a damaged one), and a count that fails keeps the
+    // warning
+    public function testTheCredentialsMissingMessageWarnsAgainstANewKeyOnlyWhenItWouldLoseValues()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/SecretKey.php');
+        $this->assertStringContainsString('_("Saved values are encrypted, but the current MFA key isn\'t set.")', $source);
+        $this->assertStringContainsString("\$needs = CredentialCleanup::unreadableCount(\$counts['credentials']) + CredentialCleanup::unreadableCount(\$counts['mfa']);", $source);
+        $this->assertSame(2, substr_count($source, '$warn = '), 'set once, and cleared only when nothing needs the missing key');
+        $this->assertStringContainsString("            \$warn = false;\n                }\n            } catch (\\Throwable \$e) {", $source);
+        $this->assertStringContainsString("if (\$warn) {\n            \$message .= ' ' . _(\"Don't make a new key, since it won't open them.", $source);
+    }
+
     public function testTheCountLinesFollowTheKeyState()
     {
         $counts = array('fine' => 1, 'unreadable' => 2, 'encrypted' => 0, 'raw' => 1, 'damaged' => 1);
@@ -176,6 +189,19 @@ class SecretKeyTest extends TestCase
         $this->assertStringContainsString("1 user's MFA secret is damaged, so they need a recovery code or an administrator's reset. No one else can reset the account with the username admin, so if it's one of them, only a recovery code can let it back in.", $with_key);
         $this->assertStringContainsString("2 users' MFA secrets can't be read with this key.", $with_key);
         $this->assertStringContainsString("1 user's MFA secret is stored without encryption until they next use a correct code from their authenticator app.", $with_key);
+        $this->assertSame(SecretKey::countLines($counts, self::KEY), SecretKey::countLines($counts, self::KEY, 'set'));
+        // After Stop Encrypting, or with a key that isn't the one in use, a correct code doesn't encrypt it
+        foreach (array('stopped', 'changed') as $status) {
+            $this->assertStringContainsString("1 user's MFA secret is stored without encryption and won't be encrypted while the configured key isn't the key in use.",
+                implode("\n", SecretKey::countLines($counts, self::KEY, $status)));
+        }
+        // nothing is promised when the key state couldn't be checked
+        $this->assertContains("1 user's MFA secret is stored without encryption.", SecretKey::countLines($counts, self::KEY, 'unknown'));
+        // nor while a restore's key settings are still to be put back, with or without a key
+        foreach (array(self::KEY, '') as $key) {
+            $this->assertStringContainsString("1 user's MFA secret is stored without encryption and won't be encrypted until the key settings saved before a restore are put back.",
+                implode("\n", SecretKey::countLines($counts, $key, 'pending')));
+        }
         $counts['unreadable'] = 0;
         $counts['raw'] = 3;
         $without = implode("\n", SecretKey::countLines($counts, ''));
@@ -190,7 +216,9 @@ class SecretKeyTest extends TestCase
     {
         $no_column = new RecordingPdo(array("COLUMN_NAME = 'two_factor_secret'" => array(array(array('n' => 0)))));
         $this->assertSame(array(), SecretKey::restoreNotices($no_column, self::KEY));
-        $this->assertCount(1, $no_column->log, 'no users query without the column');
+        foreach ($no_column->log as $entry) {
+            $this->assertStringNotContainsString('SELECT id, two_factor_secret', $entry['sql'], 'no users query without the column');
+        }
 
         $failing = new RecordingPdo(array("COLUMN_NAME = 'two_factor_secret'" => new \RuntimeException('gone')));
         $log = ini_set('error_log', '/dev/null');
@@ -212,14 +240,14 @@ class SecretKeyTest extends TestCase
         $this->assertCount(2, $other);
         $this->assertStringContainsString('damaged', $other[0]);
         $this->assertStringContainsString("1 user's MFA secret can't be read with this installation's MFA key.", $other[1]);
-        $this->assertStringContainsString('If you have the MFA key that encrypted these secrets, set it in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container) before anyone signs in', $other[1]);
-        $this->assertStringContainsString('only one can be set', $other[1]);
+        $this->assertStringContainsString('If you have the MFA key that encrypted these secrets, set it as $previous_secret_key in config.inc.php (or DOMAINMOD_PREVIOUS_SECRET_KEY for Docker, then recreate the container), keeping the current key as it is, before anyone signs in', $other[1]);
+        $this->assertStringContainsString('only the current key and one previous key can be set', $other[1]);
         $this->assertStringContainsString("Administration -> MFA Key shows the key's ID.", $other[1]);
         $this->assertStringContainsString('No one else can reset the account with the username admin', $other[1]);
 
         $mixed = SecretKey::restoreNotices($rows(array(1 => $this->stored(self::OTHER_KEY, 1), 2 => $this->stored(self::KEY, 2))), self::KEY);
         $this->assertCount(1, $mixed);
-        $this->assertStringContainsString('changing the key would lock those users out', $mixed[0]);
+        $this->assertStringContainsString('so keep it as the current key', $mixed[0]);
         $this->assertStringNotContainsString('If you have the MFA key', $mixed[0]);
         $this->assertStringContainsString('No one else can reset the account with the username admin', $mixed[0]);
 
@@ -229,7 +257,7 @@ class SecretKeyTest extends TestCase
         $this->assertStringContainsString('(or DOMAINMOD_SECRET_KEY for Docker, then recreate the container). A new key', SecretKey::missingMessage());
         $this->assertStringContainsString('No one else can reset the account with the username admin', $missing[0]);
         $this->assertStringContainsString('No one else can reset the account with the username admin', SecretKey::missingMessage());
-        $this->assertStringContainsString('If the original key is lost, or the secrets were encrypted with more than one key', SecretKey::missingMessage());
+        $this->assertStringContainsString('If the original key is lost, or the secrets were encrypted with more keys than the current and previous ones', SecretKey::missingMessage());
 
         $this->assertSame(array(), SecretKey::restoreNotices($rows(array(1 => $this->stored(self::KEY, 1), 2 => $this->stored('', 2))), self::KEY));
         foreach (array_merge($other, $mixed, $missing) as $notice) {
@@ -242,6 +270,14 @@ class SecretKeyTest extends TestCase
     {
         $counts = array('fine' => 0, 'unreadable' => 0, 'encrypted' => 0, 'raw' => 0, 'damaged' => 0);
         $this->assertSame(array(), SecretKey::backupLines($counts, ''));
+        // No key yet, with MFA secrets saved as they are: the backups include them, and the line says where to set a key
+        $raw = SecretKey::backupLines(array('fine' => 0, 'unreadable' => 0, 'encrypted' => 0, 'raw' => 2, 'damaged' => 0), '');
+        $this->assertCount(1, $raw);
+        $this->assertStringContainsString("so these backups include them as they are. <a href=\"" . WEB_ROOT . "/admin/mfa-key/\">Administration -&gt; MFA Key</a> shows how to set one.", $raw[0]);
+        // The same one line covers saved credentials stored without encryption, even with no MFA secrets
+        $credentials = SecretKey::backupLines(array('fine' => 0, 'unreadable' => 0, 'encrypted' => 0, 'raw' => 0, 'damaged' => 0), '', 3);
+        $this->assertCount(1, $credentials);
+        $this->assertStringContainsString('MFA secrets and saved credentials aren&#039;t encrypted', $credentials[0]);
         $this->assertSame(array("Backups don&#039;t include the MFA key. Store it (key ID <bdi dir=\"ltr\">7b2e247c24d81d11</bdi>) safely, apart from your backups."), SecretKey::backupLines($counts, self::KEY));
         $counts['fine'] = 2;
         $current = SecretKey::backupLines($counts, self::KEY);
@@ -295,7 +331,7 @@ class SecretKeyTest extends TestCase
         $this->assertStringContainsString('<code id="domainmod-command-1">openssl rand -hex 32</code>', $http);
         $this->assertStringContainsString('<code id="domainmod-command-2">$secret_key = &#039;YOUR-KEY&#039;;</code>', $http);
         $this->assertStringNotContainsString('Before you install', $http);
-        $this->assertStringContainsString('Then check that this page shows Set and note the key ID.', $http);
+        $this->assertStringContainsString('Set it once, then check that this page shows Set and note the key ID. To change it later, follow Changing the Key', $http);
 
         $http_docker = SecretKey::setupHtml('page', true, null, new UpgradeGuide());
         $this->assertStringContainsString('Then set DOMAINMOD_SECRET_KEY to it', $http_docker);

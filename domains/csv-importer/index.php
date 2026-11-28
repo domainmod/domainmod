@@ -84,6 +84,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     header("Location: ./");
                     exit;
 
+                } elseif (!$parsed && $csv->encrypted_row > 0) {
+
+                    // A credential that looks like an encrypted one (see DomainMOD\SecretBox) is refused, naming its row
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . sprintf(htmlspecialchars(_('Nothing was imported because a credential in row %s starts with <enc1>, which DomainMOD keeps for encrypted values.'), ENT_QUOTES, 'UTF-8'), number_format($csv->encrypted_row)) . '<BR>';
+                    header("Location: ./");
+                    exit;
+
+                } elseif (!$parsed && $csv->credential_error !== '') {
+
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($csv->credential_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+                    header("Location: ./");
+                    exit;
+
                 } elseif (!$parsed) {
 
                     // The class keeps the first few rows, which is enough to find the problem.

@@ -52,13 +52,14 @@ class DynadotSecretSuggestion extends RefreshSuggestion
     /*
      * How many registrar accounts still use api3, or 0 when they can't be read. Each Dynadot account's key and secret
      * go through usesLegacyApi(), so the count follows the same test as the import, which SQL's TRIM() (spaces only)
-     * wouldn't
+     * wouldn't. Both are opened first (see SecretBox), since a sealed whitespace-only secret isn't empty to SQL, and an
+     * unreadable one never counts as missing, since Dynadot never falls back to its legacy API because of one.
      */
     public static function legacyAccounts(\PDO $pdo)
     {
         try {
             $stmt = $pdo->prepare("
-                SELECT ra.api_key, ra.api_secret
+                SELECT ra.id, ra.api_key, ra.api_secret
                 FROM registrar_accounts AS ra
                 JOIN registrars AS r ON ra.registrar_id = r.id
                 JOIN api_registrars AS ar ON r.api_registrar_id = ar.id
@@ -67,7 +68,10 @@ class DynadotSecretSuggestion extends RefreshSuggestion
             $stmt->execute();
             $count = 0;
             foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
-                if (static::usesLegacyApi(self::API_NAME, $row[0], $row[1])) $count++;
+                $key = SecretBox::open((string) $row[1], SecretBox::context('registrar_accounts', 'api_key', (int) $row[0]));
+                $secret = SecretBox::open((string) $row[2], SecretBox::context('registrar_accounts', 'api_secret', (int) $row[0]));
+                if ($key->isUnreadable() || $secret->isUnreadable()) continue;
+                if (static::usesLegacyApi(self::API_NAME, $key->value, $secret->value)) $count++;
             }
         } catch (\Throwable $e) {
             return 0;

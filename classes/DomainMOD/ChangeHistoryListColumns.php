@@ -1020,6 +1020,9 @@ class ChangeHistoryListColumns extends ListColumns
             'backup' => _('Backup Made'),
             'history_clear' => _('Clearing Change History Started'),
             'history_clear_done' => _('Change History Cleared'),
+            'credentials_encrypt' => _('Encrypt Saved Credentials'),
+            'key_use_again' => _('Use This Key Again'),
+            'encryption_stop' => _('Stop Encrypting'),
             'db_version' => '');
     }
 

@@ -452,10 +452,37 @@ if ($restore_finish_for === '' && empty($restore_failed)) {
             SELECT db_version
             FROM settings")->fetchColumn();
         if (DomainMOD\TwoFactor::isAvailable($mfa_db_version)) {
-            $mfa_backup_lines = DomainMOD\SecretKey::backupLines(DomainMOD\SecretKey::counts($pdo));
+            // The no-key line covers the saved credentials stored without encryption too (see DomainMOD\CredentialCleanup)
+            $plain_credentials = DomainMOD\KeyState::isReady($pdo) ? DomainMOD\CredentialCleanup::counts($pdo)['credentials']['plain'] : 0;
+            $mfa_backup_lines = DomainMOD\SecretKey::backupLines(DomainMOD\SecretKey::counts($pdo), null, $plain_credentials);
         }
     } catch (Throwable $e) {
         $mfa_backup_lines = array();
+    }
+
+    /*
+     * And for the saved credentials (see DomainMOD\CredentialCleanup), once the database has the key's columns: what
+     * backups from this installation hold, the counts for the database as it is now (each backup's own counts are in
+     * its file, which the restore reads, since the download can't show them on the page), and a note while a previous
+     * key is set. A check that fails says nothing.
+     */
+    try {
+        if (DomainMOD\KeyState::isReady($pdo)) {
+            $key_counts = DomainMOD\CredentialCleanup::counts($pdo);
+            $esc = function ($line) { return htmlspecialchars($line, ENT_QUOTES, 'UTF-8'); };
+            $mfa_backup_lines[] = $esc(_("Backups hold the saved credentials (registrar and SSL provider account passwords, API keys, API secrets, and Account IDs, the Data Warehouse servers' API tokens and remote access keys, and the SMTP password) as they're stored: encrypted when a key was set, never the key itself. Each backup lists the key IDs its values need, so keep each key, labelled with its ID, for as long as you keep the backups that need it, but not in the same place."));
+            foreach (DomainMOD\CredentialCleanup::countLines($key_counts['credentials'], _('Saved credentials now')) as $line) $mfa_backup_lines[] = $esc($line);
+            // (with no key, the no-key line above already says so)
+            if (DomainMOD\SecretKey::isSet() && ($key_counts['credentials']['plain'] > 0 || $key_counts['mfa']['plain'] > 0)) {
+                $mfa_backup_lines[] = $esc(_("Some values are stored without encryption, so a backup taken now contains them unencrypted. Keep it private."));
+            }
+            if (DomainMOD\SecretKey::isSet(DomainMOD\SecretBox::previousKey())) {
+                $mfa_backup_lines[] = $esc(sprintf(_('A previous key (key ID %s) is set. Backups taken before the key was changed still need it, and so do backups taken since, until Encrypt Saved Credentials has sealed everything with the current key.'),
+                    DomainMOD\SecretKey::idOf(DomainMOD\SecretBox::previousKey())));
+            }
+        }
+    } catch (Throwable $e) {
+        // nothing more is said
     }
 
 }

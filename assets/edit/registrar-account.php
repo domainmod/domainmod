@@ -69,6 +69,28 @@ $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) :
 $new_raid = (int) ($_POST['new_raid'] ?? 0);
 // Whether the form showed the Account ID as a secret, so a key typed there isn't saved as a plain one (see the save)
 $form_account_id_secret = ($_POST['account_id_secret'] ?? '') === '1';
+// Whether the form showed the Account ID masked (a secret, or one that couldn't be read), where empty means keep
+$form_account_id_masked = ($_POST['account_id_masked'] ?? '') === '1';
+// Whether a failed save blanked a typed Account ID (see below), so the redraw shows it masked and an empty field keeps it
+$account_id_blanked = false;
+// The registrars' APIs and the account's registrar as they were when the form was drawn, so a form drawn before an API
+// switch or a move saves nothing (see DomainMOD\Api::apiFingerprint())
+$form_api_fingerprint = is_string($_POST['api_fingerprint'] ?? null) ? $_POST['api_fingerprint'] : '';
+$form_account_registrar = (int) ($_POST['account_registrar'] ?? 0);
+
+/*
+ * Everything the form is drawn from (the account, its registrar's API, and the APIs' fingerprint) is read in one
+ * consistent snapshot, whatever the server's default isolation level, so the field and the fingerprint always match.
+ * It's started here for a GET, and after the save for a form shown again, and committed once the form's reads are done.
+ */
+$draw_snapshot = false;
+$start_draw_snapshot = function () use ($pdo, &$draw_snapshot) {
+    if ($draw_snapshot || $pdo->inTransaction()) return;
+    $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    $pdo->exec("START TRANSACTION WITH CONSISTENT SNAPSHOT");
+    $draw_snapshot = true;
+};
+if ($_SERVER['REQUEST_METHOD'] != 'POST' && $del !== 1) $start_draw_snapshot();
 
 // OVH keeps its API consumer key in the Account ID, so for a registrar whose API does that, the field works like the
 // API Key: the saved value is never put in the page, an empty field keeps it, and its Remove box blanks it. It follows
@@ -103,6 +125,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // A move to another registrar gives the account's domains that registrar's fees (see below), so the fee-change
             // lock comes first, before any domain is locked, as every fee writer takes it
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+            // Then the settings lock, before any registrar or account, since the credentials are sealed below (see
+            // DomainMOD\KeyState)
+            $credential_writer = DomainMOD\KeyState::writer($pdo);
 
             /*
              * The account's registrars are locked before its own row, the order the registrar's edit page uses when it
@@ -113,14 +138,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
              */
             $account_id_secrets = $api->lockedAccountIdSecrets(array($saved_registrar_id, $new_registrar_id));
             $stmt = $pdo->prepare("
-                SELECT registrar_id
+                SELECT registrar_id, account_id
                 FROM registrar_accounts
                 WHERE id = :record_id
                 FOR UPDATE");
             $stmt->bindValue('record_id', $new_raid, PDO::PARAM_INT);
             $stmt->execute();
-            $locked_registrar_id = $stmt->fetchColumn();
+            $locked_account = $stmt->fetch(PDO::FETCH_ASSOC);
             $stmt->closeCursor();
+            $locked_registrar_id = $locked_account === false ? false : $locked_account['registrar_id'];
 
             // the record may have been deleted while the form was open; then nothing is saved (read by the locking read
             // above, since a plain read can still see the transaction's earlier snapshot)
@@ -157,26 +183,39 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             // A value typed into a secret Account ID field whose registrar no longer keeps a secret there (its API was
             // switched while the form was open) would be saved, and then shown, as a plain Account ID, so it isn't
-            // saved
-            if ($form_account_id_secret && $new_account_id !== '' && !$locked_account_id_is_secret) {
+            // saved. Nor is anything from a form drawn before any registrar's API was switched, or before the account
+            // was moved, read again under the locks (the field's kind may have changed since it was drawn).
+            if (($form_account_id_secret && $new_account_id !== '' && !$locked_account_id_is_secret)
+                || $form_api_fingerprint !== DomainMOD\Api::apiFingerprint($pdo, true) || $form_account_registrar !== $locked_registrar_id) {
 
                 if ($pdo->InTransaction()) $pdo->rollback();
-                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('This registrar account was changed while you were editing it, so your changes weren\'t saved. Please make them again.') . '<BR>';
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('This registrar account was changed while you were editing it, so your changes weren\'t saved. Please check the Account ID and make them again.') . '<BR>';
                 header("Location: registrar-account.php?raid=" . urlencode($new_raid));
                 exit;
 
             }
 
-
-
             // An empty Password, API Key, or API Secret field keeps the saved value, so each column is only set when
-            // something is typed or its Remove box is ticked. So does a secret Account ID (see
-            // Api::accountIdToStore()).
+            // something is typed or its Remove box is ticked. The Account ID follows its own rules (see
+            // DomainMOD\Api::accountIdPlan()). Each value is sealed with the account's id (see DomainMOD\CredentialWriter).
+            $account_id_plan = DomainMOD\Api::accountIdPlan($new_raid, $locked_account['account_id'], $locked_account_id_is_secret,
+                $account_id_secrets[$new_registrar_id] ?? false, $new_account_id, $new_account_id_remove, $form_account_id_masked);
+            if ($account_id_plan['error'] !== '') {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($account_id_plan['error'], ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: registrar-account.php?raid=" . urlencode($new_raid));
+                exit;
+
+            }
             $password_to_store = DomainMOD\Form::savedSecretToStore($new_password, $new_password_remove);
-            $account_id_to_store = DomainMOD\Api::accountIdToStore($new_account_id, $new_account_id_remove,
-                $locked_account_id_is_secret, $locked_account_id_is_secret && ($account_id_secrets[$new_registrar_id] ?? false));
+            $account_id_to_store = $account_id_plan['write'] ? $account_id_plan['plain'] : null;
             $api_key_to_store = DomainMOD\Form::savedSecretToStore($new_api_key, $new_api_key_remove);
             $api_secret_to_store = DomainMOD\Form::savedSecretToStore($new_api_secret, $new_api_secret_remove);
+            if ($password_to_store !== null) $password_to_store = $credential_writer->store('registrar_accounts', 'password', $new_raid, $password_to_store);
+            if ($account_id_to_store !== null) $account_id_to_store = $credential_writer->store('registrar_accounts', 'account_id', $new_raid, $account_id_to_store, $account_id_plan['kind']);
+            if ($api_key_to_store !== null) $api_key_to_store = $credential_writer->store('registrar_accounts', 'api_key', $new_raid, $api_key_to_store);
+            if ($api_secret_to_store !== null) $api_secret_to_store = $credential_writer->store('registrar_accounts', 'api_secret', $new_raid, $api_secret_to_store);
             $password_column = $password_to_store !== null ? '`password` = :new_password,' : '';
             $account_id_column = $account_id_to_store !== null ? 'account_id = :new_account_id,' : '';
             $api_key_column = $api_key_to_store !== null ? 'api_key = :new_api_key,' : '';
@@ -274,8 +313,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             if ($pdo->InTransaction()) $pdo->commit();
 
             $_SESSION['s_message_success'] .= sprintf(_('Registrar Account %s (%s, %s) updated'), $new_username, $temp_registrar, $temp_owner) . '<BR>';
+            if ($account_id_plan['cleared']) {
+                $_SESSION['s_message_success'] .= _("The Account ID was cleared, since it held a secret for the account's old registrar.") . '<BR>';
+            }
 
             header("Location: ../registrar-accounts.php");
+            exit;
+
+        } catch (DomainMOD\CredentialSaveException $e) {
+
+            // A credential that couldn't be stored (see DomainMOD\CredentialWriter): nothing is saved, and no typed value
+            // goes back into the page
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header("Location: registrar-account.php?raid=" . urlencode($new_raid));
             exit;
 
         } catch (Exception $e) {
@@ -314,8 +365,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // A typed password, API key, API secret, or secret Account ID isn't put back in the field, so it has to be
         // typed again. The Account ID counts as secret when the saved registrar's API or the chosen one's keeps a
         // secret in it, so a consumer key typed while moving an account to OVH isn't shown in the plain field either,
-        // and when the form showed it as secret, so a key typed there isn't shown after an API switch.
-        $typed_account_id_is_secret = $account_id_is_secret || $form_account_id_secret || $api->accountIdIsSecret($new_registrar_id);
+        // and when the form showed it as secret, so a key typed there isn't shown after an API switch. It counts as secret
+        // too when any registrar's API was switched since the form was drawn (read after the kind, as the add page does),
+        // since the chosen registrar's API may have kept a secret there when it was typed.
+        $typed_account_id_is_secret = $account_id_is_secret || $form_account_id_secret || $api->accountIdIsSecret($new_registrar_id)
+            || $form_api_fingerprint !== DomainMOD\Api::apiFingerprint($pdo);
         $typed_secrets = array('new_password' => $new_password, 'new_api_key' => $new_api_key,
             'new_api_secret' => $new_api_secret);
         if ($typed_account_id_is_secret) $typed_secrets['new_account_id'] = $new_account_id;
@@ -324,12 +378,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $form->addFieldError($secret_field, _('Enter the new value again'));
             }
         }
-        if ($typed_account_id_is_secret) $new_account_id = '';
+        if ($typed_account_id_is_secret) {
+            $account_id_blanked = $new_account_id !== '';
+            $new_account_id = '';
+        }
 
     }
 
 } else {
 
+    $start_draw_snapshot();
     // The account's registrar's API is read in the same query as its Account ID, so the two always match, even while
     // the account moves or its registrar's API is switched
     $stmt = $pdo->prepare("
@@ -353,7 +411,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // A secret Account ID never goes into the page (see $account_id_is_secret), worked out again from this row's own
         // registrar, read with it, so an account moved to OVH since the check above is still covered.
         $account_id_is_secret = $account_id_is_secret || DomainMOD\Api::isSecretAccountIdApi($result->api_name);
-        $new_account_id = $account_id_is_secret ? '' : $result->account_id;
+        // A plain one is opened to be shown (see DomainMOD\SecretBox), and one that can't be opened shows empty
+        $new_account_id = $account_id_is_secret ? '' : DomainMOD\SecretBox::open($result->account_id,
+            DomainMOD\SecretBox::context('registrar_accounts', 'account_id', $raid, DomainMOD\SecretBox::KIND_PLAIN))->value;
         $new_reseller = $result->reseller;
         $new_reseller_id = $result->reseller_id;
         $new_api_app_name = $result->api_app_name;
@@ -486,22 +546,44 @@ if ($del === 1) {
 }
 
 // Whether the account has a saved password, Account ID, API key, and API secret, for their fields' notes and the API
-// requirements (the secret fields themselves never show them).
+// requirements (the secret fields themselves never show them), and whether each can be read with this installation's
+// key (see DomainMOD\SecretBox), read in the form's snapshot with the registrar it was drawn for
+$start_draw_snapshot();
 $stmt = $pdo->prepare("
-    SELECT `password`, account_id, api_key, api_secret
-    FROM registrar_accounts
-    WHERE id = :raid");
+    SELECT ra.`password`, ra.account_id, ra.api_key, ra.api_secret, ra.registrar_id, apir.name AS api_name
+    FROM registrar_accounts AS ra
+    LEFT JOIN registrars AS r ON r.id = ra.registrar_id
+    LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+    WHERE ra.id = :raid");
 $stmt->bindValue('raid', $raid, PDO::PARAM_INT);
 $stmt->execute();
 $result = $stmt->fetch();
 $stmt->closeCursor();
-$has_saved_password = $result && (string) $result->password !== '';
-$has_saved_account_id = $result && (string) $result->account_id !== '';
-$has_saved_api_key = $result && (string) $result->api_key !== '';
-$has_saved_api_secret = $result && (string) $result->api_secret !== '';
-// The saved key and secret decide whether a Dynadot account still uses Dynadot's legacy API (see below)
-$saved_api_key = $result ? (string) $result->api_key : '';
-$saved_api_secret = $result ? (string) $result->api_secret : '';
+$saved_values = array();
+foreach (array('password', 'account_id', 'api_key', 'api_secret') as $saved_column) {
+    $saved_kind = $saved_column === 'account_id'
+        ? DomainMOD\SecretBox::accountIdKind($result && DomainMOD\Api::isSecretAccountIdApi($result->api_name)) : null;
+    $saved_values[$saved_column] = DomainMOD\SecretBox::open($result ? (string) $result->$saved_column : '',
+        DomainMOD\SecretBox::context('registrar_accounts', $saved_column, $raid, $saved_kind));
+}
+$has_saved_password = !$saved_values['password']->isEmpty();
+$has_saved_account_id = !$saved_values['account_id']->isEmpty();
+$has_saved_api_key = !$saved_values['api_key']->isEmpty();
+$has_saved_api_secret = !$saved_values['api_secret']->isEmpty();
+// A plain Account ID that can't be read is shown like a secret one, empty with a Remove box, and an empty field keeps it
+$account_id_unreadable = $saved_values['account_id']->isUnreadable();
+// Drawn masked (empty keeps the saved value) when it's a secret or can't be read, and on a redraw after a failed save
+// of a form that showed it masked while the field is still empty, even if another editor has made it readable since,
+// or that blanked a typed one, so leaving the field empty then keeps the saved value rather than clearing it
+$account_id_masked = $account_id_is_secret || $account_id_unreadable || $account_id_blanked
+    || ($_SERVER['REQUEST_METHOD'] == 'POST' && $form_account_id_masked && $new_account_id === '');
+// The registrar the form is drawn for, and the registrars' APIs, so a save from an out-of-date form is refused
+$draw_account_registrar = $result ? (int) $result->registrar_id : 0;
+$draw_api_fingerprint = DomainMOD\Api::apiFingerprint($pdo);
+// The opened key and secret decide whether a Dynadot account still uses Dynadot's legacy API (see below), and an
+// unreadable secret never counts as missing
+$saved_api_key = $saved_values['api_key']->isUnreadable() ? 'unreadable' : $saved_values['api_key']->value;
+$saved_api_secret = $saved_values['api_secret']->isUnreadable() ? 'unreadable' : $saved_values['api_secret']->value;
 
 // the registrar's API requirements, for registrars with an API; registrars without one show no API fields
 $has_api_support = 0;
@@ -548,6 +630,8 @@ if ($result) {
 // A Dynadot account with an API Key and no API Secret still uses Dynadot's legacy API, which Dynadot plans to retire, so
 // its API Credentials start with a notice asking for the API Secret (see DomainMOD\DynadotSecretSuggestion)
 $uses_dynadot_legacy_api = DomainMOD\DynadotSecretSuggestion::usesLegacyApi($api_registrar_name, $saved_api_key, $saved_api_secret);
+// The form's reads are done
+if ($draw_snapshot) $pdo->exec("COMMIT");
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -602,11 +686,12 @@ if ($result) {
 
 echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($new_email_address), '100', '', '', '', '');
 echo $form->showInputText('new_username', _('Username') . ' (100)', '', $unsanitize->text($new_username), '100', '', '1', '', '');
-echo $form->showSavedPassword('new_password', _('Password') . ' (255)', $has_saved_password, '255', $new_password_remove);
-// A secret Account ID (see $account_id_is_secret) is a saved-value field, like the API Key.
-if ($account_id_is_secret) {
+echo $form->showSavedPassword('new_password', _('Password') . ' (255)', $has_saved_password, '255', $new_password_remove, '', $saved_values['password']->isUnreadable());
+// A secret Account ID (see $account_id_is_secret) is a saved-value field, like the API Key, and so is a plain one that
+// can't be read with this installation's key
+if ($account_id_masked) {
 
-    echo $form->showSavedPassword('new_account_id', _('Account ID') . ' (255)', $has_saved_account_id, '255', $new_account_id_remove);
+    echo $form->showSavedPassword('new_account_id', _('Account ID') . ' (255)', $has_saved_account_id, '255', $new_account_id_remove, '', $account_id_unreadable);
 
 } else {
 
@@ -636,7 +721,7 @@ if ($has_api_support >= 1) {
         $requirements = array(
             array($req_account_username, _('Registrar Account Username'), $new_username == ''),
             array($req_account_password, _('Registrar Account Password'), !$has_saved_password),
-            array($req_account_id, _('Registrar Account ID'), $account_id_is_secret ? !$has_saved_account_id : $new_account_id == ''),
+            array($req_account_id, _('Registrar Account ID'), $account_id_masked ? !$has_saved_account_id : $new_account_id == ''),
             array($req_reseller_id, _('Reseller ID'), $new_reseller_id == '' || $new_reseller_id == '0'),
             array($req_api_app_name, _('API Application Name'), $new_api_app_name == ''),
             array($req_api_key, _('API Key'), !$has_saved_api_key),
@@ -668,8 +753,8 @@ if ($has_api_support >= 1) {
     </div><?php
 
     echo $form->showInputText('new_api_app_name', _('API App Name'), '', $unsanitize->text($new_api_app_name), '255', '', '', '', '');
-    echo $form->showSavedPassword('new_api_key', _('API Key'), $has_saved_api_key, '255', $new_api_key_remove);
-    echo $form->showSavedPassword('new_api_secret', _('API Secret'), $has_saved_api_secret, '255', $new_api_secret_remove);
+    echo $form->showSavedPassword('new_api_key', _('API Key'), $has_saved_api_key, '255', $new_api_key_remove, '', $saved_values['api_key']->isUnreadable());
+    echo $form->showSavedPassword('new_api_secret', _('API Secret'), $has_saved_api_secret, '255', $new_api_secret_remove, '', $saved_values['api_secret']->isUnreadable());
 
     $result = $pdo->query("
         SELECT id, `name`, ip
@@ -703,6 +788,9 @@ echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
 
 echo $form->showInputHidden('new_raid', $raid);
 echo $form->showInputHidden('account_id_secret', $account_id_is_secret ? '1' : '0');
+echo $form->showInputHidden('account_id_masked', $account_id_masked ? '1' : '0');
+echo $form->showInputHidden('api_fingerprint', $draw_api_fingerprint);
+echo $form->showInputHidden('account_registrar', $draw_account_registrar);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 

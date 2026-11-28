@@ -28,8 +28,9 @@ namespace DomainMOD;
  *   'suggest'  No key yet (no MFA secret is a well-formed encrypted value): a suggestion to set one, in the Dashboard's
  *              Suggestions card, linking to Administration -> MFA Key, which can be hidden for good with its Hide button
  *              (settings.mfa_key_suggestion, on from the 4.28.0 database update and for new installs)
- *   'missing'  Key missing (some MFA secret is a well-formed encrypted value): put the original key back. It's a warning
- *              above the card, since it's a problem rather than a tip, and it ignores the flag and can't be hidden.
+ *   'missing'  Key missing (some MFA secret is a well-formed encrypted value): put the original key back. It's a problem
+ *              warning above the card (System::showProblem()), since it's a problem rather than a tip, and it ignores the
+ *              flag and can't be hidden for good (its close button only hides it until the next page).
  * Only RefreshSuggestion's flag handling (isAvailable(), clear(), and COLUMN) and its card row (row()) are reused: this
  * suggestion has no task, so it has its own eligibility and text. Neither notice ever shows a key.
  */
@@ -51,16 +52,20 @@ class MfaKeySuggestion extends RefreshSuggestion
         if ($demo || (int) $is_admin !== 1 || (string) $read_only !== '0') return '';
         if (SecretKey::isSet($key ?? SecretKey::configured())) return '';
 
+        // From the credential encryption on, "Key missing" also counts encrypted saved credentials and a recorded key (see
+        // KeyState::status()), and an install with no MFA gets both kinds once the key's columns are there
         try {
             $version = (string) $pdo->query("
                 SELECT db_version
                 FROM settings")->fetchColumn();
-            if (!TwoFactor::isAvailable($version)) return '';
-            $counts = SecretKey::counts($pdo, '');
+            if (!TwoFactor::isAvailable($version) && !KeyState::isReady($pdo)) return '';
+            $status = KeyState::status($pdo);
+            if ($status === 'missing') return 'missing';
+            // (a restore's key settings still to be put back: keyStateHtml() says so, and no new key is suggested)
+            if ($status === 'pending') return '';
         } catch (\Throwable $e) {
             return '';
         }
-        if (SecretKey::state($counts, '') === 'missing') return 'missing';
 
         if (!static::isAvailable($pdo)) return '';
         try {
@@ -82,7 +87,7 @@ class MfaKeySuggestion extends RefreshSuggestion
     // The suggestion's text, with %s placeholders around the MFA Key page's link
     protected static function message()
     {
-        return _("MFA secrets aren't encrypted, because no MFA key is set. %sAdministration -> MFA Key%s shows how to set one, so do it before anyone turns on MFA.");
+        return _("MFA secrets and saved credentials aren't encrypted, because no MFA key is set. %sAdministration -> MFA Key%s shows how to set one, so do it before anyone turns on MFA or saves a credential.");
     }
 
     public static function clearedMessage()
@@ -108,10 +113,68 @@ class MfaKeySuggestion extends RefreshSuggestion
         return sprintf(htmlspecialchars(static::message(), ENT_QUOTES, 'UTF-8'), '<a href="' . htmlspecialchars(static::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>');
     }
 
-    // The "Key missing" warning, which offers no key and can't be hidden
+    /*
+     * The "Key missing" warning, in the Dashboard's problem layout (System::showProblem()): a headline, what it means, a
+     * link to the MFA Key page, and the full "Key missing" words behind More (covering the saved credentials once the
+     * database has the key's columns). It offers no key, and it can't be hidden for good: the close button only hides it
+     * until the next page, since it's a problem that stops credentials being saved, not a tip.
+     */
     public static function missingHtml(System $system)
     {
-        return $system->showMessageWarning(htmlspecialchars(SecretKey::missingMessage(), ENT_QUOTES, 'UTF-8'));
+        $pdo = Database::hasInstance() ? Database::getInstance()->cnxx : null;
+        $credentials = $pdo !== null && KeyState::isReady($pdo);
+        $message = $credentials ? SecretKey::credentialsMissingMessage($pdo) : SecretKey::missingMessage();
+        $summary = $credentials
+            ? _("Credentials can't be saved, and users with MFA may not be able to sign in.")
+            : _('Users with MFA may not be able to sign in.');
+        return $system->showProblem(_('The MFA key is missing'), $summary, static::problemLinks(), $message);
+    }
+
+    // The problem warnings' one link, to the MFA Key page, where they're fixed
+    protected static function problemLinks()
+    {
+        return array(array(static::clearedUrl(), _('MFA Key'), false));
+    }
+
+    /*
+     * The notice for the Dashboard's own block while the key settings saved before a restore haven't been put back yet
+     * ('pending', a problem warning), or while the configured key isn't the one in use: encryption was stopped with it
+     * (the key can come out once nothing is encrypted, or Use This Key Again turns encryption back on), or DomainMOD uses
+     * another key (a process that hasn't loaded the new key yet, or a key to use again on purpose). The same
+     * administrators as kind(), or '' for none.
+     */
+    public static function keyStateHtml(System $system, \PDO $pdo, $is_admin, $read_only, $demo)
+    {
+        if ($demo || (int) $is_admin !== 1 || (string) $read_only !== '0') return '';
+        try {
+            $status = KeyState::status($pdo);
+            // A problem, in the same layout as "Key missing" (see missingHtml()). The MFA Key page tries to put the
+            // settings back each time it opens (KeyState::settle()), and says what to check when it can't.
+            if ($status === 'pending') {
+                return $system->showProblem(_("The encryption key settings saved before a restore haven't been put back"),
+                    _("Credentials can't be saved until they're put back."), static::problemLinks(),
+                    _("Open Administration -> MFA Key, which tries to put them back and says what to check if it can't."));
+            }
+            if (!KeyState::isReady($pdo) || !SecretKey::isSet()) return '';
+            if ($status === 'stopped') {
+                $message = KeyState::anyEncrypted($pdo)
+                    ? _('Encryption was stopped, but some saved values are encrypted again (such as from a restore). Run Stop Encrypting again on %sAdministration -> Cleanup%s before you remove the MFA key.')
+                    : _('Encryption was stopped, so the MFA key can now be removed from the configuration. To turn encryption back on, run Use This Key Again on %sAdministration -> Cleanup%s.');
+            } elseif ($status === 'changed') {
+                // A problem, since saves are refused (see KeyState::mode()), in the same layout as "Key missing", with the
+                // full words behind More (plain text there, so the Cleanup page is named rather than linked). "Stopped"
+                // stays a plain warning: values are still saved then, just not encrypted.
+                return $system->showProblem(_("The configured MFA key isn't the one in use"),
+                    _("Credentials can't be saved until the configured key matches the one in use."), static::problemLinks(),
+                    _("The configured MFA key isn't the key DomainMOD is using now, so credentials can't be saved. Restart the web server (or recreate the container) so every process loads the current key, or, to go back to this key on purpose, run Use This Key Again on Administration -> Cleanup."));
+            } else {
+                return '';
+            }
+        } catch (\Throwable $e) {
+            return '';
+        }
+        return $system->showMessageWarning(sprintf(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'),
+            '<a href="' . htmlspecialchars(WEB_ROOT . '/admin/maintenance/', ENT_QUOTES, 'UTF-8') . '">', '</a>'));
     }
 
 } //@formatter:on

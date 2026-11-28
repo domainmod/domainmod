@@ -215,15 +215,19 @@ class Form
      * value never goes into the page: the field is always empty. When a value is stored, a note under the label says
      * leaving the field empty keeps it, and a "Remove the saved value" box under the field (named $name . '_remove')
      * blanks it instead. $remove_checked ticks the box again when the form is shown after a failed submit, and $subtext
-     * is the field's own help, shown before the note. The page saves what savedSecretToStore() returns.
+     * is the field's own help, shown before the note. $unreadable adds unreadableNote() to the note, for a saved value
+     * this installation's key can't open. The page saves what savedSecretToStore() returns.
      */
-    public function showSavedPassword($name, $text_to_display, $has_saved_password, $maxlength, $remove_checked = false, $subtext = '')
+    public function showSavedPassword($name, $text_to_display, $has_saved_password, $maxlength, $remove_checked = false, $subtext = '', $unreadable = false)
     {
         $below = '';
 
         if ($has_saved_password) {
 
             $keep_note = _('Leave this empty to keep the saved value.');
+            // A saved value this installation's key can't open (see SecretBox) is still saved, so its keep note and
+            // Remove box stay, with one more line
+            if ($unreadable) $keep_note .= ' ' . self::unreadableNote();
             $subtext = $subtext !== '' ? $subtext . ' ' . $keep_note : $keep_note;
 
             $remove_name = $name . '_remove';
@@ -236,6 +240,12 @@ class Form
         }
 
         return $this->showInputText($name, $text_to_display, $subtext, '', $maxlength, '1', '', '', '', '', '', $below);
+    }
+
+    // The line under a saved value that can't be read with this installation's key
+    public static function unreadableNote()
+    {
+        return _("The saved value can't be read with this installation's key. Enter it again or remove it.");
     }
 
     /*

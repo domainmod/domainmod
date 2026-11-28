@@ -56,27 +56,61 @@ $new_verify_ssl = $_SERVER['REQUEST_METHOD'] == 'POST' ? (int) ($_POST['new_veri
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
+    $credential_error = '';
     if ($new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
     ) {
 
-        $stmt = $pdo->prepare("
-            INSERT INTO dw_servers
-            (`name`, `host`, protocol, `port`, username, `api_token`, `hash`, verify_ssl, notes, created_by, insert_time)
-            VALUES
-            (:new_name, :new_host, :new_protocol, :new_port, :new_username, :new_api_token, :new_hash, :new_verify_ssl, :new_notes, :created_by, :timestamp)");
-        $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
-        $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
-        $stmt->bindValue('new_protocol', $new_protocol, PDO::PARAM_STR);
-        $stmt->bindValue('new_port', $new_port, PDO::PARAM_INT);
-        $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('new_api_token', $new_api_token, PDO::PARAM_STR);
-        $stmt->bindValue('new_hash', $new_hash, PDO::PARAM_LOB);
-        $stmt->bindValue('new_verify_ssl', $new_verify_ssl === 1 ? 1 : 0, PDO::PARAM_INT);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $stmt->bindValue('created_by', $_SESSION['s_user_id'], PDO::PARAM_INT);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->execute();
+        /*
+         * The server is added with its credentials empty, then they're sealed with its new id and saved, in one
+         * transaction that takes the settings lock first (see DomainMOD\KeyState and DomainMOD\CredentialWriter), so a
+         * credential that can't be stored adds nothing
+         */
+        $pdo->beginTransaction();
+        try {
+            $credential_writer = DomainMOD\KeyState::writer($pdo);
+            $credential_writer->check('dw_servers', 'api_token', $new_api_token);
+            $credential_writer->check('dw_servers', 'hash', $new_hash);
+            $stmt = $pdo->prepare("
+                INSERT INTO dw_servers
+                (`name`, `host`, protocol, `port`, username, `api_token`, `hash`, verify_ssl, notes, created_by, insert_time)
+                VALUES
+                (:new_name, :new_host, :new_protocol, :new_port, :new_username, :new_api_token, :new_hash, :new_verify_ssl, :new_notes, :created_by, :timestamp)");
+            $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
+            $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
+            $stmt->bindValue('new_protocol', $new_protocol, PDO::PARAM_STR);
+            $stmt->bindValue('new_port', $new_port, PDO::PARAM_INT);
+            $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
+            $stmt->bindValue('new_api_token', '', PDO::PARAM_STR);
+            $stmt->bindValue('new_hash', '', PDO::PARAM_LOB);
+            $stmt->bindValue('new_verify_ssl', $new_verify_ssl === 1 ? 1 : 0, PDO::PARAM_INT);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $stmt->bindValue('created_by', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->execute();
+            $new_server_id = (int) $pdo->lastInsertId();
+            $stmt = $pdo->prepare("
+                UPDATE dw_servers
+                SET api_token = :new_api_token,
+                    `hash` = :new_hash
+                WHERE id = :new_server_id");
+            $stmt->bindValue('new_api_token', $credential_writer->store('dw_servers', 'api_token', $new_server_id, $new_api_token), PDO::PARAM_STR);
+            $stmt->bindValue('new_hash', $credential_writer->store('dw_servers', 'hash', $new_server_id, $new_hash), PDO::PARAM_LOB);
+            $stmt->bindValue('new_server_id', $new_server_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $pdo->commit();
+        } catch (DomainMOD\CredentialSaveException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $credential_error = $e->getMessage();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+    }
+
+    if ($credential_error === '' && $new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
+    ) {
 
         $_SESSION['s_message_success'] .= sprintf(_('Server %s (%s) added'), $new_name, $new_host) . '<BR>';
         $http_warning = DomainMOD\DwServers::httpWarning($new_protocol, $new_name);
@@ -85,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         header("Location: servers.php");
         exit;
 
-    } else {
+    } elseif ($credential_error === '') {
 
         if ($new_name == "") $form->addFieldError('new_name', _('Enter a display name for the server'));
         if ($new_host == "") $form->addFieldError('new_host', _('Enter the hostname'));
@@ -95,6 +129,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         if ($new_api_token == "" && $new_hash == "") { $form->addFieldError(array('new_api_token', 'new_hash'), _('Enter either the API token or remote access key/hash')); }
 
     }
+
+    if ($credential_error !== '') $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($credential_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+
+    // A failed save never sends a typed token or key back in the page
+    foreach (array('new_api_token' => $new_api_token, 'new_hash' => $new_hash) as $secret_field => $typed_secret) {
+        if ($typed_secret !== '') $form->addFieldError($secret_field, _('Enter the new value again'));
+    }
+    $new_api_token = $new_hash = '';
 
 }
 ?>

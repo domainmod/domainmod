@@ -93,6 +93,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
         try {
             // One administration action, recorded in the Change History (administrators only)
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            // The settings row lock first, before the user's row, the order every settings write takes (see
+            // DomainMOD\KeyState)
+            DomainMOD\KeyState::lock($pdo);
             $stmt = $pdo->prepare("
                 SELECT admin, read_only
                 FROM users
@@ -153,6 +156,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['watch_form'] ?? '') === '1'
         try {
             // One administration action, recorded in the Change History (administrators only)
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            // The settings row lock first, before the user's row, the order every settings write takes (see
+            // DomainMOD\KeyState)
+            DomainMOD\KeyState::lock($pdo);
             $stmt = $pdo->prepare("
                 SELECT admin, read_only
                 FROM users
@@ -225,11 +231,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
     $smtp_password_column = $smtp_password_to_store !== null ? 'smtp_password = :new_smtp_password,' : '';
 
     // The save and its Change History action (administrators only) commit together. The SMTP password is a secret,
-    // recorded as changed only (see DomainMOD\ChangeHistory::SECRET).
+    // recorded as changed only (see DomainMOD\ChangeHistory::SECRET), and sealed with the settings row's id under the
+    // settings lock (see DomainMOD\CredentialWriter).
     $pdo->beginTransaction();
     try {
 
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $credential_writer = DomainMOD\KeyState::writer($pdo);
+        if ($smtp_password_to_store !== null) {
+            $smtp_password_to_store = $credential_writer->store('settings', 'smtp_password', $credential_writer->state['id'], $smtp_password_to_store);
+        }
         $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN),
             array('full_url', 'email_address', 'use_smtp', 'smtp_server', 'smtp_protocol', 'smtp_port', 'smtp_email_address',
                 'smtp_username', 'smtp_password', 'expiration_days', 'email_signature', 'currency_converter', 'debug_mode',
@@ -273,6 +284,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
         $history_op->compare($history_before);
         $history_op->finish();
         $pdo->commit();
+
+    } catch (DomainMOD\CredentialSaveException $e) {
+
+        // An SMTP password that couldn't be stored: nothing is saved
+        if ($pdo->inTransaction()) $pdo->rollback();
+        $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+        header("Location: index.php");
+        exit;
 
     } catch (Exception $e) {
 
@@ -341,10 +360,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
     }
 }
 
-// Whether an SMTP password is saved, for the note under the field (the field itself never shows it)
-$has_saved_smtp_password = (string) $pdo->query("
-    SELECT smtp_password
-    FROM settings")->fetchColumn() !== '';
+// Whether an SMTP password is saved, for the note under the field (the field itself never shows it), and whether it can
+// be read with this installation's key (see DomainMOD\SecretBox)
+$saved_smtp_row = $pdo->query("
+    SELECT id, smtp_password
+    FROM settings
+    ORDER BY id
+    LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$saved_smtp_password = DomainMOD\SecretBox::open($saved_smtp_row ? (string) $saved_smtp_row['smtp_password'] : '',
+    DomainMOD\SecretBox::context('settings', 'smtp_password', $saved_smtp_row ? (int) $saved_smtp_row['id'] : 0));
+$has_saved_smtp_password = !$saved_smtp_password->isEmpty();
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -394,7 +419,7 @@ echo $form->showRadioBottom('');
 echo $form->showInputText('new_smtp_port', _('SMTP Server Port') . ' (5)', '', $new_smtp_port, '5', '', '', '', '');
 echo $form->showInputText('new_smtp_email_address', _('SMTP Email Address') . ' (100)', '', $unsanitize->text($new_smtp_email_address), '100', '', '', '', '');
 echo $form->showInputText('new_smtp_username', _('SMTP Username') . ' (100)', _('This is usually the same as the SMTP Email Address.') . ' ' . _('Leave it blank if your SMTP server doesn\'t need you to sign in.'), $unsanitize->text($new_smtp_username), '100', '', '', '', '');
-echo $form->showSavedPassword('new_smtp_password', _('SMTP Password') . ' (255)', $has_saved_smtp_password, '255', $new_smtp_password_remove);
+echo $form->showSavedPassword('new_smtp_password', _('SMTP Password') . ' (255)', $has_saved_smtp_password, '255', $new_smtp_password_remove, '', $saved_smtp_password->isUnreadable());
 echo $layout->formSection(_('SMTP Server Settings'), 'smtp', ob_get_clean());
 
 echo $form->showSubmitButton(_('Update System Settings'), '', '');
@@ -406,7 +431,7 @@ if ($two_factor_available && DEMO_INSTALLATION == false) {
 
     $two_factor_admin = $two_factor->getState($_SESSION['s_user_id']);
     try {
-        $mfa_key_status = DomainMOD\SecretKey::statusHtml(DomainMOD\SecretKey::counts($pdo));
+        $mfa_key_status = DomainMOD\SecretKey::overallStatusHtml($pdo, DomainMOD\SecretKey::counts($pdo));
     } catch (Throwable $e) {
         $mfa_key_status = htmlspecialchars(_("Couldn't be checked"), ENT_QUOTES, 'UTF-8');
     }

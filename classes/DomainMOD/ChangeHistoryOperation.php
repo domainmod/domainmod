@@ -705,14 +705,19 @@ class ChangeHistoryOperation
             if ($money) $columns[] = 'i.currency_id AS item_currency_id';
             $account_id = $type === 'reg_acct' && isset($fields['account_id']);
             if ($account_id) {
-                $columns[] = "SHA2(COALESCE(i.account_id, ''), 256) AS item_account_hash";
+                // As stored, opened below with the kind its registrar has (see SecretBox), kept in memory only
+                $columns[] = 'i.account_id AS item_account_stored';
                 $columns[] = 'i.registrar_id AS item_registrar_id';
             }
             $aliases = array();
             $long = array();
+            // The encrypted secrets are read as stored and hashed once opened (see value()), so sealing a value again
+            // never reads as a change
+            $encrypted = array_flip(ChangeHistory::ENCRYPTED[$type] ?? array());
             foreach ($fields as $field => $kind) {
                 $aliases[$field] = 'v' . count($aliases);
-                $columns[] = $this->columnSql('i.`' . $field . '`', $aliases[$field], $kind, $single);
+                $columns[] = ($kind === 'secret' && isset($encrypted[$field])) ? 'i.`' . $field . '` AS ' . $aliases[$field]
+                    : $this->columnSql('i.`' . $field . '`', $aliases[$field], $kind, $single);
                 if ($kind === 'long') $long[$field] = 'i.`' . $field . '`';
             }
             foreach ($custom_fields as $field_name => $field) {
@@ -744,9 +749,13 @@ class ChangeHistoryOperation
                 if ($money) $image['currency_id'] = $currency_ids[] = (int) $row['item_currency_id'];
                 if ($account_id) {
                     $image['registrar_id'] = $registrar_ids[] = (int) $row['item_registrar_id'];
-                    $image['account_hash'] = (string) $row['item_account_hash'];
+                    $image['account_stored'] = (string) $row['item_account_stored'];
                 }
-                foreach ($fields as $field => $kind) $image['values'][$field] = $this->value($kind, $row, $aliases[$field]);
+                foreach ($fields as $field => $kind) {
+                    $image['values'][$field] = ($kind === 'secret' && isset($encrypted[$field]))
+                        ? $this->openedSecret($info['table'], $field, $id, (string) $row[$aliases[$field]])
+                        : $this->value($kind, $row, $aliases[$field]);
+                }
                 foreach ($custom_fields as $field_name => $field) {
                     // A check box is marked as one, as it is now, so its history shows Yes or No even if the field's name
                     // is later reused for another kind of field
@@ -812,12 +821,19 @@ class ChangeHistoryOperation
                 $secret_registrars = $this->secretAccountIdRegistrars($registrar_ids);
                 foreach ($chunk as $id) {
                     if (!isset($images[$id])) continue;
-                    if (isset($secret_registrars[$images[$id]['registrar_id']])) {
-                        $images[$id]['values']['account_id'] = array('kind' => 'secret', 'v' => '', 'd' => '', 'h' => $images[$id]['account_hash']);
+                    // Opened with the kind its registrar has now (see SecretBox::context()). A plain one is recorded as
+                    // its opened text, never its envelope, and one that can't be opened as Changed only, as a secret one is.
+                    $is_secret = isset($secret_registrars[$images[$id]['registrar_id']]);
+                    $opened = SecretBox::open($images[$id]['account_stored'], SecretBox::context('registrar_accounts', 'account_id', $id,
+                        SecretBox::accountIdKind($is_secret)));
+                    $hash = $opened->isEmpty() ? hash('sha256', '') : $opened->digest();
+                    if ($is_secret || $opened->isUnreadable()) {
+                        $images[$id]['values']['account_id'] = array('kind' => 'secret', 'v' => '', 'd' => '', 'h' => $hash);
                     } else {
-                        $images[$id]['values']['account_id']['h'] = $images[$id]['account_hash'];
+                        $images[$id]['values']['account_id'] = array('kind' => $images[$id]['values']['account_id']['kind'],
+                            'v' => ChangeHistory::normalize($images[$id]['values']['account_id']['kind'], $opened->value), 'd' => '', 'h' => $hash);
                     }
-                    unset($images[$id]['account_hash']);
+                    unset($images[$id]['account_stored']);
                 }
             }
 
@@ -847,6 +863,17 @@ class ChangeHistoryOperation
             . ', SHA2(COALESCE(' . $column . ", ''), 256) AS " . $alias . 'h'
             . ', CHAR_LENGTH(COALESCE(' . $column . ", '')) AS " . $alias . 'l'
             . ', LENGTH(COALESCE(' . $column . ", '')) AS " . $alias . 'b';
+    }
+
+    /*
+     * An encrypted secret's value in an image: the hash of its opened value, in memory only (see SecretBox), so a value
+     * sealed again or retyped unchanged hashes the same, an empty one as empty, and one that can't be opened as its
+     * state and stored bytes, so it never matches a readable value
+     */
+    protected function openedSecret($table, $field, $id, $stored)
+    {
+        $opened = SecretBox::open($stored, SecretBox::context($table, $field, (int) $id));
+        return array('kind' => 'secret', 'v' => '', 'd' => '', 'h' => $opened->isEmpty() ? hash('sha256', '') : $opened->digest());
     }
 
     // One value of an image from its query row

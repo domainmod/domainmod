@@ -219,8 +219,14 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
 
                     $dw = new DomainMOD\DwBuild();
                     $schedule->isRunning($row->id);
-                    $dw->build();
+                    $dw_result = $dw->buildResult();
                     $schedule->finishTask($row->id, $started);
+                    // A build stopped by credentials that can't be read is recorded as the run's result, so it's never
+                    // lost (see DomainMOD\DwBuild::openCredentials())
+                    if ($dw_result['status'] === 'unreadable') {
+                        $log->warning(html_entity_decode($dw_result['message'], ENT_QUOTES, 'UTF-8'));
+                        error_log('DomainMOD: ' . html_entity_decode($dw_result['message'], ENT_QUOTES, 'UTF-8'));
+                    }
 
                     $log_message = sprintf('[%s]' . _('Build Data Warehouse'), DomainMOD\Format::toUpper(_('End')));
                     $log->notice($log_message);

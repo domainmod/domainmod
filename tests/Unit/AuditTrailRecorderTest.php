@@ -38,14 +38,15 @@ class AuditTrailRecorderTest extends TestCase
     private function accountRow($id, array $values)
     {
         $fields = ChangeHistory::fields('reg_acct');
-        $row = array('item_id' => $id, 'item_name' => '', 'item_fee_id' => 0, 'item_account_hash' => hash('sha256', $values['account_id'] ?? ''),
+        $row = array('item_id' => $id, 'item_name' => '', 'item_fee_id' => 0, 'item_account_stored' => (string) ($values['account_id'] ?? ''),
             'item_registrar_id' => $values['registrar_id'] ?? 1, 'x_creation_type_id' => 1, 'x_created_by' => 1,
             'x_insert_time' => '2026-11-27 10:00:00');
         $n = 0;
         foreach ($fields as $field => $kind) {
             $value = $values[$field] ?? '';
-            // A secret comes back as the database's SHA-256 of it, never its value
-            $row['v' . $n] = $kind === 'secret' ? hash('sha256', (string) $value) : $value;
+            // A secret comes back as the database's SHA-256 of it, except the encrypted ones, read as stored and hashed in
+            // PHP once opened (see ChangeHistory::ENCRYPTED)
+            $row['v' . $n] = ($kind === 'secret' && !in_array($field, ChangeHistory::ENCRYPTED['reg_acct'], true)) ? hash('sha256', (string) $value) : $value;
             $n++;
         }
         return $row;
@@ -88,10 +89,12 @@ class AuditTrailRecorderTest extends TestCase
         $op = new ChangeHistoryOperation($pdo, true, ChangeHistory::SOURCE_ASSET, 1);
         $op->capture('reg_acct', array(5));
         $read = $pdo->statementsWith('FOR UPDATE')[0]['sql'];
-        $this->assertStringContainsString("SHA2(COALESCE(i.`password`, ''), 256) AS", $read);
-        $this->assertStringContainsString("SHA2(COALESCE(i.`api_key`, ''), 256) AS", $read);
+        // The encrypted ones are read as stored, opened, and kept as a hash of the opened value in memory only (see
+        // SecretBox), and the others are hashed by the database
+        $this->assertStringContainsString('i.`password` AS', $read);
+        $this->assertStringContainsString('i.`api_key` AS', $read);
         $this->assertStringContainsString("SHA2(COALESCE(i.`notes`, ''), 256) AS", $read);
-        $this->assertStringNotContainsString('i.`password` AS', $read);
+        $this->assertStringNotContainsString('hunter2', $this->sentText($pdo));
     }
 
     public function testAChangedSecretIsRecordedAsChangedOnly()
@@ -113,6 +116,15 @@ class AuditTrailRecorderTest extends TestCase
                      hash('sha256', 'key ABC123')) as $secret) {
             $this->assertStringNotContainsString($secret, $sent, $secret);
         }
+    }
+
+    // A credential retyped unchanged records nothing, since it's compared by its opened value
+    public function testARetypedCredentialIsNoChange()
+    {
+        $pdo = $this->accountPdo(array(array('password' => 'hunter2'), array('password' => 'hunter2')));
+        $op = new ChangeHistoryOperation($pdo, true, ChangeHistory::SOURCE_ASSET, 1);
+        $op->compare($op->capture('reg_acct', array(5)));
+        $this->assertSame(array(), $this->historyInserts($pdo));
     }
 
     public function testTwoEmptySecretsAreNoChange()

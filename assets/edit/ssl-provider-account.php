@@ -79,6 +79,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // A move to another provider gives the account's certificates that provider's fees (see below), so the
             // fee-change lock comes first, before any certificate is locked, as every fee writer takes it
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+            // Then the settings lock, before the account and its provider, since the password is sealed below (see
+            // DomainMOD\KeyState)
+            $credential_writer = DomainMOD\KeyState::writer($pdo);
 
             // the record may have been deleted while the form was open; then nothing is saved
             $stmt = $pdo->prepare("
@@ -125,6 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // An empty Password field keeps the saved password, so the column is only set when one is typed or its
             // Remove box is ticked
             $password_to_store = DomainMOD\Form::savedSecretToStore($new_password, $new_password_remove);
+            if ($password_to_store !== null) $password_to_store = $credential_writer->store('ssl_accounts', 'password', $new_sslpaid, $password_to_store);
             $password_column = $password_to_store !== null ? '`password` = :new_password,' : '';
 
             // The account's own row in the same action (its secrets and notes as Changed only)
@@ -211,6 +215,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) updated'), $new_username, $temp_ssl_provider, $temp_owner) . '<BR>';
 
             header("Location: ../ssl-accounts.php");
+            exit;
+
+        } catch (DomainMOD\CredentialSaveException $e) {
+
+            // A password that couldn't be stored (see DomainMOD\CredentialWriter): nothing is saved
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header("Location: ssl-provider-account.php?sslpaid=" . urlencode($new_sslpaid));
             exit;
 
         } catch (Exception $e) {
@@ -381,15 +393,17 @@ if ($del === 1) {
 
 }
 
-// Whether the account has a saved password, for the Password field's note (the field itself never shows it)
+// Whether the account has a saved password, for the Password field's note (the field itself never shows it), and
+// whether it can be read with this installation's key (see DomainMOD\SecretBox)
 $stmt = $pdo->prepare("
     SELECT `password`
     FROM ssl_accounts
     WHERE id = :sslpaid");
 $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
 $stmt->execute();
-$has_saved_password = (string) $stmt->fetchColumn() !== '';
+$saved_password = DomainMOD\SecretBox::open((string) $stmt->fetchColumn(), DomainMOD\SecretBox::context('ssl_accounts', 'password', $sslpaid));
 $stmt->closeCursor();
+$has_saved_password = !$saved_password->isEmpty();
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -443,7 +457,7 @@ if ($result) {
 
 echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($new_email_address), '100', '', '', '', '');
 echo $form->showInputText('new_username', _('Username') . ' (100)', '', $unsanitize->text($new_username), '100', '', '1', '', '');
-echo $form->showSavedPassword('new_password', _('Password') . ' (255)', $has_saved_password, '255', $new_password_remove);
+echo $form->showSavedPassword('new_password', _('Password') . ' (255)', $has_saved_password, '255', $new_password_remove, '', $saved_password->isUnreadable());
 // The switch is one grid item, with the same spacing as the other fields
 echo $form->showSwitch(_('Reseller Account') . '?', '', 'new_reseller', $new_reseller, '<div class="mb-3">', '</div>');
 echo $form->showInputText('new_reseller_id', _('Reseller ID') . ' (100)', '', $unsanitize->text($new_reseller_id), '100', '', '', '', '');

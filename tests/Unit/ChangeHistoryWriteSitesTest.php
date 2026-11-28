@@ -95,7 +95,11 @@ class ChangeHistoryWriteSitesTest extends TestCase
         // against NEVER in testBookkeepingWritesOnlyNeverColumns())
         'index.php' => "the password rehash at sign-in (users.password, in NEVER)",
         '_includes/update.inc.php' => "the upgrade's upgrade_available flag (in NEVER)",
-        'classes/DomainMOD/DomainHostingLinks.php' => "the 4.28.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it");
+        'classes/DomainMOD/DomainHostingLinks.php' => "the 4.28.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it",
+        // The credential encryption (CREDENTIAL-ENCRYPTION-PLAN.local.md): storage-only rewrites of the same values,
+        // which aren't changes, and the key state (settings.current_key_fingerprint and key_history, in NEVER)
+        'classes/DomainMOD/KeyState.php' => "the key state (in NEVER) and the database update's column changes",
+        'classes/DomainMOD/CredentialCleanup.php' => 'storage-only rewrites of encrypted values, which hold the same values');
 
     // Any file under these folders is exempt: the database updates run before the history exists, or build it
     // (modules/ holds local add-ons a checkout may have, which git doesn't track and DomainMOD doesn't ship)
@@ -148,7 +152,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         // The Dashboard suggestions' one-time flags, in NEVER (written through a column constant, so named here)
         'classes/DomainMOD/RefreshSuggestion.php' => array('flagOnUpgrade' => 'update', 'clear' => 'bookkeeping'),
         // The registrar's API switch, captured and compared by its page in the registrar's action
-        'classes/DomainMOD/Api.php' => array('clearSecretAccountIds' => array('assets/edit/registrar.php')));
+        'classes/DomainMOD/Api.php' => array('clearSecretAccountIds' => array('assets/edit/registrar.php'),
+            'resealAccountIdsAsSecret' => array('assets/edit/registrar.php')));
 
     // Each audited table's Change History type, for the NEVER check of bookkeeping writes
     const TABLE_TYPES = array('settings' => 'setting', 'users' => 'user', 'user_settings' => 'user_set', 'scheduler' => 'task',

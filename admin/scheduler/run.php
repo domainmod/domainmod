@@ -192,13 +192,18 @@ if (DEMO_INSTALLATION == false) {
 
                 $dw = new DomainMOD\DwBuild();
                 $schedule->isRunning($id);
-                $dw->build();
+                $dw_result = $dw->buildResult();
                 $schedule->finishTask($id, $started);
 
                 $log_message = sprintf('[%s]' . _('Build Data Warehouse'), DomainMOD\Format::toUpper(_('End')));
                 $log->notice($log_message);
 
-                $_SESSION['s_message_success'] .= _('Data Warehouse Rebuilt') . '<BR>';
+                // A build stopped by credentials that can't be read says why (see DomainMOD\DwBuild::openCredentials())
+                if ($dw_result['status'] === 'unreadable') {
+                    $_SESSION['s_message_danger'] .= $dw_result['message'] . '<BR>';
+                } else {
+                    $_SESSION['s_message_success'] .= _('Data Warehouse Rebuilt') . '<BR>';
+                }
 
             } elseif ($result->slug == 'domain-queue') {
 

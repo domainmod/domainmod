@@ -935,9 +935,23 @@ class Assets
     public function createRegistrarAccount($owner_id, $registrar_id, $registrar_account_email_address,
                                            $registrar_username, $registrar_account_password, $registrar_account_id,
                                            $reseller, $reseller_id, $api_app_name, $api_key, $api_secret, $api_ip_id,
-                                           $notes, $creation_type_id, $created_by, ?ChangeHistoryOperation $history_op = null)
+                                           $notes, $creation_type_id, $created_by, ?ChangeHistoryOperation $history_op = null,
+                                           ?CredentialWriter $credential_writer = null)
     {
         $pdo = $this->deeb->cnxx;
+
+        /*
+         * The account is added with its credentials empty, then they're sealed with its new id and saved, in the
+         * caller's transaction (see SecretBox::context()). A caller that saves credentials takes the settings lock first
+         * and passes its writer (the CSV importer does), and one without a writer can only add an account whose
+         * credentials are all empty (RdapAssets), which needs no lock.
+         */
+        $credentials = array('password' => (string) $registrar_account_password, 'account_id' => (string) $registrar_account_id,
+            'api_key' => (string) $api_key, 'api_secret' => (string) $api_secret);
+        if (implode('', $credentials) !== '') {
+            if ($credential_writer === null) throw new \LogicException('A registrar account with credentials needs a credential writer');
+            foreach ($credentials as $column => $value) $credential_writer->check('registrar_accounts', $column, $value);
+        }
 
         /*
          * Inside an action, the registrar is locked before the new account, as the Add Registrar Account page locks it,
@@ -968,13 +982,13 @@ class Assets
         $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
         $stmt->bindValue('email_address', $registrar_account_email_address, \PDO::PARAM_STR);
         $stmt->bindValue('username', $registrar_username, \PDO::PARAM_STR);
-        $stmt->bindValue('password', $registrar_account_password, \PDO::PARAM_STR);
-        $stmt->bindValue('account_id', $registrar_account_id, \PDO::PARAM_STR);
+        $stmt->bindValue('password', '', \PDO::PARAM_STR);
+        $stmt->bindValue('account_id', '', \PDO::PARAM_STR);
         $stmt->bindValue('reseller', $reseller, \PDO::PARAM_INT);
         $stmt->bindValue('reseller_id', $reseller_id, \PDO::PARAM_STR);
         $stmt->bindValue('api_app_name', $api_app_name, \PDO::PARAM_STR);
-        $stmt->bindValue('api_key', $api_key, \PDO::PARAM_STR);
-        $stmt->bindValue('api_secret', $api_secret, \PDO::PARAM_STR);
+        $stmt->bindValue('api_key', '', \PDO::PARAM_STR);
+        $stmt->bindValue('api_secret', '', \PDO::PARAM_STR);
         $stmt->bindValue('api_ip_id', $api_ip_id, \PDO::PARAM_INT);
         $stmt->bindValue('notes', $notes, \PDO::PARAM_LOB);
         $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
@@ -985,7 +999,27 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+
+        if (implode('', $credentials) !== '') {
+            // The Account ID's kind comes from the registrar's API, read under the settings lock the writer holds
+            $kind = SecretBox::accountIdKind((new Api())->accountIdIsSecret((int) $registrar_id));
+            $stmt = $pdo->prepare("
+                UPDATE registrar_accounts
+                SET password = :password,
+                    account_id = :account_id,
+                    api_key = :api_key,
+                    api_secret = :api_secret
+                WHERE id = :id");
+            foreach ($credentials as $column => $value) {
+                $stmt->bindValue($column, $credential_writer->store('registrar_accounts', $column, (int) $new_id, $value,
+                    $column === 'account_id' ? $kind : null), \PDO::PARAM_STR);
+            }
+            $stmt->bindValue('id', (int) $new_id, \PDO::PARAM_INT);
+            $stmt->execute();
+        }
+
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0), after the
+        // sealing update, so the create row's snapshot (which leaves the secrets out) is the only row
         if ($history_op !== null) $history_op->created('reg_acct', (int) $new_id);
 
         return $new_id;

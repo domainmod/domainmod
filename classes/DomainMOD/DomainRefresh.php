@@ -223,6 +223,11 @@ class DomainRefresh
 
                 $fallback_lines[] = sprintf(_("Refreshing through the %s API isn't supported yet, so public RDAP and WHOIS data was used instead."), $this->html($api_name));
 
+            } elseif ($this->hasUnreadableCredentials($row, $api_name)) {
+
+                // A credential this installation's key can't read is unusable (see SecretBox), so no registrar is asked
+                $fallback_lines[] = _("This registrar account's saved API credentials can't be read with this installation's key, so public RDAP and WHOIS data was used instead. Enter them again on the account's edit page.");
+
             } elseif (!$this->hasCredentials($row, $api_name)) {
 
                 $fallback_lines[] = _("This registrar account's API details aren't filled in, so public RDAP and WHOIS data was used instead.");
@@ -626,7 +631,7 @@ class DomainRefresh
 
         $api_name = (string) $row->api_registrar_name;
         if ($api_name === '' || $api_name === 'RDAP' || in_array($api_name, self::$unsupported_apis, true)
-            || !$this->hasCredentials($row, $api_name)) return '';
+            || $this->hasUnreadableCredentials($row, $api_name) || !$this->hasCredentials($row, $api_name)) return '';
 
         return $api_name;
     }
@@ -655,7 +660,38 @@ class DomainRefresh
         $row = $stmt->fetch();
         $stmt->closeCursor();
 
+        return $row ? self::openCredentials($row) : $row;
+    }
+
+    // The encrypted columns as getDomainRow() names them
+    const ENCRYPTED_COLUMNS = array('password' => 'password', 'api_account_id' => 'account_id', 'api_key' => 'api_key',
+        'api_secret' => 'api_secret');
+
+    /*
+     * The account's credentials in a domain row, opened (see SecretBox): each one's plain value in place of what's
+     * stored ('' when it can't be read), the columns that can't be read in unreadable_credentials, and a digest of each
+     * in credential_digests (of the plain value, or of an unreadable value's stored bytes), so credentialHash() never
+     * takes a value sealed again during a refresh for a change, and one unreadable value replaced by another still is
+     */
+    public static function openCredentials($row)
+    {
+        $row->unreadable_credentials = array();
+        $row->credential_digests = array();
+        foreach (self::ENCRYPTED_COLUMNS as $field => $column) {
+            $kind = $column === 'account_id' ? SecretBox::accountIdKind(Api::isSecretAccountIdApi((string) $row->api_registrar_name)) : null;
+            $value = SecretBox::open((string) $row->$field, SecretBox::context('registrar_accounts', $column, (int) $row->account_id, $kind));
+            $row->credential_digests[$field] = $value->digest();
+            if ($value->isUnreadable()) $row->unreadable_credentials[] = $field;
+            $row->$field = $value->value;
+        }
         return $row;
+    }
+
+    // Whether any saved credential of the account can't be read, the optional ones included, since a registrar's API
+    // code opens those too (as Api::unreadableCredentials() counts them for the Domain Queue)
+    protected function hasUnreadableCredentials($row, $api_name)
+    {
+        return (array) ($row->unreadable_credentials ?? array()) !== array();
     }
 
     /*
@@ -713,9 +749,10 @@ class DomainRefresh
     // A hash of the account's API columns, so a change during the refresh can be noticed without keeping the values.
     protected function credentialHash($row)
     {
-        return hash('sha256', json_encode(array((string) $row->username, (string) $row->password,
-            (string) $row->api_account_id, (string) $row->reseller_id, (string) $row->api_app_name,
-            (string) $row->api_key, (string) $row->api_secret, (string) $row->api_ip_id)));
+        $digests = (array) ($row->credential_digests ?? array());
+        return hash('sha256', json_encode(array((string) $row->username, (string) ($digests['password'] ?? $row->password),
+            (string) ($digests['api_account_id'] ?? $row->api_account_id), (string) $row->reseller_id, (string) $row->api_app_name,
+            (string) ($digests['api_key'] ?? $row->api_key), (string) ($digests['api_secret'] ?? $row->api_secret), (string) $row->api_ip_id)));
     }
 
     /*

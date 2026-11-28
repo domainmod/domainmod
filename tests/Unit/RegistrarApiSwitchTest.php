@@ -119,7 +119,7 @@ class RegistrarApiSwitchTest extends TestCase
         $begin = strpos($source, '$pdo->beginTransaction();');
         $locks = strpos($source, '$account_id_secrets = $api->lockedAccountIdSecrets(array($saved_registrar_id, $new_registrar_id));');
         $row = strpos($source, "FROM registrar_accounts\n                WHERE id = :record_id\n                FOR UPDATE");
-        $store = strpos($source, '$locked_account_id_is_secret, $locked_account_id_is_secret && ($account_id_secrets[$new_registrar_id] ?? false));');
+        $store = strpos($source, '$account_id_plan = DomainMOD\\Api::accountIdPlan($new_raid, $locked_account[\'account_id\'], $locked_account_id_is_secret,');
         foreach (array($begin, $locks, $row, $store) as $at) $this->assertNotFalse($at);
         $this->assertTrue($begin < $locks && $locks < $row && $row < $store);
         // An account moved to another registrar meanwhile isn't saved, rather than locking that registrar after the
@@ -153,11 +153,11 @@ class RegistrarApiSwitchTest extends TestCase
         $source = file_get_contents(dirname(__DIR__, 2) . '/assets/edit/registrar-account.php');
         $this->assertStringContainsString("\$form_account_id_secret = (\$_POST['account_id_secret'] ?? '') === '1';", $source);
         $this->assertStringContainsString("echo \$form->showInputHidden('account_id_secret', \$account_id_is_secret ? '1' : '0');", $source);
-        $stale = strpos($source, "if (\$form_account_id_secret && \$new_account_id !== '' && !\$locked_account_id_is_secret) {");
+        $stale = strpos($source, "if ((\$form_account_id_secret && \$new_account_id !== '' && !\$locked_account_id_is_secret)");
         $this->assertNotFalse($stale);
         $branch = substr($source, $stale, strpos($source, 'exit;', $stale) - $stale);
         $this->assertStringContainsString('$pdo->rollback();', $branch);
-        $this->assertLessThan(strpos($source, '$account_id_to_store = DomainMOD\\Api::accountIdToStore('), $stale);
+        $this->assertLessThan(strpos($source, '$account_id_plan = DomainMOD\\Api::accountIdPlan('), $stale);
     }
 
     // The registrar's edit page reads whether the Account ID was a secret before it saves the new API, with the row

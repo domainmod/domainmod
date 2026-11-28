@@ -34,6 +34,9 @@ class Smtp
     public $email_address;
     public $username;
     public $password;
+    // Whether the saved password can't be read with this installation's key (see SecretBox), which fails a send only
+    // when SMTP authentication is on
+    public $password_unreadable = false;
 
     public function __construct()
     {
@@ -69,6 +72,17 @@ class Smtp
 
         // A username and password are never sent without encryption (System Settings only saves them with TLS or SSL,
         // so this only happens with settings saved some other way, such as an older version that saved any protocol).
+        // A saved password this installation's key can't read is never sent, so with SMTP authentication on (a username
+        // set) nothing is sent. With no username, the password isn't used, so it doesn't matter.
+        if ($mail->SMTPAuth && $this->password_unreadable) {
+
+            $log_extra[_('Error')] = _("The saved SMTP password can't be read with this installation's key, so nothing was sent. Enter it again in the System Settings.");
+            $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
+            $this->log->error($log_message, $log_extra);
+            return false;
+
+        }
+
         if ($mail->SMTPAuth && !in_array((string) $this->protocol, array('tls', 'ssl'), true)) {
 
             $log_extra[_('Error')] = _('An SMTP username is set, but the protocol isn\'t TLS or SSL, so nothing was sent. In the System Settings, choose TLS or SSL, or leave the username and password blank.');
@@ -191,7 +205,7 @@ class Smtp
         $pdo = $this->deeb->cnxx;
 
         $stmt = $pdo->prepare("
-            SELECT smtp_server, smtp_protocol, smtp_port, smtp_email_address, smtp_username, smtp_password
+            SELECT id, smtp_server, smtp_protocol, smtp_port, smtp_email_address, smtp_username, smtp_password
             FROM settings");
         $stmt->execute();
         $result = $stmt->fetch();
@@ -209,7 +223,13 @@ class Smtp
             $port = $result->smtp_port;
             $email_address = $result->smtp_email_address;
             $username = $result->smtp_username;
-            $password = $result->smtp_password;
+            // Opened only when SMTP authentication is on (a username set, the same test send() makes), so a password
+            // saved for a server that doesn't need one never matters (see SecretBox)
+            if ((string) $username !== '') {
+                $opened = SecretBox::open((string) $result->smtp_password, SecretBox::context('settings', 'smtp_password', (int) $result->id));
+                $this->password_unreadable = $opened->isUnreadable();
+                $password = $opened->value;
+            }
 
         }
         return array($server, $protocol, $port, $email_address, $username, $password);

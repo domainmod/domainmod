@@ -31,6 +31,9 @@ class DomainAdd
     public $maint;
     public $system;
     public $time;
+    // The CSV importer's credential writer (see CredentialWriter), which holds the settings lock its transaction took
+    // first, for the accounts it creates
+    public $credential_writer = null;
 
     public function __construct()
     {
@@ -267,7 +270,8 @@ class DomainAdd
             $account_id = $this->assets->createRegistrarAccount($registrar_account_owner_id, $registrar_id,
                 $registrar_account_email_address, $registrar_account_username, $registrar_account_password,
                 $registrar_account_id, $registrar_reseller, $registrar_reseller_id, $api_app_name, $api_key,
-                $api_secret, $api_ip_id, $registrar_account_notes, $creation_type_id, $user_id, $this->domain->history_op);
+                $api_secret, $api_ip_id, $registrar_account_notes, $creation_type_id, $user_id, $this->domain->history_op,
+                $this->credential_writer);
 
         }
 

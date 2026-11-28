@@ -43,7 +43,7 @@ class RestoreFinishValueTest extends TestCase
         $GLOBALS['finish_test_holds_lock'] = true;
         // Declared in the global namespace, where the gate declares them. The lock file is "held" while the test says so.
         eval('function domainmod_restore_path($name) { $names = array(\'lock\' => \'restore.lock\', \'flag\' => \'restore.flag\', '
-            . '\'staged\' => \'restore.staged.php\', \'result\' => \'restore.result.php\'); return DIR_TEMP . \'/\' . $names[$name]; }');
+            . '\'staged\' => \'restore.staged.php\', \'result\' => \'restore.result.php\', \'keys\' => \'restore.keys.php\'); return DIR_TEMP . \'/\' . $names[$name]; }');
         eval('function domainmod_restore_holds_file_exclusive() { return $GLOBALS[\'finish_test_holds_lock\']; }');
     }
 

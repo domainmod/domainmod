@@ -51,8 +51,10 @@ if ($auth_flags['admin'] === 1) {
         $mfa_key_version = (string) $pdo->query("
             SELECT db_version
             FROM settings")->fetchColumn();
+        // From the credential encryption on, the status covers the saved credentials too (see
+        // DomainMOD\SecretKey::overallStatusHtml())
         $mfa_key_counts = DomainMOD\TwoFactor::isAvailable($mfa_key_version) ? DomainMOD\SecretKey::counts($pdo) : null;
-        $mfa_key_status = $mfa_key_counts === null ? null : DomainMOD\SecretKey::statusHtml($mfa_key_counts);
+        $mfa_key_status = $mfa_key_counts === null ? null : DomainMOD\SecretKey::overallStatusHtml($pdo, $mfa_key_counts);
     } catch (Throwable $e) {
         $mfa_key_status = htmlspecialchars(_("Couldn't be checked"), ENT_QUOTES, 'UTF-8');
     }

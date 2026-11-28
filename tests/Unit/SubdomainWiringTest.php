@@ -154,7 +154,9 @@ class SubdomainWiringTest extends TestCase
         $this->assertStringContainsString("\$html .= \$form->showInputHidden('subdomain_generation', (string) \$generation);", $this->source('classes/DomainMOD/Subdomains.php'));
         // The restore writes its id as the generation before its flag, and doesn't go on without it
         $restore = $this->source('classes/DomainMOD/RestoreRecovery.php');
-        $this->assertStringContainsString('if (!RestoreGeneration::write($restore_id) || !self::writeFlag($restore_id)) {', $restore);
+        // (with the installation's key state saved in between, see KeyState::saveForRestore())
+        $this->assertStringContainsString('if (!RestoreGeneration::write($restore_id) || !KeyState::saveForRestore(Database::getInstance()->cnxx, $restore_id)', $restore);
+        $this->assertStringContainsString('|| !self::writeFlag($restore_id)) {', $restore);
         $this->assertStringContainsString('self::subdomainsCleanup($pdo, $restore_id)', $restore);
     }
 

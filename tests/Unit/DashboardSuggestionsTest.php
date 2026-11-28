@@ -86,7 +86,7 @@ class DashboardSuggestionsTest extends TestCase
         $expected = array(
             array('domain-refresh', 'Turn on Refresh Domains', '/dm/admin/scheduler/', 'bi-arrow-repeat', 'info', 'Refresh Domains keeps the expiry dates'),
             array('ssl-find', 'Turn on Find Missing SSL Certificates', '/dm/admin/scheduler/', 'bi-search', 'info', 'Find Missing SSL Certificates is a new task'),
-            array('mfa-key', 'Set an MFA key', '/dm/admin/mfa-key/', 'bi-key', 'info', "MFA secrets aren't encrypted"),
+            array('mfa-key', 'Set an MFA key', '/dm/admin/mfa-key/', 'bi-key', 'info', "MFA secrets and saved credentials aren't encrypted"),
             array('dynadot-secret', 'Add the API Secret to 2 Dynadot accounts', '/dm/assets/registrar-accounts.php', 'bi-plug', 'warning', 'and 2 Dynadot registrar accounts still use it'));
         $rows = explode('<li class="list-group-item domainmod-suggestion">', $html);
         array_shift($rows);
@@ -147,7 +147,9 @@ class DashboardSuggestionsTest extends TestCase
             $this->assertNotFalse($at, $row);
             $this->assertLessThan($card, $at, $row);
         }
-        $this->assertSame(1, substr_count($source, 'echo DomainMOD\\MfaKeySuggestion::'));
+        // The "Key missing" warning and, from the credential encryption, the key state warning (both problems, above the card)
+        $this->assertSame(2, substr_count($source, 'echo DomainMOD\\MfaKeySuggestion::'));
+        $this->assertLessThan($card, strpos($source, 'echo DomainMOD\\MfaKeySuggestion::keyStateHtml('));
         $this->assertStringNotContainsString('Suggestion::html(', $source);
         foreach (array(RefreshSuggestion::class, SslFindSuggestion::class, MfaKeySuggestion::class, DynadotSecretSuggestion::class) as $class) {
             $this->assertFalse(method_exists($class, 'html'), $class);

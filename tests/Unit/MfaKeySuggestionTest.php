@@ -21,7 +21,10 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\Database;
+use DomainMOD\KeyState;
 use DomainMOD\MfaKeySuggestion;
+use DomainMOD\SecretKey;
 use DomainMOD\RefreshSuggestion;
 use DomainMOD\SslFindSuggestion;
 use DomainMOD\System;
@@ -47,11 +50,20 @@ class MfaKeySuggestionTest extends TestCase
         define('WEB_ROOT', '/dm');
     }
 
-    // A database at $version with the suggestion flags (unless $flag is null) and users with these secrets (unless null)
-    protected function database($version, $flag, ?array $secrets = array())
+    // A database at $version with the suggestion flags (unless $flag is null) and users with these secrets (unless null).
+    // Its catalogue lists no credential or key columns, as before the credential encryption's update, unless $catalogue
+    // is false, when it can't be read at all.
+    protected function database($version, $flag, ?array $secrets = array(), $catalogue = true)
     {
-        $pdo = new \PDO('sqlite::memory:');
+        // (PDO::connect() and Pdo\Sqlite arrived in PHP 8.4, see RenewSharedNameTest)
+        $pdo = PHP_VERSION_ID >= 80400 ? \PDO::connect('sqlite::memory:') : new \PDO('sqlite::memory:');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        if ($catalogue) {
+            $pdo->exec("ATTACH DATABASE ':memory:' AS INFORMATION_SCHEMA");
+            $pdo->exec("CREATE TABLE INFORMATION_SCHEMA.COLUMNS (TABLE_SCHEMA TEXT, TABLE_NAME TEXT, COLUMN_NAME TEXT, DATA_TYPE TEXT, COLLATION_NAME TEXT)");
+            $database = function () { return 'main'; };
+            if ($pdo instanceof \Pdo\Sqlite) $pdo->createFunction('DATABASE', $database, 0); else $pdo->sqliteCreateFunction('DATABASE', $database, 0);
+        }
         $columns = 'db_version TEXT NOT NULL, refresh_suggestion INTEGER NOT NULL DEFAULT 1, ssl_find_suggestion INTEGER NOT NULL DEFAULT 1';
         if ($flag !== null) $columns .= ', mfa_key_suggestion INTEGER NOT NULL DEFAULT 1';
         $pdo->exec("CREATE TABLE settings (" . $columns . ")");
@@ -109,6 +121,12 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertSame('suggest', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(3 => 'enc1:short')), 1, 0, false, ''));
     }
 
+    // A catalogue that can't be read could hide encrypted credentials, so it's a failed check, which shows nothing
+    public function testASchemaThatCannotBeReadShowsNothing()
+    {
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(1 => 'raw:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'), false), 1, 0, false, ''));
+    }
+
     // Before the database has MFA, nothing is read from users, and a check that fails shows nothing
     public function testOlderDatabasesAndFailedChecksShowNothing()
     {
@@ -131,7 +149,7 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertSame('bi-key', $row['icon']);
         $html = $row['details'];
         // The text is escaped, apart from its link
-        $this->assertStringContainsString('MFA secrets aren&#039;t encrypted, because no MFA key is set.', $html);
+        $this->assertStringContainsString('MFA secrets and saved credentials aren&#039;t encrypted, because no MFA key is set.', $html);
         $this->assertStringContainsString('<a href="/dm/admin/mfa-key/">Administration -&gt; MFA Key</a>', $html);
         $missing = MfaKeySuggestion::missingHtml($system);
         $this->assertStringContainsString('alert-warning', $missing);
@@ -141,6 +159,111 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertStringContainsString('%sAdministration -> MFA Key%s', MfaKeySuggestion::clearedMessage());
         $this->assertStringNotContainsString('Task Scheduler', MfaKeySuggestion::clearedMessage());
         $this->assertStringNotContainsString('Task Scheduler', $html);
+    }
+
+    // "Key missing" is a problem warning (System::showProblem()), as the Task Scheduler's is: a headline, what it means, a
+    // link to the MFA Key page, and the full "Key missing" words behind More. Its close button has no dismissal to save,
+    // so it's back on the next page.
+    public function testKeyMissingIsAProblemWarning()
+    {
+        $system = Instance::withoutConstructor(System::class);
+        $html = MfaKeySuggestion::missingHtml($system);
+        $this->assertStringContainsString('domainmod-problem', $html);
+        $this->assertStringContainsString('<strong class="d-block">The MFA key is missing</strong>', $html);
+        $this->assertStringContainsString('<span class="d-block">Users with MFA may not be able to sign in.</span>', $html);
+        $this->assertStringContainsString('<div class="domainmod-problem-actions"><a href="/dm/admin/mfa-key/">MFA Key</a>', $html);
+        $this->assertStringContainsString('<details class="domainmod-problem-more"><summary>More</summary><p class="mb-0">'
+            . htmlspecialchars(SecretKey::missingMessage(), ENT_QUOTES, 'UTF-8') . '</p></details>', $html);
+        $this->assertStringNotContainsString('data-domainmod-dismiss-url', $html);
+        $this->assertStringNotContainsString('<form', $html);
+    }
+
+    // Once the database has the key's columns, it says saved credentials can't be saved either, with the saved
+    // credentials' "Key missing" words behind More
+    public function testKeyMissingCoversTheSavedCredentialsOnceTheColumnsAreThere()
+    {
+        $pdo = $this->database('4.28.0', 1);
+        $pdo->exec("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('main', 'settings', 'current_key_fingerprint', 'varchar', ''), ('main', 'settings', 'key_history', 'text', '')");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN id INTEGER NOT NULL DEFAULT 1");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN current_key_fingerprint TEXT NOT NULL DEFAULT ''");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN key_history TEXT NOT NULL DEFAULT ''");
+        (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, Instance::withoutConstructor(Database::class, array('cnxx' => $pdo)));
+        $html = MfaKeySuggestion::missingHtml(Instance::withoutConstructor(System::class));
+        $this->assertStringContainsString('<strong class="d-block">The MFA key is missing</strong>', $html);
+        $this->assertStringContainsString('<span class="d-block">Credentials can&#039;t be saved, and users with MFA may not be able to sign in.</span>', $html);
+        $this->assertStringContainsString(htmlspecialchars(SecretKey::credentialsMissingMessage($pdo), ENT_QUOTES, 'UTF-8') . '</p></details>', $html);
+        $this->assertStringContainsString('<a href="/dm/admin/mfa-key/">MFA Key</a>', $html);
+        $this->assertStringNotContainsString('data-domainmod-dismiss-url', $html);
+    }
+
+    // A restore's key settings still to be put back is a problem warning too, for the same administrators, linking to the
+    // MFA Key page, which tries to put them back (a saved state that can't be read, in a temp folder of its own, with the
+    // gate's path function as the gate defines it)
+    public function testPendingKeySettingsAreAProblemWarning()
+    {
+        $folder = sys_get_temp_dir() . '/domainmod-mfa-key-test-' . bin2hex(random_bytes(4));
+        mkdir($folder, 0700);
+        define('DIR_TEMP', $folder);
+        // Declared in the global namespace, where the gate declares it
+        if (!function_exists('domainmod_restore_path')) {
+            eval('function domainmod_restore_path($name) { $names = array(\'lock\' => \'restore.lock\', \'flag\' => \'restore.flag\', '
+                . '\'staged\' => \'restore.staged.php\', \'result\' => \'restore.result.php\', \'keys\' => \'restore.keys.php\'); return DIR_TEMP . \'/\' . $names[$name]; }');
+        }
+        file_put_contents($folder . '/restore.keys.php', 'not a saved key state');
+        try {
+            $system = Instance::withoutConstructor(System::class);
+            $pdo = $this->database('4.28.0', 1);
+            $html = MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 0, false);
+            $this->assertStringContainsString('domainmod-problem', $html);
+            $this->assertStringContainsString('<strong class="d-block">The encryption key settings saved before a restore haven&#039;t been put back</strong>', $html);
+            $this->assertStringContainsString('<span class="d-block">Credentials can&#039;t be saved until they&#039;re put back.</span>', $html);
+            $this->assertStringContainsString('<div class="domainmod-problem-actions"><a href="/dm/admin/mfa-key/">MFA Key</a>', $html);
+            $this->assertStringContainsString('<summary>More</summary><p class="mb-0">Open Administration -&gt; MFA Key, which tries to put them back and says what to check if it can&#039;t.</p>', $html);
+            $this->assertStringNotContainsString('data-domainmod-dismiss-url', $html);
+            $this->assertSame('', MfaKeySuggestion::keyStateHtml($system, $pdo, 0, 0, false), 'not an administrator');
+            $this->assertSame('', MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 1, false), 'read-only');
+            $this->assertSame('', MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 0, true), 'the demo');
+        } finally {
+            @unlink($folder . '/restore.keys.php');
+            @rmdir($folder);
+        }
+    }
+
+    // A configured key that isn't the one in use refuses saves, so it's a problem warning too, with the full words
+    // behind More, while "Encryption stopped", which still saves (plainly), stays a plain warning
+    public function testAChangedKeyIsAProblemWarningAndStoppedIsNot()
+    {
+        define('SECRET_KEY', self::KEY);
+        $other = 'another long random key, long enough to not be weak';
+        $pdo = $this->database('4.28.0', 1);
+        $pdo->exec("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('main', 'settings', 'current_key_fingerprint', 'varchar', ''), ('main', 'settings', 'key_history', 'text', '')");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN id INTEGER NOT NULL DEFAULT 1");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN current_key_fingerprint TEXT NOT NULL DEFAULT ''");
+        $pdo->exec("ALTER TABLE settings ADD COLUMN key_history TEXT NOT NULL DEFAULT ''");
+        // The configured key was used before, and another key is current now
+        $history = KeyState::withKey(KeyState::withKey(KeyState::emptyHistory(), SecretKey::fingerprintOf(self::KEY), true), SecretKey::fingerprintOf($other), true);
+        $stmt = $pdo->prepare("UPDATE settings SET current_key_fingerprint = :current, key_history = :history");
+        $stmt->execute(array('current' => SecretKey::fingerprintOf($other), 'history' => KeyState::encodeHistory($history)));
+        $system = Instance::withoutConstructor(System::class);
+        $this->assertSame('changed', KeyState::status($pdo));
+        $html = MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 0, false);
+        $this->assertStringContainsString('domainmod-problem', $html);
+        $this->assertStringContainsString('<strong class="d-block">The configured MFA key isn&#039;t the one in use</strong>', $html);
+        $this->assertStringContainsString('<span class="d-block">Credentials can&#039;t be saved until the configured key matches the one in use.</span>', $html);
+        $this->assertStringContainsString('<div class="domainmod-problem-actions"><a href="/dm/admin/mfa-key/">MFA Key</a>', $html);
+        $this->assertStringContainsString('<summary>More</summary><p class="mb-0">The configured MFA key isn&#039;t the key DomainMOD is using now, so credentials can&#039;t be saved.', $html);
+        $this->assertStringContainsString(' Restart the web server (or recreate the container) so every process loads the current key, or, to go back to this key on purpose, run Use This Key Again on Administration -&gt; Cleanup.</p>', $html);
+        $this->assertStringNotContainsString('data-domainmod-dismiss-url', $html);
+        $this->assertSame('', MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 1, false), 'read-only');
+        // Encryption stopped with the configured key: nothing current, its entry marked stopped
+        $history = KeyState::withKey(KeyState::emptyHistory(), SecretKey::fingerprintOf(self::KEY), true);
+        $history['keys'][0]['stopped'] = true;
+        $stmt->execute(array('current' => '', 'history' => KeyState::encodeHistory($history)));
+        $this->assertSame('stopped', KeyState::status($pdo));
+        $html = MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 0, false);
+        $this->assertStringContainsString('alert-warning', $html);
+        $this->assertStringNotContainsString('domainmod-problem', $html);
+        $this->assertStringContainsString('<a href="/dm/admin/maintenance/">Administration -&gt; Cleanup</a>', $html);
     }
 
     // The Dashboard asks with the flags as the database has them (and the session's administrator flag, as the MFA Key
@@ -177,7 +300,7 @@ class MfaKeySuggestionTest extends TestCase
     public function testTheOtherPagesShareTheStatus()
     {
         $settings = file_get_contents(DIR_ROOT . '/admin/settings/index.php');
-        $this->assertStringContainsString('DomainMOD\\SecretKey::statusHtml(DomainMOD\\SecretKey::counts($pdo))', $settings);
+        $this->assertStringContainsString('DomainMOD\\SecretKey::overallStatusHtml($pdo, DomainMOD\\SecretKey::counts($pdo))', $settings);
         $this->assertStringContainsString("if (\$system->authFlags()['admin'] === 1) {", $settings);
         $this->assertStringContainsString("_(\"Couldn't be checked\")", $settings);
         $this->assertStringNotContainsString('secretCounts', $settings);
@@ -185,11 +308,12 @@ class MfaKeySuggestionTest extends TestCase
         $security = file_get_contents(DIR_ROOT . '/settings/security/index.php');
         $this->assertStringContainsString("if ((string) (\$state['admin'] ?? '') === '1' && (int) (\$_SESSION['s_is_admin'] ?? 0) === 1 && !DomainMOD\\SecretKey::isSet()) {", $security);
         $this->assertStringContainsString("((string) (\$state['read_only'] ?? '') !== '0' ? '' : ' ' . (\$in_step", $security);
-        $this->assertStringContainsString("\$mfa_key_state = DomainMOD\\SecretKey::state(DomainMOD\\SecretKey::counts(\$pdo, '')) === 'missing' ? 'missing' : 'none';", $security);
+        $this->assertStringContainsString("\$mfa_key_status = DomainMOD\\KeyState::status(\$pdo);", $security);
+        $this->assertStringContainsString("\$mfa_key_state = in_array(\$mfa_key_status, array('missing', 'pending'), true) ? \$mfa_key_status : 'none';", $security);
         $this->assertStringContainsString("\$mfa_key_state = 'unknown';", $security);
         $this->assertStringContainsString("if (\$mfa_key_state === 'missing' && \$in_step) {", $security);
         $backup = file_get_contents(DIR_ROOT . '/admin/backup/index.php');
-        $this->assertStringContainsString('DomainMOD\\SecretKey::backupLines(DomainMOD\\SecretKey::counts($pdo))', $backup);
+        $this->assertStringContainsString('DomainMOD\\SecretKey::backupLines(DomainMOD\\SecretKey::counts($pdo), null, $plain_credentials)', $backup);
     }
 
     // The restore counts the database left at the end: after its own clean-up, after a Finish Restore on its own, and

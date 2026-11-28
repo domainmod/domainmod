@@ -72,24 +72,34 @@ class RegistrarAccountIdSecretTest extends TestCase
         $this->assertSame(array('OVH'), Api::SECRET_ACCOUNT_ID_APIS);
     }
 
+    // What Api::accountIdPlan() says to store: array(whether to write, the value), for brevity
+    private function plan($stored, $saved_secret, $new_secret, $typed, $remove)
+    {
+        $plan = Api::accountIdPlan(5, $stored, $saved_secret, $new_secret, $typed, $remove);
+        return array($plan['write'], $plan['plain']);
+    }
+
     public function testAPlainAccountIdIsSavedAsTyped()
     {
-        $this->assertSame('1234', Api::accountIdToStore('1234', false, false, false));
-        $this->assertSame('', Api::accountIdToStore('', false, false, false));
+        $this->assertSame(array(true, '1234'), $this->plan('', false, false, '1234', false));
+        $this->assertSame(array(true, ''), $this->plan('99', false, false, '', false));
+        // the value saved is kept, not written again
+        $this->assertSame(array(false, ''), $this->plan('1234', false, false, '1234', false));
     }
 
     public function testASecretAccountIdWorksLikeTheApiKey()
     {
-        // a typed one replaces it, the Remove box blanks it, and an empty field keeps it (null)
-        $this->assertSame('ck-new', Api::accountIdToStore('ck-new', false, true, true));
-        $this->assertSame('', Api::accountIdToStore('', true, true, true));
-        $this->assertNull(Api::accountIdToStore('', false, true, true));
+        // a typed one replaces it, the Remove box blanks it, and an empty field keeps it
+        $this->assertSame(array(true, 'ck-new'), $this->plan('ck-old', true, true, 'ck-new', false));
+        $this->assertSame(array(true, ''), $this->plan('ck-old', true, true, '', true));
+        $this->assertSame(array(false, ''), $this->plan('ck-old', true, true, '', false));
     }
 
     public function testMovingToARegistrarWithAPlainAccountIdBlanksTheSecret()
     {
-        $this->assertSame('', Api::accountIdToStore('', false, true, false));
-        $this->assertSame('1234', Api::accountIdToStore('1234', false, true, false));
+        // even when something was typed (CREDENTIAL-ENCRYPTION-PLAN.local.md, "The Account ID")
+        $this->assertSame(array(true, ''), $this->plan('ck-old', true, false, '', false));
+        $this->assertSame(array(true, ''), $this->plan('ck-old', true, false, '1234', false));
     }
 
     public function testTheEditPageNeverPutsASecretAccountIdInThePage()
@@ -97,29 +107,35 @@ class RegistrarAccountIdSecretTest extends TestCase
         $source = file_get_contents(dirname(__DIR__, 2) . self::PAGE);
 
         // the field, the saved value it loads, and the API requirement's Saved line
-        $this->assertStringContainsString("if (\$account_id_is_secret) {\n\n    echo \$form->showSavedPassword('new_account_id', "
-            . "_('Account ID') . ' (255)', \$has_saved_account_id, '255', \$new_account_id_remove);", $source);
-        $this->assertStringContainsString("\$new_account_id = \$account_id_is_secret ? '' : \$result->account_id;", $source);
-        // the saved Account ID is read in exactly two places: the field's value (blank when secret) and whether one is saved
-        $this->assertSame(2, substr_count($source, '$result->account_id'));
-        $this->assertStringContainsString("\$has_saved_account_id = \$result && (string) \$result->account_id !== '';", $source);
+        // (a plain one that can't be read with this installation's key is a saved-value field too, see SecretBox)
+        $this->assertStringContainsString("\$account_id_masked = \$account_id_is_secret || \$account_id_unreadable || \$account_id_blanked\n", $source);
+        $this->assertStringContainsString("if (\$account_id_masked) {\n\n    echo \$form->showSavedPassword('new_account_id', "
+            . "_('Account ID') . ' (255)', \$has_saved_account_id, '255', \$new_account_id_remove, '', \$account_id_unreadable);", $source);
+        $this->assertStringContainsString("\$new_account_id = \$account_id_is_secret ? '' : DomainMOD\\SecretBox::open(\$result->account_id,", $source);
+        // the saved Account ID is read for the field's value (blank when secret, opened when plain) and, through the saved
+        // values' loop, for whether one is saved
+        $this->assertSame(1, substr_count($source, '$result->account_id'));
+        $this->assertStringContainsString("\$has_saved_account_id = !\$saved_values['account_id']->isEmpty();", $source);
         // worked out again from the row it renders, so a move to OVH between the two reads can't show the key
         $this->assertStringContainsString("\$account_id_is_secret = \$account_id_is_secret || DomainMOD\\Api::isSecretAccountIdApi(\$result->api_name);", $source);
         // The registrar's API comes from the same query as the Account ID, so the two always match
         $this->assertStringContainsString("ra.api_app_name, ra.api_ip_id, ra.notes, apir.name AS api_name", $source);
         $this->assertStringContainsString("LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id", $source);
-        $this->assertStringContainsString("\$account_id_is_secret ? !\$has_saved_account_id : \$new_account_id == ''", $source);
-        // a typed one isn't put back after a failed save, including one typed while moving the account to OVH
-        $this->assertStringContainsString("\$typed_account_id_is_secret = \$account_id_is_secret || \$form_account_id_secret || \$api->accountIdIsSecret(\$new_registrar_id);", $source);
+        $this->assertStringContainsString("\$account_id_masked ? !\$has_saved_account_id : \$new_account_id == ''", $source);
+        // a typed one isn't put back after a failed save, including one typed while moving the account to OVH, or on a
+        // form drawn before any registrar's API was switched
+        $this->assertStringContainsString("\$typed_account_id_is_secret = \$account_id_is_secret || \$form_account_id_secret || \$api->accountIdIsSecret(\$new_registrar_id)\n            || \$form_api_fingerprint !== DomainMOD\\Api::apiFingerprint(\$pdo);", $source);
         $this->assertStringContainsString("if (\$typed_account_id_is_secret) \$typed_secrets['new_account_id'] = \$new_account_id;", $source);
-        $this->assertStringContainsString("if (\$typed_account_id_is_secret) \$new_account_id = '';", $source);
+        // and the redraw shows it masked, so an empty field then keeps the saved value
+        $this->assertStringContainsString("\$account_id_blanked = \$new_account_id !== '';\n            \$new_account_id = '';", $source);
     }
 
-    public function testTheEditPageSavesTheAccountIdThroughAccountIdToStore()
+    public function testTheEditPageSavesTheAccountIdThroughItsPlan()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . self::PAGE);
 
-        $this->assertStringContainsString('DomainMOD\Api::accountIdToStore($new_account_id, $new_account_id_remove,', $source);
+        $this->assertStringContainsString('DomainMOD\Api::accountIdPlan($new_raid, $locked_account[\'account_id\'], $locked_account_id_is_secret,', $source);
+        $this->assertStringContainsString("\$credential_writer->store('registrar_accounts', 'account_id', \$new_raid, \$account_id_to_store, \$account_id_plan['kind']);", $source);
         $this->assertStringContainsString("\$account_id_column = \$account_id_to_store !== null ? 'account_id = :new_account_id,' : '';", $source);
         $this->assertStringContainsString("if (\$account_id_to_store !== null) \$stmt->bindValue('new_account_id', \$account_id_to_store,"
             . " PDO::PARAM_STR);", $source);

@@ -66,6 +66,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $pdo->beginTransaction();
             // One asset action, started before the registrar's row is locked (see DomainMOD\ChangeHistory::start())
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            // The settings lock first, before the registrar, since an API change can rewrite its accounts' Account IDs
+            // (see DomainMOD\KeyState)
+            $credential_writer = DomainMOD\KeyState::writer($pdo);
 
             /*
              * Whether the accounts keep a secret in their Account ID under the registrar's API, read with the
@@ -114,12 +117,31 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->execute();
 
             $cleared_accounts = $api->clearSecretAccountIds($rid, $account_id_was_secret);
+            // A switch to an API that keeps a secret in the Account ID seals the accounts' sealed Account IDs again as
+            // secrets, so they stay readable. One that can't be opened stops the whole change, so none is left sealed
+            // with a kind it can no longer be opened with.
+            $unreadable_account_ids = $api->resealAccountIdsAsSecret($rid, $account_id_was_secret, $credential_writer);
+            if ($unreadable_account_ids) {
+                $pdo->rollback();
+                $_SESSION['s_message_danger'] .= htmlspecialchars(sprintf(_("The registrar's API wasn't changed, because the saved Account ID of these accounts can't be read with this installation's key: %s. Enter each one again, or remove it, on the account's edit page, then change the API."),
+                    implode(', ', array_map(function ($name) { return html_entity_decode($name, ENT_QUOTES, 'UTF-8'); }, $unreadable_account_ids))), ENT_QUOTES, 'UTF-8') . '<BR>';
+                header("Location: registrar.php?rid=" . urlencode($rid));
+                exit;
+            }
 
             $history_op->compare($history_before);
             $history_op->compare($history_accounts);
             $history_op->finish();
 
             if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (DomainMOD\CredentialSaveException $e) {
+
+            // An Account ID that couldn't be stored (see DomainMOD\CredentialWriter): nothing is saved
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header("Location: registrar.php?rid=" . urlencode($rid));
+            exit;
 
         } catch (Exception $e) {
 

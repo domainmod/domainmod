@@ -138,6 +138,16 @@ try {
     $dump->setInfoHook(function ($object, $info) use (&$table_counts) {
         if ($object === 'table') $table_counts[(string) $info['name']] = (int) $info['rowCount'];
     });
+    // Each dumped row's credentials and MFA secrets are counted as the dumper writes them (by the key that opens each
+    // one, see DomainMOD\CredentialCleanup::countRow()), and the row is returned unchanged, so the backup's summary is of
+    // exactly the rows in this file
+    $key_counts = DomainMOD\CredentialCleanup::emptyCounts();
+    $dump->setTransformTableRowHook(function ($table_name, array $row) use (&$key_counts) {
+        if ($table_name === 'users' || isset(DomainMOD\SecretBox::COLUMNS[$table_name])) {
+            DomainMOD\CredentialCleanup::countRow($key_counts, $table_name, $row);
+        }
+        return $row;
+    });
     $dump->start($backup_file);
     // The dump read through its own connection, so the lock is checked before the backup is finished: a database lock
     // lost meanwhile (its connection killed) means a restore or an upgrade could have run alongside, and the file is
@@ -145,7 +155,7 @@ try {
     if (!domainmod_restore_lock_still_held()) {
         throw new DomainMOD\RestoreLockException(_("The backup couldn't be finished, since DomainMOD's restore lock was lost while it ran. Please try again."));
     }
-    DomainMOD\RestoreRecovery::addManifest($backup_file, $table_counts, $backup_version);
+    DomainMOD\RestoreRecovery::addManifest($backup_file, $table_counts, $backup_version, DomainMOD\RestoreRecovery::keySummary($key_counts));
 
     // The dump is complete, so it's recorded once, as an administrator-only event on the system item (a backup that
     // fails before this point records nothing, and one whose event can't be written isn't handed out)

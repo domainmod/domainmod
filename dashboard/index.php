@@ -138,6 +138,12 @@ if ($mfa_key_notice === 'missing') {
     $suggestions[] = DomainMOD\MfaKeySuggestion::row();
 }
 
+// ===== BEGIN: Credential encryption, key state notice (CREDENTIAL-ENCRYPTION-PLAN.local.md) =====
+// While the configured key isn't the one in use: encryption was stopped with it, or DomainMOD uses another key (see
+// DomainMOD\MfaKeySuggestion::keyStateHtml()), a warning like the "Key missing" one above, for the same administrators
+echo DomainMOD\MfaKeySuggestion::keyStateHtml($system, $pdo, $mfa_key_admin, $mfa_key_flags['read_only'], DEMO_INSTALLATION == true);
+// ===== END: Credential encryption, key state notice =====
+
 // To add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
 // while there are any (see DomainMOD\DynadotSecretSuggestion), with the administrator and read-only flags as the
 // database has them, as admin/scheduler/suggestion.php checks them before hiding it

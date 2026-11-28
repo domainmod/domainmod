@@ -37,3 +37,6 @@ define('CRON_KEY', isset($cron_key) ? trim((string) $cron_key) : '');
 define('INSTALL_TYPE', isset($install_type) ? strtolower(trim((string) $install_type)) : '');
 // Optional key that encrypts two-factor sign-in secrets (see config.SAMPLE.inc.php). Older config files don't have one.
 define('SECRET_KEY', isset($secret_key) ? trim((string) $secret_key) : '');
+// Optional previous key, kept while values encrypted with it are still read (see config.SAMPLE.inc.php). Older config
+// files don't have one.
+define('PREVIOUS_SECRET_KEY', isset($previous_secret_key) ? trim((string) $previous_secret_key) : '');

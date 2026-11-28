@@ -40,7 +40,9 @@ class DwBuild
 
     /*
      * Rebuilds the Data Warehouse from every server, and returns how it went as array('status' => 'success', 'partial'
-     * (some servers' data couldn't be retrieved), or 'no-servers', 'message' => the translated message for the page)
+     * (some servers' data couldn't be retrieved), 'unreadable' (some server's credential can't be read with this
+     * installation's key, so nothing was dropped or rebuilt), or 'no-servers', 'message' => the translated message for
+     * the page)
      */
     public function buildResult()
     {
@@ -59,6 +61,16 @@ class DwBuild
             $log_message = 'There are no web servers to process in the DW';
             $this->log->info($log_message);
             return self::resultFor(false, array());
+
+        }
+
+        // Before anything is dropped, the credential each server's build will use is opened (see openCredentials()), so
+        // a key that can't read one leaves the warehouse as it is
+        list($result, $unreadable_servers) = self::openCredentials($result);
+        if ($unreadable_servers) {
+
+            $this->log->error("The Data Warehouse wasn't rebuilt, since some servers' credentials can't be read with this installation's key");
+            return self::unreadableResult($unreadable_servers);
 
         }
 
@@ -99,6 +111,41 @@ class DwBuild
         $this->updateEmpty($has_empty);
 
         return self::resultFor(true, $failed_servers);
+    }
+
+    /*
+     * The server rows with the credential each one's build will use opened (see SecretBox): its API token when one is
+     * saved, otherwise its remote access key/hash, the order apiGet() follows, so an unused, unreadable hash beside a
+     * readable token doesn't stop anything, and the unused one is blanked so no envelope is ever sent. Returns
+     * array(rows, names of the servers whose credential can't be read). The rows are the ones checked, passed on to
+     * processEachServer(), so a server edited after the check can't bring in a credential that wasn't checked.
+     */
+    public static function openCredentials(array $rows)
+    {
+        $unreadable = array();
+        foreach ($rows as $row) {
+            $token = SecretBox::open((string) $row->api_token, SecretBox::context('dw_servers', 'api_token', (int) $row->id));
+            if (!$token->isEmpty()) {
+                $row->api_token = $token->value;
+                $row->hash = '';
+                if ($token->isUnreadable()) $unreadable[] = $row->name;
+                continue;
+            }
+            $hash = SecretBox::open((string) $row->hash, SecretBox::context('dw_servers', 'hash', (int) $row->id));
+            $row->api_token = '';
+            $row->hash = $hash->value;
+            if ($hash->isUnreadable()) $unreadable[] = $row->name;
+        }
+        return array($rows, $unreadable);
+    }
+
+    // The result of a rebuild stopped by credentials that can't be read, naming the servers (stored HTML-escaped)
+    public static function unreadableResult(array $server_names)
+    {
+        $names = array_map(function ($name) {
+            return DwDisplay::escape(htmlspecialchars_decode((string) $name, ENT_QUOTES));
+        }, $server_names);
+        return array('status' => 'unreadable', 'message' => sprintf(_("The Data Warehouse wasn't rebuilt, since the saved credentials of these servers can't be read with this installation's key: %s. Enter them again on the Servers page, then rebuild it."), implode(', ', $names)));
     }
 
     /*

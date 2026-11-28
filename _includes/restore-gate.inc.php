@@ -48,8 +48,10 @@ function domainmod_restore_path($name)
 {
     // The staged record and the verdict are PHP files that exit straight away (see RestoreRecovery::guarded()), so a
     // web server that serves temp/ despite its .htaccess shows nothing of them
+    // The installation's own encryption key state, saved before an import (see DomainMOD\KeyState::saveForRestore()), is
+    // one too
     $names = array('lock' => 'restore.lock', 'flag' => 'restore.flag', 'staged' => 'restore.staged.php',
-        'result' => 'restore.result.php');
+        'result' => 'restore.result.php', 'keys' => 'restore.keys.php');
     return DIR_TEMP . '/' . $names[$name];
 }
 

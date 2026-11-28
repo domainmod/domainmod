@@ -55,6 +55,26 @@ $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 if (DomainMOD\ChangeHistory::isAvailable(DomainMOD\Database::getInstance()->cnxx)) { ?><BR><BR>
 <a href="clear-history.php"><?php echo _('Clear Change History'); ?></a><BR><strong><?php echo DomainMOD\Format::toUpper(_('Warning')); ?>:</strong> <?php echo _("This permanently deletes the changes you choose for every user. It can't be undone."); ?><?php
 } ?>
+<?php
+// The saved credentials' encryption (see DomainMOD\CredentialCleanup), once the database has the key's columns: Encrypt
+// Saved Credentials, Use This Key Again while the configured key is one this installation used before but isn't the key
+// in use, and Stop Encrypting, which has its own page (it needs a typed confirmation)
+$keys_pdo = DomainMOD\Database::getInstance()->cnxx;
+if (DomainMOD\KeyState::isReady($keys_pdo)) {
+    // (a status check that fails offers only Encrypt Saved Credentials, which checks the state again itself)
+    try {
+        $keys_status = DomainMOD\KeyState::status($keys_pdo);
+    } catch (Throwable $e) {
+        $keys_status = 'unknown';
+    } ?><BR><BR>
+<?php echo $layout->htmxTaskLink('encrypt-credentials.php?' . (new DomainMOD\Csrf())->query(), _('Encrypt Saved Credentials'), '#domainmod-maintenance-result', 'innerHTML', 'domainmod-maintenance-working-4') . $layout->htmxSpinner('domainmod-maintenance-working-4'); ?><BR><?php echo _('Encrypts every saved credential and MFA secret that is stored without encryption, or with the previous key, using the current MFA key. The System Cleanup task does this once a day too.'); ?><?php
+    if (in_array($keys_status, array('changed', 'stopped'), true)) { ?><BR><BR>
+<?php echo $layout->htmxTaskLink('use-key-again.php?' . (new DomainMOD\Csrf())->query(), _('Use This Key Again'), '#domainmod-maintenance-result', 'innerHTML', 'domainmod-maintenance-working-5') . $layout->htmxSpinner('domainmod-maintenance-working-5'); ?><BR><?php echo _("Makes the configured MFA key the key in use again. It's for going back to a key this installation used before, or turning encryption back on after Stop Encrypting."); ?><?php
+    }
+    if (in_array($keys_status, array('set', 'stopped'), true)) { ?><BR><BR>
+<a href="stop-encrypting.php"><?php echo _('Stop Encrypting'); ?></a><BR><strong><?php echo DomainMOD\Format::toUpper(_('Warning')); ?>:</strong> <?php echo _('This stores every saved credential and MFA secret without encryption again.'); ?><?php
+    }
+} ?>
 <?php echo $layout->contentBoxBottom(); ?>
 
 <?php //@formatter:on ?>

@@ -59,7 +59,8 @@ class TwoFactorTest extends TestCase
         $two_factor = $this->twoFactor('a long random key');
         $stored = $two_factor->encodeSecret(self::SECRET, 7);
 
-        $this->assertStringStartsWith('enc1:', $stored);
+        // The saved credentials' envelope, with the key's id (see SecretBox)
+        $this->assertStringStartsWith('<enc1>' . \DomainMOD\SecretKey::idOf('a long random key') . ':', $stored);
         $this->assertStringNotContainsString((new Totp())->base32Encode(self::SECRET), $stored);
         $this->assertTrue($two_factor->isEncrypted($stored));
         $this->assertSame(self::SECRET, $two_factor->decodeSecret($stored, 7));
@@ -230,7 +231,7 @@ class TwoFactorTest extends TestCase
     {
         $two_factor = $this->twoFactor('a key');
         $context = $this->context(array('secret' => $two_factor->encodeSecret(self::SECRET, 7)));
-        $db = $this->codeDatabase();
+        $db = $this->codeDatabase(array(), array(), $context['secret']);
         $step = (new Totp())->step(self::NOW);
 
         $result = $this->withDatabase($db, $two_factor)->useCode($context, $this->code(), self::NOW);
@@ -241,7 +242,11 @@ class TwoFactorTest extends TestCase
         // The same step is bound to both placeholders, since emulated prepares are off and a name can't be used twice
         $this->assertSame($step, $update['values']['new_step']);
         $this->assertSame($step, $update['values']['minimum_step']);
-        $this->assertContextConditions($update, false);
+        // Matched on the opened secret, then on the stored value read under the lock, so a background step sealing it
+        // again in between never turns a right code into "expired"
+        $this->assertContextConditions($update, false, true);
+        $this->assertStringContainsString('BINARY two_factor_secret = :locked_secret', $update['sql']);
+        $this->assertSame($context['secret'], $update['values']['locked_secret']);
         $this->assertSame(array('BEGIN', 'COMMIT'), $db->transactions());
     }
 
@@ -364,15 +369,15 @@ class TwoFactorTest extends TestCase
     {
         $two_factor = $this->twoFactor('a key');
         $raw = $this->twoFactor('')->encodeSecret(self::SECRET, 7);
-        $db = $this->codeDatabase();
+        $db = $this->codeDatabase(array(), array(), $raw);
 
         $this->withDatabase($db, $two_factor)->useCode($this->context(array('secret' => $raw)), $this->code(), self::NOW);
 
         $update = $db->executedWith('two_factor_last_step < :minimum_step')[0];
-        $this->assertStringStartsWith('enc1:', $update['values']['new_secret']);
+        $this->assertStringStartsWith('<enc1>', $update['values']['new_secret']);
         $this->assertSame(self::SECRET, $two_factor->decodeSecret($update['values']['new_secret'], 7));
-        // Matched on the raw secret it replaces
-        $this->assertSame($raw, $update['values']['ctx_secret']);
+        // Matched on the raw secret it replaces, as read under the lock
+        $this->assertSame($raw, $update['values']['locked_secret']);
     }
 
     public function testSettingsWritesNeedAPasswordThatIsntTemporaryButTheChallengeDoesnt()
@@ -383,11 +388,11 @@ class TwoFactorTest extends TestCase
 
         foreach (array(true, false) as $settings) {
 
-            $db = $this->codeDatabase();
+            $db = $this->codeDatabase(array(), array(), $secret);
             $this->withDatabase($db, $two_factor)->useCode($this->context(array('secret' => $secret), $settings), $this->code(), self::NOW);
             $this->withDatabase($db, $two_factor)->useCode($this->context(array('secret' => $secret), $settings), $wrong, self::NOW);
 
-            $this->assertContextConditions($db->executedWith('two_factor_last_step < :minimum_step')[0], $settings);
+            $this->assertContextConditions($db->executedWith('two_factor_last_step < :minimum_step')[0], $settings, true);
             $this->assertContextConditions($db->executedWith('two_factor_failures + 1')[0], $settings);
 
         }
@@ -592,12 +597,16 @@ class TwoFactorTest extends TestCase
         return $two_factor;
     }
 
-    // Answers for a code check: not locked, and the account still matches when its row is locked
-    protected function codeDatabase(array $row_counts = array(), array $answers = array())
+    /*
+     * Answers for a code check: not locked, and the account still matches when its row is locked. $secret is the stored
+     * secret the locked row holds, which an authenticator code's recheck opens and compares (see
+     * TwoFactor::contextConditions())
+     */
+    protected function codeDatabase(array $row_counts = array(), array $answers = array(), $secret = '')
     {
         return new FakeWriteDatabase($answers + array(
             'SELECT two_factor_locked_until' => 0,
-            'SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0)), $row_counts);
+            'SELECT id, two_factor_last_step' => array('id' => 7, 'last_step' => 0, 'stored_secret' => $secret)), $row_counts);
     }
 
     protected function state(array $values = array())
@@ -619,10 +628,13 @@ class TwoFactorTest extends TestCase
     }
 
     // Every write after a checked code matches the state captured for the attempt, plus new_password for Settings
-    protected function assertContextConditions($statement, $settings)
+    // $opened: an authenticator code's recheck, which matches the opened secret instead of :ctx_secret
+    protected function assertContextConditions($statement, $settings, $opened = false)
     {
-        foreach (array('id = :ctx_user_id', "active = '1'", '`password` = :ctx_password_hash', 'two_factor_stamp = :ctx_stamp',
-                     'two_factor_secret = :ctx_secret', 'two_factor_locked_until <= :ctx_now') as $condition) {
+        $conditions = array('id = :ctx_user_id', "active = '1'", '`password` = :ctx_password_hash', 'two_factor_stamp = :ctx_stamp',
+            'two_factor_locked_until <= :ctx_now');
+        if (!$opened) $conditions[] = 'two_factor_secret = :ctx_secret';
+        foreach ($conditions as $condition) {
             $this->assertStringContainsString($condition, $statement['sql']);
         }
         $this->assertSame('the hash', $statement['values']['ctx_password_hash']);

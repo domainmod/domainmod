@@ -180,6 +180,12 @@ class RestoreRecovery
         return self::writeAtomic(domainmod_restore_path('result'), self::guarded($result), 0644);
     }
 
+    // The installation's key state, saved before a restore's import (see KeyState::saveForRestore())
+    public static function writeKeyState(array $record)
+    {
+        return self::writeAtomic(domainmod_restore_path('keys'), self::guarded($record), 0644);
+    }
+
     // A record as the contents of a PHP file that exits before its JSON, so serving the file shows nothing, or false when
     // it can't be encoded (such as a staging path that isn't valid UTF-8), which writeAtomic() treats as a failed write
     protected static function guarded(array $record)
@@ -366,7 +372,7 @@ class RestoreRecovery
      */
     public static function scan($file)
     {
-        $facts = array('tables' => array(), 'version' => '', 'manifest' => null, 'complete' => true, 'error' => '');
+        $facts = array('tables' => array(), 'version' => '', 'manifest' => null, 'keys' => null, 'complete' => true, 'error' => '');
 
         try {
             RestoreImport::checkFile($file);
@@ -389,6 +395,8 @@ class RestoreRecovery
                 if (is_array($manifest) && isset($manifest['tables']) && is_array($manifest['tables'])) {
                     $facts['manifest'] = array_map('intval', $manifest['tables']);
                 }
+                // The key summary is optional (backups from before it have none, see manifestLine())
+                if (is_array($manifest) && isset($manifest['keys']) && is_array($manifest['keys'])) $facts['keys'] = $manifest['keys'];
                 continue;
             }
             if (preg_match('/^CREATE TABLE `([^`]+)`/', $line, $match)) {
@@ -567,7 +575,10 @@ class RestoreRecovery
         // The restore generation (see RestoreGeneration) is the restore's id, in place before the flag is published, so a
         // restore that dies in between has changed nothing but the generation, which only makes open forms and queued
         // subdomain jobs be refused once. Without it, the restore doesn't go on.
-        if (!RestoreGeneration::write($restore_id) || !self::writeFlag($restore_id)) {
+        // So is the installation's own key state (see KeyState::saveForRestore()), saved under the restore's id before the
+        // import, so a backup's recorded key never becomes this installation's
+        if (!RestoreGeneration::write($restore_id) || !KeyState::saveForRestore(Database::getInstance()->cnxx, $restore_id)
+            || !self::writeFlag($restore_id)) {
             if (!self::clearStaged($kind)) $notices[] = self::stagedNotice();
             return array('started' => false, 'error' => _("DomainMOD can't write to its temp folder."),
                 'notices' => $notices);
@@ -602,6 +613,8 @@ class RestoreRecovery
 
         $finished = self::finish($restore_id);
         $notices = array_merge($notices, $finished['notices'], self::mfaNotices($finished));
+        // Which keys the backup's own summary says its values need, that aren't configured here
+        if ($error === '') $notices = array_merge($notices, self::keySummaryNotices($facts['keys']));
         // An import that worked but whose clean-up didn't leaves the flag and verdict, so the clean-up can be finished
         $cleanup_failed = !$finished['ok'] && $error === '';
         if ($cleanup_failed) $error = _("Its clean-up couldn't be completed. Please check the server's error log.");
@@ -727,6 +740,10 @@ class RestoreRecovery
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::feeCleanup($pdo));
+        // The installation's own key state, saved before the import, put back (see KeyState::restoreWriteBack()). It
+        // never fails the restore: a state that can't be written yet is kept, and the notices say so.
+        $notices = array_merge($notices, KeyState::restoreWriteBack($pdo));
+        KeyState::forget();
 
         /*
          * Every user gets a new two-factor stamp, so sessions opened before the restore end. Only a restored database that
@@ -1639,16 +1656,52 @@ class RestoreRecovery
      * The manifest line the backup page writes just before Ifsnop's completion line: each table and the rows Ifsnop
      * itself wrote (from its info hook), and the version
      */
-    public static function manifestLine(array $counts, $version)
+    public static function manifestLine(array $counts, $version, ?array $keys = null)
     {
-        return self::MANIFEST_PREFIX . json_encode(array('version' => (string) $version, 'tables' => $counts)) . PHP_EOL;
+        $manifest = array('version' => (string) $version, 'tables' => $counts);
+        // Optional, so a backup from before it reads as before: which keys the backup's values need (see keySummary())
+        if ($keys !== null) $manifest['keys'] = $keys;
+        return self::MANIFEST_PREFIX . json_encode($manifest) . PHP_EOL;
+    }
+
+    /*
+     * A backup's key summary for its manifest, from the dumped rows' counts (see CredentialCleanup::countRow()): how
+     * many values are encrypted with each key id, by the configured key's role when one opens them ('current' or
+     * 'previous') or 'unverified', how many aren't encrypted, are damaged, or are MFA secrets whose key isn't known.
+     * Never a value or a key.
+     */
+    public static function keySummary(array $counts)
+    {
+        $keys = array();
+        if ($counts['current'] > 0) $keys[] = array('id' => (string) SecretKey::currentId(), 'role' => 'current', 'count' => (int) $counts['current']);
+        if ($counts['previous'] > 0) $keys[] = array('id' => SecretKey::idOf(SecretBox::previousKey()), 'role' => 'previous', 'count' => (int) $counts['previous']);
+        foreach ($counts['unverified'] as $id => $count) $keys[] = array('id' => (string) $id, 'role' => 'unverified', 'count' => (int) $count);
+        return array('keys' => $keys, 'plain' => (int) $counts['plain'], 'damaged' => (int) $counts['damaged'], 'unknown' => (int) $counts['unknown']);
+    }
+
+    /*
+     * What a backup's key summary (read from its manifest by scan()) tells the administrator after a restore, as
+     * plain-text lines: each key id the values need that isn't configured here. A backup without a summary has none.
+     */
+    public static function keySummaryNotices($summary)
+    {
+        if (!is_array($summary)) return array();
+        $configured = array_filter(array(SecretKey::currentId(), SecretKey::isSet(SecretBox::previousKey()) ? SecretKey::idOf(SecretBox::previousKey()) : null));
+        $lines = array();
+        foreach ((array) ($summary['keys'] ?? array()) as $key) {
+            if (!is_array($key) || !preg_match('/^[0-9a-f]{16}$/D', (string) ($key['id'] ?? ''))) continue;
+            if (in_array($key['id'], $configured, true)) continue;
+            $lines[] = sprintf(ngettext("The backup holds %1\$s value encrypted with key ID %2\$s, which isn't configured here.",
+                "The backup holds %1\$s values encrypted with key ID %2\$s, which isn't configured here.", (int) $key['count']), number_format((int) $key['count']), $key['id']);
+        }
+        return $lines;
     }
 
     /*
      * Puts the manifest into a finished dump: cuts the file at the start of its completion line, writes the manifest, and
      * writes the same completion line again, then checks the file ends with it
      */
-    public static function addManifest($file, array $counts, $version)
+    public static function addManifest($file, array $counts, $version, ?array $keys = null)
     {
         $fp = fopen($file, 'r+');
         if ($fp === false) throw new \RuntimeException('The backup could not be finished');
@@ -1662,7 +1715,7 @@ class RestoreRecovery
             $footer = substr($tail, $at + 1);
             ftruncate($fp, $tail_start + $at + 1);
             fseek($fp, $tail_start + $at + 1);
-            fwrite($fp, self::manifestLine($counts, $version) . $footer);
+            fwrite($fp, self::manifestLine($counts, $version, $keys) . $footer);
             fflush($fp);
         } finally {
             fclose($fp);

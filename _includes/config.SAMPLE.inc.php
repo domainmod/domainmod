@@ -43,16 +43,25 @@ $dbpassword = 'dbPassword123';
 // https://example.com/cron.php?key=YourKeyHere. Use a long random value, and update your scheduled job to match.
 // $cron_key = '';
 
-// MFA Key (optional, but recommended: set it when you install, before anyone turns on MFA)
-// If you set a key, DomainMOD encrypts each user's MFA secret with it, so a copy of the database (such as a backup)
-// doesn't give away the second step. Secrets saved before the key was set are encrypted the next time each user enters
-// a correct code from their authenticator app (at sign-in or on the Security page), so backups taken before then still
-// include them. Use a long random value, such as the output of `openssl rand -hex 32` or
-// `php -r 'echo bin2hex(random_bytes(32)), "\n";'`, and keep it safe with your other settings: the key isn't in
-// DomainMOD's backups. If the key is lost or changed, users with MFA on need a recovery code or an administrator's reset
-// to sign in, so use the same value when you move or restore your installation. Administration -> MFA Key shows
-// whether a key is set and its key ID, and can make one for you over HTTPS.
+// MFA Key (optional, but recommended: set it when you install, before anyone turns on MFA or saves a credential)
+// If you set a key, DomainMOD encrypts each user's MFA secret and every saved credential (registrar and SSL provider
+// account passwords, API keys, API secrets, and Account IDs, the Data Warehouse servers' API tokens and remote access
+// keys, and the SMTP password) with it, so a copy of the database (such as a backup) doesn't give them away. Values saved
+// before the key was set are encrypted by the System Cleanup task once a day, or right away with Administration -> Cleanup
+// -> Encrypt Saved Credentials, so backups taken before then still include them unencrypted. Use a long random value,
+// such as the output of `openssl rand -hex 32` or `php -r 'echo bin2hex(random_bytes(32)), "\n";'`, and keep it safe
+// with your other settings: the key isn't in DomainMOD's backups. If the key is lost, the saved credentials have to be
+// entered again, and users with MFA on need a recovery code or an administrator's reset to sign in, so use the same
+// value when you move or restore your installation. Administration -> MFA Key shows whether a key is set and its key ID,
+// and can make one for you over HTTPS.
 // $secret_key = '';
+
+// Previous MFA Key (optional, only while changing the key)
+// To change the key, put the old one here and the new one in $secret_key. DomainMOD then reads values encrypted with
+// either, and Encrypt Saved Credentials (or the daily System Cleanup) encrypts them again with the new one. Keep a copy
+// of the old key, labelled with its key ID, for as long as you keep backups taken while it was in use, and remove it
+// from here only once Administration -> MFA Key says it can come out.
+// $previous_secret_key = '';
 
 // Installation Type (optional)
 // The Upgrade page (Administration -> Upgrade) works out how DomainMOD was installed, so it can show the right upgrade

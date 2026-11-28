@@ -82,7 +82,12 @@ class MfaKeyPageTest extends TestCase
         $this->assertStringContainsString("require_once DIR_INC . '/config-demo.inc.php';", $page);
         $this->assertStringContainsString('SELECT db_version, full_url FROM settings', $flat);
         $this->assertStringContainsString("\$mfa_key_can_change = \$auth_flags['read_only'] === 0 && DEMO_INSTALLATION == false;", $page);
-        $this->assertStringContainsString("if (\$mfa_key_state === 'none' && \$mfa_key_can_change) {", $page);
+        // The full check, saved credentials included (see DomainMOD\KeyState::status())
+        $this->assertStringContainsString("if (\$mfa_key_state === 'none' && \$keys_status === 'none' && \$mfa_key_can_change) {", $page);
+        // and a credential check that failed never counts as "No key yet", nor does a schema that couldn't be read (which
+        // KeyState::status() throws for)
+        $this->assertStringContainsString("        self::checkedSchema(\$pdo);\n", file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/KeyState.php'));
+        $this->assertStringContainsString("\$keys_lines = array(_(\"The saved credentials couldn't be checked.\"));\n    // (so Show a New Key isn't offered from a check that failed)\n    \$keys_status = 'unknown';", $page);
         $this->assertStringContainsString("if (!DomainMOD\\SecretKey::canShow(\$mfa_settings['full_url'] ?? '')) {", $page);
         $this->assertStringContainsString("} elseif (\$_SERVER['REQUEST_METHOD'] === 'POST' && (\$_POST['mfa_key_show'] ?? '') === '1') {", $page);
         $this->assertStringContainsString('(new DomainMOD\\Csrf())->field()', $page);
@@ -104,7 +109,9 @@ class MfaKeyPageTest extends TestCase
         $this->assertStringContainsString("\$mfa_key_status = htmlspecialchars(_(\"Couldn't be checked\"), ENT_QUOTES, 'UTF-8');", $page);
         $this->assertStringContainsString("DomainMOD\\TwoFactor::isAvailable((string) \$mfa_settings['db_version'])", $page);
         $this->assertStringContainsString("_('MFA will be available once the database has been upgraded.')", $page);
-        $this->assertStringContainsString('DomainMOD\\SecretKey::statusHtml($mfa_key_counts)', $page);
+        $this->assertStringContainsString('DomainMOD\\SecretKey::overallStatusHtml($pdo, $mfa_key_counts)', $page);
+        // shown as not checked when a check fails, here or above, rather than stopping the page
+        $this->assertStringContainsString("\$mfa_key_status = \$keys_status === 'unknown' ? htmlspecialchars(_(\"Couldn't be checked\"), ENT_QUOTES, 'UTF-8')", $page);
     }
 
     // System Information keeps the status, to administrators as the database has them, with a link here, and nothing
@@ -113,7 +120,7 @@ class MfaKeyPageTest extends TestCase
     {
         $info = $this->source('admin/info/index.php');
         $this->assertStringContainsString("if (\$auth_flags['admin'] === 1) {", $info);
-        $this->assertStringContainsString('DomainMOD\\SecretKey::statusHtml($mfa_key_counts)', $info);
+        $this->assertStringContainsString('DomainMOD\\SecretKey::overallStatusHtml($pdo, $mfa_key_counts)', $info);
         $this->assertStringContainsString("sprintf(_('%sAdministration -> MFA Key%s shows the MFA key\\'s details.'), '<a href=\"' . WEB_ROOT . '/admin/mfa-key/\">', '</a>')", $info);
         foreach (array('SecretKey::suggest()', 'SecretKey::setupHtml(', 'SecretKey::countLines(', 'mfa_key_show', 'Show a New Key',
                      'Cache-Control: no-store', 'js/copy-command.js') as $gone) {

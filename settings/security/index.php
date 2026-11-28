@@ -392,7 +392,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
 
             if (!is_array($saved)) {
 
-                $_SESSION['s_message_danger'] .= $code_message('expired', 'authenticator') . '<BR>';
+                if ($saved === 'key_pending') {
+                    $_SESSION['s_message_danger'] .= _("Your authenticator wasn't saved, because DomainMOD's encryption key settings haven't been put back after a restore yet. Please ask an administrator to make sure the web server can read the temp folder's restore.keys.php file and to check the server's error log.") . '<BR>';
+                } elseif ($saved === 'key_missing') {
+                    $_SESSION['s_message_danger'] .= _("Your authenticator wasn't saved, because saved values are encrypted but DomainMOD's MFA key isn't set. Please ask an administrator to put the original key back, then set up MFA again.") . '<BR>';
+                } else {
+                    $_SESSION['s_message_danger'] .= ($saved === 'key_state'
+                            ? _("Your authenticator wasn't saved, because DomainMOD can't use its MFA key right now. Please try again, and if it keeps happening, ask an administrator to check Administration -> MFA Key.")
+                            : $code_message('expired', 'authenticator')) . '<BR>';
+                }
                 header('Location: index.php');
                 exit;
 
@@ -651,25 +659,29 @@ if (!$two_factor_available) {
     <p class="domainmod-span-all"><?php echo _('Key'); ?>: <strong><?php echo $layout->ltr(implode(' ', str_split($setup['secret'], 4))); ?></strong></p><?php
     // An administrator (as the database has them now, and as the session has them, since the MFA Key page checks both)
     // is told when no MFA key is set, since they can set one. Other users can't act on it, so they're not told.
-    // While some secrets are encrypted with a key that isn't set now (such as after a Docker redeploy that left the key
-    // out), setting up a secret is the moment to put the key back instead, since a new one would be stored without
-    // encryption. During a sign-in step (MFA required, or a forced replacement), the advice is to finish the step first:
-    // putting the key back can end the sign-in (recreating a Docker container does), and a recovery code is already
-    // spent, while a secret stored without encryption is encrypted once the key is back. A check that fails says so,
-    // without pointing to the MFA Key page, which can't say more then either.
+    // While encryption is in use but the key isn't set now (saved values encrypted or a key recorded, such as after a
+    // Docker redeploy that left the key out), a new secret can't be saved (see DomainMOD\TwoFactor::sealingKey()), so
+    // the advice is to put the key back first, also during a sign-in step (MFA required, or a forced replacement), which
+    // can't be finished until then. A check that fails says so, without pointing to the MFA Key page, which can't say
+    // more then either.
     if ((string) ($state['admin'] ?? '') === '1' && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 && !DomainMOD\SecretKey::isSet()) {
         try {
-            $mfa_key_state = DomainMOD\SecretKey::state(DomainMOD\SecretKey::counts($pdo, '')) === 'missing' ? 'missing' : 'none';
+            // (once the database has the key's columns, saved credentials and a recorded key count too)
+            $mfa_key_status = DomainMOD\KeyState::status($pdo);
+            $mfa_key_state = in_array($mfa_key_status, array('missing', 'pending'), true) ? $mfa_key_status : 'none';
         } catch (Throwable $e) {
             $mfa_key_state = 'unknown';
         }
         $in_step = in_array($do, $steps, true);
-        if ($mfa_key_state === 'missing' && $in_step) {
-            echo '<p class="domainmod-span-all text-danger">' . _("Some users' MFA secrets are encrypted with an MFA key that isn't set now. Finish this step before you put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container), since doing it now could end this sign-in. Until then, your new secret will be stored without encryption, and it will be encrypted the next time you enter a correct code from your authenticator app after the key is back.") . '</p>';
+        if ($mfa_key_state === 'pending') {
+            // (named directly, since the MFA Key page can't be opened until a sign-in step is done)
+            echo '<p class="domainmod-span-all text-danger">' . _("DomainMOD's encryption key settings, saved before a restore, haven't been put back yet, so a new MFA secret can't be saved until they are. Make sure the web server can read the temp folder's restore.keys.php file, and check the server's error log for a database error, then try again.") . '</p>';
+        } elseif ($mfa_key_state === 'missing' && $in_step) {
+            echo '<p class="domainmod-span-all text-danger">' . _("Saved values are encrypted with an MFA key that isn't set now, so this step can't be finished until the original key is back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container), or, if it's lost for good, a new key is set there. Then sign in again.") . '</p>';
         } elseif ($mfa_key_state === 'missing') {
-            echo '<p class="domainmod-span-all text-danger">' . _("Some users' MFA secrets are encrypted with an MFA key that isn't set now. If you can, put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container) before you go on, since a secret set up now would be stored without encryption.") . '</p>';
+            echo '<p class="domainmod-span-all text-danger">' . _("Saved values are encrypted with an MFA key that isn't set now, so a new MFA secret can't be saved until the original key is back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container).") . '</p>';
         } elseif ($mfa_key_state === 'unknown') {
-            echo '<p class="domainmod-span-all form-text">' . _("Your MFA secret will be stored without encryption, because no MFA key is set. DomainMOD couldn't check whether other users' MFA secrets are encrypted with an earlier key.") . '</p>';
+            echo '<p class="domainmod-span-all form-text">' . _("No MFA key is set, and DomainMOD couldn't check whether saved values are encrypted, so it may refuse to save your MFA secret. If it does, try again, and check the server's error log if it keeps happening.") . '</p>';
         } else {
             // The MFA Key page can't be opened until a sign-in step is done, so it's named without a link then. It shows
             // how to set a key only to administrators who aren't read-only, so it's not named for the others.

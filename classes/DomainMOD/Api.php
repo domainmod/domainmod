@@ -61,7 +61,7 @@ class Api
 
         } else {
 
-            return (new Unsanitize())->text((string) $result);
+            return (new Unsanitize())->text($this->opened($account_id, 'api_key', $result));
 
         }
     }
@@ -90,7 +90,8 @@ class Api
         } else {
 
             $unsanitize = new Unsanitize();
-            return array($unsanitize->text((string) $result->api_key), $unsanitize->text((string) $result->api_secret));
+            return array($unsanitize->text($this->opened($account_id, 'api_key', $result->api_key)),
+                $unsanitize->text($this->opened($account_id, 'api_secret', $result->api_secret)));
 
         }
     }
@@ -119,7 +120,7 @@ class Api
         } else {
 
             $unsanitize = new Unsanitize();
-            return array($unsanitize->text((string) $result->username), $unsanitize->text((string) $result->api_key));
+            return array($unsanitize->text((string) $result->username), $unsanitize->text($this->opened($account_id, 'api_key', $result->api_key)));
 
         }
     }
@@ -149,7 +150,7 @@ class Api
 
             $unsanitize = new Unsanitize();
             return array($unsanitize->text((string) $result->username),
-                $unsanitize->text((string) $result->api_app_name), $unsanitize->text((string) $result->api_secret));
+                $unsanitize->text((string) $result->api_app_name), $unsanitize->text($this->opened($account_id, 'api_secret', $result->api_secret)));
 
         }
     }
@@ -179,7 +180,7 @@ class Api
         } else {
 
             $unsanitize = new Unsanitize();
-            return array($unsanitize->text((string) $result->username), $unsanitize->text((string) $result->api_key),
+            return array($unsanitize->text((string) $result->username), $unsanitize->text($this->opened($account_id, 'api_key', $result->api_key)),
                 $result->ip);
 
         }
@@ -209,7 +210,7 @@ class Api
         } else {
 
             $unsanitize = new Unsanitize();
-            return array($unsanitize->text((string) $result->reseller_id), $unsanitize->text((string) $result->api_key));
+            return array($unsanitize->text((string) $result->reseller_id), $unsanitize->text($this->opened($account_id, 'api_key', $result->api_key)));
 
         }
     }
@@ -218,10 +219,14 @@ class Api
     {
         $pdo = $this->deeb->cnxx;
 
+        // The registrar's API is read with the Account ID, since it says which kind the value is opened as (see
+        // SecretBox::context())
         $stmt = $pdo->prepare("
-            SELECT account_id
-            FROM registrar_accounts
-            WHERE id = :account_id");
+            SELECT ra.account_id, apir.name AS api_name
+            FROM registrar_accounts AS ra
+            LEFT JOIN registrars AS r ON r.id = ra.registrar_id
+            LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+            WHERE ra.id = :account_id");
         $stmt->bindValue('account_id', $account_id, \PDO::PARAM_INT);
         $stmt->execute();
         $result = $stmt->fetch();
@@ -237,7 +242,8 @@ class Api
 
         } else {
 
-            return (new Unsanitize())->text((string) $result->account_id);
+            return (new Unsanitize())->text($this->opened($account_id, 'account_id', $result->account_id,
+                SecretBox::accountIdKind(self::isSecretAccountIdApi($result->api_name ?? null))));
 
         }
     }
@@ -266,9 +272,56 @@ class Api
         } else {
 
             $unsanitize = new Unsanitize();
-            return array($unsanitize->text((string) $result->username), $unsanitize->text((string) $result->password));
+            return array($unsanitize->text((string) $result->username), $unsanitize->text($this->opened($account_id, 'password', $result->password)));
 
         }
+    }
+
+    /*
+     * A registrar account's stored credential, opened (see SecretBox): the plain value, '' when nothing is saved, or a
+     * CredentialUnreadableException when it can't be read with this installation's key, so no registrar is ever handed
+     * an empty value or an envelope
+     */
+    protected function opened($account_id, $column, $stored, $kind = null)
+    {
+        $value = SecretBox::open((string) $stored, SecretBox::context('registrar_accounts', $column, (int) $account_id, $kind));
+        if ($value->isUnreadable()) {
+            $this->log->error("A registrar account's saved credential can't be read with this installation's key",
+                array('Account ID' => $account_id, 'Credential' => $column));
+            throw new CredentialUnreadableException();
+        }
+        return $value->value;
+    }
+
+    /*
+     * The credentials saved for an account that can't be read with this installation's key, by column (password,
+     * account_id, api_key, api_secret). Every saved one counts, not only the ones an API requires, since the queue's
+     * dispatch opens optional ones too (such as GoDaddy's API secret, Dynadot's, which picks its current API, and the
+     * username and password Cloudflare's reads). For Domain Queue step two, which refuses to queue an account's domains
+     * while any is listed.
+     */
+    public static function unreadableCredentials(\PDO $pdo, $account_id)
+    {
+        $stmt = $pdo->prepare("
+            SELECT ra.password, ra.account_id, ra.api_key, ra.api_secret, apir.name AS api_name
+            FROM registrar_accounts AS ra
+            JOIN registrars AS r ON r.id = ra.registrar_id
+            JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+            WHERE ra.id = :account_id");
+        $stmt->bindValue('account_id', (int) $account_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        if ($row === false) return array();
+
+        $unreadable = array();
+        foreach (array('password', 'account_id', 'api_key', 'api_secret') as $column) {
+            $kind = $column === 'account_id' ? SecretBox::accountIdKind(self::isSecretAccountIdApi($row['api_name'])) : null;
+            if (SecretBox::open((string) $row[$column], SecretBox::context('registrar_accounts', $column, (int) $account_id, $kind))->isUnreadable()) {
+                $unreadable[] = $column;
+            }
+        }
+        return $unreadable;
     }
 
     public function getApiRegistrarName($api_registrar_id)
@@ -325,17 +378,56 @@ class Api
     }
 
     /*
-     * What a registrar account's edit page saves in the Account ID. A plain one is saved as typed. A secret one (see
-     * accountIdIsSecret()) works like the API Key, through Form::savedSecretToStore(), where null keeps the saved
-     * value, except that moving the account to a registrar whose Account ID isn't a secret blanks it, so the old secret
-     * can't turn up in that registrar's plain Account ID field.
+     * What a registrar account's edit page does with the Account ID, inside its save's transaction (see
+     * .data/plans/CREDENTIAL-ENCRYPTION-PLAN.local.md, "The Account ID"), as array('write' => whether the column is
+     * written, 'plain' => the value to store through the writer, 'kind' => the kind to seal it as, 'error' => a message
+     * when nothing should be saved, 'cleared' => whether a move blanked it). $stored is the locked row's value,
+     * $saved_secret and $new_secret the saved and chosen registrars' kinds read under the locks, and $typed and
+     * $remove what was submitted. $drawn_masked says the form showed the field masked (a secret, or one that couldn't be
+     * read), where empty means keep, so a value another editor saved since isn't wiped by an untouched field.
+     *
+     *   - A move from a registrar whose Account ID is a secret to one whose isn't always blanks it, even if something
+     *     was typed, so a consumer key can't turn up in a plain field.
+     *   - A secret field works like the API Key: empty keeps it, the Remove box blanks it, and a typed value replaces it.
+     *   - A plain field that can't be read was shown empty with a Remove box, so it works the same way. One that can be
+     *     read is kept when the value submitted is the one saved (compared with the saved value, never with what the
+     *     form showed), and otherwise replaced by what was typed.
+     *   - A move from a plain registrar to a secret one seals a kept, sealed Account ID again as a secret, even when the
+     *     field was left as it was. A kept one that can't be opened under its old kind saves nothing.
      */
-    public static function accountIdToStore($typed, $remove, $is_secret, $new_registrar_is_secret)
+    public static function accountIdPlan($id, $stored, $saved_secret, $new_secret, $typed, $remove, $drawn_masked = false)
     {
-        if (!$is_secret) return (string) $typed;
+        $typed = (string) $typed;
+        $new_kind = SecretBox::accountIdKind($new_secret);
+        $keep = array('write' => false, 'plain' => '', 'kind' => $new_kind, 'error' => '', 'cleared' => false);
+        $write = function ($plain) use ($new_kind) {
+            return array('write' => true, 'plain' => (string) $plain, 'kind' => $new_kind, 'error' => '', 'cleared' => false);
+        };
 
-        $to_store = Form::savedSecretToStore($typed, $remove);
-        return ($to_store === null && !$new_registrar_is_secret) ? '' : $to_store;
+        if ($saved_secret && !$new_secret) {
+            return array('write' => true, 'plain' => '', 'kind' => $new_kind, 'error' => '',
+                'cleared' => (string) $stored !== '' || $typed !== '');
+        }
+
+        $saved = SecretBox::open((string) $stored, SecretBox::context('registrar_accounts', 'account_id', (int) $id, SecretBox::accountIdKind($saved_secret)));
+
+        if ($saved_secret || $saved->isUnreadable() || ($drawn_masked && $typed === '' && !$remove)) {
+            $to_store = Form::savedSecretToStore($typed, $remove);
+            if ($to_store !== null) return $write($to_store);
+            if ($saved_secret === $new_secret) return $keep;
+            // A kept Account ID moving from a plain registrar to a secret one
+            if ($saved->isUnreadable()) {
+                return array('write' => false, 'plain' => '', 'kind' => $new_kind, 'cleared' => false,
+                    'error' => _("The saved Account ID can't be read with this installation's key, so the account wasn't moved. Enter the Account ID again, or remove it, then save."));
+            }
+            return SecretBox::isSealed($stored) ? $write($saved->value) : $keep;
+        }
+
+        if ($typed === $saved->value) {
+            // Kept, but a sealed one moving to a secret registrar is sealed again with its new kind
+            return ($saved_secret !== $new_secret && SecretBox::isSealed($stored)) ? $write($saved->value) : $keep;
+        }
+        return $write($typed);
     }
 
     /*
@@ -400,6 +492,76 @@ class Api
         $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->rowCount();
+    }
+
+    /*
+     * A short fingerprint of every registrar's API (which registrars keep a secret in their accounts' Account ID), for
+     * the registrar account add and edit forms: a form drawn before an API switch carries an older one, so its save is
+     * refused (see the pages). $lock reads the rows with a shared lock, for a save that has to see what's committed now.
+     */
+    public static function apiFingerprint(\PDO $pdo, $lock = false)
+    {
+        $rows = $pdo->query("
+            SELECT r.id, COALESCE(apir.name, '')
+            FROM registrars AS r
+            LEFT JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+            ORDER BY r.id" . ($lock ? "
+            LOCK IN SHARE MODE" : ''))->fetchAll(\PDO::FETCH_NUM);
+        $parts = array();
+        foreach ($rows as $row) $parts[] = (int) $row[0] . ':' . (self::isSecretAccountIdApi($row[1]) ? '1' : '0');
+        return substr(hash('sha256', implode(',', $parts)), 0, 16);
+    }
+
+    /*
+     * Run by the registrar's edit page after it saves the registrar's API, in the same transaction (which holds the
+     * settings lock, see KeyState::writer()): when the accounts didn't keep a secret in their Account ID under the old
+     * API ($was_secret false) and do under the new one, each account's sealed Account ID is sealed again as a secret
+     * (or written plain while encryption is stopped), so it stays readable under its new kind. A plain one isn't tied to
+     * a kind and needs no write. Returns the usernames of the accounts whose sealed Account ID can't be opened (then
+     * nothing should be saved, so the caller rolls back), and a CredentialSaveException when the writer refuses.
+     */
+    public function resealAccountIdsAsSecret($registrar_id, $was_secret, CredentialWriter $writer)
+    {
+        if ($was_secret || !$this->accountIdIsSecret($registrar_id)) return array();
+
+        $pdo = $this->deeb->cnxx;
+        $stmt = $pdo->prepare("
+            SELECT id, username, account_id
+            FROM registrar_accounts
+            WHERE registrar_id = :registrar_id
+              AND account_id <> ''
+            ORDER BY id
+            FOR UPDATE");
+        $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+
+        $unreadable = array();
+        $rewrites = array();
+        foreach ($rows as $row) {
+            if (!SecretBox::isSealed($row['account_id'])) continue;
+            $value = SecretBox::open($row['account_id'], SecretBox::context('registrar_accounts', 'account_id', (int) $row['id'], SecretBox::KIND_PLAIN));
+            if ($value->isUnreadable()) {
+                $unreadable[] = (string) $row['username'];
+                continue;
+            }
+            $rewrites[(int) $row['id']] = array($row['account_id'], $writer->store('registrar_accounts', 'account_id', (int) $row['id'], $value->value, SecretBox::KIND_SECRET));
+        }
+        if ($unreadable) return $unreadable;
+
+        foreach ($rewrites as $id => list($read, $stored)) {
+            $stmt = $pdo->prepare("
+                UPDATE registrar_accounts
+                SET account_id = :stored
+                WHERE id = :id
+                  AND BINARY account_id = :read");
+            $stmt->bindValue('stored', $stored, \PDO::PARAM_STR);
+            $stmt->bindValue('id', $id, \PDO::PARAM_INT);
+            $stmt->bindValue('read', $read, \PDO::PARAM_STR);
+            $stmt->execute();
+        }
+        return array();
     }
 
 } //@formatter:on

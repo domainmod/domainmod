@@ -146,6 +146,12 @@ class Database
         return $this->certificate_checked ? 'encrypted (certificate checked)' : 'encrypted (certificate not checked)';
     }
 
+    // Whether the shared connection has been made in this request (so code that only reads with it never makes one)
+    public static function hasInstance()
+    {
+        return self::$instance !== null;
+    }
+
     public static function getInstance()
     {
         if (!isset(self::$instance)) {

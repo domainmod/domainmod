@@ -56,10 +56,23 @@ $new_api_ip_id = (int) ($_POST['new_api_ip_id'] ?? 0);
 $new_reseller = (int) ($_POST['new_reseller'] ?? 0);
 $new_reseller_id = isset($_POST['new_reseller_id']) ? $sanitize->text($_POST['new_reseller_id']) : '';
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+// The registrars' APIs as they were when the form was drawn (see DomainMOD\Api::apiFingerprint())
+$form_api_fingerprint = is_string($_POST['api_fingerprint'] ?? null) ? $_POST['api_fingerprint'] : '';
+$api = new DomainMOD\Api();
+$credential_error = '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
-    if ($validate->text($new_username) && $new_owner_id !== 0 && $new_registrar_id !== 0) {
+    // A form drawn before a registrar's API was switched saves nothing, and a typed Account ID isn't shown again, since
+    // the field's kind may have changed (checked again under the locks below)
+    $form_is_stale = $form_api_fingerprint !== DomainMOD\Api::apiFingerprint($pdo);
+
+    if ($form_is_stale) {
+
+        $credential_error = _('A registrar was changed while you were adding this account, so it wasn\'t added. Please check the Account ID and add it again.');
+        $new_account_id = '';
+
+    } elseif ($validate->text($new_username) && $new_owner_id !== 0 && $new_registrar_id !== 0) {
 
         // The registrar chosen may have been deleted while the form was open. The read holds a shared lock on its
         // row, so a delete (which locks the row first) waits for this add and then finds the account, or this add waits
@@ -68,6 +81,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // One asset action, started before the parent's row is locked (see DomainMOD\ChangeHistory::start()), with the new
         // account's create row and its snapshot, which leaves its secrets out
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+        // The settings lock first, before the registrar, since the credentials are sealed below (see DomainMOD\KeyState)
+        $credential_writer = DomainMOD\KeyState::writer($pdo);
         $stmt = $pdo->prepare("
             SELECT id
             FROM registrars
@@ -87,6 +102,31 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         }
 
+        // Whether the Account ID is a secret for the chosen registrar, and the registrars' APIs, read again now that the
+        // save holds the settings lock (which an API switch takes first too)
+        $account_id_secrets = $api->lockedAccountIdSecrets(array($new_registrar_id));
+        $account_id_kind = DomainMOD\SecretBox::accountIdKind($account_id_secrets[$new_registrar_id] ?? false);
+        $form_is_stale = $form_api_fingerprint !== DomainMOD\Api::apiFingerprint($pdo, true);
+        $credentials = array('password' => $new_password, 'account_id' => $new_account_id, 'api_key' => $new_api_key,
+            'api_secret' => $new_api_secret);
+        try {
+            if ($form_is_stale) throw new DomainMOD\CredentialSaveException(_('A registrar was changed while you were adding this account, so it wasn\'t added. Please check the Account ID and add it again.'));
+            foreach ($credentials as $credential_column => $credential_value) {
+                $credential_writer->check('registrar_accounts', $credential_column, $credential_value);
+            }
+        } catch (DomainMOD\CredentialSaveException $e) {
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $credential_error = $e->getMessage();
+            if ($form_is_stale || $account_id_kind === DomainMOD\SecretBox::KIND_SECRET) $new_account_id = '';
+        }
+
+    }
+
+    if ($credential_error === '' && $validate->text($new_username) && $new_owner_id !== 0 && $new_registrar_id !== 0) {
+
+        // The account is added with its credentials empty, then they're sealed with its new id and saved, in the same
+        // transaction (see DomainMOD\SecretBox::context()), and the create row's snapshot, taken at the action's finish,
+        // leaves the secrets out
         $stmt = $pdo->prepare("
             INSERT INTO registrar_accounts
             (owner_id, registrar_id, email_address, username, `password`, account_id, reseller, reseller_id,
@@ -99,20 +139,34 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
         $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
         $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('new_password', $new_password, PDO::PARAM_STR);
-        $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_STR);
+        $stmt->bindValue('new_password', '', PDO::PARAM_STR);
+        $stmt->bindValue('new_account_id', '', PDO::PARAM_STR);
         $stmt->bindValue('new_reseller', $new_reseller, PDO::PARAM_INT);
         $stmt->bindValue('new_reseller_id', $new_reseller_id, PDO::PARAM_STR);
         $stmt->bindValue('new_api_app_name', $new_api_app_name, PDO::PARAM_STR);
-        $stmt->bindValue('new_api_key', $new_api_key, PDO::PARAM_STR);
-        $stmt->bindValue('new_api_secret', $new_api_secret, PDO::PARAM_STR);
+        $stmt->bindValue('new_api_key', '', PDO::PARAM_STR);
+        $stmt->bindValue('new_api_secret', '', PDO::PARAM_STR);
         $stmt->bindValue('new_api_ip_id', $new_api_ip_id, PDO::PARAM_INT);
         $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
         $stmt->bindValue('created_by', $_SESSION['s_user_id'], PDO::PARAM_INT);
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
-        $history_op->created('reg_acct', $pdo->lastInsertId());
+        $new_raid = (int) $pdo->lastInsertId();
+        $stmt = $pdo->prepare("
+            UPDATE registrar_accounts
+            SET `password` = :new_password,
+                account_id = :new_account_id,
+                api_key = :new_api_key,
+                api_secret = :new_api_secret
+            WHERE id = :new_raid");
+        $stmt->bindValue('new_password', $credential_writer->store('registrar_accounts', 'password', $new_raid, $new_password), PDO::PARAM_STR);
+        $stmt->bindValue('new_account_id', $credential_writer->store('registrar_accounts', 'account_id', $new_raid, $new_account_id, $account_id_kind), PDO::PARAM_STR);
+        $stmt->bindValue('new_api_key', $credential_writer->store('registrar_accounts', 'api_key', $new_raid, $new_api_key), PDO::PARAM_STR);
+        $stmt->bindValue('new_api_secret', $credential_writer->store('registrar_accounts', 'api_secret', $new_raid, $new_api_secret), PDO::PARAM_STR);
+        $stmt->bindValue('new_raid', $new_raid, PDO::PARAM_INT);
+        $stmt->execute();
+        $history_op->created('reg_acct', $new_raid);
         $history_op->finish();
         if ($pdo->InTransaction()) $pdo->commit();
 
@@ -133,7 +187,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
         exit;
 
-    } else {
+    } elseif ($credential_error === '') {
 
         if ($new_owner_id === 0) {
 
@@ -149,6 +203,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
         if (!$validate->text($new_username)) { $form->addFieldError('new_username', _('Enter a username')); }
 
+    }
+
+    if ($credential_error !== '') $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . htmlspecialchars($credential_error, ENT_QUOTES, 'UTF-8') . '<BR>';
+
+    // A failed save never sends a typed secret back in the page: the password, API key, and API secret fields are left
+    // empty, and the Account ID too when the chosen registrar's API keeps a secret there
+    foreach (array('new_password' => $new_password, 'new_api_key' => $new_api_key, 'new_api_secret' => $new_api_secret) as $secret_field => $typed_secret) {
+        if ($typed_secret !== '') $form->addFieldError($secret_field, _('Enter the new value again'));
+    }
+    $new_password = $new_api_key = $new_api_secret = '';
+    // (and when any registrar's API was switched since the form was drawn, read after the kind, since the field's kind
+    // may have changed)
+    if ($new_account_id !== '' && ($api->accountIdIsSecret($new_registrar_id) || $form_api_fingerprint !== DomainMOD\Api::apiFingerprint($pdo))) {
+        $form->addFieldError('new_account_id', _('Enter the new value again'));
+        $new_account_id = '';
     }
 
 }
@@ -240,6 +309,7 @@ ob_start();
 echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($new_notes), '', '<div class="domainmod-span-all">', '</div>');
 echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
 
+echo $form->showInputHidden('api_fingerprint', DomainMOD\Api::apiFingerprint($pdo));
 echo $form->showSubmitButton(_('Add Registrar Account'), '', '');
 echo $form->showFormBottom('');
 ?>

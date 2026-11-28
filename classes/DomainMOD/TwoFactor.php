@@ -24,9 +24,14 @@ namespace DomainMOD;
 /*
  * Two-factor sign-in with an authenticator app. See .data/plans/TWO-FACTOR-SIGNIN-PLAN.local.md for the design.
  *
- * The secret at rest: with $secret_key set in config.inc.php, a secret is stored as 'enc1:' plus base64 of a 12-byte
- * nonce, the AES-256-GCM ciphertext, and its tag, with the user's id as additional data, so a secret copied to another
- * user's row doesn't decrypt. Without a key, it's stored as 'raw:' plus the base32 secret.
+ * The secret at rest: with $secret_key set in config.inc.php, a secret is stored in the saved credentials' envelope
+ * (see SecretBox): '<enc1>', the key's id, ':', and base64 of a 12-byte nonce, the AES-256-GCM ciphertext, and its tag,
+ * with a key derived for MFA secrets only and the user's id as additional data, so a secret copied to another user's
+ * row doesn't decrypt. 4.27.0 stored it as 'enc1:' plus the same base64, with no id, which is still read, and is moved
+ * to the envelope the next time the secret is saved again. Without a key, it's stored as 'raw:' plus the base32 secret.
+ * A secret that the current key ($secret_key) doesn't open is tried with the previous one ($previous_secret_key), so
+ * changing the key doesn't lock anyone out, and it's sealed again with the current key at the user's next correct
+ * authenticator code, by Encrypt Saved Credentials, or by the daily System Cleanup (see KeyState and CredentialCleanup).
  */
 class TwoFactor
 {
@@ -51,8 +56,12 @@ class TwoFactor
     const TAG_BYTES = 16;
     // Totp::newSecret() makes 20-byte secrets, so anything else is damaged
     const SECRET_BYTES = 20;
+    // The MFA secrets' own derived key (see SecretBox::sealWith())
+    const KEY_INFO = 'domainmod-two-factor';
 
     public $secret_key;
+    // $previous_secret_key from config.inc.php, through software.inc.php, or ''
+    public $previous_key = '';
     public $pdo;
     public $totp;
     public $recovery;
@@ -64,6 +73,7 @@ class TwoFactor
     public function __construct()
     {
         $this->secret_key = self::configuredKey();
+        $this->previous_key = SecretBox::previousKey();
         $this->pdo = Database::getInstance()->cnxx;
         $this->totp = new Totp();
         $this->recovery = new RecoveryCode();
@@ -277,11 +287,17 @@ class TwoFactor
         $values['ctx_secret'] = $context['secret'];
         $values['ctx_now'] = (int) $now;
 
+        /*
+         * An authenticator code's recheck (see useCode()) matches the opened secret rather than the stored bytes, which a
+         * background step sealing it again changes without changing the secret, so the stored value is left out here and
+         * compared after the row is locked (see inTransaction())
+         */
+        if (isset($context['open_secret'])) unset($values['ctx_secret']);
         $sql = $alias . "id = :ctx_user_id
               AND " . $alias . "active = '1'
               AND " . $alias . "`password` = :ctx_password_hash
-              AND " . $alias . "two_factor_stamp = :ctx_stamp
-              AND " . $alias . "two_factor_secret = :ctx_secret
+              AND " . $alias . "two_factor_stamp = :ctx_stamp" . (isset($context['open_secret']) ? '' : "
+              AND " . $alias . "two_factor_secret = :ctx_secret") . "
               AND " . $alias . "two_factor_locked_until <= :ctx_now";
         if ($context['settings']) $sql .= "
               AND " . $alias . "new_password = '0'";
@@ -375,7 +391,7 @@ class TwoFactor
 
             $values = array();
             $stmt = $this->pdo->prepare("
-                SELECT id, two_factor_last_step AS last_step
+                SELECT id, two_factor_last_step AS last_step, two_factor_secret AS stored_secret
                 FROM users
                 WHERE " . $this->contextConditions($context, $now, $values) . "
                 FOR UPDATE");
@@ -383,6 +399,13 @@ class TwoFactor
             $stmt->execute();
             $locked = $stmt->fetch(\PDO::FETCH_ASSOC);
             $stmt->closeCursor();
+
+            // Matched on the opened secret (see contextConditions()): a secret this process can't open (sealed again with
+            // a key it doesn't have) or a different secret (a new setup) changes nothing and asks the user to try again
+            if ($locked && isset($context['open_secret'])) {
+                $opened = $this->decodeSecret($locked['stored_secret'] ?? null, $context['user_id']);
+                if ($opened === false || !hash_equals((string) $context['open_secret'], $opened)) $locked = false;
+            }
 
             $result = $locked ? $change($locked) : 'expired';
             // Only true or an array counts as worked: anything else (such as false from a failed save) is refused, and
@@ -456,25 +479,39 @@ class TwoFactor
 
             } else {
 
-                $result = $this->inTransaction($context, $now, $lock_settings, function ($locked) use ($context, $code, $now, $secret, $change) {
+                // Rechecked on the opened secret, so a background step sealing it again in between doesn't turn a right code
+                // into "expired" (see contextConditions()). A secret that will be sealed again takes the settings lock
+                // first, as every sealing write does, and an ordinary sign-in takes none.
+                $open_context = $context + array('open_secret' => $secret);
+                $reseal = $this->needsEncrypting($context['secret'], $context['user_id']);
+                $result = $this->inTransaction($open_context, $now, $lock_settings || $reseal, function ($locked) use ($open_context, $code, $now, $secret, $change, $reseal) {
 
                     // Checked again against the last step read under the row lock, so two requests that read the account
                     // before either saved can't both use the code (even when two nearby steps share it)
                     $step = $this->totp->verify($secret, $code, $now, $locked['last_step']);
                     if ($step === false) return 'expired';
 
-                    // Moves a secret saved without encryption to an encrypted one, once a key is set. That's a storage-only
-                    // rewrite of the same secret, so the stamp stays.
-                    $values = array('new_step' => $step, 'minimum_step' => $step);
-                    $new_secret = $this->needsEncrypting($context['secret'])
-                        ? $this->encodeSecret($secret, $context['user_id']) : $context['secret'];
-                    $values['new_secret'] = $new_secret;
+                    /*
+                     * Moves a secret saved without encryption, or with the previous key or 4.27.0's format, to one sealed
+                     * with the current key, but only with the key recorded as current (see sealingKey()): otherwise it's
+                     * kept as it is, and a right code still works. That's a storage-only rewrite of the same secret, so
+                     * the stamp stays. The write matches the stored value read under the lock.
+                     */
+                    $stored = (string) ($locked['stored_secret'] ?? '');
+                    $new_secret = $stored;
+                    if ($reseal && $this->needsEncrypting($stored, $open_context['user_id'])) {
+                        $key = $this->sealingKey();
+                        if (is_string($key) && $key !== '') $new_secret = $this->encodeSecretWith($secret, $open_context['user_id'], $key);
+                    }
+                    $values = array('new_step' => $step, 'minimum_step' => $step, 'new_secret' => $new_secret,
+                        'locked_secret' => $stored);
                     $stmt = $this->pdo->prepare("
                         UPDATE users
                         SET two_factor_last_step = :new_step,
                             two_factor_failures = 0,
                             two_factor_secret = :new_secret
-                        WHERE " . $this->contextConditions($context, $now, $values) . "
+                        WHERE " . $this->contextConditions($open_context, $now, $values) . "
+                          AND BINARY two_factor_secret = :locked_secret
                           AND two_factor_last_step < :minimum_step");
                     $this->bindAll($stmt, $values);
                     $stmt->execute();
@@ -596,15 +633,23 @@ class TwoFactor
      * Saves a new secret (raw bytes) after its first code was checked against it, with a new set of recovery codes and
      * a new stamp, in one transaction. The context's secret is what's being replaced: '' for a first setup, or the
      * exact secret being replaced, so two setups racing each other can't overwrite one another. Returns
-     * array('stamp' => ..., 'codes' => array(...)), or 'expired' if the account changed first.
+     * array('stamp' => ..., 'codes' => array(...)), 'expired' if the account changed first, 'key_pending' while a restore's
+     * key settings are still to be put back, 'key_state' if the configured MFA key is one the installation refuses, or
+     * 'key_missing' if no key is set while encryption is in use (see sealingKey()).
      */
     public function saveSecret($context, $secret, $step, $now)
     {
+        // A restore's saved key state is written back on its own first, so a refusal's rollback can't undo it
+        KeyState::writeBack($this->pdo);
         return $this->inTransaction($context, $now, true, function () use ($context, $secret, $step, $now) {
 
+            // Sealed with the key recorded as current, or stored without encryption when there's no key or encryption
+            // was stopped (see sealingKey()). A key the installation refuses saves nothing ('key_state').
+            $key = $this->sealingKey();
+            if ($key === null) return KeyState::readSaved() !== null ? 'key_pending' : ($this->hasSecretKey() ? 'key_state' : 'key_missing');
             $stamp = $this->newStamp();
             $values = array(
-                'new_secret' => $this->encodeSecret($secret, $context['user_id']),
+                'new_secret' => $this->encodeSecretWith($secret, $context['user_id'], $key),
                 'new_step' => (int) $step,
                 'new_stamp' => $stamp,
                 'enabled_time' => $this->time->stamp(),
@@ -1297,25 +1342,67 @@ class TwoFactor
         return is_string($this->secret_key) && $this->secret_key !== '';
     }
 
-    // The stored form of a secret (raw bytes) for this user
+    // The stored form of a secret (raw bytes) for this user, with the configured key
     public function encodeSecret($secret, $user_id)
     {
-        if (!$this->hasSecretKey()) return self::RAW_PREFIX . (new Totp())->base32Encode($secret);
+        return $this->encodeSecretWith($secret, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+    }
 
-        $nonce = random_bytes(self::NONCE_BYTES);
-        $tag = '';
-        $ciphertext = openssl_encrypt($secret, self::CIPHER, $this->encryptionKey(), OPENSSL_RAW_DATA, $nonce, $tag,
-            $this->additionalData($user_id), self::TAG_BYTES);
-        if ($ciphertext === false) throw new \RuntimeException('The two-factor secret could not be encrypted');
+    // The stored form of a secret with $key, or 'raw:' and its base32 form when $key is ''
+    public function encodeSecretWith($secret, $user_id, $key)
+    {
+        if (!is_string($key) || $key === '') return self::RAW_PREFIX . (new Totp())->base32Encode($secret);
 
-        return self::ENCRYPTED_PREFIX . base64_encode($nonce . $ciphertext . $tag);
+        try {
+            return SecretBox::sealWith($secret, self::additionalDataFor($user_id), $key, self::KEY_INFO);
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('The two-factor secret could not be encrypted');
+        }
+    }
+
+    /*
+     * The key a secret may be sealed with now, inside a transaction that holds the settings lock: the key recorded as
+     * current (see KeyState::mode()), or '' to store it without encryption (no key, or encryption stopped). A configured
+     * key the installation refuses (one that isn't the recorded key, such as a process still running with an older key,
+     * or a restore's key state not yet written back) gives null, so a secret is never sealed with a key the
+     * installation has moved on from, nor stored unencrypted while a key is set. Before the database update records
+     * keys, the configured key, as 4.27.0 does. A schema that can't be read gives null too.
+     */
+    public function sealingKey()
+    {
+        // (nothing is sealed or stored unencrypted while the schema can't be read, see KeyState::schema())
+        if (KeyState::schemaFailed($this->pdo)) return null;
+        // With no key, a secret is stored without encryption only while encryption isn't in use: once values are
+        // encrypted or a key is recorded (or a restore's key settings are still to be put back), nothing is stored
+        // unencrypted, as credential saves refuse (see KeyState::mode())
+        if (!$this->hasSecretKey()) {
+            if (KeyState::isReady($this->pdo)) {
+                $state = KeyState::lock($this->pdo);
+                $mode = KeyState::mode($this->pdo, $state);
+                // (MFA secrets count even while a credential column is still narrow, which mode() leaves out then)
+                return $mode['mode'] === 'plain' && !SecretKey::encryptedSecretsExist($this->pdo) ? '' : null;
+            }
+            return KeyState::readSaved() === null && !KeyState::anyEncrypted($this->pdo)
+                && !SecretKey::encryptedSecretsExist($this->pdo) ? '' : null;
+        }
+        // (while a restore's saved key state is still waiting to be written back, nothing is sealed, see KeyState::mode())
+        if (!KeyState::isReady($this->pdo)) return KeyState::readSaved() === null ? $this->secret_key : null;
+        $state = KeyState::lock($this->pdo);
+        $mode = KeyState::mode($this->pdo, $state);
+        if ($mode['mode'] === 'seal') return $mode['key'];
+        return $mode['mode'] === 'plain' ? '' : null;
     }
 
     // The secret (raw bytes) from its stored form, or false if it can't be read: an empty value, an unknown format, a
-    // secret of the wrong length, or an encrypted one with no key, the wrong key, or another user's id
+    // secret of the wrong length, or an encrypted one with no key, the wrong key, or another user's id. The current key
+    // is tried first, then the previous one.
     public function decodeSecret($stored, $user_id)
     {
-        return self::decodeWithKey($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+        $secret = self::decodeWithKey($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+        if ($secret === false && $this->previous_key !== '' && $this->previous_key !== $this->secret_key) {
+            $secret = self::decodeWithKey($stored, $user_id, $this->previous_key);
+        }
+        return $secret;
     }
 
     /*
@@ -1333,8 +1420,15 @@ class TwoFactor
 
         }
 
-        if (strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) !== 0) return false;
         if (!is_string($key) || $key === '') return false;
+
+        // The envelope, from 4.28.0's credential encryption on
+        if (SecretBox::isSealed($stored)) {
+            $secret = SecretBox::openWith($stored, self::additionalDataFor($user_id), $key, self::KEY_INFO, SecretKey::ENCRYPTED_BYTES);
+            return is_string($secret) && strlen($secret) === self::SECRET_BYTES ? $secret : false;
+        }
+
+        if (strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) !== 0) return false;
 
         $data = base64_decode(substr($stored, strlen(self::ENCRYPTED_PREFIX)), true);
         if (!is_string($data) || strlen($data) <= self::NONCE_BYTES + self::TAG_BYTES) return false;
@@ -1350,14 +1444,23 @@ class TwoFactor
 
     public function isEncrypted($stored)
     {
-        return is_string($stored) && strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) === 0;
+        return is_string($stored) && (strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) === 0
+            || SecretBox::isSealed($stored));
     }
 
-    // Whether a stored secret should be saved again encrypted: it's stored without encryption and a key is now set
-    public function needsEncrypting($stored)
+    /*
+     * Whether a stored secret should be sealed again with the current key, once a key is set: it's stored without
+     * encryption, in 4.27.0's format, or in the envelope with another key's id (the previous key). With $user_id, a
+     * secret that can't be read at all isn't, since sealing it again needs its value.
+     */
+    public function needsEncrypting($stored, $user_id = null)
     {
-        return $this->hasSecretKey() && is_string($stored)
-            && strncmp($stored, self::RAW_PREFIX, strlen(self::RAW_PREFIX)) === 0;
+        if (!$this->hasSecretKey() || !is_string($stored) || $stored === '') return false;
+        $needs = strncmp($stored, self::RAW_PREFIX, strlen(self::RAW_PREFIX)) === 0
+            || strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) === 0
+            || (SecretBox::isSealed($stored) && SecretBox::idIn($stored, SecretKey::ENCRYPTED_BYTES) !== SecretKey::idOf($this->secret_key));
+        if (!$needs || $user_id === null) return $needs;
+        return $this->decodeSecret($stored, $user_id) !== false;
     }
 
     /*
@@ -1366,20 +1469,15 @@ class TwoFactor
      */
     public function unreadableReason($stored, $user_id)
     {
-        $bucket = SecretKey::bucket($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+        $bucket = SecretKey::bucket($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '', $this->previous_key);
         if ($bucket === 'unreadable') return 'The MFA secret could not be read with the MFA key';
         if ($bucket === 'encrypted') return 'The MFA secret could not be read, because no MFA key is set';
         return 'The stored MFA secret is damaged';
     }
 
-    protected function encryptionKey()
-    {
-        return self::encryptionKeyFor($this->secret_key);
-    }
-
     protected static function encryptionKeyFor($key)
     {
-        return hash_hkdf('sha256', (string) $key, 32, 'domainmod-two-factor');
+        return hash_hkdf('sha256', (string) $key, 32, self::KEY_INFO);
     }
 
     protected function additionalData($user_id)

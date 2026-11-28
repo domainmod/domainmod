@@ -61,6 +61,7 @@ $req_api_key = $req_api_secret = $req_ip_address = $lists_domains = '0';
 $ret_expiry_date = $ret_dns_servers = $ret_privacy_status = $ret_autorenewal_status = '0';
 $account_username = $account_password = $account_id = $reseller_id = $api_app_name = $api_key = $api_secret = '';
 $api_ip_id = 0;
+$unreadable_credentials = array();
 
 if ($new_raid !== 0) {
 
@@ -104,6 +105,10 @@ if ($new_raid !== 0) {
         $api_key = $result->api_key;
         $api_secret = $result->api_secret;
         $api_ip_id = $result->api_ip_id;
+        // The saved credentials the API will use that this installation's key can't read (see DomainMOD\SecretBox),
+        // the optional ones included (such as Dynadot's API secret, which picks its current API): the account's
+        // domains can't be queued until they're entered again
+        $unreadable_credentials = DomainMOD\Api::unreadableCredentials($pdo, $new_raid);
 
     } else {
 
@@ -135,7 +140,12 @@ if ($new_raid !== 0) {
 
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $unreadable_credentials) {
+
+    // Refused, not only warned: nothing is queued for an account whose credentials can't be read
+    $_SESSION['s_message_danger'] .= htmlspecialchars(_("The registrar account's saved API credentials can't be read with this installation's key, so nothing was added to the queue. Enter them again on the account's edit page, then try again."), ENT_QUOTES, 'UTF-8') . '<BR>';
+
+} elseif ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     $format = new DomainMOD\Format();
     $domain_array = $format->cleanAndSplitDomains($raw_domain_list);
@@ -471,21 +481,27 @@ if ($new_raid !== 0) {
     // with a line under it saying it's saved, or that it's missing with a link to the registrar account to add it
     $requirements = array(
         array($req_account_username, _('Registrar Account Username'), $account_username == ''),
-        array($req_account_password, _('Registrar Account Password'), $account_password == ''),
-        array($req_account_id, _('Registrar Account ID'), $account_id == ''),
+        array($req_account_password, _('Registrar Account Password'), $account_password == '', 'password'),
+        array($req_account_id, _('Registrar Account ID'), $account_id == '', 'account_id'),
         array($req_reseller_id, _('Reseller ID'), $reseller_id == '' || $reseller_id == '0'),
         array($req_api_app_name, _('API Application Name'), $api_app_name == ''),
-        array($req_api_key, _('API Key'), $api_key == ''),
-        array($req_api_secret, _('API Secret'), $api_secret == ''),
+        array($req_api_key, _('API Key'), $api_key == '', 'api_key'),
+        // An optional API secret the API still uses (Dynadot's) is listed when it can't be read
+        array(in_array('api_secret', $unreadable_credentials, true) ? '1' : $req_api_secret, _('API Secret'), $api_secret == '', 'api_secret'),
         array($req_ip_address, _('Connecting IP Address'), $api_ip_id == '0'),
     );
 
-    foreach ($requirements as list($is_required, $requirement, $is_missing)) {
+    foreach ($requirements as $requirement_row) {
 
+        list($is_required, $requirement, $is_missing) = $requirement_row;
         if ($is_required != '1') continue;
 
         echo '<li>' . $requirement;
-        if ($is_missing) {
+        if (in_array($requirement_row[3] ?? '', $unreadable_credentials, true)) {
+            echo '<div class="invalid-feedback d-block"><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i> '
+                . htmlspecialchars(_("The saved value can't be read with this installation's key. Enter it again on the account's edit page."), ENT_QUOTES, 'UTF-8')
+                . ' <a href="' . $account_url . '">' . _('Edit the registrar account') . '</a></div>';
+        } elseif ($is_missing) {
             // TRANSLATORS: Shown under a credential the registrar account doesn't have yet. The two %s wrap the link to the registrar account and must stay.
             echo '<div class="invalid-feedback d-block"><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i> ' . sprintf(_('Missing. %sAdd it to the registrar account.%s'), '<a href="' . $account_url . '">', '</a>') . '</div>';
         } else {

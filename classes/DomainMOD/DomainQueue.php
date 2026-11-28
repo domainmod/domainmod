@@ -182,6 +182,23 @@ class DomainQueue
 
             }
 
+        } catch (CredentialUnreadableException $e) {
+
+            // The account's credentials can't be read with this installation's key (see SecretBox), so no registrar was
+            // asked: the list is marked finished with its reason logged (in PHP's error log too, since the Debug Log only
+            // keeps it in Debug Mode, as the scheduled Data Warehouse build does), rather than retried, until they're
+            // entered again
+            try {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            } catch (\Throwable $rollback_error) {
+            }
+            error_log('DomainMOD: ' . $e->getMessage() . ' (Domain Queue list ' . (int) $row->id . ')');
+            try {
+                $this->log->error($e->getMessage(), array('List ID' => $row->id, 'Registrar' => $row->api_registrar_name));
+                $this->markFinishedList($row->id);
+            } catch (\Throwable $reset_error) {
+            }
+
         } catch (\Throwable $e) {
 
             // A write that met another request's (errors 1020 and 1213) is noted for hadConflict(), so Run Now can say so
@@ -622,6 +639,21 @@ class DomainQueue
 
                 $this->markNotProcessingDomain($row->id);
 
+            }
+
+        } catch (CredentialUnreadableException $e) {
+
+            // The account's credentials can't be read with this installation's key (see SecretBox), so the registrar
+            // wasn't asked: the domain is marked failed with that reason, rather than retried
+            try {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+            } catch (\Throwable $rollback_error) {
+            }
+            try {
+                $this->log->error($e->getMessage(), array('Queue Domain ID' => $row->id, 'Domain' => $row->domain));
+                $this->markInvalidDomain($row->id, 'credentials_unreadable');
+                $this->markNotProcessingDomain($row->id);
+            } catch (\Throwable $reset_error) {
             }
 
         } catch (\Throwable $e) {
@@ -1378,6 +1410,8 @@ class DomainQueue
 
         if ($code_parts[0] === '' || $code_parts[0] === 'edited') {
             $message = '';
+        } elseif ($code_parts[0] === 'credentials_unreadable') {
+            $message = CredentialUnreadableException::queueMessage();
         } elseif ($code_parts[0] === 'is_subdomain') {
             $message = sprintf(_('Already in %s as a subdomain'), SOFTWARE_TITLE);
         } elseif ($code_parts[0] === 'no_server') {
