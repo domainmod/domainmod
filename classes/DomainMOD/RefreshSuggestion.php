@@ -28,7 +28,8 @@ namespace DomainMOD;
  * settings.refresh_suggestion on an install whose Refresh Domains is off at that moment (flagOnUpgrade()), and
  * administrators see the suggestion on the Dashboard while the flag is set and the task is still off. Turning the task
  * on, or the suggestion's "Don't show this again" button, clears the flag for good. A fresh install never sets it.
- * SslFindSuggestion asks the same way about Find Missing SSL Certificates, with its own task and flag (COLUMN).
+ * SslFindSuggestion asks the same way about Find Missing SSL Certificates, with its own task and flag (COLUMN), and
+ * DynadotSecretSuggestion reuses the flag and its form for Dynadot accounts without an API Secret.
  */
 class RefreshSuggestion
 {

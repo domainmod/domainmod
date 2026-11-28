@@ -171,8 +171,14 @@ $result = $pdo->query("
     SELECT id, `name`
     FROM registrars
     ORDER BY `name` ASC")->fetchAll();
+// The registrars that use Dynadot's API are marked, for the API Secret notice below, which starts out shown when the
+// menu opens on one: the one to compare with, or the first, which the browser picks when none matches
+$dynadot_registrar_ids = DomainMOD\DynadotSecretSuggestion::registrarIds($pdo);
+$dynadot_opens_on = in_array((int) $to_compare, array_map('intval', array_column($result, 'id')), true) ? (int) $to_compare : (int) ($result[0]->id ?? 0);
+$dynadot_chosen = in_array($dynadot_opens_on, $dynadot_registrar_ids, true);
 foreach ($result as $row) {
-    echo $form->showDropdownOption($row->id, $row->name, $to_compare);
+    echo $form->showDropdownOption($row->id, $row->name, $to_compare,
+        in_array((int) $row->id, $dynadot_registrar_ids, true) ? array('dynadot' => '1') : array());
 }
 echo $form->showDropdownBottom('', 'new_registrar_id');
 
@@ -201,6 +207,13 @@ echo $form->showInputText('new_reseller_id', _('Reseller ID') . ' (100)', '', $u
 echo $layout->formSection(_('Account'), 'account', ob_get_clean());
 
 ob_start();
+// Dynadot plans to retire the legacy API that an account without an API Secret uses, so a registrar that uses Dynadot's
+// API gets a notice asking for both values (see DomainMOD\DynadotSecretSuggestion). It shows for the registrar chosen
+// when the page loads, and js/dynadot-secret-notice.js shows or hides it as the Registrar menu changes.
+if ($dynadot_registrar_ids) {
+    echo '<div class="domainmod-span-all" data-dynadot-secret-notice' . ($dynadot_chosen ? '' : ' hidden') . '>'
+        . $system->showMessageWarning(htmlspecialchars(DomainMOD\DynadotSecretSuggestion::addNotice(), ENT_QUOTES, 'UTF-8')) . '</div>';
+}
 echo $form->showInputText('new_api_app_name', _('API App Name'), '', $unsanitize->text($new_api_app_name), '255', '', '', '', '');
 echo $form->showInputText('new_api_key', _('API Key'), '', $unsanitize->text($new_api_key), '255', '', '', '', '');
 echo $form->showInputText('new_api_secret', _('API Secret'), '', $unsanitize->text($new_api_secret), '255', '', '', '', '');
@@ -226,5 +239,6 @@ echo $form->showSubmitButton(_('Add Registrar Account'), '', '');
 echo $form->showFormBottom('');
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/dynadot-secret-notice.js'); ?>"></script>
 </body>
 </html>

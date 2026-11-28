@@ -459,6 +459,9 @@ $has_saved_password = $result && (string) $result->password !== '';
 $has_saved_account_id = $result && (string) $result->account_id !== '';
 $has_saved_api_key = $result && (string) $result->api_key !== '';
 $has_saved_api_secret = $result && (string) $result->api_secret !== '';
+// The saved key and secret decide whether a Dynadot account still uses Dynadot's legacy API (see below)
+$saved_api_key = $result ? (string) $result->api_key : '';
+$saved_api_secret = $result ? (string) $result->api_secret : '';
 
 // the registrar's API requirements, for registrars with an API; registrars without one show no API fields
 $has_api_support = 0;
@@ -501,6 +504,10 @@ if ($result) {
     $has_api_support = 1;
 
 }
+
+// A Dynadot account with an API Key and no API Secret still uses Dynadot's legacy API, which Dynadot plans to retire, so
+// its API Credentials start with a notice asking for the API Secret (see DomainMOD\DynadotSecretSuggestion)
+$uses_dynadot_legacy_api = DomainMOD\DynadotSecretSuggestion::usesLegacyApi($api_registrar_name, $saved_api_key, $saved_api_secret);
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -573,7 +580,11 @@ echo $layout->formSection(_('Account'), 'account', ob_get_clean());
 
 if ($has_api_support >= 1) {
 
-    ob_start(); ?>
+    ob_start();
+
+    if ($uses_dynadot_legacy_api) {
+        echo '<div class="domainmod-span-all">' . $system->showMessageWarning(htmlspecialchars(DomainMOD\DynadotSecretSuggestion::editNotice(), ENT_QUOTES, 'UTF-8')) . '</div>';
+    } ?>
 
     <div class="domainmod-span-all">
         <h3 class="h6"><?php echo _('API Requirements'); ?></h3>

@@ -35,10 +35,11 @@ require_once DIR_INC . '/debug.inc.php';
 
 /*
  * Clears one of the Dashboard's suggestions for good (to turn on Refresh Domains, see DomainMOD\RefreshSuggestion, or
- * Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion, or to set an MFA key, see DomainMOD\MfaKeySuggestion),
- * from its "Don't show this again" button, then goes back to the Dashboard. The button's form names its suggestion. A
- * form without one, from a Dashboard opened before the forms named their task, clears the Refresh Domains suggestion,
- * the only one there was, and any other name clears nothing. Only an administrator who isn't read-only can clear it (as the database has them
+ * Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion, to set an MFA key, see DomainMOD\MfaKeySuggestion, or
+ * to add the API Secret to Dynadot accounts, see DomainMOD\DynadotSecretSuggestion), from its "Don't show this again"
+ * button, then goes back to the Dashboard. The button's form names its suggestion. A form without one, from a
+ * Dashboard opened before the forms named their task, clears the Refresh Domains suggestion, the only one there was,
+ * and any other name clears nothing. Only an administrator who isn't read-only can clear it (as the database has them
  * now, see System::authFlags(), not the session's cached flags), only with a POST carrying the session's token, and
  * never on the demo, where every visitor shares one install.
  */
@@ -76,7 +77,8 @@ if (DEMO_INSTALLATION == true) {
 $task = $_POST['task'] ?? DomainMOD\RefreshSuggestion::TASK_SLUG;
 $suggestions = array(DomainMOD\RefreshSuggestion::TASK_SLUG => DomainMOD\RefreshSuggestion::class,
     DomainMOD\SslFindSuggestion::TASK_SLUG => DomainMOD\SslFindSuggestion::class,
-    DomainMOD\MfaKeySuggestion::TASK_SLUG => DomainMOD\MfaKeySuggestion::class);
+    DomainMOD\MfaKeySuggestion::TASK_SLUG => DomainMOD\MfaKeySuggestion::class,
+    DomainMOD\DynadotSecretSuggestion::TASK_SLUG => DomainMOD\DynadotSecretSuggestion::class);
 if (!is_string($task) || !isset($suggestions[$task])) {
 
     header('Location: ' . $dashboard_url);

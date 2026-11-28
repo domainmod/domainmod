@@ -122,6 +122,15 @@ if ($mfa_key_notice === 'missing') {
     echo DomainMOD\MfaKeySuggestion::html($system, (new DomainMOD\Csrf())->field());
 }
 
+// And to add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
+// while there are any (see DomainMOD\DynadotSecretSuggestion), with the administrator and read-only flags as the
+// database has them, as admin/scheduler/suggestion.php checks them before hiding it
+$dynadot_flags = $system->authFlags();
+$dynadot_legacy_count = DomainMOD\DynadotSecretSuggestion::shownCount($pdo, $dynadot_flags['admin'], $dynadot_flags['read_only'], DEMO_INSTALLATION == true);
+if ($dynadot_legacy_count) {
+    echo DomainMOD\DynadotSecretSuggestion::html($system, (new DomainMOD\Csrf())->field(), $dynadot_legacy_count);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // The totals strip: each total's icon, number, and label, the label linking to its list (Greg's choice, 2026-11-21)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
