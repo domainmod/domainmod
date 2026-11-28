@@ -47,11 +47,11 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
 
 /*
  * The cards' figures (Greg's choices, 2026-11-27), from the rows and rules the reports use (see ReportFigures), so each
- * matches the report it opens: what's at risk, the missing fees, the next 30 days' renewals, and the potential savings.
- * Each is added to its line on the card (see Layout::landingLinks()). They use the conversion rates already saved, so
- * the menu never waits on a rate lookup: a renewal without a rate shows its count only, a fee without one is left out
- * of the savings, and an auto-renewing hosting service without one counts as at risk, as the reports count them with
- * the same saved rates. A report's own page looks up any missing rate when it's opened, so its figures can then differ
+ * matches the report it opens: what's at risk, the missing fees, the next 30 days' renewals, the yearly costs, and the
+ * potential savings. Each is added to its line on the card (see Layout::landingLinks()). They use the conversion rates
+ * already saved, so the menu never waits on a rate lookup: a renewal without a rate shows its count only, a fee without
+ * one is left out of the costs and the savings, and an auto-renewing hosting service without one counts as at risk, as
+ * the reports count them with the same saved rates. A report's own page looks up any missing rate when it's opened, so its figures can then differ
  * from the card's until the card's page is loaded again.
  */
 $figures = new DomainMOD\ReportFigures($deeb->cnxx, $reporting, $time, $_SESSION['s_user_id'] ?? 0, $hosting_available);
@@ -59,6 +59,7 @@ $at_risk = $figures->atRisk();
 $at_risk_reasons = $figures->atRiskReasons();
 $missing_fees = $figures->missingFees();
 $upcoming = $figures->upcoming();
+$cost_totals = $figures->costTotals();
 $tld_saving = $figures->tldSaving();
 $ssl_saving = $figures->sslSaving();
 
@@ -118,6 +119,23 @@ $upcoming_figure = function ($type) use ($upcoming, $money) {
             '%1$s renewals in the next %2$s days, costing %3$s', $count), number_format($count), $days, $cost), 'tone' => '');
 };
 
+// Each cost report's yearly total as it opens (its default grouping, with every date): the total in the user's
+// currency, even when the report leaves out items with no fee or no conversion rate (its own total leaves them out
+// too, with a note under it), a muted "None" when there's nothing to add up, or no figure when every item is left out,
+// since the report then shows no total, only its note
+$total_costs_figure = function ($type) use ($cost_totals, $money) {
+    if (!isset($cost_totals[$type])) return null;
+    $totals = $cost_totals[$type];
+    if ($totals['left_out'] === 0 && round($totals['total'], 2) == 0) return array('text' => _('None'),
+        'spoken' => _('no costs'), 'tone' => 'none');
+    if ($totals['count'] === 0) return null;
+    $cost = $money($totals['total']);
+    // TRANSLATORS: A yearly total on the Reporting page's Total Costs card. %s is an amount, such as "$1,240.00".
+    return array('text' => sprintf(_('%s a year'), $cost),
+        // TRANSLATORS: The same yearly total, as screen readers say it. %s is an amount, such as "$1,240.00".
+        'spoken' => sprintf(_('%s a year in total'), $cost), 'tone' => '');
+};
+
 // Whether nothing in Needs Attention has anything to show. Until the Data Warehouse's problems are counted here (with
 // its on/off switch, held/dw-switch.patch), an installation with a Data Warehouse server never gets the all-clear,
 // since Potential Problems may list something.
@@ -154,20 +172,21 @@ if ($attention_clear) { ?>
 <div class="row g-3"><?php
     // Every report that comes in more than one type is a menu card listing them, with All first where there's a view of
     // every type together, and a single report is a tile (Greg's choice, 2026-11-26). Each report's switch reaches the
-    // other types.
-    echo $layout->landingLinks(_('Renewal Calendar'), _('What renews on each day'), DomainMOD\ReportTypes::calendarMenu($hosting_available), 'bi-calendar3', 'info');
+    // other types. Upcoming Renewals comes first, since its figures are what to act on (Greg's choice, 2026-11-27).
     echo $layout->landingLinks(_('Upcoming Renewals'), sprintf(_('What renewals will cost, month by month, and in the next %s days'), DomainMOD\ReportFigures::UPCOMING_DAYS), $with_figures(DomainMOD\ReportTypes::menu('renewals', $hosting_available),
-        DomainMOD\ReportTypes::types('renewals', $hosting_available), $upcoming_figure), 'bi-calendar-event', 'info'); ?>
+        DomainMOD\ReportTypes::types('renewals', $hosting_available), $upcoming_figure), 'bi-calendar-event', 'info');
+    echo $layout->landingLinks(_('Renewal Calendar'), _('What renews on each day'), DomainMOD\ReportTypes::calendarMenu($hosting_available), 'bi-calendar3', 'info'); ?>
 </div>
 <h2 class="h5 mt-4 mb-3"><?php echo _('Costs'); ?></h2>
 <div class="row g-3"><?php
     // Every cost report together (Greg's choice, 2026-11-26): the cost reports for every type together and for each
     // type (each report's Group By menu chooses the grouping), the fees report for each type, and the two price
     // comparisons
-    echo $layout->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\ReportTypes::menu('costs', $hosting_available), 'bi-wallet2');
+    echo $layout->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), $with_figures(DomainMOD\ReportTypes::menu('costs', $hosting_available),
+        DomainMOD\ReportTypes::types('costs', $hosting_available), $total_costs_figure), 'bi-wallet2');
     echo $layout->landingLinks(_('Registrar and Provider Fees'), _('Fees in use, and any that are missing'), $with_figures(DomainMOD\ReportTypes::menu('fees', $hosting_available, array('all' => 0)),
         DomainMOD\ReportTypes::types('fees', $hosting_available), $missing_figure), 'bi-cash-coin');
-    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings'), array(
+    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar or provider, and what you could save'), array(
         array('/reporting/domains/tld-pricing.php', _('TLDs'), _('TLD Price Comparison'), 'bi-globe2',
             // The potential yearly saving, as TLD Price Comparison's Potential Savings totals it, when there is one
             $tld_saving !== null && round($tld_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($tld_saving['total'])),

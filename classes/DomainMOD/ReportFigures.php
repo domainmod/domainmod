@@ -26,8 +26,9 @@ namespace DomainMOD;
  * The figures the Reporting page's cards and the Dashboard's Needs Attention items show (Greg's choices, 2026-11-27),
  * worked out in one place from the same rows and rules the reports use, so a figure always matches the report it
  * opens: what's at risk (At-Risk Domains, SSL Certificates, and Hosting Services), the fees that are missing (the fees
- * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), and
- * TLD Price Comparison's and SSL Price Comparison's potential yearly savings. Each reader is run at most once per
+ * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), what
+ * the cost reports add up to (their totals), and TLD Price Comparison's and SSL Price Comparison's potential yearly
+ * savings. Each reader is run at most once per
  * page, and a report can hand over the renewal rows it has already read, so the figures add few database reads.
  */
 class ReportFigures
@@ -417,6 +418,39 @@ class ReportFigures
         });
         $savings = $this->reporting->sslSavings($prices);
         return array('count' => count($savings['rows']), 'total' => self::totalSaving($savings));
+    }
+
+    /*
+     * The cost reports' totals as they open (Greg's choice, 2026-11-27): All Costs at its default grouping (Category)
+     * and each type's own report at its default (Registrar or Provider), all with every date, from the reports' own
+     * CombinedCostReport::totals(), CostReport::totals(), and CostReport::leftOut(), in one read-only snapshot, as the
+     * reports read them. Each is keyed by its type ('all', 'domains', 'hosting' once the hosting tables exist, and
+     * 'ssl'), with the total ('total', in the user's currency, hosting's as a yearly figure), how many items it adds up
+     * ('count'), and how many it leaves out for having no fee or no conversion rate ('left_out'). $report is the
+     * CostReport to read, the signed-in user's when it's not given.
+     */
+    public function costTotals(?CostReport $report = null)
+    {
+        $report = $report ?? new CostReport($this->pdo, $this->user_id);
+        $types = $this->types();
+        return ListQuery::readInSnapshot($this->pdo, function () use ($report, $types) {
+            // Each item left out is counted once, under no fee or under no rate, so the two add up to every item left out
+            $left_out = function ($counts) {
+                return (int) $counts['no_fee'] + (int) $counts['no_rate'];
+            };
+            $combined = (new CombinedCostReport($report, $types))->totals(CombinedCostReport::grouping('')['key']);
+            $figures = array('all' => array('total' => (float) $combined['total'], 'count' => (int) $combined['count'],
+                'left_out' => array_sum(array_map(function ($section) use ($left_out) {
+                    return $left_out($section['left_out']);
+                }, $combined['sections']))));
+            foreach ($types as $type) {
+                $grouping = CostReport::grouping($type, '');
+                $totals = $report->totals($type, $grouping, '', '');
+                $figures[$type] = array('total' => (float) $totals->grand_total, 'count' => (int) $totals->number_total,
+                    'left_out' => $left_out($report->leftOut($type, $grouping, '', '')));
+            }
+            return $figures;
+        });
     }
 
 } //@formatter:on

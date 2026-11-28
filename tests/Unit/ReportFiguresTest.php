@@ -22,6 +22,8 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\CombinedCostReport;
+use DomainMOD\CostReport;
 use DomainMOD\Layout;
 use DomainMOD\ReportFigures;
 use DomainMOD\Reporting;
@@ -55,6 +57,87 @@ class ReportFiguresTest extends TestCase
         $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_OBJ);
         return $pdo;
+    }
+
+    // An SQLite database that takes ListQuery::readInSnapshot()'s MySQL snapshot statements as a plain transaction,
+    // counting the snapshots (as SslSavingsTest's does)
+    private function snapshotPdo()
+    {
+        if (!extension_loaded('pdo_sqlite')) $this->markTestSkipped('pdo_sqlite is not loaded');
+        $pdo = new class('sqlite::memory:') extends \PDO {
+            public $snapshots = 0;
+
+            public function exec(string $statement): int|false
+            {
+                if (strpos($statement, 'SET TRANSACTION') === 0) return 0;
+                if (strpos($statement, 'START TRANSACTION') === 0) {
+                    $this->snapshots++;
+                    return parent::exec('BEGIN');
+                }
+                return parent::exec($statement);
+            }
+        };
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(\PDO::ATTR_DEFAULT_FETCH_MODE, \PDO::FETCH_OBJ);
+        return $pdo;
+    }
+
+    /*
+     * The tables the cost reports read at their default groupings (Registrar, Provider, and All Costs' Category), with
+     * the hosting tables when $hosting is true. User 1 has a rate for currencies 1 (1.0) and 2 (0.5), and none for 3.
+     */
+    private function costDatabase($hosting)
+    {
+        $pdo = $this->snapshotPdo();
+        $item = 'id INTEGER, fee_id INTEGER, total_cost REAL, active TEXT, expiry_date TEXT, account_id INTEGER, owner_id INTEGER, cat_id INTEGER';
+        $tables = array(
+            "CREATE TABLE domains (" . $item . ", registrar_id INTEGER)",
+            "CREATE TABLE ssl_certs (" . $item . ", ssl_provider_id INTEGER)",
+            "CREATE TABLE fees (id INTEGER, currency_id INTEGER)", "CREATE TABLE ssl_fees (id INTEGER, currency_id INTEGER)",
+            "CREATE TABLE currencies (id INTEGER)",
+            "CREATE TABLE currency_conversions (currency_id INTEGER, user_id INTEGER, conversion REAL)",
+            "CREATE TABLE registrars (id INTEGER)", "CREATE TABLE registrar_accounts (id INTEGER)",
+            "CREATE TABLE ssl_providers (id INTEGER)", "CREATE TABLE ssl_accounts (id INTEGER)",
+            "CREATE TABLE owners (id INTEGER)", "CREATE TABLE categories (id INTEGER)",
+            "INSERT INTO currencies VALUES (1), (2), (3)",
+            "INSERT INTO currency_conversions VALUES (1, 1, 1.0), (2, 1, 0.5), (3, 2, 1.0)",
+            "INSERT INTO fees VALUES (1, 1), (2, 2), (3, 3)", "INSERT INTO ssl_fees VALUES (1, 1)",
+            "INSERT INTO registrars VALUES (1)", "INSERT INTO registrar_accounts VALUES (1)",
+            "INSERT INTO ssl_providers VALUES (1)", "INSERT INTO ssl_accounts VALUES (1)",
+            "INSERT INTO owners VALUES (1)", "INSERT INTO categories VALUES (1)",
+            // 10 and 20 at a rate of 0.5, then one with no fee, one whose fee's currency has no rate for user 1, one
+            // that's sold (left out of every cost report), and one whose category no longer exists, which the
+            // Registrar report counts and All Costs' Category doesn't
+            "INSERT INTO domains VALUES (1, 1, 10.0, '1', '2027-01-10', 1, 1, 1, 1), (2, 2, 20.0, '1', '2027-02-10', 1, 1, 1, 1),
+                (3, 0, 15.0, '1', '2027-03-10', 1, 1, 1, 1), (4, 3, 15.0, '1', '2027-03-10', 1, 1, 1, 1),
+                (5, 1, 99.0, '10', '2027-03-10', 1, 1, 1, 1), (6, 1, 5.0, '1', '2027-04-10', 1, 1, 99, 1)",
+            "INSERT INTO ssl_certs VALUES (1, 1, 30.0, '1', '2027-01-10', 1, 1, 1, 1), (2, 0, 40.0, '1', '2027-01-10', 1, 1, 1, 1)");
+        if ($hosting) {
+            $tables = array_merge($tables, array(
+                "CREATE TABLE hosting_services (" . $item . ", hosting_id INTEGER, billing_term INTEGER)",
+                "CREATE TABLE hosting_fees (id INTEGER, currency_id INTEGER)", "CREATE TABLE hosting (id INTEGER)",
+                "CREATE TABLE hosting_provider_accounts (id INTEGER)",
+                "INSERT INTO hosting_fees VALUES (1, 1)", "INSERT INTO hosting VALUES (1)",
+                "INSERT INTO hosting_provider_accounts VALUES (1)",
+                // 10 a month (120 a year), 50 a year, and one with a billing term DomainMOD doesn't know, left out
+                "INSERT INTO hosting_services VALUES (1, 1, 10.0, '1', '2027-01-10', 1, 1, 1, 1, 1),
+                    (2, 1, 50.0, '1', '2027-01-10', 1, 1, 1, 1, 12), (3, 1, 70.0, '1', '2027-01-10', 1, 1, 1, 1, 5)"));
+        }
+        foreach ($tables as $sql) $pdo->exec($sql);
+        return $pdo;
+    }
+
+    // What the cost reports show as they open, from CostReport's and CombinedCostReport's own totals
+    private function reportTotals(\PDO $pdo, array $types)
+    {
+        $report = new CostReport($pdo, 1);
+        $combined = (new CombinedCostReport($report, $types))->totals('category');
+        $totals = array('all' => array($combined['total'], $combined['count']));
+        foreach ($types as $type) {
+            $row = $report->totals($type, CostReport::grouping($type, ''), '', '');
+            $totals[$type] = array((float) $row->grand_total, (int) $row->number_total);
+        }
+        return $totals;
     }
 
     private function day($days)
@@ -308,6 +391,122 @@ class ReportFiguresTest extends TestCase
         $this->assertSame(0, ReportFigures::totalSaving(array('rows' => array())));
     }
 
+    // The Total Costs card's figures (Greg's choice, 2026-11-27) are the totals each cost report opens with: its default
+    // grouping and every date, leaving out what has no fee or no rate, as the report's own total does
+    public function testTheCostTotalsAreWhatEachCostReportTotals()
+    {
+        $pdo = $this->costDatabase(true);
+        $figures = new ReportFigures($pdo, new Reporting(), new Time(), 1, true);
+
+        $totals = $figures->costTotals();
+
+        $this->assertSame(1, $pdo->snapshots, 'read in one snapshot');
+        $this->assertSame(array('all', 'domains', 'hosting', 'ssl'), array_keys($totals));
+        foreach ($this->reportTotals($pdo, array('domains', 'hosting', 'ssl')) as $type => $report) {
+            $this->assertEqualsWithDelta($report[0], $totals[$type]['total'], 0.000001, $type);
+            $this->assertSame($report[1], $totals[$type]['count'], $type);
+        }
+        $this->assertEqualsWithDelta(25.0, $totals['domains']['total'], 0.000001, 'the Registrar report counts a domain whose category is gone');
+        $this->assertSame(3, $totals['domains']['count']);
+        $this->assertSame(2, $totals['domains']['left_out'], 'the domain with no fee and the one with no rate');
+        $this->assertEqualsWithDelta(170.0, $totals['hosting']['total'], 0.000001, 'yearly figures');
+        $this->assertSame(0, $totals['hosting']['left_out'], 'a billing term DomainMOD doesn\'t know isn\'t costed or counted');
+        $this->assertEqualsWithDelta(30.0, $totals['ssl']['total'], 0.000001);
+        $this->assertSame(1, $totals['ssl']['left_out']);
+        // All Costs opens at Category, which leaves out the domain whose category is gone, so its total isn't the
+        // types' totals added up
+        $this->assertEqualsWithDelta(220.0, $totals['all']['total'], 0.000001);
+        $this->assertSame(5, $totals['all']['count']);
+        $this->assertSame(3, $totals['all']['left_out']);
+    }
+
+    public function testTheCostTotalsLeaveOutHostingUntilTheHostingTablesExist()
+    {
+        $pdo = $this->costDatabase(false);
+        $totals = (new ReportFigures($pdo, new Reporting(), new Time(), 1, false))->costTotals();
+
+        $this->assertSame(array('all', 'domains', 'ssl'), array_keys($totals));
+        foreach ($this->reportTotals($pdo, array('domains', 'ssl')) as $type => $report) {
+            $this->assertEqualsWithDelta($report[0], $totals[$type]['total'], 0.000001, $type);
+            $this->assertSame($report[1], $totals[$type]['count'], $type);
+        }
+        $this->assertEqualsWithDelta(50.0, $totals['all']['total'], 0.000001);
+    }
+
+    // Each total is read at the report's default grouping with every date, from the CostReport given
+    public function testTheCostTotalsAskTheReportsForTheirDefaultViews()
+    {
+        $report = new class extends CostReport {
+            public $asked = array();
+
+            public function __construct()
+            {
+            }
+
+            public function totals($section, $grouping, $start_date, $end_date)
+            {
+                $this->asked[] = array('totals', $section, $grouping['key'], $start_date, $end_date);
+                return (object) array('grand_total' => array('domains' => '12.5', 'hosting' => null, 'ssl' => '7')[$section],
+                    'number_total' => $section === 'hosting' ? 0 : 1);
+            }
+
+            public function leftOut($section, $grouping, $start_date, $end_date)
+            {
+                $this->asked[] = array('leftOut', $section, $grouping['key'], $start_date, $end_date);
+                return array('no_fee' => $section === 'hosting' ? 2 : 0, 'no_rate' => 1, 'no_currency' => 1);
+            }
+        };
+        $pdo = $this->snapshotPdo();
+
+        $totals = (new ReportFigures($pdo, new Reporting(), new Time(), 1, true))->costTotals($report);
+
+        $this->assertSame(array(
+            'all' => array('total' => 19.5, 'count' => 2, 'left_out' => 5),
+            'domains' => array('total' => 12.5, 'count' => 1, 'left_out' => 1),
+            'hosting' => array('total' => 0.0, 'count' => 0, 'left_out' => 3),
+            'ssl' => array('total' => 7.0, 'count' => 1, 'left_out' => 1)), $totals);
+        $this->assertSame(array(
+            array('totals', 'domains', 'category', '', ''), array('leftOut', 'domains', 'category', '', ''),
+            array('totals', 'hosting', 'category', '', ''), array('leftOut', 'hosting', 'category', '', ''),
+            array('totals', 'ssl', 'category', '', ''), array('leftOut', 'ssl', 'category', '', ''),
+            array('totals', 'domains', 'registrar', '', ''), array('leftOut', 'domains', 'registrar', '', ''),
+            array('totals', 'hosting', 'provider', '', ''), array('leftOut', 'hosting', 'provider', '', ''),
+            array('totals', 'ssl', 'provider', '', ''), array('leftOut', 'ssl', 'provider', '', '')), $report->asked);
+        $this->assertSame(1, $pdo->snapshots);
+    }
+
+    // The Reporting page's Total Costs figure, run from the page's own code: the yearly total, even with items left out
+    // (as the report's total is), a muted "None" with nothing to add up, and none when every item is left out
+    public function testTheTotalCostsFigureShowsWhatTheReportTotals()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
+        $this->assertSame(1, preg_match('~\$total_costs_figure = function .*?\n\};~s', $source, $match));
+        $money = function ($amount) {
+            return '$' . number_format((float) $amount, 2);
+        };
+        $cost_totals = array(
+            'all' => array('total' => 1240.0, 'count' => 9, 'left_out' => 0),
+            'domains' => array('total' => 60.5, 'count' => 4, 'left_out' => 2),
+            'hosting' => array('total' => 0.001, 'count' => 0, 'left_out' => 0),
+            'ssl' => array('total' => 0.0, 'count' => 0, 'left_out' => 3));
+        $total_costs_figure = eval($match[0] . "\nreturn \$total_costs_figure;");
+
+        $this->assertSame(array('text' => '$1,240.00 a year', 'spoken' => '$1,240.00 a year in total', 'tone' => ''),
+            $total_costs_figure('all'));
+        $this->assertSame(array('text' => '$60.50 a year', 'spoken' => '$60.50 a year in total', 'tone' => ''),
+            $total_costs_figure('domains'), 'the amount, leaving out what the report leaves out');
+        $this->assertSame(array('text' => 'None', 'spoken' => 'no costs', 'tone' => 'none'), $total_costs_figure('hosting'));
+        $this->assertNull($total_costs_figure('ssl'), 'every certificate is left out, so the report shows no total');
+        $this->assertNull($total_costs_figure('other'));
+        // A total of zero from items that are costed but cost nothing is still "None", while one with items left out
+        // shows the amount the report shows
+        $cost_totals['all'] = array('total' => 0.0, 'count' => 2, 'left_out' => 0);
+        $cost_totals['domains'] = array('total' => 0.0, 'count' => 2, 'left_out' => 1);
+        $total_costs_figure = eval($match[0] . "\nreturn \$total_costs_figure;");
+        $this->assertSame('None', $total_costs_figure('all')['text']);
+        $this->assertSame('$0.00 a year', $total_costs_figure('domains')['text']);
+    }
+
     public function testAMenuLinkShowsItsFigureBeforeTheArrowAndSaysItToScreenReaders()
     {
         if (!defined('WEB_ROOT')) define('WEB_ROOT', '');
@@ -333,6 +532,9 @@ class ReportFiguresTest extends TestCase
             "DomainMOD\\ReportTypes::types('atrisk', \$hosting_available), \$at_risk_figure), 'bi-exclamation-triangle', 'danger');",
             "DomainMOD\\ReportTypes::types('renewals', \$hosting_available), \$upcoming_figure), 'bi-calendar-event', 'info');",
             "DomainMOD\\ReportTypes::types('fees', \$hosting_available), \$missing_figure), 'bi-cash-coin');",
+            "\$with_figures(DomainMOD\\ReportTypes::menu('costs', \$hosting_available),",
+            "DomainMOD\\ReportTypes::types('costs', \$hosting_available), \$total_costs_figure), 'bi-wallet2');",
+            "\$cost_totals = \$figures->costTotals();",
             "round(\$tld_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'),",
             "\$attention_clear = array_sum(\$at_risk) === 0 && !\$figures->dataWarehouseInUse();",
             "if (\$upcoming[\$type]['missing'] > 0) return array('text' => number_format(\$count),",

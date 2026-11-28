@@ -294,7 +294,7 @@ if ($is_month) {
     }
     $intro[] = _('The range is at most 36 months and opens at the 12 months starting this month.');
 } else {
-    $intro[] = _('Each domain and SSL certificate counts its full recorded cost once, whatever period it covers.');
+    $intro[] = _('Each domain and SSL certificate counts its yearly renewal cost.');
     if ($hosting_available) {
         $intro[] = _('Hosting costs are yearly figures, each hosting service\'s cost per billing term scaled to 12 months. Cancelled hosting services are left out.');
     }

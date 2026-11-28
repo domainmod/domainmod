@@ -229,7 +229,8 @@ class ReportTypesTest extends TestCase
         }
         $menus = array('renewals' => array("_('Upcoming Renewals')", "DomainMOD\\ReportTypes::menu('renewals', \$hosting_available)"),
             'fees' => array("_('Registrar and Provider Fees')", "DomainMOD\\ReportTypes::menu('fees', \$hosting_available, array('all' => 0))"),
-            'atrisk' => array("_('At-Risk Renewals')", "DomainMOD\\ReportTypes::menu('atrisk', \$hosting_available)"));
+            'atrisk' => array("_('At-Risk Renewals')", "DomainMOD\\ReportTypes::menu('atrisk', \$hosting_available)"),
+            'costs' => array("_('Total Costs')", "DomainMOD\\ReportTypes::menu('costs', \$hosting_available)"));
         foreach ($menus as $group => $menu) {
             $this->assertSame(1, substr_count($source, "ReportTypes::menu('$group', "), $group);
             $at = strpos($source, 'landingLinks(' . $menu[0] . ', ');
@@ -275,18 +276,20 @@ class ReportTypesTest extends TestCase
             $last = $at;
         }
         $this->assertSame(3, substr_count($costs, '->landingLinks('));
-        $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\\ReportTypes::menu('costs', \$hosting_available), "));
+        $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), \$with_figures(DomainMOD\\ReportTypes::menu('costs', \$hosting_available),"));
         $this->assertSame(0, substr_count($costs, '->landingTile('));
         $start = strpos($source, "_('Needs Attention'); ?></h2>");
         $attention = substr($source, $start, strpos($source, "_('Renewals'); ?></h2>") - $start);
         $this->assertSame(1, substr_count($attention, "->landingLinks(_('At-Risk Renewals')"));
         $this->assertSame(1, substr_count($attention, '->landingTile('));
         $this->assertStringContainsString("_('Potential Problems')", $attention);
-        // Renewals holds the Renewal Calendar's and Upcoming Renewals' menu cards, and no tiles
+        // Renewals holds the Upcoming Renewals and Renewal Calendar menu cards, and no tiles
         $start = strpos($source, "_('Renewals'); ?></h2>");
         $renewals = substr($source, $start, strpos($source, "_('Costs'); ?></h2>") - $start);
         $this->assertSame(1, substr_count($renewals, "->landingLinks(_('Renewal Calendar'), _('What renews on each day'), DomainMOD\\ReportTypes::calendarMenu(\$hosting_available), "));
         $this->assertSame(1, substr_count($renewals, "->landingLinks(_('Upcoming Renewals')"));
+        // Upcoming Renewals comes first, since its figures are what to act on (Greg's choice, 2026-11-27)
+        $this->assertLessThan(strpos($renewals, "->landingLinks(_('Renewal Calendar')"), strpos($renewals, "->landingLinks(_('Upcoming Renewals')"));
         $this->assertSame(0, substr_count($renewals, '->landingTile('));
         $this->assertSame(6, substr_count($source, '->landingLinks('));
     }

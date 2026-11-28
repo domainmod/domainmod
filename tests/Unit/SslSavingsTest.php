@@ -355,7 +355,7 @@ class SslSavingsTest extends TestCase
         $source = $this->source('reporting/index.php');
         $this->assertStringContainsString('$ssl_saving = $figures->sslSaving();', $source);
         $this->assertStringContainsString("\$ssl_saving !== null && round(\$ssl_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), \$money(\$ssl_saving['total'])),", $source);
-        $this->assertStringContainsString("_('The cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings')", $source);
+        $this->assertStringContainsString("_('The cheapest registrar or provider, and what you could save')", $source);
     }
 
 } //@formatter:on
