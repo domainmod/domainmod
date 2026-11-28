@@ -36,6 +36,8 @@ class System
     public $log;
     // The signed-in user's flags from the last valid authCheckResult() (see authFlags())
     protected $auth_flags = array('admin' => 0, 'read_only' => 1);
+    // Whether authCheckResult() has run on this object (see liveAuthFlags())
+    protected $auth_checked = false;
     public $layout;
     public $sanitize;
 
@@ -694,6 +696,7 @@ class System
     public function authCheckResult()
     {
         $this->auth_flags = array('admin' => 0, 'read_only' => 1);
+        $this->auth_checked = true;
         if (($_SESSION['s_is_logged_in'] ?? 0) != 1) return 'signed_out';
 
         $pdo = $this->deeb->cnxx;
@@ -730,6 +733,17 @@ class System
      */
     public function authFlags()
     {
+        return $this->auth_flags;
+    }
+
+    /*
+     * The flags readOnlyCheck() and checkAdminUser() go by: authFlags(), read by this object's own authCheckResult()
+     * (which every page's authCheck() runs, so this costs no query of its own), or by a check made now when this object
+     * hasn't run one. Until a check has passed they're 0 and 1, so the helpers refuse.
+     */
+    protected function liveAuthFlags()
+    {
+        if (!$this->auth_checked) $this->authCheckResult();
         return $this->auth_flags;
     }
 
@@ -819,9 +833,13 @@ class System
         }
     }
 
+    /*
+     * Refuses a read-only user, by the read-only flag as the database has it now (see liveAuthFlags()), never the one the
+     * session cached at sign-in, so a user made read-only can't keep saving until they sign out.
+     */
     public function readOnlyCheck($redirect_url)
     {
-        if (($_SESSION['s_read_only'] ?? '') == '1') {
+        if ($this->liveAuthFlags()['read_only'] !== 0) {
             $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
             $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
             header('Location: ' . $this->sanitize->text($redirect_url));
@@ -838,9 +856,14 @@ class System
         }
     }
 
+    /*
+     * Sends anyone who isn't an administrator to invalid.php. $is_admin is the caller's flag (the session's, or
+     * authFlags()'s), and the administrator flag as the database has it now (see liveAuthFlags()) must say so too, so an
+     * administrator who's been demoted is refused on their next request, not at their next sign-in.
+     */
     public function checkAdminUser($is_admin)
     {
-        if ($is_admin !== 1) {
+        if ($is_admin !== 1 || $this->liveAuthFlags()['admin'] !== 1) {
             header('Location: ' . WEB_ROOT . "/invalid.php");
             exit;
         }

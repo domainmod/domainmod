@@ -163,6 +163,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
         $pdo->beginTransaction();
 
+        // Nothing is saved if it would leave no active administrator who isn't read-only (the check locks their rows
+        // until the save is committed, see DomainMOD\LastAdministrator)
+        if (!DomainMOD\LastAdministrator::keepsOne($pdo, $new_uid, $new_is_admin, $new_read_only, $new_is_active)) {
+            throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::editMessage());
+        }
+        // Nor if the administrator saving it lost their own access while it waited (see DomainMOD\LastAdministrator)
+        if (!DomainMOD\LastAdministrator::stillManages($pdo, $_SESSION['s_user_id'] ?? 0)) {
+            throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+        }
+
         // One administration action (administrators only): the user's row, and each of their settings rows on its own,
         // only the columns this page writes
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
@@ -259,6 +269,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         header("Location: index.php");
         exit;
 
+    } catch (DomainMOD\LastAdministratorException $e) {
+
+        // The form is shown again with what was entered, and the message says why it wasn't saved
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+
     } catch (Exception $e) {
 
         if ($pdo->InTransaction()) $pdo->rollback();
@@ -315,7 +331,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
     }
 }
 
-if ($del === 1) {
+// A delete comes only from the Danger Zone's link, a GET, and no other request deletes, so a save posted to an address
+// with del=1 in it (one that was refused, or failed its checks) never deletes anyone
+if ($del === 1 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
 
     $csrf = new DomainMOD\Csrf();
     $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
@@ -341,6 +359,15 @@ if ($del === 1) {
         $two_factor_available = $two_factor->isAvailableNow();
         $pdo->beginTransaction();
         try {
+
+            // Nothing is deleted if it would leave no active administrator who isn't read-only (see
+            // DomainMOD\LastAdministrator)
+            if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage());
+            }
+            if (!DomainMOD\LastAdministrator::stillManages($pdo, $_SESSION['s_user_id'] ?? 0)) {
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+            }
 
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
             if ($two_factor_available) $two_factor->deleteUserDataIn($uid);
@@ -372,6 +399,13 @@ if ($del === 1) {
 
             $history_op->finish();
             $pdo->commit();
+
+        } catch (DomainMOD\LastAdministratorException $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+            header("Location: index.php");
+            exit;
 
         } catch (Exception $e) {
 
