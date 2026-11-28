@@ -527,8 +527,14 @@ ob_start(); ?>
 foreach ($mfa_backup_lines as $mfa_backup_line) { ?>
 <p class="domainmod-span-all form-text mb-3"><?php echo $mfa_backup_line; ?></p>
 <?php } ?>
-<div class="domainmod-span-all mb-3"><?php echo $layout->linkButton('download/', _('Backup Entire Database'), 'primary'); ?></div><?php
-echo '<div class="domainmod-form">' . $layout->formSection(_('Back Up'), 'backup', ob_get_clean()) . '</div>';
+<div class="domainmod-span-all mb-3"><?php echo $layout->showButton('submit', _('Back Up Entire Database')); ?></div><?php
+$backup_fields = ob_get_clean();
+// A POST with the session's token, which the download page requires before it makes a backup ?>
+<form action="download/" method="post" class="domainmod-form">
+<?php echo $form->showCsrfField(); ?>
+<?php echo $layout->formSection(_('Back Up'), 'backup', $backup_fields); ?>
+</form>
+<?php
 
 ob_start(); ?>
 <div class="domainmod-span-all mb-3">

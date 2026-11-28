@@ -37,8 +37,21 @@ $log = new DomainMOD\Log('/admin/backup/download/index.php');
 require_once DIR_INC . '/debug.inc.php';
 
 $system->authCheck();
+$backup_url = WEB_ROOT . '/admin/backup/';
+
+// A backup is made only for a POST carrying the session's token (checked by debug.inc.php above, and again here), which
+// the Back Up Entire Database button's form sends, so a link or a page on another site can't start one.
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+
+    header('Location: ' . $backup_url);
+    exit;
+
+}
+
 // The administrator flag as the database has it now (see System::authFlags()), not the session's cached one
 $system->checkAdminUser($system->authFlags()['admin']);
+$csrf = new DomainMOD\Csrf();
+$csrf->check($backup_url);
 // The dump never runs without the request's shared restore lock (the bootstrap takes it, see restore-gate.inc.php)
 if (domainmod_restore_lock_mode() === '') domainmod_restore_refuse(domainmod_restore_lock_error_message());
 
