@@ -502,7 +502,7 @@ if ($restore_finish_for !== '') {
 echo sprintf(_('This page enables you to perform complete backups and restores of your %s database.'), SOFTWARE_TITLE) . ' ';
 echo _('This allows you to export your entire system in a single file so that it can easily be backed up and restored.') . ' ';
 echo sprintf(_('This is helpful if you want to perform regular backups of your data, you need to move %s to a new server, or if you want to change your installation method.'), SOFTWARE_TITLE); ?></p>
-<p><?php echo _('This process backs up the data saved in your database. It doesn\'t include your /_includes/config.inc.php file, which holds your database connection information and your MFA key, so back up that file too and keep the copy somewhere private.'); ?></p>
+<p><?php echo _('This process backs up the data saved in your database. It doesn\'t include settings stored outside the database, such as your database connection information and any MFA keys in use, which are in your /_includes/config.inc.php file (for Docker installs, in your .env file, Compose file, or container settings). Back them up too and keep them somewhere private, but not in the same place as your database backups.'); ?></p>
 </div>
 <?php echo $backup_checklist; ?>
 
