@@ -208,8 +208,8 @@ if ($result) {
     // Each icon's wrapper holds a space before it, which keeps the hidden text apart from the name when the list is
     // searched or sorted. As an inline block, the wrapper doesn't show that space.
     $default_domains_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for domains'), ENT_QUOTES, 'UTF-8'), _('Default for domains'), 'warning', 'bi-globe2') . '</span>';
-    $default_ssl_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for SSL certificates'), ENT_QUOTES, 'UTF-8'), _('Default for SSL certificates'), 'warning', 'bi-shield-lock') . '</span>';
-    $default_hosting_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for hosting services'), ENT_QUOTES, 'UTF-8'), _('Default for hosting services'), 'warning', 'bi-server') . '</span>';
+    $default_ssl_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for SSL certificates'), ENT_QUOTES, 'UTF-8'), _('Default for SSL certificates'), 'warning', 'bi-lock') . '</span>';
+    $default_hosting_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for hosting services'), ENT_QUOTES, 'UTF-8'), _('Default for hosting services'), 'warning', 'bi-hdd-rack') . '</span>';
 
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
     $shown = 0;

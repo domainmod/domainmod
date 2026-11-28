@@ -245,7 +245,7 @@ if ($overview['rows']) $layout->addPageAction(_('Export Report'), $report_filena
 
 if (!$overview['rows']) {
 
-    echo $layout->emptyState('bi-shield-lock', _('No SSL fees to compare yet'), _('Add fees for your SSL providers, and this report compares their prices for each certificate type.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
+    echo $layout->emptyState('bi-lock', _('No SSL fees to compare yet'), _('Add fees for your SSL providers, and this report compares their prices for each certificate type.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
 
     if ($overview['left_out'] > 0) { ?>
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php
@@ -255,7 +255,7 @@ if (!$overview['rows']) {
 
     <div class="row gy-4"><?php
         echo $dashboard->displayPanel(_('Potential Yearly Savings'), count($savings['rows']), 'success', 'bi-piggy-bank', '/reporting/ssl/ssl-pricing.php?' . $query_string(array()) . '#savings', _('SSL Price Comparison'), $money($total_saving));
-        echo $dashboard->displayPanel(_('Certificate Types Compared'), $savings['types_compared'], 'secondary', 'bi-shield-lock', '/reporting/ssl/ssl-pricing.php?' . $query_string(array()) . '#overview', _('SSL Price Comparison')); ?>
+        echo $dashboard->displayPanel(_('Certificate Types Compared'), $savings['types_compared'], 'secondary', 'bi-patch-check', '/reporting/ssl/ssl-pricing.php?' . $query_string(array()) . '#overview', _('SSL Price Comparison')); ?>
     </div>
 
     <h2 class="h4 mt-4" id="overview"><?php echo _('Certificate Types'); ?></h2><?php

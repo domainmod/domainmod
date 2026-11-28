@@ -37,12 +37,12 @@ class AssetDefaultIconsTest extends TestCase
             'registrars' => array('assets/registrars.php', 'Default for new registrar accounts', 'bi-globe2'),
             'registrar accounts' => array('assets/registrar-accounts.php', 'Default for domains', 'bi-globe2'),
             'DNS profiles' => array('assets/dns.php', 'Default for domains', 'bi-globe2'),
-            'SSL providers' => array('assets/ssl-providers.php', 'Default for new SSL provider accounts', 'bi-shield-lock'),
-            'SSL accounts' => array('assets/ssl-accounts.php', 'Default for SSL certificates', 'bi-shield-lock'),
-            'SSL types' => array('assets/ssl-types.php', 'Default for SSL certificates', 'bi-shield-lock'),
-            'hosting providers' => array('assets/hosting.php', 'Default for new hosting accounts', 'bi-server'),
-            'hosting accounts' => array('assets/hosting-accounts.php', 'Default for hosting services', 'bi-server'),
-            'hosting types' => array('assets/hosting-types.php', 'Default for hosting services', 'bi-server'),
+            'SSL providers' => array('assets/ssl-providers.php', 'Default for new SSL provider accounts', 'bi-lock'),
+            'SSL accounts' => array('assets/ssl-accounts.php', 'Default for SSL certificates', 'bi-lock'),
+            'SSL types' => array('assets/ssl-types.php', 'Default for SSL certificates', 'bi-lock'),
+            'hosting providers' => array('assets/hosting.php', 'Default for new hosting accounts', 'bi-hdd-rack'),
+            'hosting accounts' => array('assets/hosting-accounts.php', 'Default for hosting services', 'bi-hdd-rack'),
+            'hosting types' => array('assets/hosting-types.php', 'Default for hosting services', 'bi-hdd-rack'),
         );
     }
 
@@ -59,7 +59,7 @@ class AssetDefaultIconsTest extends TestCase
     {
         foreach (array('assets/account-owners.php', 'assets/categories.php', 'assets/ip-addresses.php') as $page) {
             $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
-            foreach (array('bi-globe2', 'bi-shield-lock', 'bi-server') as $icon) $this->assertStringContainsString("'" . $icon . "')", $source, $page);
+            foreach (array('bi-globe2', 'bi-lock', 'bi-hdd-rack') as $icon) $this->assertStringContainsString("'" . $icon . "')", $source, $page);
         }
     }
 

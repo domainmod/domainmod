@@ -114,25 +114,25 @@ class ReportTypesTest extends TestCase
     public function testEachMenuListsItsTypesWithTheirReportsTitles()
     {
         $this->assertSame(array(
-            array('/reporting/domains/registrar-fees.php?all=0', 'Domains', 'Domain Fees', 'bi-diagram-3'),
+            array('/reporting/domains/registrar-fees.php?all=0', 'Domains', 'Domain Fees', 'bi-globe2'),
             array('/reporting/hosting/provider-fees.php?all=0', 'Hosting Services', 'Hosting Fees', 'bi-hdd-rack'),
             array('/reporting/ssl/provider-fees.php?all=0', 'SSL Certificates', 'SSL Fees', 'bi-lock')),
             ReportTypes::menu('fees', true, array('all' => 0)));
         $this->assertSame(array(
-            array('/reporting/domains/at-risk.php', 'Domains', 'At-Risk Domains Report', 'bi-diagram-3'),
+            array('/reporting/domains/at-risk.php', 'Domains', 'At-Risk Domains Report', 'bi-globe2'),
             array('/reporting/ssl/at-risk.php', 'SSL Certificates', 'At-Risk SSL Certificates Report', 'bi-lock')),
             ReportTypes::menu('atrisk', false));
         // The cost reports' menu starts with All, as their switch does
         $this->assertSame(array(
             array('/reporting/costs.php', 'All', 'All Costs', 'bi-layers'),
-            array('/reporting/domains/costs.php', 'Domains', 'Domain Costs', 'bi-diagram-3'),
+            array('/reporting/domains/costs.php', 'Domains', 'Domain Costs', 'bi-globe2'),
             array('/reporting/hosting/costs.php', 'Hosting Services', 'Hosting Costs', 'bi-hdd-rack'),
             array('/reporting/ssl/costs.php', 'SSL Certificates', 'SSL Costs', 'bi-lock')),
             ReportTypes::menu('costs', true));
         // The Renewal Calendar's menu opens the calendar showing All or one type
         $this->assertSame(array(
             array('/reporting/renewal-calendar.php?show=all', 'All', 'Renewal Calendar: All', 'bi-layers'),
-            array('/reporting/renewal-calendar.php?show=domains', 'Domains', 'Renewal Calendar: Domains', 'bi-diagram-3'),
+            array('/reporting/renewal-calendar.php?show=domains', 'Domains', 'Renewal Calendar: Domains', 'bi-globe2'),
             array('/reporting/renewal-calendar.php?show=ssl', 'SSL Certificates', 'Renewal Calendar: SSL Certificates', 'bi-lock')),
             ReportTypes::calendarMenu(false));
         $this->assertSame(4, count(ReportTypes::calendarMenu(true)));

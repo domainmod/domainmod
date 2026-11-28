@@ -65,7 +65,7 @@ class ReportTypes
 
     // Each type's icon on the Reporting page's menu cards (layers for All, and the outline versions of the sidebar's
     // icons)
-    const ICONS = array('all' => 'bi-layers', 'domains' => 'bi-diagram-3', 'hosting' => 'bi-hdd-rack', 'ssl' => 'bi-lock');
+    const ICONS = array('all' => 'bi-layers', 'domains' => 'bi-globe2', 'hosting' => 'bi-hdd-rack', 'ssl' => 'bi-lock');
 
     // A group's types (domains, hosting, and ssl, with all first for the cost reports), leaving out Hosting until the
     // hosting tables exist

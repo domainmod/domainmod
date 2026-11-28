@@ -213,7 +213,7 @@ if ($result) {
     // and for screen readers
     // Each icon's wrapper holds a space before it, which keeps the hidden text apart from the name when the list is
     // searched or sorted. As an inline block, the wrapper doesn't show that space.
-    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for hosting services'), ENT_QUOTES, 'UTF-8'), _('Default for hosting services'), 'warning', 'bi-server') . '</span>';
+    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for hosting services'), ENT_QUOTES, 'UTF-8'), _('Default for hosting services'), 'warning', 'bi-hdd-rack') . '</span>';
     $reseller_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Reseller'), ENT_QUOTES, 'UTF-8'), _('Reseller'), 'info', 'bi-shop') . '</span>';
 
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
@@ -296,7 +296,7 @@ if ($result) {
 
     if (!$result) {
 
-        echo $layout->emptyState('bi-server', _('Add a hosting provider first'), _('Hosting accounts belong to a hosting provider.'), '/assets/add/host.php', _('Add Hosting Provider'));
+        echo $layout->emptyState('bi-hdd-rack', _('Add a hosting provider first'), _('Hosting accounts belong to a hosting provider.'), '/assets/add/host.php', _('Add Hosting Provider'));
 
     } elseif (($whid !== 0 || $hpaid !== 0 || $oid !== 0) && $pdo->query("SELECT id FROM hosting_provider_accounts LIMIT 1")->fetchColumn()) {
 

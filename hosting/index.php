@@ -618,7 +618,7 @@ $has_hosting_provider = $system->checkForRows($queryB->singleAsset('hosting'));
 // account at it, then hosting services, one step at a time (Layout::emptyState())
 if ($has_hosting_provider != '1') {
 
-    echo $layout->emptyState('bi-hdd-network', _('Add a hosting provider first'), _('Hosting services belong to a hosting account, so start by adding the company you host with.'), '/assets/add/host.php', _('Add Hosting Provider'), '', '', 2, true);
+    echo $layout->emptyState('bi-hdd-rack', _('Add a hosting provider first'), _('Hosting services belong to a hosting account, so start by adding the company you host with.'), '/assets/add/host.php', _('Add Hosting Provider'), '', '', 2, true);
 
 }
 
@@ -632,7 +632,7 @@ $ready_for_hosting_services = 0;
 
 if ($_SESSION['s_has_hosting_service'] != '1' && $has_hosting_provider == '1' && $_SESSION['s_has_hosting_provider_account'] == '1') {
 
-    echo $layout->emptyState('bi-hdd-stack', _('No hosting services yet'), _('Add the hosting services you want to keep track of.'), '/hosting/add.php', _('Add Hosting Service'), '', '', 2, true);
+    echo $layout->emptyState('bi-hdd-rack', _('No hosting services yet'), _('Add the hosting services you want to keep track of.'), '/hosting/add.php', _('Add Hosting Service'), '', '', 2, true);
     $ready_for_hosting_services = 1;
 
 } elseif ($_SESSION['s_has_hosting_service'] == '1' && $has_hosting_provider == '1' && $_SESSION['s_has_hosting_provider_account'] == '1') {

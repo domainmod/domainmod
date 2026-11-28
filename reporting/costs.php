@@ -110,9 +110,9 @@ $section_text = array(
         'number' => _('Number of Domains'), 'icon' => 'bi-globe2'),
     'hosting' => array('name' => _('Hosting Services'), 'cost' => _('Hosting Cost'), 'count' => _('Services'),
         'csv' => _('Hosting Services'), 'yearly' => _('Yearly Hosting Cost'), 'number' => _('Number of Hosting Services'),
-        'icon' => 'bi-hdd-stack'),
+        'icon' => 'bi-hdd-rack'),
     'ssl' => array('name' => _('SSL Certificates'), 'cost' => _('SSL Cost'), 'count' => _('SSL Certs'),
-        'number' => _('Number of SSL Certificates'), 'icon' => 'bi-shield-lock'));
+        'number' => _('Number of SSL Certificates'), 'icon' => 'bi-lock'));
 $export_cost_label = function ($section) use ($section_text, $is_month) {
     return !$is_month && isset($section_text[$section]['yearly']) ? $section_text[$section]['yearly'] : $section_text[$section]['cost'];
 };

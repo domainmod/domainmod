@@ -33,7 +33,7 @@
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
-<?php echo $layout->emptyState('bi-hdd-stack', _('Hosting isn\'t available yet'), DomainMOD\Hosting::unavailableMessage()); ?>
+<?php echo $layout->emptyState('bi-hdd-rack', _('Hosting isn\'t available yet'), DomainMOD\Hosting::unavailableMessage()); ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
 </body>
 </html>

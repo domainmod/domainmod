@@ -365,11 +365,11 @@ if ($submission_failed != 1) {
             // A yearly figure says so, while Month's total is the projected renewals in the range
             // TRANSLATORS: A Hosting Costs total. %s is an amount and its currency code, such as "$120.00 USD".
             $hosting_total = $cost_key === 'month' ? $report_total : sprintf(_('%s a year'), $report_total);
-            echo $dashboard->displayPanel(_('Hosting Services'), (int) $number_total, 'danger', 'bi-hdd-stack', $report_card_url, $report_name, $hosting_total);
+            echo $dashboard->displayPanel(_('Hosting Services'), (int) $number_total, 'danger', 'bi-hdd-rack', $report_card_url, $report_name, $hosting_total);
         } elseif ($report_section == 'domains') {
             echo $dashboard->displayPanel(_('Domains'), (int) $number_total, 'danger', 'bi-globe2', $report_card_url, $report_name, $report_total);
         } else {
-            echo $dashboard->displayPanel(_('SSL Certificates'), (int) $number_total, 'danger', 'bi-shield-lock', $report_card_url, $report_name, $report_total);
+            echo $dashboard->displayPanel(_('SSL Certificates'), (int) $number_total, 'danger', 'bi-lock', $report_card_url, $report_name, $report_total);
         }
         echo '</div>';
 

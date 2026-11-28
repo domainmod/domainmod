@@ -209,7 +209,7 @@ echo '</p>'; ?>
     echo $dashboard->displayPanel(_('Overdue'), $counts['overdue'], 'danger', 'bi-exclamation-triangle', '/reporting/ssl/at-risk.php?show=overdue#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel($soon_label, $counts['soon'], 'danger', 'bi-alarm', '/reporting/ssl/at-risk.php?show=soon#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(sprintf(_('Expiring Soon (%s days)'), $risk_days), $counts['expiring'], 'warning', 'bi-calendar-event', '/reporting/ssl/at-risk.php?show=expiring#cert-list', _('At-Risk SSL Certificates'));
-    echo $dashboard->displayPanel(_('Domain Problem'), $counts['domain'], 'warning', 'bi-globe', '/reporting/ssl/at-risk.php?show=domain#cert-list', _('At-Risk SSL Certificates'));
+    echo $dashboard->displayPanel(_('Domain Problem'), $counts['domain'], 'warning', 'bi-globe2', '/reporting/ssl/at-risk.php?show=domain#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(_('No Fee or Rate'), $counts['nofee'], 'secondary', 'bi-question-circle', '/reporting/ssl/at-risk.php?show=nofee#cert-list', _('At-Risk SSL Certificates')); ?>
 </div>
 

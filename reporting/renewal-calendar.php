@@ -180,7 +180,7 @@ $type_name = function ($item) {
     $names = array('domain' => _('Domain'), 'ssl' => _('SSL Certificate'), 'hosting' => _('Hosting Service'));
     return $names[$item['type']];
 };
-$type_icons = array('domain' => 'bi-globe2', 'ssl' => 'bi-shield-lock', 'hosting' => 'bi-hdd-stack');
+$type_icons = array('domain' => 'bi-globe2', 'ssl' => 'bi-lock', 'hosting' => 'bi-hdd-rack');
 
 // The weekday names, Sunday first (date('w') order): the full name, and the short one the calendar's columns show
 $weekdays = array(_('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'), _('Thursday'), _('Friday'), _('Saturday'));
@@ -347,13 +347,13 @@ if ($hosting_available) {
     <div class="row gy-4"><?php
         $tile_url = '/reporting/' . $page_url($month, $show) . '#renewal-list';
         if ($show === 'all' || $show === 'domains') {
-            echo $dashboard->displayPanel(_('Domains'), $totals['domain']['count'], 'danger', 'bi-calendar-event', $tile_url, _('Renewal Calendar'), $money($totals['domain']['cost']));
+            echo $dashboard->displayPanel(_('Domains'), $totals['domain']['count'], 'danger', 'bi-globe2', $tile_url, _('Renewal Calendar'), $money($totals['domain']['cost']));
         }
         if ($hosting_available && ($show === 'all' || $show === 'hosting')) {
-            echo $dashboard->displayPanel(_('Hosting Services'), $totals['hosting']['count'], 'danger', 'bi-hdd-stack', $tile_url, _('Renewal Calendar'), $money($totals['hosting']['cost']));
+            echo $dashboard->displayPanel(_('Hosting Services'), $totals['hosting']['count'], 'danger', 'bi-hdd-rack', $tile_url, _('Renewal Calendar'), $money($totals['hosting']['cost']));
         }
         if ($show === 'all' || $show === 'ssl') {
-            echo $dashboard->displayPanel(_('SSL Certificates'), $totals['ssl']['count'], 'danger', 'bi-shield-lock', $tile_url, _('Renewal Calendar'), $money($totals['ssl']['cost']));
+            echo $dashboard->displayPanel(_('SSL Certificates'), $totals['ssl']['count'], 'danger', 'bi-lock', $tile_url, _('Renewal Calendar'), $money($totals['ssl']['cost']));
         }
         echo $dashboard->displayPanel(_('All Renewals'), $total_count, 'secondary', 'bi-calendar3', $tile_url, _('Renewal Calendar'), $money($total_cost)); ?>
     </div><?php

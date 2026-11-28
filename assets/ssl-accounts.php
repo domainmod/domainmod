@@ -192,7 +192,7 @@ if ($result) {
     // and for screen readers
     // Each icon's wrapper holds a space before it, which keeps the hidden text apart from the name when the list is
     // searched or sorted. As an inline block, the wrapper doesn't show that space.
-    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for SSL certificates'), ENT_QUOTES, 'UTF-8'), _('Default for SSL certificates'), 'warning', 'bi-shield-lock') . '</span>';
+    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for SSL certificates'), ENT_QUOTES, 'UTF-8'), _('Default for SSL certificates'), 'warning', 'bi-lock') . '</span>';
     $reseller_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Reseller'), ENT_QUOTES, 'UTF-8'), _('Reseller'), 'info', 'bi-shop') . '</span>';
 
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
@@ -279,7 +279,7 @@ if ($result) {
 
     if (!$result) {
 
-        echo $layout->emptyState('bi-shield-check', _('Add an SSL provider first'), _('SSL provider accounts belong to an SSL provider.'), '/assets/add/ssl-provider.php', _('Add SSL Provider'));
+        echo $layout->emptyState('bi-lock', _('Add an SSL provider first'), _('SSL provider accounts belong to an SSL provider.'), '/assets/add/ssl-provider.php', _('Add SSL Provider'));
 
     } elseif (($sslpid !== 0 || $sslpaid !== 0 || $oid !== 0) && $pdo->query("SELECT id FROM ssl_accounts LIMIT 1")->fetchColumn()) {
 

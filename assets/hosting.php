@@ -214,7 +214,7 @@ if ($result) {
     // Its tooltip and screen reader text say exactly what it's the default for.
     // Each icon's wrapper holds a space before it, which keeps the hidden text apart from the name when the list is
     // searched or sorted. As an inline block, the wrapper doesn't show that space.
-    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for new hosting accounts'), ENT_QUOTES, 'UTF-8'), _('Default for new hosting accounts'), 'warning', 'bi-server') . '</span>';
+    $default_marker = '<span class="d-inline-block ms-2"> ' . $layout->statusBadge(htmlspecialchars(_('Default for new hosting accounts'), ENT_QUOTES, 'UTF-8'), _('Default for new hosting accounts'), 'warning', 'bi-hdd-rack') . '</span>';
 
     // The rows are buffered, so if every one is hidden as unused, the empty table gives way to an empty state
     $shown = 0;
@@ -314,7 +314,7 @@ if ($result) {
 
 } else {
 
-    echo $layout->emptyState('bi-server', _('No hosting providers yet'), _('Add the companies that host your websites.'));
+    echo $layout->emptyState('bi-hdd-rack', _('No hosting providers yet'), _('Add the companies that host your websites.'));
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

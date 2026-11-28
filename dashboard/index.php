@@ -159,7 +159,7 @@ if ($hosting_available) {
     $totals[] = array('/hosting/index.php?is_active=LIVE', 'bi-hdd-rack', number_format($total_live_hosting), ngettext('Hosting Service', 'Hosting Services', $total_live_hosting),
         sprintf(ngettext('%s Hosting Service', '%s Hosting Services', $total_live_hosting), number_format($total_live_hosting)));
 }
-$totals[] = array('/ssl/index.php?is_active=LIVE', 'bi-shield-lock', number_format($total_live_ssl), ngettext('SSL Certificate', 'SSL Certificates', $total_live_ssl),
+$totals[] = array('/ssl/index.php?is_active=LIVE', 'bi-lock', number_format($total_live_ssl), ngettext('SSL Certificate', 'SSL Certificates', $total_live_ssl),
     sprintf(ngettext('%s SSL Certificate', '%s SSL Certificates', $total_live_ssl), number_format($total_live_ssl)));
 if ($total_sold_domains) {
     $totals[] = array('/domains/index.php?is_active=10', 'bi-cart', number_format($total_sold_domains), ngettext('Sold Domain', 'Sold Domains', $total_sold_domains),

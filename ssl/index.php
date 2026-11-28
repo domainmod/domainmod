@@ -742,7 +742,7 @@ $ssl_import_action = $ssl_import_available ? '/queue/add/ssl.php' : '';
 // account at it, then certificates, one step at a time (Layout::emptyState())
 if ($_SESSION['s_has_ssl_provider'] != '1') {
 
-    echo $layout->emptyState('bi-shield-check', _('Add an SSL provider first'), _('SSL certificates belong to an SSL provider account, so start by adding the company you buy them from.'), '/assets/add/ssl-provider.php', _('Add SSL Provider'), $ssl_import_action, _('Add SSL Certificates Automatically'), 2, true, true);
+    echo $layout->emptyState('bi-lock', _('Add an SSL provider first'), _('SSL certificates belong to an SSL provider account, so start by adding the company you buy them from.'), '/assets/add/ssl-provider.php', _('Add SSL Provider'), $ssl_import_action, _('Add SSL Certificates Automatically'), 2, true, true);
 
 }
 
@@ -754,7 +754,7 @@ if ($_SESSION['s_has_ssl_account'] != '1' && $_SESSION['s_has_ssl_provider'] == 
 
 if ($_SESSION['s_has_ssl_cert'] != '1' && $_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == '1') {
 
-    echo $layout->emptyState('bi-shield-lock', _('No SSL certificates yet'), _('Add the SSL certificates you want to keep track of.'), '/ssl/add.php', _('Add SSL Certificate'), $ssl_import_action, _('Add SSL Certificates Automatically'), 2, true, true);
+    echo $layout->emptyState('bi-lock', _('No SSL certificates yet'), _('Add the SSL certificates you want to keep track of.'), '/ssl/add.php', _('Add SSL Certificate'), $ssl_import_action, _('Add SSL Certificates Automatically'), 2, true, true);
     $ready_for_ssl_certs = 1;
 
 } elseif ($_SESSION['s_has_ssl_cert'] == '1' && $_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == '1') {

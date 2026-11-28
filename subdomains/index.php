@@ -195,7 +195,7 @@ if (!$subdomains_available) {
 
 } elseif (!$has_entries) {
 
-    echo $layout->emptyState('bi-diagram-2', _('No subdomains yet'), _("Keep track of subdomains such as blog.example.com under the domain they belong to, with each one's IP address, hosting services, and SSL certificate."), '/subdomains/add.php', _('Add a Subdomain'));
+    echo $layout->emptyState('bi-signpost-split', _('No subdomains yet'), _("Keep track of subdomains such as blog.example.com under the domain they belong to, with each one's IP address, hosting services, and SSL certificate."), '/subdomains/add.php', _('Add a Subdomain'));
 
 } else {
 

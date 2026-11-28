@@ -331,11 +331,11 @@ if ($total_rows > 0) { ?>
 
     // No fees at all reads as "none yet" in either view, since "none in use" would suggest there are some
 
-    echo $layout->emptyState('bi-shield-lock', _('No SSL provider fees yet'), _('Add fees for your SSL providers, and this report lists them.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
+    echo $layout->emptyState('bi-lock', _('No SSL provider fees yet'), _('Add fees for your SSL providers, and this report lists them.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
 
 } else {
 
-    echo $layout->emptyState('bi-shield-lock', _('No fees in use'), _('None of your SSL provider fees are used by a live SSL certificate.'), '', '', 'provider-fees.php?all=1', _('All Fees'));
+    echo $layout->emptyState('bi-lock', _('No fees in use'), _('None of your SSL provider fees are used by a live SSL certificate.'), '', '', 'provider-fees.php?all=1', _('All Fees'));
 
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

@@ -168,7 +168,7 @@ if ($attention_clear) { ?>
     echo $layout->landingLinks(_('Registrar and Provider Fees'), _('Fees in use, and any that are missing'), $with_figures(DomainMOD\ReportTypes::menu('fees', $hosting_available, array('all' => 0)),
         DomainMOD\ReportTypes::types('fees', $hosting_available), $missing_figure), 'bi-cash-coin');
     echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings'), array(
-        array('/reporting/domains/tld-pricing.php', _('TLDs'), _('TLD Price Comparison'), 'bi-diagram-3',
+        array('/reporting/domains/tld-pricing.php', _('TLDs'), _('TLD Price Comparison'), 'bi-globe2',
             // The potential yearly saving, as TLD Price Comparison's Potential Savings totals it, when there is one
             $tld_saving !== null && round($tld_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($tld_saving['total'])),
                 'spoken' => sprintf(_('save %s a year'), $money($tld_saving['total'])), 'tone' => '') : array()),
