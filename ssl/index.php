@@ -244,6 +244,9 @@ if ($export_data !== 1) {
 
     $grand_total = $currency->format($list_totals->grand_total, $_SESSION['s_default_currency_symbol'],
         $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+    // A month's share of the yearly total, worked out as Hosting's is (see Hosting::averageMonthlyCost())
+    $average_monthly = $currency->format(DomainMOD\Hosting::averageMonthlyCost($list_totals->grand_total), $_SESSION['s_default_currency_symbol'],
+        $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 
 }
 
@@ -515,6 +518,8 @@ if ($export_data == 1) {
         $total_rows = (int) $export_totals->total_rows;
         $grand_total = $currency->format($export_totals->grand_total, $_SESSION['s_default_currency_symbol'],
             $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+        $average_monthly = $currency->format(DomainMOD\Hosting::averageMonthlyCost($export_totals->grand_total), $_SESSION['s_default_currency_symbol'],
+            $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
         $no_fee_count = (int) $export_totals->no_fee_count;
         $no_rate_count = (int) $export_totals->no_rate_count;
 
@@ -541,8 +546,15 @@ if ($export_data == 1) {
         $export->writeRow($export_file, $row_contents);
 
         $row_contents = array(
-            _('Total Cost') . ':',
+            _('Total Yearly Cost') . ':',
             $grand_total,
+            $_SESSION['s_default_currency']
+        );
+        $export->writeRow($export_file, $row_contents);
+
+        $row_contents = array(
+            _('Average Monthly Cost') . ':',
+            $average_monthly,
             $_SESSION['s_default_currency']
         );
         $export->writeRow($export_file, $row_contents);
@@ -1156,7 +1168,8 @@ if ($result) {
     $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'ssl-list-export')); ?>
 
     <strong><?php echo _('Number of SSL Certificates'); ?>:</strong> <?php echo number_format($total_rows); ?><BR>
-    <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
+    <strong><?php echo _('Total Yearly Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR>
+    <strong><?php echo _('Average Monthly Cost'); ?>:</strong> <?php echo htmlentities($average_monthly, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
 
     // The certificates with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed, so
     // the total leaves them out (see DomainMOD\FeeNotes)

@@ -399,6 +399,9 @@ if ($export_data !== 1) {
 
     $grand_total = $currency->format($list_totals->grand_total, $_SESSION['s_default_currency_symbol'],
         $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+    // A month's share of the yearly total, worked out as Hosting's is (see Hosting::averageMonthlyCost())
+    $average_monthly = $currency->format(DomainMOD\Hosting::averageMonthlyCost($list_totals->grand_total), $_SESSION['s_default_currency_symbol'],
+        $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 
 }
 
@@ -702,6 +705,8 @@ if ($export_data == 1) {
         $stmt->closeCursor();
         $grand_total = $currency->format($export_totals->grand_total, $_SESSION['s_default_currency_symbol'],
             $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
+        $average_monthly = $currency->format(DomainMOD\Hosting::averageMonthlyCost($export_totals->grand_total), $_SESSION['s_default_currency_symbol'],
+            $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
         $no_fee_count = (int) $export_totals->no_fee_count;
         $no_rate_count = (int) $export_totals->no_rate_count;
 
@@ -767,8 +772,15 @@ if ($export_data == 1) {
             $export->writeRow($export_file, $row_contents);
 
             $row_contents = array(
-                _('Total Cost') . ':',
+                _('Total Yearly Cost') . ':',
                 $grand_total,
+                $_SESSION['s_default_currency']
+            );
+            $export->writeRow($export_file, $row_contents);
+
+            $row_contents = array(
+                _('Average Monthly Cost') . ':',
+                $average_monthly,
                 $_SESSION['s_default_currency']
             );
             $export->writeRow($export_file, $row_contents);
@@ -784,8 +796,15 @@ if ($export_data == 1) {
         } else {
 
             $row_contents = array(
-                _('Total Cost') . ':',
+                _('Total Yearly Cost') . ':',
                 $grand_total,
+                $_SESSION['s_default_currency']
+            );
+            $export->writeRow($export_file, $row_contents);
+
+            $row_contents = array(
+                _('Average Monthly Cost') . ':',
+                $average_monthly,
                 $_SESSION['s_default_currency']
             );
             $export->writeRow($export_file, $row_contents);
@@ -1635,10 +1654,12 @@ if ($segid !== 0) {
         array('label' => _('Domains in Segment'), 'value' => number_format($number_of_domains)),
         array('label' => _('Matching Domains'), 'value' => number_format($total_rows)));
     if ($result) {
-        $segment_facts[] = array('label' => _('Total Cost'), 'value' => $grand_total . ' ' . $_SESSION['s_default_currency'],
+        $segment_facts[] = array('label' => _('Total Yearly Cost'), 'value' => $grand_total . ' ' . $_SESSION['s_default_currency'],
+            'ltr' => true);
+        $segment_facts[] = array('label' => _('Average Monthly Cost'), 'value' => $average_monthly . ' ' . $_SESSION['s_default_currency'],
             'ltr' => true);
     }
-    // The segment's domains that the Total Cost leaves out, said under its summary, as under the list's own total
+    // The segment's domains that the Total Yearly Cost leaves out, said under its summary, as under the list's own total
     $segment_left_out = $result ? (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('domains',
         $no_fee_count, $no_rate_count, $no_currency_count) : '';
     foreach (array('inactive' => array(_('Matching But Inactive Domains'), $totalrows_inactive),
@@ -1676,10 +1697,11 @@ if ($result) {
     // The export carries the filters the list is showing (FilterToolbar::exportUrl()), so it matches after Apply Filters too
     $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'domain-list-export')); ?>
 
-    <?php // With a segment, the Total Cost is in the segment's summary above
+    <?php // With a segment, the Total Yearly Cost is in the segment's summary above
     if ($segid === 0) { ?>
         <strong><?php echo _('Number of Domains'); ?>:</strong> <?php echo number_format($total_rows); ?><BR>
-        <strong><?php echo _('Total Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
+        <strong><?php echo _('Total Yearly Cost'); ?>:</strong> <?php echo htmlentities($grand_total, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR>
+        <strong><?php echo _('Average Monthly Cost'); ?>:</strong> <?php echo htmlentities($average_monthly, ENT_QUOTES, 'UTF-8'); ?> <?php echo htmlentities($_SESSION['s_default_currency'], ENT_QUOTES, 'UTF-8'); ?><BR><?php
 
         // The domains with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed,
         // so the total leaves them out (see DomainMOD\FeeNotes)
