@@ -127,7 +127,7 @@ if (!$history_available) { ?>
     ob_start(); ?>
     <div class="domainmod-span-all alert alert-danger d-flex align-items-start gap-2 py-2" id="domainmod-clear-history-warning">
         <i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>
-        <div class="domainmod-message-text"><?php echo sprintf(htmlspecialchars(_("Clearing the Change History permanently deletes the changes you choose for every user. It can't be undone, and the only way to get them back is to restore a backup. %sMake a backup first%s."), ENT_QUOTES, 'UTF-8'), '<a href="' . htmlspecialchars(WEB_ROOT . '/admin/backup/', ENT_QUOTES, 'UTF-8') . '">', '</a>'); ?></div>
+        <div class="domainmod-message-text"><?php echo sprintf(htmlspecialchars(_("Clearing the Change History permanently deletes the changes you choose for every user. It can't be undone, and the only way to get them back is to restore a backup. %sMake a backup first%s."), ENT_QUOTES, 'UTF-8'), '<a class="alert-link" href="' . htmlspecialchars(WEB_ROOT . '/admin/backup/', ENT_QUOTES, 'UTF-8') . '">', '</a>'); ?></div>
     </div>
     <div class="domainmod-span-all"><?php
     echo $form->showRadioTop(_('What to Clear'), '', '');
