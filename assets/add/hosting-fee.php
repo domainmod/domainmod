@@ -362,6 +362,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                         $stmt->execute();
 
                         $new_fee_id = (int) $pdo->lastInsertId('id');
+                        // The fee's own create row, with its amounts and currency, in the same action as the costs it sets
+                        $history_op->created('host_fee', $new_fee_id);
 
                         // The new fee goes to the services fixed above, with their cost (one term's renewal fee plus
                         // misc fee) worked out from it and their revision moved on

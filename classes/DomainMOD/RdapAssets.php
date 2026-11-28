@@ -24,7 +24,8 @@ namespace DomainMOD;
 /*
  * Finds or creates the registrar and registrar account for a domain imported with RDAP. Callers hold the Domain
  * Queue's RDAP lock (DomainQueue::getRdapLock()) and an open transaction around resolve(), so overlapping cron runs
- * can't create the same registrar or account twice.
+ * can't create the same registrar or account twice. A registrar or account it creates is recorded in the caller's
+ * Change History action, when it gives one (from 4.28.0).
  */
 class RdapAssets
 {
@@ -39,6 +40,8 @@ class RdapAssets
     protected static $registrar_cache = array();
     protected static $account_cache = array();
     protected $pending = array();
+    // The caller's Change History action for the assets resolve() creates, or null
+    protected $history_op = null;
 
     const UNKNOWN_REGISTRAR = 'Unknown Registrar (RDAP)';
     const IMPORT_USERNAME = 'RDAP Import';
@@ -78,9 +81,11 @@ class RdapAssets
     }
 
     // array(registrar_id, account_id) for the RDAP registrar details and the owner
-    public function resolve($registrar_name, $iana_id, $registrar_url, $owner_id, $created_by)
+    public function resolve($registrar_name, $iana_id, $registrar_url, $owner_id, $created_by,
+                            ?ChangeHistoryOperation $history_op = null)
     {
         $this->pending = array();
+        $this->history_op = $history_op;
         $registrar_id = $this->resolveRegistrar($registrar_name, $iana_id, $registrar_url, $created_by);
         $account_id = $this->resolveAccount($registrar_id, $owner_id, $created_by);
         return array($registrar_id, $account_id);
@@ -100,11 +105,14 @@ class RdapAssets
         }
 
         $this->pending = array();
+        // The action goes with the caller's transaction, so its named locks are let go (see ChangeHistoryOperation)
+        $this->history_op = null;
     }
 
     public function forget()
     {
         $this->pending = array();
+        $this->history_op = null;
     }
 
     /*
@@ -238,7 +246,7 @@ class RdapAssets
                 $temp_notes = $this->time->timeBasic() . ' - Created by queue.';
                 $account_id = (int) $this->assets->createRegistrarAccount($owner_id, $registrar_id, '',
                     self::IMPORT_USERNAME, '', '', 0, '', '', '', '', 0, $temp_notes,
-                    $this->system->getCreationTypeId('Queue'), $created_by);
+                    $this->system->getCreationTypeId('Queue'), $created_by, $this->history_op);
 
             }
 
@@ -310,7 +318,9 @@ class RdapAssets
         $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return (int) $pdo->lastInsertId('id');
+        $registrar_id = (int) $pdo->lastInsertId('id');
+        if ($this->history_op !== null) $this->history_op->created('registrar', $registrar_id);
+        return $registrar_id;
     }
 
     protected function registrarExists($registrar_id)

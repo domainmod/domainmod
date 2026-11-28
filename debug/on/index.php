@@ -43,7 +43,20 @@ if (!$csrf->isValid()) {
 }
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
-$deeb->cnxx->query("UPDATE settings SET debug_mode = '1'");
+// The switch and its Change History action (administrators only) commit together
+$pdo = $deeb->cnxx;
+$pdo->beginTransaction();
+try {
+    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+    $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('debug_mode'));
+    $pdo->query("UPDATE settings SET debug_mode = '1'");
+    $history_op->compare($history_before);
+    $history_op->finish();
+    $pdo->commit();
+} catch (Exception $e) {
+    if ($pdo->inTransaction()) $pdo->rollback();
+    throw $e;
+}
 
 // Read the setting only once it has changed, so the debugging alert at the top of the page matches it.
 require_once DIR_INC . '/debug.inc.php';

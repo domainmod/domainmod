@@ -163,6 +163,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
         $pdo->beginTransaction();
 
+        // One administration action (administrators only): the user's row, and each of their settings rows on its own,
+        // only the columns this page writes
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $history_before = $history_op->capture('user', array($new_uid),
+            array('first_name', 'last_name', 'username', 'email_address', 'admin', 'read_only', 'active'));
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM user_settings
+            WHERE user_id = :user_id
+            ORDER BY id
+            FOR UPDATE");
+        $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
+        $stmt->execute();
+        $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $stmt->closeCursor();
+        $history_settings_before = $history_op->capture('user_set', $history_settings_ids,
+            array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));
+
         $stmt = $pdo->prepare("
             UPDATE users
             SET first_name = :first_name,
@@ -203,6 +221,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
         $stmt->execute();
 
+        $history_op->compare($history_before);
+        $history_op->compare($history_settings_before);
+        $history_op->finish();
+
+        if ($pdo->InTransaction()) $pdo->commit();
+
+        // The session only after the commit, so a failed save leaves it as the database is
         if ($_SESSION['s_username'] == $new_username) {
 
             $_SESSION['s_first_name'] = $new_first_name;
@@ -228,8 +253,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
                 = $currency->getCurrencyInfo($new_currency);
 
         }
-
-        if ($pdo->InTransaction()) $pdo->commit();
 
         $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s) updated'), $new_first_name, $new_last_name, $new_username) . '<BR>';
 
@@ -312,26 +335,53 @@ if ($del === 1) {
 
         // With two-factor sign-in, the user's recovery codes and remembered devices go too, in one transaction that
         // locks the user's row first, so nothing can add more while the user is being deleted
+        // The delete is one administration action (administrators only), with a delete row for the user and each of
+        // their settings rows
         $two_factor = new DomainMOD\TwoFactor();
         $two_factor_available = $two_factor->isAvailableNow();
-        if ($two_factor_available) {
-            $pdo->beginTransaction();
-            $two_factor->deleteUserDataIn($uid);
+        $pdo->beginTransaction();
+        try {
+
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            if ($two_factor_available) $two_factor->deleteUserDataIn($uid);
+
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM user_settings
+                WHERE user_id = :user_id
+                ORDER BY id
+                FOR UPDATE");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $stmt->closeCursor();
+            $history_op->deleting('user_set', $history_settings_ids);
+            $history_op->deleting('user', array($uid));
+
+            $stmt = $pdo->prepare("
+                DELETE FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $stmt = $pdo->prepare("
+                DELETE FROM users
+                WHERE id = :user_id");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $history_op->finish();
+            $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $log->critical('Unable to delete user', array('Error' => $e));
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Unable to delete user') . '<BR>';
+            throw $e;
+
         }
-
-        $stmt = $pdo->prepare("
-            DELETE FROM user_settings
-            WHERE user_id = :user_id");
-        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $stmt = $pdo->prepare("
-            DELETE FROM users
-            WHERE id = :user_id");
-        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        if ($two_factor_available) $pdo->commit();
 
         $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s) deleted'), $new_first_name, $new_last_name, $new_username) . '<BR>';
 
@@ -512,6 +562,8 @@ echo $layout->linkButton('reset-password.php?new_username=' . urlencode($new_use
 ?>
 <?php } ?>
 <?php
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'user', (int) $uid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('User'), $new_first_name . ' ' . $new_last_name, 'edit.php?uid=' . $uid . '&del=1', _('Delete this user'), sprintf(_('This removes %s and their settings. It can\'t be undone. The admin user and your own account can\'t be deleted.'), '<strong>' . htmlentities(html_entity_decode($new_first_name . ' ' . $new_last_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2); ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

@@ -1191,8 +1191,9 @@ class DomainRefresh
 
                 if (!$current_profile || array_count_values($current_profile['servers']) != array_count_values($dns_servers)) {
 
+                    // A profile created here is recorded in the refresh's own action (refresh or scheduled_refresh)
                     list($new_dns_id, $created) = $this->queue->findOrCreateDnsProfile($dns_servers, $user_id,
-                        '[created by refresh]', 'Created by refresh.', true);
+                        '[created by refresh]', 'Created by refresh.', true, $history_op);
                     $new_dns_id = (int) $new_dns_id;
 
                     if ($new_dns_id !== (int) $row->dns_id) {

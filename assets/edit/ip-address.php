@@ -28,6 +28,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
+$log = new DomainMOD\Log('/assets/edit/ip-address.php');
 $layout = new DomainMOD\Layout();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
@@ -57,22 +58,48 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_name) && $validate->text($new_ip)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE ip_addresses
-            SET name = :new_name,
-                ip = :new_ip,
-                rdns = :new_rdns,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_ipid");
-        $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip', $new_ip, PDO::PARAM_STR);
-        $stmt->bindValue('new_rdns', $new_rdns, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_ipid', $new_ipid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('ip', array($new_ipid));
+
+            $stmt = $pdo->prepare("
+                UPDATE ip_addresses
+                SET name = :new_name,
+                    ip = :new_ip,
+                    rdns = :new_rdns,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_ipid");
+            $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip', $new_ip, PDO::PARAM_STR);
+            $stmt->bindValue('new_rdns', $new_rdns, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_ipid', $new_ipid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update IP address';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $ipid = $new_ipid;
 
@@ -143,6 +170,8 @@ if ($del === 1) {
          */
         $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
         $pdo->beginTransaction();
+        // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
         $stmt = $pdo->prepare("
             SELECT id
             FROM ip_addresses
@@ -212,6 +241,7 @@ if ($del === 1) {
 
         } else {
 
+            $history_op->deleting('ip', array($ipid));
             $stmt = $pdo->prepare("
                 DELETE FROM ip_addresses
                 WHERE id = :ipid");
@@ -222,6 +252,7 @@ if ($del === 1) {
 
         }
 
+        $history_op->finish();
         $pdo->commit();
 
     } finally {
@@ -269,6 +300,8 @@ if (DomainMOD\Subdomains::isAvailable($pdo)) {
 } else {
     $ip_delete_text = sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), $ip_name_html);
 }
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ip', (int) $ipid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('IP Address'), $new_name, 'ip-address.php?ipid=' . $ipid . '&del=1', _('Delete this IP address'), $ip_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

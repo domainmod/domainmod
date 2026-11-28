@@ -65,6 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         // row, so a delete (which locks the row first) waits for this add and then finds the account, or this add waits
         // for the delete and then finds nothing, and the account isn't added.
         $pdo->beginTransaction();
+        // One asset action, started before the parent's row is locked (see DomainMOD\ChangeHistory::start()), with the new
+        // account's create row and its snapshot, which leaves its secrets out
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
         $stmt = $pdo->prepare("
             SELECT id
             FROM registrars
@@ -109,6 +112,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
+        $history_op->created('reg_acct', $pdo->lastInsertId());
+        $history_op->finish();
         if ($pdo->InTransaction()) $pdo->commit();
 
         $assets = new DomainMOD\Assets();

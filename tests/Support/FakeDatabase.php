@@ -57,6 +57,41 @@ class FakeDatabase
         return $this;
     }
 
+    // Transactions, kept with the queries (a Change History action needs one, see ChangeHistory::start())
+    protected $transaction_open = false;
+
+    public function beginTransaction()
+    {
+        $this->queries[] = 'START TRANSACTION';
+        $this->transaction_open = true;
+        return true;
+    }
+
+    public function commit()
+    {
+        $this->queries[] = 'COMMIT';
+        $this->transaction_open = false;
+        return true;
+    }
+
+    public function rollBack()
+    {
+        $this->queries[] = 'ROLLBACK';
+        $this->transaction_open = false;
+        return true;
+    }
+
+    public function inTransaction()
+    {
+        return $this->transaction_open;
+    }
+
+    // The rows a write changed (none, on the fake)
+    public function rowCount()
+    {
+        return 0;
+    }
+
     // The queries run so far whose SQL has $text in it
     public function queriesWith($text)
     {

@@ -105,6 +105,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $pdo->beginTransaction();
 
+                // One segment action (from 4.28.0), started before the segment's row is locked, as every recorded writer
+                // starts its action first (see DomainMOD\ChangeHistory::start())
+                $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
+
                 $domain = new DomainMOD\Domain();
 
                 foreach ($domain_array as $key => $new_domain) {
@@ -116,17 +120,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 }
 
-                // the segment may have been deleted while the form was open; then nothing is saved
+                /*
+                 * The segment may have been deleted while the form was open, and then nothing is saved. Its stored list is
+                 * read with a locking read, so two people saving at once are taken in turn and each Save's Domains row
+                 * says what that Save really removed and added (see DomainMOD\ChangeHistoryOperation::recordSegmentDomains())
+                 */
                 $stmt = $pdo->prepare("
-                    SELECT id
+                    SELECT id, segment
                     FROM segments
-                    WHERE id = :new_segid");
+                    WHERE id = :new_segid
+                    FOR UPDATE");
                 $stmt->bindValue('new_segid', $new_segid, PDO::PARAM_INT);
                 $stmt->execute();
-                $segment_exists = $stmt->fetchColumn();
+                $segment_row = $stmt->fetch();
                 $stmt->closeCursor();
 
-                if (!$segment_exists) {
+                if (!$segment_row) {
 
                     if ($pdo->InTransaction()) $pdo->rollback();
                     $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That segment no longer exists.') . '<BR>';
@@ -134,6 +143,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     exit;
 
                 }
+
+                $history_old_domains = DomainMOD\ChangeHistory::decodeSegmentList($segment_row->segment);
+                $history_before = $history_op->capture('segment', array($new_segid));
 
                 $new_data_formatted = $format->formatForMysql($domain_array);
 
@@ -154,6 +166,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                 $stmt->bindValue('segid', $new_segid, PDO::PARAM_INT);
                 $stmt->execute();
+
+                // The name, description, and notes as compared fields, and the domain list as one Domains row
+                $history_op->compare($history_before);
+                $history_op->recordSegmentDomains($new_segid, $history_old_domains, $domain_array);
 
                 // Delete domains that have been removed from the segment
                 $stmt = $pdo->prepare("
@@ -208,6 +224,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $segid = $new_segid;
 
                 $maint->updateSegments();
+
+                $history_op->finish();
 
                 if ($pdo->InTransaction()) $pdo->commit();
 
@@ -281,6 +299,10 @@ if ($del === 1) {
 
         $pdo->beginTransaction();
 
+        // The delete is recorded with a snapshot of the segment (from 4.28.0): its name, count, and first domains
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
+        $history_op->deleting('segment', array($segid));
+
         $segment = new DomainMOD\Segment();
         $temp_segment_name = $segment->getName($segid);
 
@@ -295,6 +317,8 @@ if ($del === 1) {
             WHERE segment_id = :segid");
         $stmt->bindValue('segid', $segid, PDO::PARAM_INT);
         $stmt->execute();
+
+        $history_op->finish();
 
         if ($pdo->InTransaction()) $pdo->commit();
 
@@ -337,6 +361,8 @@ echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($ne
 echo $form->showInputHidden('new_segid', $segid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'segment', (int) $segid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Segment'), $new_name, 'edit.php?segid=' . $segid . '&del=1', _('Delete this segment'), sprintf(_('This removes %s. The domains in it aren\'t affected. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

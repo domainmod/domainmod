@@ -28,6 +28,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
+$log = new DomainMOD\Log('/assets/edit/account-owner.php');
 $layout = new DomainMOD\Layout();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
@@ -56,18 +57,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_owner)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE owners
-            SET `name` = :new_owner,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_oid");
-        $stmt->bindValue('new_owner', $new_owner, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_oid', $new_oid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('owner', array($new_oid));
+
+            $stmt = $pdo->prepare("
+                UPDATE owners
+                SET `name` = :new_owner,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_oid");
+            $stmt->bindValue('new_owner', $new_owner, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_oid', $new_oid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update owner';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $oid = $new_oid;
 
@@ -242,11 +269,36 @@ if ($del === 1) {
 
         } else {
 
-            $stmt = $pdo->prepare("
-                DELETE FROM owners
-                WHERE id = :oid");
-            $stmt->bindValue('oid', $oid, PDO::PARAM_INT);
-            $stmt->execute();
+            try {
+
+                $pdo->beginTransaction();
+                // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+                $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+                $history_op->deleting('owner', array($oid));
+
+                $stmt = $pdo->prepare("
+                    DELETE FROM owners
+                    WHERE id = :oid");
+                $stmt->bindValue('oid', $oid, PDO::PARAM_INT);
+                $stmt->execute();
+
+                $history_op->finish();
+                if ($pdo->InTransaction()) $pdo->commit();
+
+            } catch (Exception $e) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+
+                $log_message = 'Unable to delete owner';
+                $log_extra = array('Error' => $e);
+                $log->critical($log_message, $log_extra);
+
+                // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                throw $e;
+
+            }
 
             $deleted = true;
 
@@ -292,6 +344,8 @@ if (DomainMOD\Hosting::isAvailable($pdo)) {
 } else {
     $owner_delete_text = sprintf(_('This removes %s. It can only be deleted when it has no registrar accounts, SSL accounts, domains, or SSL certificates. It can\'t be undone.'), $owner_name_html);
 }
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'owner', (int) $oid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Owner'), $new_owner, 'account-owner.php?oid=' . $oid . '&del=1', _('Delete this owner'), $owner_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

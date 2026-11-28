@@ -57,20 +57,46 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_ssl_provider)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE ssl_providers
-            SET `name` = :new_ssl_provider,
-                url = :new_url,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_sslpid");
-        $stmt->bindValue('new_ssl_provider', $new_ssl_provider, PDO::PARAM_STR);
-        $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_sslpid', $new_sslpid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('ssl_prov', array($new_sslpid));
+
+            $stmt = $pdo->prepare("
+                UPDATE ssl_providers
+                SET `name` = :new_ssl_provider,
+                    url = :new_url,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_sslpid");
+            $stmt->bindValue('new_ssl_provider', $new_ssl_provider, PDO::PARAM_STR);
+            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_sslpid', $new_sslpid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update SSL provider';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $sslpid = $new_sslpid;
 
@@ -216,10 +242,15 @@ if ($del === 1) {
                 SELECT id
                 FROM ssl_fees
                 WHERE ssl_provider_id = :sslpid
+                ORDER BY id
                 FOR UPDATE");
             $stmt->bindValue('sslpid', $sslpid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_fee_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             $stmt->closeCursor();
+
+            // Each fee the SSL provider takes with it gets its own delete row, used or not, as does the SSL provider
+            $history_op->deleting('ssl_fee', $history_fee_ids);
 
             $stmt = $pdo->prepare("
                 DELETE FROM ssl_fees
@@ -233,6 +264,7 @@ if ($del === 1) {
             $stmt->bindValue('sslpid', $sslpid, PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->deleting('ssl_prov', array($sslpid));
             $stmt = $pdo->prepare("
                 DELETE FROM ssl_providers
                 WHERE id = :sslpid");
@@ -290,6 +322,8 @@ echo $form->showInputHidden('new_sslpid', $sslpid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl_prov', (int) $sslpid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('SSL Provider'), $new_ssl_provider, 'ssl-provider.php?sslpid=' . $sslpid . '&del=1', _('Delete this SSL provider'), sprintf(_('This removes %s and its fees. It can only be deleted when it has no accounts or SSL certificates. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_ssl_provider, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

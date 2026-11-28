@@ -193,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $entry) {
                 header('X-DomainMOD-Result: 1');
                 echo '<div class="alert alert-' . $esc($type) . ' py-2 mb-3" role="status">' . $esc($message) . '</div>';
                 if ($entry) echo $state_section($entry, true);
-                echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'watch', $wid, true);
+                echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'watch', $wid, (int) ($system->authFlags()['admin'] ?? 0) === 1, true);
                 exit;
             }
             $_SESSION['s_message_' . $type] .= $esc($message) . '<BR>';
@@ -348,7 +348,7 @@ if ($watch_off) {
     echo '<div class="domainmod-form">';
     echo $state_section($entry);
 
-    echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'watch', $wid);
+    echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'watch', $wid, (int) ($system->authFlags()['admin'] ?? 0) === 1);
 
     // Links out (no lookups): the domain's public RDAP record
     $rdap_url = DomainMOD\WatchList::rdapRecordUrl($entry->domain);

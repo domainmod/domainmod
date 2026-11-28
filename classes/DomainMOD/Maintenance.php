@@ -73,7 +73,7 @@ class Maintenance
             FeeAssign::recordCleared($history_op, 'ssl', FeeAssign::clearDangling($pdo, 'ssl'));
 
             $this->lowercaseDomains();
-            $this->lowercaseTlds();
+            $this->lowercaseTlds($history_op);
             $this->updateTlds();
             $this->updateSegments();
             $this->updateAllFees();
@@ -92,8 +92,8 @@ class Maintenance
 
         }
 
-        $this->deleteUnusedFees('fees', 'domains');
-        $this->deleteUnusedFees('ssl_fees', 'ssl_certs');
+        $this->deleteUnusedFees('fees', 'domains', (int) $user_id);
+        $this->deleteUnusedFees('ssl_fees', 'ssl_certs', (int) $user_id);
         // The fee work is done, so the action (and its fee-change lock) goes before the steps that don't touch fees
         $history_op = null;
 
@@ -118,7 +118,7 @@ class Maintenance
             if (!$hosting_ran) $this->hosting_fee_warning = self::hostingSkippedMessage();
 
         }
-        $this->zeroInvalidIpIds();
+        $this->zeroInvalidIpIds((int) $user_id);
 
         // The Change History's pruning, and any custom field columns a delete or add left part-way
         (new ChangeHistory($pdo))->prune();
@@ -144,7 +144,7 @@ class Maintenance
             }
         }
         // Orphaned subdomain rows (see sweepSubdomains())
-        $this->sweepSubdomains($pdo);
+        $this->sweepSubdomains($pdo, (int) $user_id);
         // Live DNS checks whose domain is gone or was renamed, then every check's states worked out again, so a recompare
         // that was skipped is repaired (a failure is logged, so the rest of the run goes on)
         try {
@@ -191,9 +191,27 @@ class Maintenance
         $this->deeb->cnxx->query("UPDATE domains SET domain = LOWER(domain)");
     }
 
-    public function lowercaseTlds()
+    /*
+     * Lowercases the domain fees' TLDs, inside the clean-up's transaction, recording each fee whose TLD changes in its
+     * action ($history_op, from 4.28.0): only the fees it changes are captured, so a quiet day records nothing
+     */
+    public function lowercaseTlds(?ChangeHistoryOperation $history_op = null)
     {
-        $this->deeb->cnxx->query("UPDATE fees SET tld = LOWER(tld)");
+        $pdo = $this->deeb->cnxx;
+        $changing = array();
+        if ($history_op !== null) {
+            $stmt = $pdo->query("
+                SELECT id
+                FROM fees
+                WHERE BINARY tld <> BINARY LOWER(tld)
+                ORDER BY id
+                FOR UPDATE");
+            $changing = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+        }
+        $history_before = $history_op !== null ? $history_op->capture('dom_fee', $changing, array('tld')) : null;
+        $pdo->query("UPDATE fees SET tld = LOWER(tld)");
+        if ($history_op !== null) $history_op->compare($history_before);
     }
 
     public function updateTlds()
@@ -427,14 +445,81 @@ class Maintenance
         return true;
     }
 
-    public function deleteUnusedFees($fee_table, $compare_table)
+    /*
+     * Deletes the domain or SSL fees no item uses, recorded in a maintenance action (from 4.28.0), in its own transaction
+     * under the fee-change lock the fee pages and the clean-up take, a chunk of MAX_CHUNK fees at a time: the unused fees
+     * are locked (a locking read), the items still using any of them are read with a shared locking read (which holds
+     * their fee_id index ranges, so no item can take one of these fees until the commit) and those fees are left out,
+     * and each fee left gets its delete row with its snapshot before it's deleted. The delete removes only fees that are
+     * still unused, and if it removes any other number than the rows recorded, the whole run rolls back, so the deleted
+     * fees and the recorded delete rows always match. A fee that becomes used in between is neither deleted nor
+     * recorded, and one that becomes unused waits for the next run. A quiet day records nothing.
+     */
+    public function deleteUnusedFees($fee_table, $compare_table, $user_id = 0)
     {
-        $this->deeb->cnxx->query("
-            DELETE FROM " . $fee_table . "
-            WHERE id NOT IN (
-                             SELECT fee_id
-                             FROM " . $compare_table . "
-                            )");
+        $types = array('fees' => 'dom_fee', 'ssl_fees' => 'ssl_fee');
+        $items = array('fees' => 'domains', 'ssl_fees' => 'ssl_certs');
+        if (!isset($types[$fee_table]) || $items[$fee_table] !== $compare_table) {
+            throw new \InvalidArgumentException('Only unused domain and SSL fees are deleted');
+        }
+        $pdo = $this->deeb->cnxx;
+
+        $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+        $pdo->beginTransaction();
+
+        try {
+
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
+            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+
+            $last = 0;
+            do {
+                $stmt = $pdo->prepare("
+                    SELECT f.id
+                    FROM " . $fee_table . " AS f
+                    WHERE f.id > :last
+                      AND NOT EXISTS (SELECT 1 FROM " . $compare_table . " AS i WHERE i.fee_id = f.id)
+                    ORDER BY f.id
+                    LIMIT " . ChangeHistory::MAX_CHUNK . "
+                    FOR UPDATE");
+                $stmt->bindValue('last', $last, \PDO::PARAM_INT);
+                $stmt->execute();
+                $chunk = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+                $stmt->closeCursor();
+                if (!$chunk) break;
+                $last = end($chunk);
+
+                // The items that use one of these fees now, read with a shared lock: those fees stay
+                $stmt = $pdo->query("
+                    SELECT DISTINCT fee_id
+                    FROM " . $compare_table . "
+                    WHERE fee_id IN (" . implode(',', $chunk) . ")
+                    LOCK IN SHARE MODE");
+                $used = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+                $stmt->closeCursor();
+                $unused = array_values(array_diff($chunk, $used));
+                if (!$unused) continue;
+
+                $history_op->deleting($types[$fee_table], $unused, true);
+                $stmt = $pdo->prepare("
+                    DELETE FROM " . $fee_table . "
+                    WHERE id IN (" . implode(',', $unused) . ")
+                      AND NOT EXISTS (SELECT 1 FROM " . $compare_table . " AS i WHERE i.fee_id = " . $fee_table . ".id)");
+                $stmt->execute();
+                if ($stmt->rowCount() !== count($unused)) {
+                    throw new \RuntimeException('A fee was given to an item while unused fees were being deleted');
+                }
+            } while (count($chunk) === ChangeHistory::MAX_CHUNK);
+
+            $history_op->finish();
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+
+        }
     }
 
     /*
@@ -708,34 +793,50 @@ class Maintenance
         }
     }
 
-    public function zeroInvalidIpIds()
-    { // This zeroes out API IP address IDs in the registrar_account table that are no longer valid. For example, if an
-      // IP has been deleted.
+    /*
+     * Zeroes the registrar accounts' API IP address ids whose IP address no longer exists (such as one that's been
+     * deleted), recorded in a maintenance action (from 4.28.0) in its own transaction: only the accounts it changes are
+     * captured, so a quiet day records nothing. As before, nothing changes while there are no IP addresses at all.
+     */
+    public function zeroInvalidIpIds($user_id = 0)
+    {
         $pdo = $this->deeb->cnxx;
 
-        $result = $pdo->query("
-            SELECT id
-            FROM ip_addresses")->fetchAll();
+        if ($pdo->query("SELECT id FROM ip_addresses LIMIT 1")->fetchColumn() === false) return;
 
-        if ($result) {
+        $pdo->beginTransaction();
 
-            $id_array = array();
+        try {
 
-            foreach ($result as $row) {
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
+            $stmt = $pdo->query("
+                SELECT ra.id
+                FROM registrar_accounts AS ra
+                WHERE ra.api_ip_id <> 0
+                  AND NOT EXISTS (SELECT 1 FROM ip_addresses AS ip WHERE ip.id = ra.api_ip_id)
+                ORDER BY ra.id
+                FOR UPDATE");
+            $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
 
-                $id_array[] = $row->id;
-
+            foreach (array_chunk($ids, ChangeHistory::MAX_CHUNK) as $chunk) {
+                $history_before = $history_op->capture('reg_acct', $chunk, array('api_ip_id'));
+                $pdo->query("
+                    UPDATE registrar_accounts
+                    SET api_ip_id = '0'
+                    WHERE id IN (" . implode(',', $chunk) . ")");
+                $history_op->compare($history_before);
             }
 
-            $in_list = str_repeat('?, ', count($id_array) - 1) . '?';
-            $sql = "UPDATE registrar_accounts
-                    SET api_ip_id = '0'
-                    WHERE api_ip_id NOT IN (" . $in_list . ")";
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($id_array);
+            $history_op->finish();
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
 
         }
-
     }
 
     /*
@@ -743,10 +844,10 @@ class Maintenance
      * and certificates pointing at a subdomain that's gone (see Subdomains::sweepOrphans()). A failure is logged, so the
      * rest of the run goes on.
      */
-    protected function sweepSubdomains(\PDO $pdo)
+    protected function sweepSubdomains(\PDO $pdo, $user_id = 0)
     {
         try {
-            Subdomains::sweepOrphans($pdo);
+            Subdomains::sweepOrphans($pdo, $user_id);
         } catch (\Throwable $e) {
             try {
                 $this->log->warning('Unable to clean up orphaned subdomain rows', array('Error' => $e->getMessage()));

@@ -25,7 +25,8 @@ namespace DomainMOD;
  * Finds or creates the SSL provider and SSL provider account for a certificate the SSL Queue imports with "Match each
  * certificate's issuer", as RdapAssets does for registrars. The caller holds an open transaction around resolve(), and
  * resolve() takes its own named lock (released by release() once the caller's transaction ends), so overlapping runs
- * can't create the same provider or account twice. Every search is a current read (FOR UPDATE).
+ * can't create the same provider or account twice. Every search is a current read (FOR UPDATE). A provider or account
+ * it creates is recorded in the caller's Change History action, when it gives one (the SSL Queue's import, from 4.28.0).
  */
 class SslAssets
 {
@@ -53,6 +54,8 @@ class SslAssets
         'entrust, inc.' => 'Entrust');
 
     protected $locked = false;
+    // The caller's Change History action for the assets resolve() creates, or null
+    protected $history_op = null;
 
     public function __construct()
     {
@@ -83,8 +86,9 @@ class SslAssets
      * owner come from the locked account row. An account that was moved to another provider or owner meanwhile throws
      * an exception, so the caller rolls back and saves the row as save_failed, and the next run starts afresh.
      */
-    public function resolve($issuer, $owner_id, $created_by)
+    public function resolve($issuer, $owner_id, $created_by, ?ChangeHistoryOperation $history_op = null)
     {
+        $this->history_op = $history_op;
         if (!$this->locked) {
 
             $stmt = $this->deeb->cnxx->prepare("SELECT GET_LOCK(:lock_name, 10)");
@@ -258,7 +262,9 @@ class SslAssets
         $stmt->bindValue('insert_time', $this->time->stamp(), \PDO::PARAM_STR);
         $stmt->execute();
 
-        return (int) $pdo->lastInsertId('id');
+        $account_id = (int) $pdo->lastInsertId('id');
+        if ($this->history_op !== null) $this->history_op->created('ssl_acct', $account_id);
+        return $account_id;
     }
 
     protected function createProvider($stored, $created_by)
@@ -277,7 +283,9 @@ class SslAssets
         $stmt->bindValue('insert_time', $this->time->stamp(), \PDO::PARAM_STR);
         $stmt->execute();
 
-        return (int) $pdo->lastInsertId('id');
+        $provider_id = (int) $pdo->lastInsertId('id');
+        if ($this->history_op !== null) $this->history_op->created('ssl_prov', $provider_id);
+        return $provider_id;
     }
 
     // Named locks are shared by every database on the server, so the name includes a short hash of this database's name

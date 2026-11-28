@@ -78,6 +78,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
 
             $pdo->beginTransaction();
 
+            // One action on the user's own account (administrators see it in the Change History): their user row and
+            // each of their settings rows, only the columns this page writes
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ACCOUNT, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('user', array((int) $_SESSION['s_user_id']), array('first_name', 'last_name', 'email_address'));
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM user_settings
+                WHERE user_id = :user_id
+                ORDER BY id
+                FOR UPDATE");
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $stmt->closeCursor();
+            $history_settings_before = $history_op->capture('user_set', $history_settings_ids,
+                array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));
+            $result_message = null;
+
             $stmt = $pdo->prepare("
                 UPDATE users
                 SET first_name = :new_first_name,
@@ -156,9 +174,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
                 }
 
                 $result_message = $conversion->updateRates($new_currency, $_SESSION['s_user_id']) . '<BR>';
-                // A lookup that failed is a warning, not a success
+                // A lookup that failed is a warning, not a success (shown after the commit)
                 $message_type = $conversion->skipped > 0 ? 's_message_warning' : 's_message_success';
-                $_SESSION[$message_type] = ($_SESSION[$message_type] ?? '') . $result_message;
 
             }
 
@@ -178,6 +195,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->compare($history_before);
+            $history_op->compare($history_settings_before);
+            $history_op->finish();
+
+            if ($pdo->InTransaction()) $pdo->commit();
+
+            // The session and the messages only after the commit, so a failed save leaves them as the database is
+            if ($result_message !== null) {
+                $_SESSION[$message_type] = ($_SESSION[$message_type] ?? '') . $result_message;
+            }
             $_SESSION['s_first_name'] = $new_first_name;
             $_SESSION['s_last_name'] = $new_last_name;
             $_SESSION['s_email_address'] = $new_email_address;
@@ -190,8 +217,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
             list($_SESSION['s_default_currency_name'], $_SESSION['s_default_currency_symbol'],
                 $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space'])
                 = $currency->getCurrencyInfo($new_currency);
-
-            if ($pdo->InTransaction()) $pdo->commit();
 
             $_SESSION['s_message_success'] .= _('Your profile was updated.') . '<BR>';
 

@@ -57,18 +57,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_type)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE ssl_cert_types
-            SET type = :new_type,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_ssltid");
-        $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_ssltid', $new_ssltid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('ssl_type', array($new_ssltid));
+
+            $stmt = $pdo->prepare("
+                UPDATE ssl_cert_types
+                SET type = :new_type,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_ssltid");
+            $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_ssltid', $new_ssltid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update SSL type';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $ssltid = $new_ssltid;
 
@@ -178,10 +204,15 @@ if ($del === 1) {
                 SELECT id
                 FROM ssl_fees
                 WHERE type_id = :ssltid
+                ORDER BY id
                 FOR UPDATE");
             $stmt->bindValue('ssltid', $ssltid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_fee_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             $stmt->closeCursor();
+
+            // Each fee the SSL type takes with it gets its own delete row, used or not, as does the SSL type
+            $history_op->deleting('ssl_fee', $history_fee_ids);
 
             $stmt = $pdo->prepare("
                 DELETE FROM ssl_fees
@@ -189,6 +220,7 @@ if ($del === 1) {
             $stmt->bindValue('ssltid', $ssltid, PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->deleting('ssl_type', array($ssltid));
             $stmt = $pdo->prepare("
                 DELETE FROM ssl_cert_types
                 WHERE id = :ssltid");
@@ -240,6 +272,8 @@ echo $form->showInputHidden('new_ssltid', $ssltid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl_type', (int) $ssltid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('SSL Type'), $new_type, 'ssl-type.php?ssltid=' . $ssltid . '&del=1', _('Delete this SSL type'), sprintf(_('This removes %s and its fees. It can only be deleted when no SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_type, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

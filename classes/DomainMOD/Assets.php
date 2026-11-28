@@ -719,7 +719,8 @@ class Assets
         }
     }
 
-    public function createCategory($category, $stakeholder, $notes, $creation_type_id, $created_by)
+    public function createCategory($category, $stakeholder, $notes, $creation_type_id, $created_by,
+                                   ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -738,12 +739,16 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('category', (int) $new_id);
+
+        return $new_id;
 
     }
 
     public function createFee($registrar_id, $tld, $registration_fee, $renewal_fee, $transfer_fee, $privacy_fee,
-                              $misc_fee, $currency)
+                              $misc_fee, $currency, ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -769,7 +774,11 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('dom_fee', (int) $new_id);
+
+        return $new_id;
 
     }
 
@@ -797,7 +806,7 @@ class Assets
 
     public function createDnsProfile($name, $dns_servers, $dns_ip_1, $dns_ip_2, $dns_ip_3, $dns_ip_4, $dns_ip_5,
                                      $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10, $notes,
-                                     $creation_type_id, $created_by)
+                                     $creation_type_id, $created_by, ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -865,11 +874,16 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('dns', (int) $new_id);
+
+        return $new_id;
 
     }
 
-    public function createRegistrar($registrar, $registrar_url, $notes, $creation_type_id, $created_by)
+    public function createRegistrar($registrar, $registrar_url, $notes, $creation_type_id, $created_by,
+                                    ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -910,16 +924,36 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('registrar', (int) $new_id);
+
+        return $new_id;
 
     }
 
     public function createRegistrarAccount($owner_id, $registrar_id, $registrar_account_email_address,
                                            $registrar_username, $registrar_account_password, $registrar_account_id,
                                            $reseller, $reseller_id, $api_app_name, $api_key, $api_secret, $api_ip_id,
-                                           $notes, $creation_type_id, $created_by)
+                                           $notes, $creation_type_id, $created_by, ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
+
+        /*
+         * Inside an action, the registrar is locked before the new account, as the Add Registrar Account page locks it,
+         * so the account's snapshot (which reads the registrar's API with a shared lock, see
+         * ChangeHistoryOperation::secretAccountIdRegistrars()) never waits on an API switch that waits on this account
+         */
+        if ($history_op !== null) {
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM registrars
+                WHERE id = :registrar_id
+                LOCK IN SHARE MODE");
+            $stmt->bindValue('registrar_id', $registrar_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt->closeCursor();
+        }
 
         $stmt = $pdo->prepare("
                 INSERT INTO registrar_accounts
@@ -950,11 +984,16 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('reg_acct', (int) $new_id);
+
+        return $new_id;
 
     }
 
-    public function createIpAddress($name, $ip_address, $rdns, $notes, $creation_type_id, $created_by)
+    public function createIpAddress($name, $ip_address, $rdns, $notes, $creation_type_id, $created_by,
+                                    ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -974,11 +1013,16 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('ip', (int) $new_id);
+
+        return $new_id;
 
     }
 
-    public function createOwner($registrar_account_owner, $notes, $creation_type_id, $created_by)
+    public function createOwner($registrar_account_owner, $notes, $creation_type_id, $created_by,
+                                ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -996,7 +1040,11 @@ class Assets
         $stmt->bindValue('update_time', $bind_timestamp, \PDO::PARAM_STR);
         $stmt->execute();
 
-        return $pdo->lastInsertId('id');
+        $new_id = $pdo->lastInsertId('id');
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        if ($history_op !== null) $history_op->created('owner', (int) $new_id);
+
+        return $new_id;
 
     }
 

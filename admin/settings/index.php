@@ -91,6 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
 
         $pdo->beginTransaction();
         try {
+            // One administration action, recorded in the Change History (administrators only)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
             $stmt = $pdo->prepare("
                 SELECT admin, read_only
                 FROM users
@@ -102,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
             $history_user = $stmt->fetch();
             $stmt->closeCursor();
             if ($history_user && (int) $history_user->admin === 1 && (int) $history_user->read_only === 0) {
+                $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('history_retention_months'));
                 $stmt = $pdo->prepare("
                     UPDATE settings
                     SET history_retention_months = :history_retention_months,
@@ -109,8 +112,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
                 $stmt->bindValue('history_retention_months', $new_history_retention, PDO::PARAM_INT);
                 $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
                 $stmt->execute();
+                $history_op->compare($history_before);
                 $history_saved = true;
             }
+            $history_op->finish();
             $pdo->commit();
         } catch (Exception $e) {
             if ($pdo->inTransaction()) $pdo->rollback();
@@ -146,6 +151,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['watch_form'] ?? '') === '1'
 
         $pdo->beginTransaction();
         try {
+            // One administration action, recorded in the Change History (administrators only)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
             $stmt = $pdo->prepare("
                 SELECT admin, read_only
                 FROM users
@@ -157,6 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['watch_form'] ?? '') === '1'
             $watch_user = $stmt->fetch();
             $stmt->closeCursor();
             if ($watch_user && (int) $watch_user->admin === 1 && (int) $watch_user->read_only === 0) {
+                $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('use_watch_list'));
                 $stmt = $pdo->prepare("
                     UPDATE settings
                     SET use_watch_list = :use_watch_list,
@@ -164,8 +172,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['watch_form'] ?? '') === '1'
                 $stmt->bindValue('use_watch_list', $new_use_watch_list, PDO::PARAM_INT);
                 $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
                 $stmt->execute();
+                $history_op->compare($history_before);
                 $watch_saved = true;
             }
+            $history_op->finish();
             $pdo->commit();
         } catch (Exception $e) {
             if ($pdo->inTransaction()) $pdo->rollback();
@@ -214,41 +224,67 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
     $smtp_password_to_store = DomainMOD\Form::savedSecretToStore($new_smtp_password, $new_smtp_password_remove);
     $smtp_password_column = $smtp_password_to_store !== null ? 'smtp_password = :new_smtp_password,' : '';
 
-    $stmt = $pdo->prepare("
-        UPDATE settings
-        SET full_url = :new_full_url,
-            email_address = :new_email_address,
-            use_smtp = :new_use_smtp,
-            smtp_server = :new_smtp_server,
-            smtp_protocol = :new_smtp_protocol,
-            smtp_port = :new_smtp_port,
-            smtp_email_address = :new_smtp_email_address,
-            smtp_username = :new_smtp_username,
-            " . $smtp_password_column . "
-            expiration_days = :new_expiration_days,
-            email_signature = :new_email_signature,
-            currency_converter = :new_currency_converter,
-            debug_mode = :new_debug_mode,
-            local_php_log = :new_local_php_log,
-            update_time = :timestamp");
-    $stmt->bindValue('new_full_url', $new_full_url, PDO::PARAM_STR);
-    $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
-    $stmt->bindValue('new_use_smtp', $new_use_smtp, PDO::PARAM_INT);
-    $stmt->bindValue('new_smtp_server', $new_smtp_server, PDO::PARAM_STR);
-    $stmt->bindValue('new_smtp_protocol', $new_smtp_protocol, PDO::PARAM_STR);
-    $stmt->bindValue('new_smtp_port', $new_smtp_port, PDO::PARAM_INT);
-    $stmt->bindValue('new_smtp_email_address', $new_smtp_email_address, PDO::PARAM_STR);
-    $stmt->bindValue('new_smtp_username', $new_smtp_username, PDO::PARAM_STR);
-    if ($smtp_password_to_store !== null) $stmt->bindValue('new_smtp_password', $smtp_password_to_store, PDO::PARAM_STR);
-    $stmt->bindValue('new_expiration_days', $new_expiration_days, PDO::PARAM_INT);
-    $stmt->bindValue('new_email_signature', $new_email_signature, PDO::PARAM_INT);
-    $stmt->bindValue('new_currency_converter', $new_currency_converter, PDO::PARAM_STR);
-    $stmt->bindValue('new_debug_mode', $new_debug_mode, PDO::PARAM_INT);
-    $stmt->bindValue('new_local_php_log', $new_local_php_log, PDO::PARAM_INT);
-    $timestamp = $time->stamp();
-    $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-    $stmt->execute();
+    // The save and its Change History action (administrators only) commit together. The SMTP password is a secret,
+    // recorded as changed only (see DomainMOD\ChangeHistory::SECRET).
+    $pdo->beginTransaction();
+    try {
 
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN),
+            array('full_url', 'email_address', 'use_smtp', 'smtp_server', 'smtp_protocol', 'smtp_port', 'smtp_email_address',
+                'smtp_username', 'smtp_password', 'expiration_days', 'email_signature', 'currency_converter', 'debug_mode',
+                'local_php_log'));
+
+        $stmt = $pdo->prepare("
+            UPDATE settings
+            SET full_url = :new_full_url,
+                email_address = :new_email_address,
+                use_smtp = :new_use_smtp,
+                smtp_server = :new_smtp_server,
+                smtp_protocol = :new_smtp_protocol,
+                smtp_port = :new_smtp_port,
+                smtp_email_address = :new_smtp_email_address,
+                smtp_username = :new_smtp_username,
+                " . $smtp_password_column . "
+                expiration_days = :new_expiration_days,
+                email_signature = :new_email_signature,
+                currency_converter = :new_currency_converter,
+                debug_mode = :new_debug_mode,
+                local_php_log = :new_local_php_log,
+                update_time = :timestamp");
+        $stmt->bindValue('new_full_url', $new_full_url, PDO::PARAM_STR);
+        $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
+        $stmt->bindValue('new_use_smtp', $new_use_smtp, PDO::PARAM_INT);
+        $stmt->bindValue('new_smtp_server', $new_smtp_server, PDO::PARAM_STR);
+        $stmt->bindValue('new_smtp_protocol', $new_smtp_protocol, PDO::PARAM_STR);
+        $stmt->bindValue('new_smtp_port', $new_smtp_port, PDO::PARAM_INT);
+        $stmt->bindValue('new_smtp_email_address', $new_smtp_email_address, PDO::PARAM_STR);
+        $stmt->bindValue('new_smtp_username', $new_smtp_username, PDO::PARAM_STR);
+        if ($smtp_password_to_store !== null) $stmt->bindValue('new_smtp_password', $smtp_password_to_store, PDO::PARAM_STR);
+        $stmt->bindValue('new_expiration_days', $new_expiration_days, PDO::PARAM_INT);
+        $stmt->bindValue('new_email_signature', $new_email_signature, PDO::PARAM_INT);
+        $stmt->bindValue('new_currency_converter', $new_currency_converter, PDO::PARAM_STR);
+        $stmt->bindValue('new_debug_mode', $new_debug_mode, PDO::PARAM_INT);
+        $stmt->bindValue('new_local_php_log', $new_local_php_log, PDO::PARAM_INT);
+        $timestamp = $time->stamp();
+        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+        $stmt->execute();
+
+        $history_op->compare($history_before);
+        $history_op->finish();
+        $pdo->commit();
+
+    } catch (Exception $e) {
+
+        if ($pdo->inTransaction()) $pdo->rollback();
+        (new DomainMOD\Log('/admin/settings/index.php'))->critical('Unable to update the System Settings', array('Error' => $e));
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Unable to update the System Settings') . '<BR>';
+        throw $e;
+
+    }
+
+    // The session and the message only after the commit, so a failed save leaves them as the database is
     $_SESSION['s_system_full_url'] = $new_full_url;
     $_SESSION['s_system_email_address'] = $new_email_address;
     $_SESSION['s_system_expiration_days'] = $new_expiration_days;

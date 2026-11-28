@@ -41,6 +41,9 @@ require_once DIR_INC . '/settings/history-main.inc.php';
 
 $system->authCheck();
 $pdo = $deeb->cnxx;
+// Whether the viewer is an administrator, from the live role (never the session's copy), so settings, user, task,
+// administration, and custom field definition rows show only to administrators (see DomainMOD\ChangeHistoryList)
+$is_admin = (int) ($system->authFlags()['admin'] ?? 0) === 1;
 
 // Each type's custom field table. Hosting Services are a type once the database update adds the hosting tables
 // (DomainMOD\Hosting).
@@ -50,9 +53,10 @@ if ($hosting_available) $custom_field_tables['hosting'] = 'hosting_service_field
 $custom_field_tables['ssl'] = 'ssl_cert_fields';
 
 /*
- * The Change History (see DomainMOD\ChangeHistory): every change to a domain, SSL certificate, hosting service, or
- * watched domain, whoever or whatever made it, newest first. Every signed-in user sees it, read-only users included, as
- * they see every item. The bootstrap's restore gate holds the shared restore lock until the request ends, so the page
+ * The Change History (see DomainMOD\ChangeHistory): every change to the items, assets, segments, and, for
+ * administrators, the custom field definitions, settings, users, and tasks, whoever or whatever made it, newest first.
+ * Every signed-in user sees it, read-only users included, as they see every item, apart from the administrator-only
+ * rows. The bootstrap's restore gate holds the shared restore lock until the request ends, so the page
  * and its export never read history part-way into a restore.
  */
 
@@ -86,7 +90,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 ? DomainMOD\CustomField::readFilterFields($pdo, $custom_field_tables[$posted['type']]) : array();
             $posted_names = array_map('strtolower', array_column($posted_fields, 'field_name'));
             if (!in_array(strtolower(substr($posted['field'], 3)), $posted_names, true)) $posted['field'] = '';
-        } elseif (!isset(DomainMOD\ChangeHistoryListColumns::fieldNames($posted['type'])[$posted['field']])) {
+        } elseif (!isset(DomainMOD\ChangeHistoryListColumns::fieldNames($posted['type'])[$posted['field']])
+            && !($posted['type'] === 'user_set' && strpos($posted['field'], DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX) === 0)) {
             $posted['field'] = '';
         }
     }
@@ -112,13 +117,18 @@ list($start_date, $end_date) = $date->splitAndCheckRange($sanitize->text($state[
 if ($state['range_invalid']) {
     $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The date range you entered is invalid.') . '<BR>';
 }
+// A What Changed choice in a shape no field has matches nothing (see normalizeState()), and is said so, since the menu
+// can't show it
+if ($state['field_invalid']) {
+    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The What Changed choice in this link is invalid, so no changes are shown.') . '<BR>';
+}
 $start_date = $start_date === 'YYYY-MM-DD' ? '' : $start_date;
 $end_date = $end_date === 'YYYY-MM-DD' ? '' : $end_date;
 $zone = $_SESSION['s_default_timezone'] ?? 'UTC';
 list($from_time, $to_time) = DomainMOD\ChangeHistoryList::rangeTimes($state['range'], $zone, $start_date, $end_date);
 
 $history_available = DomainMOD\ChangeHistory::isAvailable($pdo);
-$history_list = new DomainMOD\ChangeHistoryList($pdo, (int) $_SESSION['s_user_id']);
+$history_list = new DomainMOD\ChangeHistoryList($pdo, (int) $_SESSION['s_user_id'], $is_admin);
 $filter = $history_available ? $history_list->filterParts($state, $from_time, $to_time)
     : array('sql' => ' AND 1 = 0', 'params' => array(), 'life_ok' => true);
 $list_columns = new DomainMOD\ChangeHistoryListColumns(DomainMOD\ChangeHistoryListColumns::sessionCopy($_SESSION));
@@ -127,10 +137,13 @@ $list_columns->setFactNames(DomainMOD\Export::creationTypeNames($pdo), DomainMOD
 // The range presets' names, as the range menu and its chip show them
 $range_names = array('today' => _('Today'), '7' => _('Last 7 Days'), '30' => _('Last 30 Days'), '90' => _('Last 90 Days'),
     'all' => _('All Time'), 'custom' => _('Custom Range'));
+// Each source by its own name (a custom field's adds, changes, and deletes all read Custom Field). The administrator's and
+// a user's own settings pages record only administrator-only rows, so only administrators are offered them.
 $source_names = array();
 foreach (DomainMOD\ChangeHistory::SOURCES as $source_code) {
     if (in_array($source_code, array('restore', 'system', 'api'), true)) continue;
-    $source_names[$source_code] = DomainMOD\ChangeHistoryListColumns::sourceText($source_code, '', '');
+    if (!$is_admin && in_array($source_code, array('admin', 'account'), true)) continue;
+    $source_names[$source_code] = DomainMOD\ChangeHistoryListColumns::sourceName($source_code);
 }
 
 if ($export_data === 1 && $history_available) {
@@ -164,7 +177,7 @@ if ($export_data === 1 && $history_available) {
         $change_names = DomainMOD\ChangeHistoryListColumns::changeTypeNames();
         $export->writeRow($export_file, array(_('When'), _('Item'), _('Item ID'), _('Type'), _('Change Type'), _('What Changed'),
             _('From'), _('To'), _('From (Stored)'), _('To (Stored)'), _('Source'), _('By'), _('Note'), _('Detail'),
-            _('Snapshot')));
+            _('Snapshot'), _('Snapshot Details')));
         $export->chunkWritten();
 
         foreach ($history_list->exportChunks($filter['sql'] . $table_search['sql'], $table_search['params'] + $filter['params']) as $chunk) {
@@ -174,10 +187,25 @@ if ($export_data === 1 && $history_available) {
                 $field_name = $row->change_type === 'update' ? DomainMOD\ChangeHistoryListColumns::fieldName($row) : '';
                 $is_custom = strpos((string) $row->field, 'cf:') === 0;
                 $checkbox = DomainMOD\ChangeHistoryListColumns::isCheckbox($row);
-                $from = $row->change_type === 'update' ? $list_columns->valueText($row->item_type, $row->field, $row->old_value,
-                    $is_custom ? '' : $row->old_display, $checkbox) : '';
-                $to = $row->change_type === 'update' ? $list_columns->valueText($row->item_type, $row->field, $row->new_value,
-                    $is_custom ? '' : $row->new_display, $checkbox) : '';
+                // The row's detail codes too, so a secret reads "(changed)" and an event by its name, as on the page, and
+                // a segment's Domains as its counts and first domains
+                if ($row->item_type === 'segment' && $row->field === 'domains' && $row->change_type === 'update') {
+                    $from = $list_columns->segmentDomainsText($row, 'old');
+                    $to = $list_columns->segmentDomainsText($row, 'new');
+                } else {
+                    $from = $row->change_type === 'update' ? $list_columns->valueText($row->item_type, $row->field, $row->old_value,
+                        $is_custom ? '' : $row->old_display, $checkbox, $row->detail) : '';
+                    $to = $row->change_type === 'update' ? $list_columns->valueText($row->item_type, $row->field, $row->new_value,
+                        $is_custom ? '' : $row->new_display, $checkbox, $row->detail) : '';
+                }
+                // A custom field's display preference reads Yes or No
+                if (strpos((string) $row->field, DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX) === 0 && $row->change_type === 'update') {
+                    $from = (int) $row->old_value === 1 ? _('Yes') : _('No');
+                    $to = (int) $row->new_value === 1 ? _('Yes') : _('No');
+                }
+                // An event and a secret have only a To side, as on the page: an event's From holds the clear's scope, or
+                // nothing, and a secret's "(changed)" says it changed once
+                if (array_intersect(array('event', 'secret'), explode(',', (string) $row->detail))) $from = '';
                 $details = array();
                 if (DomainMOD\ChangeHistoryListColumns::shortened($row, 'old')) $details[] = _('From: Shortened');
                 if (DomainMOD\ChangeHistoryListColumns::shortened($row, 'new')) $details[] = _('To: Shortened');
@@ -195,10 +223,16 @@ if ($export_data === 1 && $history_available) {
                     // Directional isolates as JSON escapes, since the CSV cell helper strips them from a cell's text
                     $snapshot = str_replace(array("\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"), array('\u2066', '\u2067', '\u2068', '\u2069'), $snapshot);
                 }
+                // The same snapshot as the page reads it (see snapshotLines()), so a deleted fee's amounts read with their
+                // currency, one "label: value" a line
+                $snapshot_lines = array();
+                foreach ($list_columns->snapshotLines($row) as $snapshot_line) {
+                    $snapshot_lines[] = sprintf(_('%1$s: %2$s'), $snapshot_line[0], str_replace("\n", ', ', $snapshot_line[1]));
+                }
 
                 $export->writeDataRow($export_file, array(
                     $list_columns->when($row->changed_time),
-                    $cell($list_columns->plain($row->item_name)),
+                    $cell($list_columns->itemText($row)),
                     (int) $row->item_id,
                     DomainMOD\ChangeHistoryListColumns::typeName($row->item_type),
                     $change_names[$row->change_type] ?? $row->change_type,
@@ -211,7 +245,8 @@ if ($export_data === 1 && $history_available) {
                     $cell($list_columns->byText($row)),
                     $cell($list_columns->noteText($row)),
                     implode(', ', $details),
-                    $cell($snapshot)));
+                    $cell($snapshot),
+                    $cell(implode("\n", $snapshot_lines))));
 
             }
 
@@ -229,18 +264,26 @@ if ($export_data === 1 && $history_available) {
 
 }
 
-// What Changed: the recorded fields of the chosen type, by their edit forms' labels. With every type, a field that
-// reads differently for each lists each label, and a hosting service's, SSL certificate's, or watched domain's own
-// field is marked as one
-$field_types = $state['type'] !== '' ? array($state['type']) : array_merge(array_keys($custom_field_tables), array('watch'),
-    DomainMOD\Subdomains::isAvailable($pdo) ? array('subdomain') : array());
+// What Changed: the recorded fields of the chosen type, by their edit forms' labels. With every type, the items' fields
+// are listed (so the menu doesn't grow to hundreds of entries), a field that reads differently for each lists each
+// label, and a hosting service's, SSL certificate's, or watched domain's own field is marked as one. A type this viewer
+// can't see (an administrator-only type, for anyone else) has no fields.
+$item_types = array_merge(array_keys($custom_field_tables), array('watch'), DomainMOD\Subdomains::isAvailable($pdo) ? array('subdomain') : array());
+$field_types = $state['type'] !== '' ? ($history_list->canSeeType($state['type']) ? array($state['type']) : array()) : $item_types;
+// Every field a type records: its columns, its secrets, and the fields its code records itself (the derived ones and
+// the events)
+$recorded_fields = function ($type) {
+    return array_merge(array_keys(DomainMOD\ChangeHistory::FIELDS[$type] ?? array()), DomainMOD\ChangeHistory::SECRET[$type] ?? array(),
+        DomainMOD\ChangeHistory::EVENT_FIELDS[$type] ?? array(), DomainMOD\ChangeHistory::EXTRA_FIELDS, array('expiry_date'));
+};
 $field_labels = array();
 foreach ($field_types as $field_type) {
+    $type_fields = $recorded_fields($field_type);
     foreach (DomainMOD\ChangeHistoryListColumns::fieldNames($field_type) as $field_code => $field_label) {
         // A domain's hosting services are one choice, Hosting Services, which also matches the single hosting service
         // recorded before the 4.28.0 update (see ChangeHistoryList::filterParts())
         if ($field_type === 'domain' && $field_code === 'service_id') continue;
-        if (isset(DomainMOD\ChangeHistory::FIELDS[$field_type][$field_code]) || in_array($field_code, array('dns_servers', 'issuer', 'transfer_lock', 'registry_problem', 'epp_status', 'stage', 'expiry_date', 'registrar', 'statuses', 'moved_domain_id', 'services'), true)) {
+        if (in_array($field_code, $type_fields, true)) {
             $field_labels[$field_code][$field_type] = $field_label;
         }
     }
@@ -273,6 +316,19 @@ foreach ($field_types as $field_type) {
         $custom_field_choices['cf:' . strtolower($custom_field_row['field_name'])][] = $custom_label;
     }
 }
+// A user's settings record each custom field's display preference by its type and definition id (see
+// DomainMOD\ChangeHistoryOperation), one choice per field, named as its row names it
+if ($field_types === array('user_set')) {
+    $display_field_tables = array('domain' => 'domain_fields', 'ssl' => 'ssl_cert_fields');
+    if ($hosting_available) $display_field_tables['hosting'] = 'hosting_service_fields';
+    foreach ($display_field_tables as $display_type => $display_table) {
+        foreach ($pdo->query("SELECT id, `name` FROM " . $display_table . " ORDER BY `name`, id")->fetchAll() as $display_row) {
+            $field_choices[DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX . $display_type . ':' . (int) $display_row->id]
+                = DomainMOD\ChangeHistoryListColumns::displayFieldName((object) array('field' => DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX
+                    . $display_type . ':' . (int) $display_row->id, 'old_display' => $display_row->name, 'new_display' => ''));
+        }
+    }
+}
 foreach ($custom_field_choices as $field_code => $labels) $field_choices[$field_code] = implode(' / ', $labels);
 asort($field_choices);
 
@@ -285,43 +341,14 @@ $web_root = WEB_ROOT;
 $filter_toolbar = new DomainMOD\FilterToolbar('history-filters', $web_root . '/history/', $web_root . '/history/');
 if ($state['name'] !== '') $filter_toolbar->addFilter('name', $state['name'], '', '"' . $state['name'] . '"', _('Item Name'));
 if ($state['type'] !== '') $filter_toolbar->addFilter('type', $state['type'], '', DomainMOD\ChangeHistoryListColumns::typeName($state['type']), _('Type'));
-// An item's newest name in any of its lives (its newest row, a delete row included), or false when it has no rows
-$history_item_name = function ($type, $id) use ($pdo) {
-    $stmt = $pdo->prepare("
-        SELECT item_name
-        FROM change_history
-        WHERE item_type = :item_type
-          AND item_id = :item_id
-        ORDER BY id DESC
-        LIMIT 1");
-    $stmt->bindValue('item_type', $type, PDO::PARAM_STR);
-    $stmt->bindValue('item_id', $id, PDO::PARAM_INT);
-    $stmt->execute();
-    $name = $stmt->fetchColumn();
-    $stmt->closeCursor();
-    return $name;
+// An item's newest name in any of its lives (its newest row, a delete row included), or false when it has no rows this
+// viewer can see (see DomainMOD\ChangeHistoryList::itemName())
+$history_item_name = function ($type, $id) use ($history_list) {
+    return $history_list->itemName($type, $id, -1);
 };
 if ($state['id'] !== 0 && $history_available && $state['life'] >= 0) {
     // The item's name as its own life last had it: an earlier life's delete row (life), or the newest row for the id
-    $stmt = $pdo->prepare("
-        SELECT item_name
-        FROM change_history
-        WHERE item_type = :item_type
-          AND item_id = :item_id" . ($state['life'] > 0 ? "
-          AND id <= " . (int) $state['life'] : "
-          AND id > COALESCE((SELECT MAX(d.id) FROM change_history AS d WHERE d.item_type = :life_type AND d.item_id = :life_id
-                             AND d.change_type = 'delete'), 0)") . "
-        ORDER BY id DESC
-        LIMIT 1");
-    $stmt->bindValue('item_type', $state['type'], PDO::PARAM_STR);
-    $stmt->bindValue('item_id', $state['id'], PDO::PARAM_INT);
-    if ($state['life'] <= 0) {
-        $stmt->bindValue('life_type', $state['type'], PDO::PARAM_STR);
-        $stmt->bindValue('life_id', $state['id'], PDO::PARAM_INT);
-    }
-    $stmt->execute();
-    $item_name = $stmt->fetchColumn();
-    $stmt->closeCursor();
+    $item_name = $history_list->itemName($state['type'], $state['id'], $state['life']);
     // An item with no changes in this life (one deleted since, say) takes the name its newest row has, and only an id
     // with no rows at all is shown as its number
     if ($item_name === false || !$filter['life_ok']) $item_name = $history_item_name($state['type'], $state['id']);
@@ -352,24 +379,31 @@ if ($state['change'] !== '') {
     $filter_toolbar->addFilter('change', $state['change'], '', DomainMOD\ChangeHistoryListColumns::changeTypeNames()[$state['change']], _('Change Type'));
 }
 if ($state['field'] !== '') {
-    // The same label as the menu's option
-    $filter_toolbar->addFilter('field', $state['field'], '', $field_choices[$state['field']] ?? $state['field'], _('What Changed'));
+    // The same label as the menu's option. A custom field's display preference whose field has since been deleted takes
+    // its name from the newest of its rows this viewer can see (the name at the time is kept on the row).
+    $field_chip = $field_choices[$state['field']] ?? null;
+    if ($field_chip === null && $history_available && strpos($state['field'], DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX) === 0) {
+        $stmt = $pdo->prepare("
+            SELECT field, old_display, new_display
+            FROM change_history AS ch
+            WHERE ch.field = :field" . $history_list->visibleTypesSql('ch') . "
+            ORDER BY ch.id DESC
+            LIMIT 1");
+        $stmt->bindValue('field', $state['field'], PDO::PARAM_STR);
+        $stmt->execute();
+        $field_row = $stmt->fetch();
+        $stmt->closeCursor();
+        if ($field_row) $field_chip = DomainMOD\ChangeHistoryListColumns::displayFieldName($field_row);
+    }
+    $filter_toolbar->addFilter('field', $state['field'], '', $field_chip ?? $state['field'], _('What Changed'));
 }
 if ($state['op'] !== 0) {
     // The action is shown by where it came from, as the Source column shows it (such as "Bulk Updater: Change DNS
     // Profile"), or by its number where it's no longer kept
     $op_label = '#' . $state['op'];
     if ($history_available) {
-        $stmt = $pdo->prepare("
-            SELECT co.source, co.action,
-                   (SELECT MIN(ch.via) FROM change_history AS ch WHERE ch.operation_id = co.id) AS min_via,
-                   (SELECT MAX(ch.via) FROM change_history AS ch WHERE ch.operation_id = co.id) AS max_via
-            FROM change_operations AS co
-            WHERE co.id = :id");
-        $stmt->bindValue('id', $state['op'], PDO::PARAM_INT);
-        $stmt->execute();
-        $op_row = $stmt->fetch(PDO::FETCH_ASSOC);
-        $stmt->closeCursor();
+        // Only an action with a row this viewer can see is named, from those rows alone (see operationLabel())
+        $op_row = $history_list->operationLabel($state['op']);
         // Where every row says where its values came from in the same way (such as TLS for an SSL Refresh), so does the chip
         if ($op_row) {
             $op_via = (string) $op_row['min_via'] === (string) $op_row['max_via'] ? (string) $op_row['min_via'] : '';
@@ -408,6 +442,7 @@ if ($history_available) {
         return $row->operation_id;
     }, $result)));
     $last_restore = $history_list->lastRestore();
+    $last_clear = $history_list->lastClear();
     $has_any_changes = $history_list->hasAnyChanges();
 
 } else {
@@ -415,6 +450,7 @@ if ($history_available) {
     $total_rows = 0;
     $result = array();
     $last_restore = null;
+    $last_clear = null;
     $has_any_changes = false;
 
 }
@@ -450,6 +486,11 @@ if (!$history_available) {
         <p class="text-body-secondary small mb-2"><?php echo htmlspecialchars(sprintf(DomainMOD\RestoreRecovery::markerMessage((string) $last_restore['action']), $time->toUserTimezone($last_restore['insert_time'], 'Y-m-d')), ENT_QUOTES, 'UTF-8'); ?></p><?php
     }
 
+    // That the history was cleared by hand (see DomainMOD\ChangeHistoryClear), shown to everyone, without who or the cutoff
+    if ($last_clear !== null) { ?>
+        <p class="text-body-secondary small mb-2"><?php echo htmlspecialchars(sprintf($last_clear['scope'] === 'all' ? _('The Change History was cleared on %s.') : _('Older changes were cleared from the Change History on %s.'), $time->toUserTimezone($last_clear['insert_time'], 'Y-m-d')), ENT_QUOTES, 'UTF-8'); ?></p><?php
+    }
+
     // The no-JavaScript page (expand=1) draws the form as a card under the toolbar instead of in the side panel
     $filter_expanded = ($expand === 1);
     echo $filter_toolbar->toolbar($filter_expanded);
@@ -467,13 +508,24 @@ if (!$history_available) {
 
     echo $form->showInputText('name', _('Item Name'), '', $state['name'], '200', '', '', '', '');
 
+    // The types in groups: the items, the assets, segments, and, for administrators, the custom field definitions and the
+    // settings and users (see DomainMOD\ChangeHistory::TYPE_GROUPS)
     echo $form->showDropdownTop('type', _('Type'), '', '', '');
     echo $form->showDropdownOption('', _('Type') . ' - ' . DomainMOD\Format::toUpper(_('All')), $state['type']);
-    echo $form->showDropdownOption('domain', _('Domain'), $state['type']);
-    if ($hosting_available) echo $form->showDropdownOption('hosting', _('Hosting Service'), $state['type']);
-    echo $form->showDropdownOption('ssl', _('SSL Certificate'), $state['type']);
-    if (DomainMOD\Subdomains::isAvailable($pdo)) echo $form->showDropdownOption('subdomain', _('Subdomain'), $state['type']);
-    echo $form->showDropdownOption('watch', _('Watched Domain'), $state['type']);
+    $subdomains_available = DomainMOD\Subdomains::isAvailable($pdo);
+    foreach (DomainMOD\ChangeHistory::TYPE_GROUPS as $type_group => $group_types) {
+        $group_types = array_values(array_filter($group_types, function ($group_type) use ($history_list, $hosting_available, $subdomains_available) {
+            if (!$history_list->canSeeType($group_type)) return false;
+            if (in_array($group_type, array('hosting', 'host_prov', 'host_acct', 'host_fee', 'host_type', 'host_field'), true)) return $hosting_available;
+            return $group_type !== 'subdomain' || $subdomains_available;
+        }));
+        if (!$group_types) continue;
+        echo $form->showDropdownGroupTop(DomainMOD\ChangeHistoryListColumns::typeGroupNames()[$type_group]);
+        foreach ($group_types as $group_type) {
+            echo $form->showDropdownOption($group_type, DomainMOD\ChangeHistoryListColumns::typeName($group_type), $state['type']);
+        }
+        echo $form->showDropdownGroupBottom();
+    }
     echo $form->showDropdownBottom('');
 
     echo $form->showDropdownTop('range', _('Date'), '', '', '');

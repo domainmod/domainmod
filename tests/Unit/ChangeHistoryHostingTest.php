@@ -53,15 +53,14 @@ class ChangeHistoryHostingTest extends TestCase
         $this->assertSame(array('creation_type_id', 'created_by', 'insert_time'), ChangeHistory::SNAPSHOT_FACTS['hosting']);
     }
 
-    // Internal columns, and the old service username (on the deny list), are never recorded
+    // Internal columns, and the old service username, are never recorded
     public function testSkippedColumnsAreNotRecorded()
     {
         foreach (array('revision', 'fee_id', 'fee_fixed', 'username', 'creation_type_id', 'created_by', 'insert_time',
                      'update_time') as $column) {
             $this->assertArrayNotHasKey($column, ChangeHistory::FIELDS['hosting'], $column);
         }
-        $this->assertContains('username', ChangeHistory::DENY);
-        $this->assertSame(array(), array_intersect(array_keys(ChangeHistory::FIELDS['hosting']), ChangeHistory::DENY));
+        $this->assertSame(array(), array_intersect(array_keys(ChangeHistory::FIELDS['hosting']), ChangeHistory::SECRET_NAMES));
     }
 
     // The owner and provider are recorded only when they change without the account changing, as for SSL

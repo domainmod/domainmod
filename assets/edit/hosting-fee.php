@@ -169,6 +169,8 @@ if ($del === 1) {
 
             if ($fee_found) {
 
+                // The fee's own delete row, with its amounts and currency
+                $history_op->deleting('host_fee', array($fee_id));
                 $stmt = $pdo->prepare("
                     DELETE FROM hosting_fees
                     WHERE id = :fee_id");
@@ -353,6 +355,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
                 $stmt->execute();
                 $stmt->closeCursor();
 
+                // The fee's own row in the same action, its amounts each with the fee's currency
+                $history_fee = $history_op->capture('host_fee', array($fee_id));
                 $stmt = $pdo->prepare("
                     UPDATE hosting_fees
                     SET initial_fee = :new_initial_fee,
@@ -368,6 +372,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
                 $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                 $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
                 $stmt->execute();
+                $history_op->compare($history_fee);
 
                 /*
                  * The services using this fee get their cost worked out again from it (and their revision moved on), and
@@ -503,6 +508,8 @@ echo $form->showInputHidden('fee_id', $fee_id);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_fee', (int) $fee_id, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Fee'), $fee_label, 'hosting-fee.php?hosting_id=' . $hosting_id . '&fee_id=' . $fee_id . '&del=1', _('Delete this fee'), sprintf(_('This removes the fee for %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($fee_label, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

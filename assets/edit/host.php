@@ -57,20 +57,46 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_host)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE hosting
-            SET `name` = :new_host,
-                url = :new_url,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_whid");
-        $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
-        $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_whid', $new_whid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('host_prov', array($new_whid));
+
+            $stmt = $pdo->prepare("
+                UPDATE hosting
+                SET `name` = :new_host,
+                    url = :new_url,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_whid");
+            $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
+            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_whid', $new_whid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update hosting provider';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $whid = $new_whid;
 
@@ -205,10 +231,15 @@ if ($del === 1) {
                     SELECT id
                     FROM hosting_fees
                     WHERE hosting_id = :whid
+                    ORDER BY id
                     FOR UPDATE");
                 $stmt->bindValue('whid', $whid, PDO::PARAM_INT);
                 $stmt->execute();
+                $history_fee_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
                 $stmt->closeCursor();
+
+                // Each fee the hosting provider takes with it gets its own delete row, used or not, as does the provider
+                $history_op->deleting('host_fee', $history_fee_ids);
 
                 $stmt = $pdo->prepare("
                     DELETE FROM hosting_fees
@@ -216,6 +247,7 @@ if ($del === 1) {
                 $stmt->bindValue('whid', $whid, PDO::PARAM_INT);
                 $stmt->execute();
 
+                $history_op->deleting('host_prov', array($whid));
                 $stmt = $pdo->prepare("
                     DELETE FROM hosting
                     WHERE id = :whid");
@@ -302,6 +334,8 @@ if (DomainMOD\Hosting::isAvailable($pdo)) {
 } else {
     $host_delete_text = sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), $host_name_html);
 }
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_prov', (int) $whid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Hosting Provider'), $new_host, 'host.php?whid=' . $whid . '&del=1', _('Delete this hosting provider'), $host_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

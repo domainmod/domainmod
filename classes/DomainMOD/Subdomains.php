@@ -919,28 +919,69 @@ class Subdomains
 
     /*
      * The daily cleanup (Maintenance): subdomains whose domain is gone, links whose subdomain or hosting service is gone,
-     * and certificates whose subdomain is gone (set back to 0). Nothing happens before the database update.
+     * and certificates whose subdomain is gone (set back to 0), in two maintenance actions, each in its own transaction
+     * (from 4.28.0). In the first, each orphaned subdomain gets a delete row with its snapshot and its certificates a
+     * subdomain_id change (see deleteLocked()), and the link rows go with their subdomain (a link to a hosting service
+     * that's gone is a repair, not recorded). In the second, each certificate that pointed at a subdomain already gone
+     * gets a subdomain_id change. Two transactions, so the certificates are never locked out of id order: the first
+     * locks them as any subdomain delete does, and the second locks them all at once, in id order. $user_id is who
+     * started the cleanup (0 for DomainMOD itself). A quiet day records nothing. Nothing happens before the database
+     * update.
      */
-    public static function sweepOrphans(\PDO $pdo)
+    public static function sweepOrphans(\PDO $pdo, $user_id = 0)
     {
         if (!self::isAvailable($pdo)) return;
-        $pdo->exec("
-            DELETE s
-            FROM subdomains AS s
-            LEFT JOIN domains AS d ON d.id = s.domain_id
-            WHERE d.id IS NULL");
-        $pdo->exec("
-            DELETE shs
-            FROM subdomain_hosting_services AS shs
-            LEFT JOIN subdomains AS s ON s.id = shs.subdomain_id
-            LEFT JOIN hosting_services AS hs ON hs.id = shs.service_id
-            WHERE s.id IS NULL OR hs.id IS NULL");
-        $pdo->exec("
-            UPDATE ssl_certs AS sc
-            LEFT JOIN subdomains AS s ON s.id = sc.subdomain_id
-            SET sc.subdomain_id = 0
-            WHERE sc.subdomain_id <> 0
-              AND s.id IS NULL");
+        self::cleanupAction($pdo, $user_id, function (ChangeHistoryOperation $history_op) use ($pdo) {
+            $stmt = $pdo->query("
+                SELECT s.id
+                FROM subdomains AS s
+                LEFT JOIN domains AS d ON d.id = s.domain_id
+                WHERE d.id IS NULL
+                ORDER BY s.id
+                FOR UPDATE");
+            $orphans = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+            if ($orphans) (new self($pdo))->deleteLocked($orphans, $history_op);
+            $pdo->exec("
+                DELETE shs
+                FROM subdomain_hosting_services AS shs
+                LEFT JOIN subdomains AS s ON s.id = shs.subdomain_id
+                LEFT JOIN hosting_services AS hs ON hs.id = shs.service_id
+                WHERE s.id IS NULL OR hs.id IS NULL");
+        });
+        self::cleanupAction($pdo, $user_id, function (ChangeHistoryOperation $history_op) use ($pdo) {
+            $stmt = $pdo->query("
+                SELECT sc.id
+                FROM ssl_certs AS sc
+                LEFT JOIN subdomains AS s ON s.id = sc.subdomain_id
+                WHERE sc.subdomain_id <> 0
+                  AND s.id IS NULL
+                ORDER BY sc.id
+                FOR UPDATE");
+            $gone = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+            foreach (array_chunk($gone, ChangeHistory::MAX_CHUNK) as $chunk) {
+                $history_before = $history_op->capture('ssl', $chunk, array('subdomain_id'));
+                $pdo->exec("UPDATE ssl_certs SET subdomain_id = 0 WHERE id IN (" . implode(',', $chunk) . ")");
+                $history_op->compare($history_before);
+            }
+        });
+    }
+
+    // One of sweepOrphans()' maintenance actions, in its own transaction: $work does the changes, and the action is
+    // finished just before the commit
+    protected static function cleanupAction(\PDO $pdo, $user_id, callable $work)
+    {
+        $pdo->beginTransaction();
+        try {
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
+            $work($history_op);
+            $history_op->finish();
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
     }
 
     /*

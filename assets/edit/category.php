@@ -28,6 +28,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
+$log = new DomainMOD\Log('/assets/edit/category.php');
 $layout = new DomainMOD\Layout();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
@@ -57,20 +58,46 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_category)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE categories
-            SET `name` = :new_category,
-                stakeholder = :new_stakeholder,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_pcid");
-        $stmt->bindValue('new_category', $new_category, PDO::PARAM_STR);
-        $stmt->bindValue('new_stakeholder', $new_stakeholder, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_pcid', $new_pcid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('category', array($new_pcid));
+
+            $stmt = $pdo->prepare("
+                UPDATE categories
+                SET `name` = :new_category,
+                    stakeholder = :new_stakeholder,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_pcid");
+            $stmt->bindValue('new_category', $new_category, PDO::PARAM_STR);
+            $stmt->bindValue('new_stakeholder', $new_stakeholder, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_pcid', $new_pcid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update category';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $pcid = $new_pcid;
 
@@ -136,6 +163,8 @@ if ($del === 1) {
          */
         $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
         $pdo->beginTransaction();
+        // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
         $stmt = $pdo->prepare("
             SELECT id
             FROM categories
@@ -189,6 +218,7 @@ if ($del === 1) {
 
         } else {
 
+            $history_op->deleting('category', array($pcid));
             $stmt = $pdo->prepare("
                 DELETE FROM categories
                 WHERE id = :pcid");
@@ -199,6 +229,7 @@ if ($del === 1) {
 
         }
 
+        $history_op->finish();
         $pdo->commit();
 
     } finally {
@@ -236,6 +267,8 @@ echo $form->showInputHidden('new_pcid', $pcid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'category', (int) $pcid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Category'), $new_category, 'category.php?pcid=' . $pcid . '&del=1', _('Delete this category'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

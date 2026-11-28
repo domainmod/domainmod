@@ -227,7 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
         }
 
         // The Change History section, redrawn with the refresh's changes, replaces the page's (an out-of-band swap)
-        echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, true, DomainMOD\DomainRefresh::statusLine($pdo, $did));
+        echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, (int) ($system->authFlags()['admin'] ?? 0) === 1, true, DomainMOD\DomainRefresh::statusLine($pdo, $did));
         // and so does the Live DNS section, with whatever is stored now, whether or not the DNS step ran
         echo DomainMOD\LiveDns::editCard($pdo, $did, true, true);
         exit;
@@ -1106,7 +1106,7 @@ if (DomainMOD\Subdomains::isAvailable($pdo)) {
 // The domain's live DNS and then its Change History, read-only and outside the form, at the same width as the cards above them
 echo '<div class="domainmod-form">';
 echo DomainMOD\LiveDns::editCard($pdo, $did, ($_SESSION['s_read_only'] ?? '') != '1');
-echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, false, DomainMOD\DomainRefresh::statusLine($pdo, $did));
+echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, (int) ($system->authFlags()['admin'] ?? 0) === 1, false, DomainMOD\DomainRefresh::statusLine($pdo, $did));
 echo '</div>';
 
 $dwaccounts = new DomainMOD\DwAccounts();

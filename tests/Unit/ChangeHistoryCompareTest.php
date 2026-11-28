@@ -152,12 +152,17 @@ class ChangeHistoryCompareTest extends TestCase
         $this->assertLessThanOrEqual(ChangeHistory::SNAPSHOT_BYTES, strlen(ChangeHistory::snapshotJson($values)));
     }
 
+    // A secret is never a compared field, a snapshot fact, or a recorded extra field (secrets are Changed only, through
+    // SECRET, see AuditTrailColumnsTest)
     public function testNothingSecretIsEverRecorded()
     {
         foreach (ChangeHistory::FIELDS as $fields) {
-            $this->assertSame(array(), array_intersect(array_keys($fields), ChangeHistory::DENY));
+            $this->assertSame(array(), array_intersect(array_keys($fields), ChangeHistory::SECRET_NAMES));
         }
-        $this->assertSame(array(), array_intersect(ChangeHistory::EXTRA_FIELDS, ChangeHistory::DENY));
+        foreach (ChangeHistory::SNAPSHOT_FACTS as $facts) {
+            $this->assertSame(array(), array_intersect($facts, ChangeHistory::SECRET_NAMES));
+        }
+        $this->assertSame(array(), array_intersect(ChangeHistory::EXTRA_FIELDS, ChangeHistory::SECRET_NAMES));
     }
 
     public function testInternalColumnsAreNotRecorded()

@@ -117,6 +117,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_name != '') {
 
         if ($result) {
 
+            // The definition's change, recorded as one custom field action (administrator-only rows, see
+            // DomainMOD\ChangeHistory::ADMIN_TYPES)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_CUSTOM_FIELD, $_SESSION['s_user_id'], 'custom_field_edit');
+            $history_before = $history_op->capture('host_field', array($new_chfid));
+
             $stmt = $pdo->prepare("
                 UPDATE hosting_service_fields
                 SET `name` = :new_name,
@@ -131,6 +136,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_name != '') {
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('new_chfid', $new_chfid, PDO::PARAM_INT);
             $stmt->execute();
+
+            $history_op->compare($history_before);
+            $history_op->finish();
 
         }
 
@@ -277,6 +285,8 @@ echo $form->showInputHidden('new_chfid', $chfid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_field', (int) $chfid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Custom Hosting Field'), $new_name, 'edit.php?chfid=' . $chfid . '&del=1', _('Delete this custom hosting field'), sprintf(_('This removes %s and the value it holds for every hosting service. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

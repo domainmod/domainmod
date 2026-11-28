@@ -93,10 +93,10 @@ class ChangeHistoryListTest extends TestCase
             $this->assertSame('', $state['change']);
             $this->assertStringNotContainsString('change_type = :f_change', (new ChangeHistoryList(new RecordingPdo(), 1))->filterParts($state, '', '')['sql']);
         }
-        // An older caller's state without it still works
+        // An older caller's state without it still works (an administrator's list adds no visibility condition)
         $state = ChangeHistoryList::normalizeState(array());
         unset($state['change']);
-        $this->assertSame('', (new ChangeHistoryList(new RecordingPdo(), 1))->filterParts($state, '', '')['sql']);
+        $this->assertSame('', (new ChangeHistoryList(new RecordingPdo(), 1, true))->filterParts($state, '', '')['sql']);
     }
 
     // The page's panel, chip, redirect, export, and data endpoint all have it
@@ -356,16 +356,23 @@ class ChangeHistoryListTest extends TestCase
         $by = array_search('by', $keys, true);
         $this->assertSame(array('ch.item_name'), $map[$item]);
         // A type and a source by their names, in the viewer's language, and an unknown code as itself
-        $this->assertSame(array("CASE ch.item_type WHEN 'domain' THEN 'Domain' WHEN 'ssl' THEN 'SSL Certificate'"
-            . " WHEN 'hosting' THEN 'Hosting Service' WHEN 'watch' THEN 'Watched Domain' WHEN 'subdomain' THEN 'Subdomain'"
-            . " ELSE ch.item_type END"), $map[$type]);
+        $this->assertStringStartsWith("CASE ch.item_type WHEN 'domain' THEN 'Domain' WHEN 'ssl' THEN 'SSL Certificate'"
+            . " WHEN 'hosting' THEN 'Hosting Service' WHEN 'watch' THEN 'Watched Domain' WHEN 'subdomain' THEN 'Subdomain'", $map[$type][0]);
+        $this->assertCount(1, $map[$type]);
+        // and every audit trail type, by its own name
+        foreach (array_keys(ChangeHistory::ITEM_TYPES) as $code) {
+            $this->assertStringContainsString(" WHEN '" . $code . "' THEN "
+                . ChangeHistoryListColumns::sqlText(ChangeHistoryListColumns::typeName($code)) . ' ', $map[$type][0], $code);
+        }
+        $this->assertStringEndsWith(" ELSE ch.item_type END", $map[$type][0]);
         // A source by its name, the first part of its cell
         $this->assertCount(1, $map[$source]);
         $this->assertStringStartsWith("CASE ch.source WHEN 'user' THEN 'Add or Edit Page' WHEN 'bulk' THEN 'Bulk Updater'", $map[$source][0]);
-        $this->assertStringContainsString(" WHEN 'system' THEN 'DomainMOD' ELSE ch.source END", $map[$source][0]);
+        $this->assertStringContainsString(" WHEN 'system' THEN 'DomainMOD' ", $map[$source][0]);
+        $this->assertStringEndsWith(" WHEN 'account' THEN 'Account' ELSE ch.source END", $map[$source][0]);
         foreach (ChangeHistory::SOURCES as $code) {
             $this->assertStringContainsString(" WHEN '" . $code . "' THEN "
-                . ChangeHistoryListColumns::sqlText(ChangeHistoryListColumns::sourceText($code, '', '')) . ' ', $map[$source][0], $code);
+                . ChangeHistoryListColumns::sqlText(ChangeHistoryListColumns::sourceName($code)) . ' ', $map[$source][0], $code);
         }
         // Who made the change by the username recorded with the action, decoded as its cell shows it, DomainMOD for the
         // system, or the user's id when no username was recorded
@@ -446,6 +453,8 @@ class ChangeHistoryListTest extends TestCase
         $pdo->exec("CREATE TABLE change_history (id INTEGER, operation_id INTEGER, item_type TEXT, item_id INTEGER, item_name TEXT,
             change_type TEXT, field TEXT, old_value TEXT, new_value TEXT, old_display TEXT, new_display TEXT, snapshot TEXT, via TEXT,
             detail TEXT, source TEXT, user_id INTEGER, changed_time TEXT)");
+        // A user's settings rows name their user (see ChangeHistoryList::selectSql())
+        $pdo->exec("CREATE TABLE user_settings (id INTEGER, user_id INTEGER)");
         $rows = array(array(1, 1, '2026-11-20 10:00:00'), array(2, 1, '2026-11-20 10:00:00'), array(3, 1, '2026-11-20 10:00:00'),
             array(4, 2, '2026-11-20 11:00:00'), array(5, 2, '2026-11-20 11:00:00'), array(6, 3, '2026-11-20 11:00:00'),
             array(7, 4, '2026-11-20 12:00:00'));
@@ -474,12 +483,12 @@ class ChangeHistoryListTest extends TestCase
         $domain = file_get_contents(dirname(__DIR__, 2) . '/domains/edit.php');
         $start = strpos($domain, "echo '<div class=\"domainmod-form\">';\necho DomainMOD\\LiveDns::editCard(\$pdo, \$did, ");
         $this->assertNotFalse($start);
-        $history = strpos($domain, "echo DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'domain', \$did, false, ", $start);
+        $history = strpos($domain, "echo DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'domain', \$did, (int) (\$system->authFlags()['admin'] ?? 0) === 1, false, ", $start);
         $this->assertNotFalse($history);
         $this->assertSame(strpos($domain, "\necho '</div>';\n", $history), strpos($domain, "\n", $history));
 
         $ssl = file_get_contents(dirname(__DIR__, 2) . '/ssl/edit.php');
-        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'ssl', \$sslcid, false, DomainMOD\\SslRefresh::statusLine(\$pdo, \$sslcid)) . '</div>';", $ssl);
+        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'ssl', \$sslcid, (int) (\$system->authFlags()['admin'] ?? 0) === 1, false, DomainMOD\\SslRefresh::statusLine(\$pdo, \$sslcid)) . '</div>';", $ssl);
     }
 
     // An in-memory SQLite connection for a test that runs real SQL, or null on a PHP without pdo_sqlite

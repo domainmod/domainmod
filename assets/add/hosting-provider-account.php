@@ -80,6 +80,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             try {
 
+                // One asset action, with the new account's create row and its snapshot (see DomainMOD\ChangeHistory)
+                $pdo->beginTransaction();
+                $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+
                 $stmt = $pdo->prepare("
                     SELECT (SELECT COUNT(*) FROM owners WHERE id = :new_owner_id) AS owner_found,
                            (SELECT COUNT(*) FROM hosting WHERE id = :new_hosting_id) AS provider_found");
@@ -111,12 +115,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $timestamp = $time->stamp();
                     $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                     $stmt->execute();
+                    $history_op->created('host_acct', $pdo->lastInsertId());
 
                     $added = true;
 
                 }
 
+                $history_op->finish();
+                if ($pdo->InTransaction()) $pdo->commit();
+
             } catch (Exception $e) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
 
                 $log_message = 'Unable to add hosting account';
                 $log_extra = array('Error' => $e);

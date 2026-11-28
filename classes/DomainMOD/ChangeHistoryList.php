@@ -28,6 +28,10 @@ namespace DomainMOD;
  * copied onto every row), and the action's username and note are read for the page's rows only (an order by who made
  * the change also reads the username of every row the filters leave, to sort them).
  *
+ * Settings, user, task, administration, and custom field definition rows (ChangeHistory::ADMIN_TYPES) are shown only to
+ * administrators: the viewer's live role (System::authFlags(), never the session) is given to the constructor, and one
+ * shared condition (visibleTypesSql()) is added to every query that reads the history for anyone else.
+ *
  * An item picked by id (type and id, from an edit page) shows only its current life, the rows after the newest delete
  * row for that type and id, since a deleted item's id can be given to a new one. A deleted item's own life is picked with
  * life (its delete row's id): the rows after the delete row before it, up to and including that one.
@@ -61,12 +65,33 @@ class ChangeHistoryList extends ListQuery
         return $sizes;
     }
 
-    public function __construct(\PDO $pdo, $user_id)
+    // Whether the viewer is an administrator, from the live role (see the class comment)
+    protected $is_admin;
+
+    public function __construct(\PDO $pdo, $user_id, $is_admin = false)
     {
         $this->pdo = $pdo;
         $this->user_id = (int) $user_id;
+        $this->is_admin = (int) $is_admin === 1 || $is_admin === true;
         $this->fields = array();
         $this->field_columns = '';
+    }
+
+    /*
+     * The condition that hides the administrator-only types (ChangeHistory::ADMIN_TYPES) from a viewer who isn't an
+     * administrator, over change_history aliased $alias, as " AND ...", or '' for an administrator. It uses the item
+     * index's leading column, so it adds no scan.
+     */
+    public function visibleTypesSql($alias = 'ch')
+    {
+        if ($this->is_admin) return '';
+        return " AND " . $alias . ".item_type NOT IN ('" . implode("', '", ChangeHistory::ADMIN_TYPES) . "')";
+    }
+
+    // Whether a type's rows are shown to this viewer
+    public function canSeeType($type)
+    {
+        return $this->is_admin || !in_array($type, ChangeHistory::ADMIN_TYPES, true);
     }
 
     /*
@@ -100,6 +125,7 @@ class ChangeHistoryList extends ListQuery
                    (SELECT co.note FROM change_operations AS co WHERE co.id = ch.operation_id) AS op_note,
                    (SELECT co.note_code FROM change_operations AS co WHERE co.id = ch.operation_id) AS op_note_code,
                    (SELECT co.`action` FROM change_operations AS co WHERE co.id = ch.operation_id) AS op_action,
+                   (SELECT us.user_id FROM user_settings AS us WHERE ch.item_type = 'user_set' AND us.id = ch.item_id) AS set_user_id,
                    (SELECT MAX(d.id)
                     FROM change_history AS d
                     WHERE d.item_type = ch.item_type
@@ -114,10 +140,12 @@ class ChangeHistoryList extends ListQuery
 
     /*
      * The filters from a request, checked: each is its default when it's missing or not one of its allowed values.
-     * type (domain, ssl, hosting, or watch), id (an item's id, only with type), life (a delete row's id, only with type
-     * and id), name (an item name search), source, user, field (a custom field only for a type that has them), op (one
-     * action), range (a preset, or custom with daterange's two dates), change (create, update, or delete, see
-     * ChangeHistoryListColumns::changeTypeNames()).
+     * type (any key in ChangeHistory::ITEM_TYPES), id (an item's id, only with type), life (a delete row's id, only with
+     * type and id), name (an item name search), source, user, field (a field code: letters, digits, underscores, and the
+     * colons of a custom field's code, and a custom field only for a type that has them), op (one action), range (a
+     * preset, or custom with daterange's two dates), change (create, update, or delete, see
+     * ChangeHistoryListColumns::changeTypeNames()). A field given in a shape no field has keeps the filter and matches
+     * nothing (field_invalid), rather than widening to every change.
      */
     public static function normalizeState(array $get)
     {
@@ -129,16 +157,19 @@ class ChangeHistoryList extends ListQuery
             return $value === false ? 0 : (int) $value;
         };
 
-        $type = in_array($text('type'), array('domain', 'ssl', 'hosting', 'watch', 'subdomain'), true) ? $text('type') : '';
+        $type = isset(ChangeHistory::ITEM_TYPES[$text('type')]) ? $text('type') : '';
         $id = $type !== '' ? $int('id') : 0;
         $life = $id !== 0 ? $int('life') : 0;
         // A life that's given but isn't a whole number names no kept delete row, so it shows nothing (-1), never the
         // current item
         if ($id !== 0 && $life === 0 && array_key_exists('life', $get)) $life = -1;
         $source = in_array($text('source'), ChangeHistory::SOURCES, true) ? $text('source') : '';
-        $field = preg_match('/^(cf:)?[a-z_]{1,60}$/i', $text('field')) ? $text('field') : '';
-        // Watched domains have no custom fields, so a custom field filter would hide every row
-        if (($type === 'watch' || $type === 'subdomain') && strpos($field, 'cf:') === 0) $field = '';
+        $field = $text('field');
+        $field_invalid = $field !== '' && (strlen($field) > 64 || !preg_match('/^[a-z0-9_]+(:[a-z0-9_]+)*$/i', $field));
+        if ($field_invalid) $field = '';
+        // Only domains, SSL certificates, and hosting services have custom fields, so a custom field filter would hide
+        // every row of another type
+        if ($type !== '' && ChangeHistory::ITEM_TYPES[$type]['fields'] === '' && strpos($field, 'cf:') === 0) $field = '';
         $range = in_array($text('range'), self::RANGES, true) ? $text('range') : self::DEFAULT_RANGE;
         // A custom range is two valid dates, the first not after the second. Dates that were given but don't make one
         // fall back to the default range, and range_invalid says so (the page shows a message).
@@ -153,8 +184,9 @@ class ChangeHistoryList extends ListQuery
         $change = isset(ChangeHistoryListColumns::changeTypeNames()[$text('change')]) ? $text('change') : '';
 
         return array('type' => $type, 'id' => $id, 'life' => $life, 'name' => $name, 'source' => $source,
-            'user' => $text('user') === 'system' ? -1 : $int('user'), 'field' => $field, 'op' => $int('op'), 'range' => $range,
-            'daterange' => $daterange, 'range_invalid' => $range_invalid, 'change' => $change);
+            'user' => $text('user') === 'system' ? -1 : $int('user'), 'field' => $field, 'field_invalid' => $field_invalid,
+            'op' => $int('op'), 'range' => $range, 'daterange' => $daterange, 'range_invalid' => $range_invalid,
+            'change' => $change);
     }
 
     // Whether a custom range is 'YYYY-MM-DD - YYYY-MM-DD', with real dates and the first not after the second
@@ -206,7 +238,8 @@ class ChangeHistoryList extends ListQuery
      */
     public function filterParts(array $state, $from_time, $to_time)
     {
-        $sql = '';
+        // The administrator-only types are hidden from everyone else, whatever the filters ask for
+        $sql = $this->visibleTypesSql('ch');
         $params = array();
         $life_ok = true;
 
@@ -224,7 +257,7 @@ class ChangeHistoryList extends ListQuery
                     WHERE id = :life
                       AND item_type = :item_type
                       AND item_id = :item_id
-                      AND change_type = 'delete'");
+                      AND change_type = 'delete'" . $this->visibleTypesSql('change_history'));
                 $stmt->bindValue('life', max(0, $state['life']), \PDO::PARAM_INT);
                 $stmt->bindValue('item_type', $state['type'], \PDO::PARAM_STR);
                 $stmt->bindValue('item_id', $state['id'], \PDO::PARAM_INT);
@@ -269,7 +302,10 @@ class ChangeHistoryList extends ListQuery
             $sql .= " AND ch.change_type = :f_change";
             $params['f_change'] = $state['change'];
         }
-        if ($state['field'] === 'services') {
+        if (!empty($state['field_invalid'])) {
+            // A field in a shape no field has matches nothing
+            $sql .= " AND 1 = 0";
+        } elseif ($state['field'] === 'services') {
             // A domain's hosting services: the link rows recorded from the 4.28.0 update, and the single hosting service
             // recorded before it, so a domain's whole hosting history shows together
             $sql .= " AND ch.field IN ('services', 'service_id')";
@@ -303,10 +339,11 @@ class ChangeHistoryList extends ListQuery
         if (!$operation_ids) return array();
 
         $counts = array();
+        // Only the rows this viewer can see, so a hidden row never changes a count
         $stmt = $this->pdo->query("
             SELECT operation_id, count(*) AS changes, count(DISTINCT item_type, item_id) AS items
             FROM change_history
-            WHERE operation_id IN (" . implode(',', $operation_ids) . ")
+            WHERE operation_id IN (" . implode(',', $operation_ids) . ")" . $this->visibleTypesSql('change_history') . "
             GROUP BY operation_id");
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $counts[(int) $row['operation_id']] = array((int) $row['changes'], (int) $row['items']);
@@ -408,7 +445,7 @@ class ChangeHistoryList extends ListQuery
     // One chunk's rows, read by id and given back in the order of $ids
     protected function exportRows(array $ids)
     {
-        $stmt = $this->pdo->query($this->selectSql() . $this->fromSql() . " AND ch.id IN (" . implode(',', array_map('intval', $ids)) . ")");
+        $stmt = $this->pdo->query($this->selectSql() . $this->fromSql() . $this->visibleTypesSql('ch') . " AND ch.id IN (" . implode(',', array_map('intval', $ids)) . ")");
         $by_id = array();
         foreach ($stmt->fetchAll() as $row) $by_id[(int) $row->id] = $row;
         $stmt->closeCursor();
@@ -431,10 +468,84 @@ class ChangeHistoryList extends ListQuery
         return $row ?: null;
     }
 
-    // Whether any change at all has been recorded
+    /*
+     * The newest finished Clear Change History that removed at least one change, as array('insert_time', 'scope': 'all'
+     * or 'before'), or null. A run that stopped part-way has no completion record, so it gives no notice until a later
+     * run finishes (see ChangeHistoryClear).
+     */
+    public function lastClear()
+    {
+        $row = $this->pdo->query("
+            SELECT insert_time, note_code
+            FROM change_operations
+            WHERE source = 'maintenance'
+              AND `action` = 'history_clear_done'
+              AND note_code NOT LIKE '%:0'
+            ORDER BY id DESC
+            LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+        if (!$row) return null;
+        return array('insert_time' => $row['insert_time'], 'scope' => strpos((string) $row['note_code'], 'all:') === 0 ? 'all' : 'before');
+    }
+
+    // Whether any change this viewer can see has been recorded
     public function hasAnyChanges()
     {
-        return $this->pdo->query("SELECT id FROM change_history LIMIT 1")->fetchColumn() !== false;
+        return $this->pdo->query("SELECT id FROM change_history AS ch WHERE 1 = 1" . $this->visibleTypesSql('ch') . " LIMIT 1")->fetchColumn() !== false;
+    }
+
+    /*
+     * An item's newest name in any of its lives, or in its life ending with the delete row $life (0 for its current
+     * life), from the rows this viewer can see, or false when there's none: the Item chip's name for ?type=&id=
+     */
+    public function itemName($type, $id, $life = 0)
+    {
+        if (!$this->canSeeType($type)) return false;
+        $where = '';
+        if ($life > 0) {
+            $where = " AND id <= " . (int) $life;
+        } elseif ($life === 0) {
+            $where = " AND id > COALESCE((SELECT MAX(d.id) FROM change_history AS d WHERE d.item_type = :life_type AND d.item_id = :life_id
+                             AND d.change_type = 'delete'), 0)";
+        }
+        $stmt = $this->pdo->prepare("
+            SELECT item_name
+            FROM change_history
+            WHERE item_type = :item_type
+              AND item_id = :item_id" . $where . "
+            ORDER BY id DESC
+            LIMIT 1");
+        $stmt->bindValue('item_type', $type, \PDO::PARAM_STR);
+        $stmt->bindValue('item_id', (int) $id, \PDO::PARAM_INT);
+        if ($life === 0) {
+            $stmt->bindValue('life_type', $type, \PDO::PARAM_STR);
+            $stmt->bindValue('life_id', (int) $id, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+        $name = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $name;
+    }
+
+    /*
+     * The Action chip's operation (?op=): its source and action, and the lowest and highest via of its rows this viewer
+     * can see, as array('source', 'action', 'min_via', 'max_via'), or null when it has no row the viewer can see (so a
+     * hidden action shows only its number)
+     */
+    public function operationLabel($operation_id)
+    {
+        $visible = $this->visibleTypesSql('ch');
+        $stmt = $this->pdo->prepare("
+            SELECT co.source, co.action,
+                   (SELECT MIN(ch.via) FROM change_history AS ch WHERE ch.operation_id = co.id" . $visible . ") AS min_via,
+                   (SELECT MAX(ch.via) FROM change_history AS ch WHERE ch.operation_id = co.id" . $visible . ") AS max_via
+            FROM change_operations AS co
+            WHERE co.id = :id
+              AND EXISTS (SELECT 1 FROM change_history AS ch WHERE ch.operation_id = co.id" . $visible . ")");
+        $stmt->bindValue('id', (int) $operation_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        return $row ?: null;
     }
 
     // An item's newest changes in its current life, for its edit page's Change History section

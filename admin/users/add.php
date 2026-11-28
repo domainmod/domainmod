@@ -99,6 +99,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
             $pdo->beginTransaction();
 
+            // The new user and their settings, recorded as one administration action (administrators only)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+
             $stmt = $pdo->prepare("
                 INSERT INTO users
                 (first_name, last_name, username, email_address, `password`, created_by, insert_time)
@@ -115,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
             $stmt->execute();
 
             $temp_user_id = $pdo->lastInsertId('id');
+            $history_op->created('user', $temp_user_id);
 
             $stmt = $pdo->prepare("
                 INSERT INTO user_settings
@@ -157,6 +161,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
             $bind_timestamp = $time->stamp();
             $stmt->bindValue('insert_time', $bind_timestamp, PDO::PARAM_STR);
             $stmt->execute();
+            $history_op->created('user_set', $pdo->lastInsertId('id'));
 
             // The Hosting defaults (DomainMOD\Hosting) come with the 4.27.0 database update, read from the system
             // settings themselves, since a session that began before the update doesn't have them
@@ -178,6 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
             //@formatter:on
 
             $conversion->updateRates('USD', $temp_user_id);
+
+            $history_op->finish();
 
             if ($pdo->InTransaction()) $pdo->commit();
 

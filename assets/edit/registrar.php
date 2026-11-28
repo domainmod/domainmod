@@ -64,6 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         try {
 
             $pdo->beginTransaction();
+            // One asset action, started before the registrar's row is locked (see DomainMOD\ChangeHistory::start())
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
 
             /*
              * Whether the accounts keep a secret in their Account ID under the registrar's API, read with the
@@ -79,6 +81,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->execute();
             $stmt->closeCursor();
             $account_id_was_secret = $api->accountIdIsSecret($rid);
+
+            // The registrar, and its accounts' Account IDs, captured under the old API before the save, so an API switch
+            // that clears them records each account it changes (a secret Account ID as Changed only)
+            $history_before = $history_op->capture('registrar', array($rid));
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM registrar_accounts
+                WHERE registrar_id = :rid
+                ORDER BY id");
+            $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_account_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+            $history_accounts = $history_op->capture('reg_acct', $history_account_ids, array('account_id'));
 
             $stmt = $pdo->prepare("
                 UPDATE registrars
@@ -98,6 +114,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->execute();
 
             $cleared_accounts = $api->clearSecretAccountIds($rid, $account_id_was_secret);
+
+            $history_op->compare($history_before);
+            $history_op->compare($history_accounts);
+            $history_op->finish();
 
             if ($pdo->InTransaction()) $pdo->commit();
 
@@ -263,11 +283,15 @@ if ($del === 1) {
                 SELECT id
                 FROM fees
                 WHERE registrar_id = :rid
+                ORDER BY id
                 FOR UPDATE");
             $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_fee_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             $stmt->closeCursor();
 
+            // Each fee the registrar takes with it gets its own delete row, used or not, as does the registrar
+            $history_op->deleting('dom_fee', $history_fee_ids);
             $stmt = $pdo->prepare("
                 DELETE FROM fees
                 WHERE registrar_id = :rid");
@@ -280,6 +304,7 @@ if ($del === 1) {
             $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->deleting('registrar', array($rid));
             $stmt = $pdo->prepare("
                 DELETE FROM registrars
                 WHERE id = :rid");
@@ -366,6 +391,8 @@ echo $form->showInputHidden('rid', $rid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'registrar', (int) $rid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Registrar'), $new_registrar, 'registrar.php?rid=' . $rid . '&del=1', _('Delete this registrar'), sprintf(_('This removes %s and its fees. It can only be deleted when it has no registrar accounts or domains. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_registrar, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

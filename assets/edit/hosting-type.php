@@ -66,18 +66,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_type)) {
 
-        $stmt = $pdo->prepare("
-            UPDATE hosting_types
-            SET type = :new_type,
-                notes = :new_notes,
-                update_time = :timestamp
-            WHERE id = :new_htid");
-        $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_htid', $new_htid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('host_type', array($new_htid));
+
+            $stmt = $pdo->prepare("
+                UPDATE hosting_types
+                SET type = :new_type,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_htid");
+            $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_htid', $new_htid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update service type';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $htid = $new_htid;
 
@@ -167,10 +193,15 @@ if ($del === 1) {
                 SELECT id
                 FROM hosting_fees
                 WHERE type_id = :htid
+                ORDER BY id
                 FOR UPDATE");
             $stmt->bindValue('htid', $htid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_fee_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             $stmt->closeCursor();
+
+            // Each fee the service type takes with it gets its own delete row, used or not, as does the service type
+            $history_op->deleting('host_fee', $history_fee_ids);
 
             $stmt = $pdo->prepare("
                 DELETE FROM hosting_fees
@@ -178,6 +209,7 @@ if ($del === 1) {
             $stmt->bindValue('htid', $htid, PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->deleting('host_type', array($htid));
             $stmt = $pdo->prepare("
                 DELETE FROM hosting_types
                 WHERE id = :htid");
@@ -255,6 +287,8 @@ echo $form->showInputHidden('new_htid', $htid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_type', (int) $htid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Service Type'), $new_type, 'hosting-type.php?htid=' . $htid . '&del=1', _('Delete this service type'), sprintf(_('This removes %s and its fees. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_type, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

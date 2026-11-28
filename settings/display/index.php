@@ -88,50 +88,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (is_null($custom_ssl_fields)) $custom_ssl_fields = array('');
     if (is_null($ssl_column_options)) $ssl_column_options = array('');
 
-    foreach ($_SESSION['s_cdf_data'] as $field) {
-
-        if (in_array($field['display_field'], $custom_domain_fields)) {
-
-            $pdo->query("
-                UPDATE `user_settings`
-                SET " . $field['display_field'] . " = '1'
-                WHERE user_id = '" . $_SESSION['s_user_id'] . "'");
-
-        } else {
-
-            $pdo->query("
-                UPDATE `user_settings`
-                SET " . $field['display_field'] . " = '0'
-                WHERE user_id = '" . $_SESSION['s_user_id'] . "'");
-
-        }
-
-        $_SESSION['s_cdf_data'] = $custom_field->getCDFData();
-
-    }
-
-    foreach ($_SESSION['s_csf_data'] as $field) {
-
-        if (in_array($field['display_field'], $custom_ssl_fields)) {
-
-            $pdo->query("
-                UPDATE `user_settings`
-                SET " . $field['display_field'] . " = '1'
-                WHERE user_id = '" . $_SESSION['s_user_id'] . "'");
-
-        } else {
-
-            $pdo->query("
-                UPDATE `user_settings`
-                SET " . $field['display_field'] . " = '0'
-                WHERE user_id = '" . $_SESSION['s_user_id'] . "'");
-
-        }
-
-        $_SESSION['s_csf_data'] = $custom_field->getCSFData();
-
-    }
-
     if (in_array("expiry", $domain_column_options)) { $new_display_domain_expiry_date = '1'; } else { $new_display_domain_expiry_date = '0'; }
     if (in_array("fee", $domain_column_options)) { $new_display_domain_fee = '1'; } else { $new_display_domain_fee = '0'; }
     if (in_array("tld", $domain_column_options)) { $new_display_domain_tld = '1'; } else { $new_display_domain_tld = '0'; }
@@ -168,63 +124,230 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new_number_of_ssl_certs !== 0
     && (!$hosting_offered || $new_number_of_hosting_services !== 0)) {
 
-    $stmt = $pdo->prepare("
-        UPDATE user_settings
-        SET number_of_domains = :new_number_of_domains,
-            display_domain_owner = :new_display_domain_owner,
-            display_domain_registrar = :new_display_domain_registrar,
-            display_domain_account = :new_display_domain_account,
-            display_domain_category = :new_display_domain_category,
-            display_domain_expiry_date = :new_display_domain_expiry_date,
-            display_domain_dns = :new_display_domain_dns,
-            display_domain_host = :new_display_domain_host,
-            display_domain_ip = :new_display_domain_ip,
-            display_domain_tld = :new_display_domain_tld,
-            display_domain_fee = :new_display_domain_fee,
-            display_ssl_owner = :new_display_ssl_owner,
-            display_ssl_provider = :new_display_ssl_provider,
-            display_ssl_account = :new_display_ssl_account,
-            display_ssl_domain = :new_display_ssl_domain,
-            display_ssl_type = :new_display_ssl_type,
-            display_ssl_ip = :new_display_ssl_ip,
-            display_ssl_category = :new_display_ssl_category,
-            display_ssl_expiry_date = :new_display_ssl_expiry_date,
-            display_ssl_fee = :new_display_ssl_fee,
-            display_inactive_assets = :new_display_inactive_assets,
-            display_dw_intro_page = :new_display_dw_intro_page,
-            dark_mode = :new_dark_mode,
-            number_of_ssl_certs = :new_number_of_ssl_certs,
-            update_time = :timestamp
-        WHERE user_id = :user_id");
-    $stmt->bindValue('new_number_of_domains', $new_number_of_domains, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_owner', $new_display_domain_owner, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_registrar', $new_display_domain_registrar, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_account', $new_display_domain_account, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_category', $new_display_domain_category, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_expiry_date', $new_display_domain_expiry_date, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_dns', $new_display_domain_dns, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_host', $new_display_domain_host, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_ip', $new_display_domain_ip, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_tld', $new_display_domain_tld, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_domain_fee', $new_display_domain_fee, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_owner', $new_display_ssl_owner, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_provider', $new_display_ssl_provider, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_account', $new_display_ssl_account, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_domain', $new_display_ssl_domain, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_type', $new_display_ssl_type, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_ip', $new_display_ssl_ip, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_category', $new_display_ssl_category, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_expiry_date', $new_display_ssl_expiry_date, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_ssl_fee', $new_display_ssl_fee, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_inactive_assets', $new_display_inactive_assets, PDO::PARAM_INT);
-    $stmt->bindValue('new_display_dw_intro_page', $new_display_dw_intro_page, PDO::PARAM_INT);
-    $stmt->bindValue('new_dark_mode', $new_dark_mode, PDO::PARAM_INT);
-    $stmt->bindValue('new_number_of_ssl_certs', $new_number_of_ssl_certs, PDO::PARAM_INT);
-    $timestamp = $time->stamp();
-    $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-    $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-    $stmt->execute();
+    /*
+     * The save and its Change History action commit together: each of the user's settings rows on its own (captured by its
+     * own id), and each custom field's display preference, recorded by the field's type and definition id with its name at
+     * the time. The custom field locks are held from before the transaction until after the commit, so a field deleted or
+     * re-added meanwhile can't leave the save naming a dropped column or a replacement field (see
+     * DomainMOD\ChangeHistory::lockCustomFields()). The session and the message follow the commit.
+     */
+    $display_types = array('domain' => $custom_domain_fields, 'ssl' => $custom_ssl_fields);
+    if ($hosting_offered) $display_types['hosting'] = $custom_hosting_fields;
+    // The custom fields the form showed, by type and definition id, so a box whose field was deleted and re-added
+    // under the same column since the form was drawn is skipped, never set on the new field
+    $display_shown = array_map('strval', (array) ($_POST['display_fields_shown'] ?? array()));
+    $display_locked = array();
+    $display_saved = false;
 
+    try {
+
+        foreach (array_keys($display_types) as $display_type) {
+            if (!DomainMOD\ChangeHistory::lockCustomFields($pdo, $display_type, 10)) {
+                throw new DomainMOD\RestoreLockException(DomainMOD\RestoreLock::message(false));
+            }
+            $display_locked[] = $display_type;
+        }
+
+        $pdo->beginTransaction();
+
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ACCOUNT, $_SESSION['s_user_id']);
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM user_settings
+            WHERE user_id = :user_id
+            ORDER BY id
+            FOR UPDATE");
+        $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+        $stmt->execute();
+        $history_settings_ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        $history_columns = array('number_of_domains', 'number_of_ssl_certs', 'display_domain_owner', 'display_domain_registrar',
+            'display_domain_account', 'display_domain_category', 'display_domain_expiry_date', 'display_domain_dns',
+            'display_domain_host', 'display_domain_ip', 'display_domain_tld', 'display_domain_fee', 'display_ssl_owner',
+            'display_ssl_provider', 'display_ssl_account', 'display_ssl_domain', 'display_ssl_type', 'display_ssl_ip',
+            'display_ssl_category', 'display_ssl_expiry_date', 'display_ssl_fee', 'display_inactive_assets',
+            'display_dw_intro_page', 'dark_mode');
+        if ($domain_lock_offered) $history_columns[] = 'display_domain_lock';
+        if ($domain_live_dns_offered) $history_columns[] = 'display_domain_live_dns';
+        if ($hosting_offered) $history_columns = array_merge($history_columns, array_values($hosting_columns), array('number_of_hosting_services'));
+        if ($getting_started_offered && $user->canHideGettingStarted()) $history_columns[] = 'display_getting_started';
+        $history_before = $history_op->capture('user_set', $history_settings_ids, $history_columns);
+
+        $stmt = $pdo->prepare("
+            UPDATE user_settings
+            SET number_of_domains = :new_number_of_domains,
+                display_domain_owner = :new_display_domain_owner,
+                display_domain_registrar = :new_display_domain_registrar,
+                display_domain_account = :new_display_domain_account,
+                display_domain_category = :new_display_domain_category,
+                display_domain_expiry_date = :new_display_domain_expiry_date,
+                display_domain_dns = :new_display_domain_dns,
+                display_domain_host = :new_display_domain_host,
+                display_domain_ip = :new_display_domain_ip,
+                display_domain_tld = :new_display_domain_tld,
+                display_domain_fee = :new_display_domain_fee,
+                display_ssl_owner = :new_display_ssl_owner,
+                display_ssl_provider = :new_display_ssl_provider,
+                display_ssl_account = :new_display_ssl_account,
+                display_ssl_domain = :new_display_ssl_domain,
+                display_ssl_type = :new_display_ssl_type,
+                display_ssl_ip = :new_display_ssl_ip,
+                display_ssl_category = :new_display_ssl_category,
+                display_ssl_expiry_date = :new_display_ssl_expiry_date,
+                display_ssl_fee = :new_display_ssl_fee,
+                display_inactive_assets = :new_display_inactive_assets,
+                display_dw_intro_page = :new_display_dw_intro_page,
+                dark_mode = :new_dark_mode,
+                number_of_ssl_certs = :new_number_of_ssl_certs,
+                update_time = :timestamp
+            WHERE user_id = :user_id");
+        $stmt->bindValue('new_number_of_domains', $new_number_of_domains, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_owner', $new_display_domain_owner, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_registrar', $new_display_domain_registrar, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_account', $new_display_domain_account, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_category', $new_display_domain_category, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_expiry_date', $new_display_domain_expiry_date, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_dns', $new_display_domain_dns, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_host', $new_display_domain_host, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_ip', $new_display_domain_ip, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_tld', $new_display_domain_tld, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_domain_fee', $new_display_domain_fee, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_owner', $new_display_ssl_owner, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_provider', $new_display_ssl_provider, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_account', $new_display_ssl_account, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_domain', $new_display_ssl_domain, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_type', $new_display_ssl_type, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_ip', $new_display_ssl_ip, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_category', $new_display_ssl_category, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_expiry_date', $new_display_ssl_expiry_date, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_ssl_fee', $new_display_ssl_fee, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_inactive_assets', $new_display_inactive_assets, PDO::PARAM_INT);
+        $stmt->bindValue('new_display_dw_intro_page', $new_display_dw_intro_page, PDO::PARAM_INT);
+        $stmt->bindValue('new_dark_mode', $new_dark_mode, PDO::PARAM_INT);
+        $stmt->bindValue('new_number_of_ssl_certs', $new_number_of_ssl_certs, PDO::PARAM_INT);
+        $timestamp = $time->stamp();
+        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+        $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+        $stmt->execute();
+
+        // The dark mode as submitted (the session still has the old one until the commit)
+        $user->setDarkMode($new_dark_mode);
+
+        if ($domain_lock_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_domain_lock = :new_display_domain_lock
+                WHERE user_id = :user_id");
+            $stmt->bindValue('new_display_domain_lock', $new_display_domain_lock, PDO::PARAM_INT);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($domain_live_dns_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_domain_live_dns = :new_display_domain_live_dns
+                WHERE user_id = :user_id");
+            $stmt->bindValue('new_display_domain_live_dns', $new_display_domain_live_dns, PDO::PARAM_INT);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($hosting_offered) {
+
+            $sql_columns = '';
+            foreach ($hosting_columns as $column) {
+                $sql_columns .= $column . " = :" . $column . ",
+                    ";
+            }
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET " . $sql_columns . "number_of_hosting_services = :new_number_of_hosting_services
+                WHERE user_id = :user_id");
+            foreach ($hosting_columns as $column) {
+                $stmt->bindValue($column, (int) $new_display_hosting[$column], PDO::PARAM_INT);
+            }
+            $stmt->bindValue('new_number_of_hosting_services', $new_number_of_hosting_services, PDO::PARAM_INT);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        /*
+         * Each custom field's display column, from the definitions as they are now (read under their locks, never as
+         * cached at sign-in), for the fields the form showed with the same definition id, each change recorded on each of
+         * the user's settings rows
+         */
+        $display_tables = array('domain' => 'domain_fields', 'ssl' => 'ssl_cert_fields', 'hosting' => 'hosting_service_fields');
+        foreach ($display_types as $display_type => $display_selected) {
+
+            $display_prefix = DomainMOD\CustomFieldSchema::displayPrefix($display_type);
+            foreach ($pdo->query("SELECT id, `name`, field_name FROM " . $display_tables[$display_type] . " ORDER BY id")->fetchAll() as $display_field) {
+
+                if (!preg_match('/^[a-zA-Z_]+$/', (string) $display_field->field_name)) continue;
+                if (!in_array($display_type . ':' . (int) $display_field->id, $display_shown, true)) continue;
+                $display_column = $display_prefix . $display_field->field_name;
+                $display_value = in_array($display_column . ':' . (int) $display_field->id, array_map('strval', $display_selected), true) ? 1 : 0;
+
+                $stmt = $pdo->prepare("
+                    SELECT id, `" . $display_column . "` AS display_value
+                    FROM user_settings
+                    WHERE user_id = :user_id
+                    ORDER BY id
+                    FOR UPDATE");
+                $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+                $stmt->execute();
+                $display_before = $stmt->fetchAll();
+                $stmt->closeCursor();
+
+                $stmt = $pdo->prepare("
+                    UPDATE `user_settings`
+                    SET `" . $display_column . "` = :display
+                    WHERE user_id = :user_id");
+                $stmt->bindValue('display', $display_value, PDO::PARAM_INT);
+                $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+                $stmt->execute();
+
+                foreach ($display_before as $display_row) {
+                    $history_op->record('user_set', (int) $display_row->id,
+                        DomainMOD\ChangeHistory::DISPLAY_FIELD_PREFIX . $display_type . ':' . (int) $display_field->id,
+                        (string) (int) $display_row->display_value, (string) $display_value, '', $display_field->name, $display_field->name);
+                }
+
+            }
+
+        }
+
+        // The Getting Started setting is part of the same Save: if it can't be saved, nothing is
+        if ($getting_started_offered && $user->canHideGettingStarted()
+            && !$user->setGettingStartedDisplay($_SESSION['s_user_id'], $new_display_getting_started)) {
+            throw new RuntimeException('The Getting Started setting could not be saved');
+        }
+
+        $history_op->compare($history_before);
+        $history_op->finish();
+        $pdo->commit();
+        $display_saved = true;
+
+    } catch (Exception $e) {
+
+        if ($pdo->inTransaction()) $pdo->rollback();
+        (new DomainMOD\Log('/settings/display/index.php'))->critical('Unable to update the Display Settings', array('Error' => $e));
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Your Display Settings could not be saved. Please try again.') . '<BR>';
+        throw $e;
+
+    } finally {
+
+        foreach ($display_locked as $display_type) DomainMOD\ChangeHistory::unlockCustomFields($pdo, $display_type);
+
+    }
+
+    // The session follows the commit, so a failed save leaves it as the database is
     $_SESSION['s_number_of_domains'] = $new_number_of_domains;
     $_SESSION['s_number_of_ssl_certs'] = $new_number_of_ssl_certs;
     $_SESSION['s_display_domain_owner'] = $new_display_domain_owner;
@@ -251,81 +374,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
     $_SESSION['s_display_dw_intro_page'] = $new_display_dw_intro_page;
     $_SESSION['s_dark_mode'] = $new_dark_mode;
 
-    $user->setDarkMode();
-
-    if ($domain_lock_offered) {
-
-        $stmt = $pdo->prepare("
-            UPDATE user_settings
-            SET display_domain_lock = :new_display_domain_lock
-            WHERE user_id = :user_id");
-        $stmt->bindValue('new_display_domain_lock', $new_display_domain_lock, PDO::PARAM_INT);
-        $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-        $stmt->execute();
-
-        $_SESSION['s_display_domain_lock'] = $new_display_domain_lock;
-
-    }
-
-    if ($domain_live_dns_offered) {
-
-        $stmt = $pdo->prepare("
-            UPDATE user_settings
-            SET display_domain_live_dns = :new_display_domain_live_dns
-            WHERE user_id = :user_id");
-        $stmt->bindValue('new_display_domain_live_dns', $new_display_domain_live_dns, PDO::PARAM_INT);
-        $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-        $stmt->execute();
-
-        $_SESSION['s_display_domain_live_dns'] = $new_display_domain_live_dns;
-
-    }
-
+    if ($domain_lock_offered) $_SESSION['s_display_domain_lock'] = $new_display_domain_lock;
+    if ($domain_live_dns_offered) $_SESSION['s_display_domain_live_dns'] = $new_display_domain_live_dns;
     if ($hosting_offered) {
-
-        $sql_columns = '';
-        foreach ($hosting_columns as $column) {
-            $sql_columns .= $column . " = :" . $column . ",
-                ";
-        }
-        $stmt = $pdo->prepare("
-            UPDATE user_settings
-            SET " . $sql_columns . "number_of_hosting_services = :new_number_of_hosting_services
-            WHERE user_id = :user_id");
-        foreach ($hosting_columns as $column) {
-            $stmt->bindValue($column, (int) $new_display_hosting[$column], PDO::PARAM_INT);
-        }
-        $stmt->bindValue('new_number_of_hosting_services', $new_number_of_hosting_services, PDO::PARAM_INT);
-        $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-        $stmt->execute();
-
         $_SESSION['s_number_of_hosting_services'] = $new_number_of_hosting_services;
         foreach ($hosting_columns as $column) {
             $_SESSION['s_' . $column] = $new_display_hosting[$column];
         }
-
-        // The fields as they are now (not as cached at sign-in), so a field deleted since doesn't name a dropped column
-        foreach ($custom_field->getCHFData() as $field) {
-
-            $stmt = $pdo->prepare("
-                UPDATE `user_settings`
-                SET " . $field['display_field'] . " = :display
-                WHERE user_id = :user_id");
-            $stmt->bindValue('display', in_array($field['display_field'], $custom_hosting_fields, true) ? 1 : 0, PDO::PARAM_INT);
-            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-            $stmt->execute();
-
-        }
-
         $_SESSION['s_chf_data'] = $custom_field->getCHFData();
-
     }
-
-    if ($getting_started_offered && $user->setGettingStartedDisplay($_SESSION['s_user_id'], $new_display_getting_started)) {
-
-        $_SESSION['s_display_getting_started'] = $new_display_getting_started;
-
-    }
+    $_SESSION['s_cdf_data'] = $custom_field->getCDFData();
+    $_SESSION['s_csf_data'] = $custom_field->getCSFData();
+    if ($getting_started_offered && $user->canHideGettingStarted()) $_SESSION['s_display_getting_started'] = $new_display_getting_started;
 
     $_SESSION['s_message_success'] .= _('Display Settings updated') . '<BR>';
 
@@ -477,13 +537,18 @@ echo $form->showMultipleSelectBottom('');
 if ($domain_lock_available) echo $form->showInputHidden('domain_lock_offered', '1');
 if ($domain_live_dns_available) echo $form->showInputHidden('domain_live_dns_offered', '1');
 
+$display_fields_shown = array();
 echo $form->showMultipleSelectTop('custom_domain_fields', _('Custom Domain Fields to Display'), '');
 
+// The fields as they are now, each option carrying its definition id, and each one shown listed, so the save can skip a
+// field that was deleted and re-added since this form was drawn
+$_SESSION['s_cdf_data'] = $custom_field->getCDFData();
 foreach ($_SESSION['s_cdf_data'] as $field) {
 
     if ($field['type_id'] != '3') { // Don't show Text Areas
 
-        echo $form->showMultipleSelectOption($field['name'], $field['display_field'], $field['value']);
+        echo $form->showMultipleSelectOption($field['name'], $field['display_field'] . ':' . (int) $field['id'], $field['value']);
+        $display_fields_shown[] = 'domain:' . (int) $field['id'];
 
     }
 
@@ -517,11 +582,13 @@ if ($hosting_available) { ?>
 
     echo $form->showMultipleSelectTop('custom_hosting_fields', _('Custom Hosting Fields to Display'), '');
 
-    foreach ($_SESSION['s_chf_data'] ?? array() as $field) {
+    $_SESSION['s_chf_data'] = $custom_field->getCHFData();
+    foreach ($_SESSION['s_chf_data'] as $field) {
 
         if ($field['type_id'] != '3') { // Don't show Text Areas
 
-            echo $form->showMultipleSelectOption($field['name'], $field['display_field'], $field['value']);
+            echo $form->showMultipleSelectOption($field['name'], $field['display_field'] . ':' . (int) $field['id'], $field['value']);
+            $display_fields_shown[] = 'hosting:' . (int) $field['id'];
 
         }
 
@@ -555,17 +622,22 @@ echo $form->showMultipleSelectBottom('');
 
 echo $form->showMultipleSelectTop('custom_ssl_fields', _('Custom SSL Fields to Display'), '');
 
+$_SESSION['s_csf_data'] = $custom_field->getCSFData();
 foreach ($_SESSION['s_csf_data'] as $field) {
 
     if ($field['type_id'] != '3') { // Don't show Text Areas
 
-        echo $form->showMultipleSelectOption($field['name'], $field['display_field'], $field['value']);
+        echo $form->showMultipleSelectOption($field['name'], $field['display_field'] . ':' . (int) $field['id'], $field['value']);
+        $display_fields_shown[] = 'ssl:' . (int) $field['id'];
 
     }
 
 }
 
 echo $form->showMultipleSelectBottom('<BR>');
+foreach ($display_fields_shown as $display_field_shown) {
+    echo $form->showInputHidden('display_fields_shown[]', $display_field_shown);
+}
 ?>
 
 <h2 class="h3"><?php echo _('Asset Pages'); ?></h2>

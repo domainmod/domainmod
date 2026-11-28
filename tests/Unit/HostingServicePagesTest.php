@@ -141,7 +141,7 @@ class HostingServicePagesTest extends TestCase
     public function testTheEditPageHistoryCardKeepsTheFormsWidth()
     {
         $source = $this->source('hosting/edit.php');
-        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'hosting', \$hsid) . '</div>';", $source);
+        $this->assertStringContainsString("echo '<div class=\"domainmod-form\">' . DomainMOD\\ChangeHistoryListColumns::editSection(\$pdo, 'hosting', \$hsid, (int) (\$system->authFlags()['admin'] ?? 0) === 1) . '</div>';", $source);
     }
 
     /*

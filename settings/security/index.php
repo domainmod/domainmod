@@ -217,7 +217,7 @@ if ($changing_password && $current_password_ok && $new_password != "" && $new_pa
 
                 return $stmt->rowCount() === 1;
 
-            });
+            }, 'self');
 
             if (!$changed) {
 
@@ -482,7 +482,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
 
             $checked = $two_factor->useCode($context, $turn_off_code, $now, true, function () use ($two_factor, $user_id) {
                 if ($two_factor->isRequiredIn()) return 'required';
-                return array('stamp' => $two_factor->clearIn($user_id));
+                $stamp = $two_factor->clearIn($user_id);
+                // Recorded in the Change History in the same transaction (see TwoFactor::recordEvent())
+                $two_factor->recordEvent($user_id, 'two_factor', 'off');
+                return array('stamp' => $stamp);
             });
 
             if ($checked['result'] === 'ok') {

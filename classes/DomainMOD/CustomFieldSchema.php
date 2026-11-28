@@ -51,6 +51,9 @@ class CustomFieldSchema
     // clean-up only ever matches its own columns)
     const DISPLAY_PREFIXES = array('domain' => 'dispcdf_', 'ssl' => 'dispcsf_', 'hosting' => 'dispchf_');
 
+    // Each item type's custom field definitions as a Change History type (from 4.28.0, see ChangeHistory::ITEM_TYPES)
+    const DEFINITION_TYPES = array('domain' => 'dom_field', 'ssl' => 'ssl_field', 'hosting' => 'host_field');
+
     // The prefix of an item type's display columns in user_settings
     public static function displayPrefix($type)
     {
@@ -67,7 +70,9 @@ class CustomFieldSchema
 
     /*
      * Adds a field: its value column and display column first, then its definition row. Returns false when a field with
-     * that database name already exists (checked with the lock held), otherwise true.
+     * that database name already exists (checked with the lock held), otherwise true. The ALTER TABLE statements commit
+     * by themselves, so the definition's insert and its Change History row go in a transaction of their own after them:
+     * a failed insert or history write leaves only the columns, which the orphan clean-up drops.
      */
     public static function add(\PDO $pdo, $type, $name, $field_name, $description, $type_id, $notes, $user_id, $timestamp)
     {
@@ -101,19 +106,29 @@ class CustomFieldSchema
                 ALTER TABLE `user_settings`
                 ADD `" . self::displayPrefix($type) . $field_name . "` TINYINT(1) NOT NULL DEFAULT '0'");
 
-            $stmt = $pdo->prepare("
-                INSERT INTO " . $info['fields'] . "
-                (`name`, field_name, description, type_id, notes, created_by, insert_time)
-                VALUES
-                (:new_name, :new_field_name, :new_description, :new_field_type_id, :new_notes, :created_by, :timestamp)");
-            $stmt->bindValue('new_name', $name, \PDO::PARAM_STR);
-            $stmt->bindValue('new_field_name', $field_name, \PDO::PARAM_STR);
-            $stmt->bindValue('new_description', $description, \PDO::PARAM_STR);
-            $stmt->bindValue('new_field_type_id', (int) $type_id, \PDO::PARAM_INT);
-            $stmt->bindValue('new_notes', $notes, \PDO::PARAM_LOB);
-            $stmt->bindValue('created_by', (int) $user_id, \PDO::PARAM_INT);
-            $stmt->bindValue('timestamp', $timestamp, \PDO::PARAM_STR);
-            $stmt->execute();
+            $pdo->beginTransaction();
+            try {
+                $op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_CUSTOM_FIELD, $user_id, 'custom_field_add');
+                $stmt = $pdo->prepare("
+                    INSERT INTO " . $info['fields'] . "
+                    (`name`, field_name, description, type_id, notes, created_by, insert_time)
+                    VALUES
+                    (:new_name, :new_field_name, :new_description, :new_field_type_id, :new_notes, :created_by, :timestamp)");
+                $stmt->bindValue('new_name', $name, \PDO::PARAM_STR);
+                $stmt->bindValue('new_field_name', $field_name, \PDO::PARAM_STR);
+                $stmt->bindValue('new_description', $description, \PDO::PARAM_STR);
+                $stmt->bindValue('new_field_type_id', (int) $type_id, \PDO::PARAM_INT);
+                $stmt->bindValue('new_notes', $notes, \PDO::PARAM_LOB);
+                $stmt->bindValue('created_by', (int) $user_id, \PDO::PARAM_INT);
+                $stmt->bindValue('timestamp', $timestamp, \PDO::PARAM_STR);
+                $stmt->execute();
+                $op->created(self::DEFINITION_TYPES[$type], (int) $pdo->lastInsertId());
+                $op->finish();
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
             return true;
 
         } finally {
@@ -155,8 +170,10 @@ class CustomFieldSchema
                     return null;
                 }
 
-                $op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_CUSTOM_FIELD, $user_id);
+                $op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_CUSTOM_FIELD, $user_id, 'custom_field_delete');
                 if ($op->enabled()) self::recordValues($pdo, $op, $type, $field);
+                // The definition itself, with its snapshot (from 4.28.0), shown to administrators only
+                $op->deleting(self::DEFINITION_TYPES[$type], array((int) $field_id), true);
 
                 $stmt = $pdo->prepare("DELETE FROM " . $info['fields'] . " WHERE id = :field_id");
                 $stmt->bindValue('field_id', (int) $field_id, \PDO::PARAM_INT);

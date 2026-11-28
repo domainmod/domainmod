@@ -39,7 +39,25 @@ $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
-$pdo->query("TRUNCATE log");
+/*
+ * The log is emptied with DELETE in batches inside the recorded action's transaction (TRUNCATE commits by itself), so a
+ * failed Change History write leaves the log as it was. A log that was already empty records nothing.
+ */
+$pdo->beginTransaction();
+try {
+    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id'], 'clear_log');
+    $log_cleared = 0;
+    do {
+        $log_deleted = (int) $pdo->exec("DELETE FROM log ORDER BY id LIMIT 10000");
+        $log_cleared += $log_deleted;
+    } while ($log_deleted === 10000);
+    if ($log_cleared > 0) $history_op->event('system', 0, 'clear_log', 'cleared', '', '', '');
+    $history_op->finish();
+    $pdo->commit();
+} catch (Exception $e) {
+    if ($pdo->inTransaction()) $pdo->rollback();
+    throw $e;
+}
 
 $_SESSION['s_message_success'] .= _('Debug Log Cleared') . '<BR>';
 

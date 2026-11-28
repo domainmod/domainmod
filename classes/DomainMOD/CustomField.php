@@ -307,7 +307,7 @@ class CustomField
         $custom_domain_field_data = array();
 
         $result = $this->deeb->cnxx->query("
-            SELECT name, field_name, type_id
+            SELECT id, name, field_name, type_id
             FROM domain_fields
             ORDER BY name")->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -318,6 +318,8 @@ class CustomField
             foreach ($result as $field_values) {
 
                 $custom_domain_field_data[$count]['name'] = $field_values['name'];
+                // The definition's id, which Display Settings posts with each field's box
+                $custom_domain_field_data[$count]['id'] = (int) $field_values['id'];
                 $custom_domain_field_data[$count]['field'] = $field_values['field_name'];
                 $custom_domain_field_data[$count]['type_id'] = $field_values['type_id'];
                 $custom_domain_field_data[$count]['display_field'] = 'dispcdf_' . $field_values['field_name'];
@@ -345,7 +347,7 @@ class CustomField
         $custom_ssl_field_data = array();
 
         $result = $this->deeb->cnxx->query("
-            SELECT name, field_name, type_id
+            SELECT id, name, field_name, type_id
             FROM ssl_cert_fields
             ORDER BY name")->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -356,6 +358,8 @@ class CustomField
             foreach ($result as $field_values) {
 
                 $custom_ssl_field_data[$count]['name'] = $field_values['name'];
+                // The definition's id, which Display Settings posts with each field's box
+                $custom_ssl_field_data[$count]['id'] = (int) $field_values['id'];
                 $custom_ssl_field_data[$count]['field'] = $field_values['field_name'];
                 $custom_ssl_field_data[$count]['type_id'] = $field_values['type_id'];
                 $custom_ssl_field_data[$count]['display_field'] = 'dispcsf_' . $field_values['field_name'];
@@ -386,7 +390,7 @@ class CustomField
         if (!Hosting::isAvailable($this->deeb->cnxx)) return $custom_hosting_field_data;
 
         $result = $this->deeb->cnxx->query("
-            SELECT name, field_name, type_id
+            SELECT id, name, field_name, type_id
             FROM hosting_service_fields
             ORDER BY name")->fetchAll(\PDO::FETCH_ASSOC);
 
@@ -397,6 +401,8 @@ class CustomField
             foreach ($result as $field_values) {
 
                 $custom_hosting_field_data[$count]['name'] = $field_values['name'];
+                // The definition's id, which Display Settings posts with each field's box
+                $custom_hosting_field_data[$count]['id'] = (int) $field_values['id'];
                 $custom_hosting_field_data[$count]['field'] = $field_values['field_name'];
                 $custom_hosting_field_data[$count]['type_id'] = $field_values['type_id'];
                 $custom_hosting_field_data[$count]['display_field'] = 'dispchf_' . $field_values['field_name'];

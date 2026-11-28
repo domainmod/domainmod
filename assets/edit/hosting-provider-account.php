@@ -187,6 +187,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $stmt->bindValue('record_id', $new_hpaid, PDO::PARAM_INT);
                     $stmt->execute();
                     $stmt->closeCursor();
+                    // The account's own row in the same action (its reseller ID and notes as Changed only)
+                    $history_account = $history_op->capture('host_acct', array($new_hpaid));
 
                     $stmt = $pdo->prepare("
                         UPDATE hosting_provider_accounts
@@ -209,6 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                     $stmt->bindValue('new_hpaid', $new_hpaid, PDO::PARAM_INT);
                     $stmt->execute();
+                    $history_op->compare($history_account);
 
                     $history_op->finish();
 
@@ -374,11 +377,36 @@ if ($del === 1) {
                 $temp_owner_name = $result->owner_name;
                 $temp_hosting_name = $result->hosting_name;
 
-                $stmt = $pdo->prepare("
-                    DELETE FROM hosting_provider_accounts
-                    WHERE id = :hpaid");
-                $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
-                $stmt->execute();
+                try {
+
+                    $pdo->beginTransaction();
+                    // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
+                    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+                    $history_op->deleting('host_acct', array($hpaid));
+
+                    $stmt = $pdo->prepare("
+                        DELETE FROM hosting_provider_accounts
+                        WHERE id = :hpaid");
+                    $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
+                    $stmt->execute();
+
+                    $history_op->finish();
+                    if ($pdo->InTransaction()) $pdo->commit();
+
+                } catch (Exception $e) {
+
+                    if ($pdo->InTransaction()) $pdo->rollback();
+
+                    $log_message = 'Unable to delete hosting account';
+                    $log_extra = array('Error' => $e);
+                    $log->critical($log_message, $log_extra);
+
+                    // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                    if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                    throw $e;
+
+                }
 
                 $outcome = 'deleted';
 
@@ -478,6 +506,8 @@ echo $form->showInputHidden('new_hpaid', $hpaid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_acct', (int) $hpaid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Hosting Account'), $new_username, 'hosting-provider-account.php?hpaid=' . $hpaid . '&del=1', _('Delete this hosting account'), sprintf(_('This removes %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

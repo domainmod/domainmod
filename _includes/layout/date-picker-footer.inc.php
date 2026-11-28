@@ -39,7 +39,7 @@ $flatpickr_code = $flatpickr_codes[substr($_SESSION['s_default_language'] ?? '',
         static: true,
         allowInput: true,
         minDate: '<?php echo $time->timeBasicPlusYears(-9); ?>',
-        maxDate: '<?php echo $time->timeBasicPlusYears(10); ?>',
+        maxDate: '<?php echo $date_picker_max ?? $time->timeBasicPlusYears(10); ?>',
         locale: flatpickr.l10ns['<?php echo $flatpickr_code; ?>'] || flatpickr.l10ns.default,
         // Scrolled fully into view when it opens, so Safari doesn't scroll the page under the pointer partway through
         // a click (it scrolls to a day as the day takes focus) and lose the click

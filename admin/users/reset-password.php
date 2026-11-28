@@ -91,7 +91,8 @@ if ($new_username != '') {
 
         $new_password = $user->generatePassword(30);
 
-        // A new password also forgets the user's remembered devices (two-factor sign-in), in the same transaction
+        // A new password also forgets the user's remembered devices (two-factor sign-in), in the same transaction, and
+        // it's recorded in the Change History on the user's item as this administrator's change
         $two_factor = new DomainMOD\TwoFactor();
         $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result) {
 
@@ -113,7 +114,7 @@ if ($new_username != '') {
 
             return $stmt->rowCount() === 1;
 
-        });
+        }, 'admin', (int) $_SESSION['s_user_id']);
 
         if (!$changed) {
 

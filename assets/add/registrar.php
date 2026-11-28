@@ -28,6 +28,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
+$log = new DomainMOD\Log('/assets/add/registrar.php');
 $layout = new DomainMOD\Layout();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
@@ -55,19 +56,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($validate->text($new_registrar)) {
 
-        $stmt = $pdo->prepare("
-            INSERT INTO registrars
-            (`name`, url, api_registrar_id, notes, created_by, insert_time)
-            VALUES
-            (:new_registrar, :new_url, :new_api_registrar_id, :new_notes, :created_by, :timestamp)");
-        $stmt->bindValue('new_registrar', $new_registrar, PDO::PARAM_STR);
-        $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
-        $stmt->bindValue('new_api_registrar_id', $new_api_registrar_id, PDO::PARAM_INT);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $stmt->bindValue('created_by', $_SESSION['s_user_id'], PDO::PARAM_INT);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action, with the new row's create row and its snapshot (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+
+            $stmt = $pdo->prepare("
+                INSERT INTO registrars
+                (`name`, url, api_registrar_id, notes, created_by, insert_time)
+                VALUES
+                (:new_registrar, :new_url, :new_api_registrar_id, :new_notes, :created_by, :timestamp)");
+            $stmt->bindValue('new_registrar', $new_registrar, PDO::PARAM_STR);
+            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
+            $stmt->bindValue('new_api_registrar_id', $new_api_registrar_id, PDO::PARAM_INT);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $stmt->bindValue('created_by', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->execute();
+            $history_op->created('registrar', $pdo->lastInsertId());
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to add registrar';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $_SESSION['s_message_success'] .= sprintf(_('Registrar %s added'), $new_registrar) . '<BR>';
 

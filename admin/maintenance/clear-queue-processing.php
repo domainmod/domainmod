@@ -39,7 +39,7 @@ $csrf = new DomainMOD\Csrf();
 $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
-$cleared = $queue->clearProcessing();
+$cleared = $queue->clearProcessing((int) $_SESSION['s_user_id']);
 
 if ($cleared === false) {
 

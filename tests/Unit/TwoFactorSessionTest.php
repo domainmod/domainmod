@@ -331,7 +331,8 @@ class TwoFactorSessionTest extends TestCase
         $markers = array_map(function ($entry) {
             return is_string($entry) ? $entry : strtok(trim($entry['sql']), ' ');
         }, $db->log);
-        $this->assertSame(array('BEGIN', 'UPDATE', 'DELETE', 'COMMIT'), $markers);
+        // (the SELECT is the Change History's availability check, before the change it records)
+        $this->assertSame(array('BEGIN', 'SELECT', 'UPDATE', 'DELETE', 'COMMIT'), $markers);
         $this->assertCount(1, $db->executedWith('DELETE FROM user_remembered_devices'));
 
         // If forgetting the devices fails, the new password isn't saved either

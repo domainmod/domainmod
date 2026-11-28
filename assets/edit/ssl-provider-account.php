@@ -127,6 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $password_to_store = DomainMOD\Form::savedSecretToStore($new_password, $new_password_remove);
             $password_column = $password_to_store !== null ? '`password` = :new_password,' : '';
 
+            // The account's own row in the same action (its secrets and notes as Changed only)
+            $history_account = $history_op->capture('ssl_acct', array($new_sslpaid));
             $stmt = $pdo->prepare("
                 UPDATE ssl_accounts
                 SET owner_id = :new_owner_id,
@@ -151,6 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('new_sslpaid', $new_sslpaid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_op->compare($history_account);
 
             /*
              * The account's items, captured and locked after the account's own row is saved (the SSL Queue also locks an
@@ -291,6 +294,9 @@ if ($del === 1) {
 
     try {
 
+        // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+
         // Only the account's own row is locked (the SSL Queue locks providers before accounts, so locking them here too
         // could deadlock with an import), and the names for the message are read after it
         $stmt = $pdo->prepare("
@@ -348,12 +354,14 @@ if ($del === 1) {
             $temp_owner_name = $result->owner_name;
             $temp_ssl_provider_name = $result->ssl_provider_name;
 
+            $history_op->deleting('ssl_acct', array($sslpaid));
             $stmt = $pdo->prepare("
                 DELETE FROM ssl_accounts
                 WHERE id = :sslpaid");
             $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
             $stmt->execute();
 
+            $history_op->finish();
             $pdo->commit();
 
             $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) deleted'), $temp_username, $temp_ssl_provider_name, $temp_owner_name) . '<BR>';
@@ -449,6 +457,8 @@ echo $form->showInputHidden('new_sslpaid', $sslpaid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl_acct', (int) $sslpaid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('SSL Provider Account'), $new_username, 'ssl-provider-account.php?sslpaid=' . $sslpaid . '&del=1', _('Delete this SSL provider account'), sprintf(_('This removes %s. It can only be deleted when no SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

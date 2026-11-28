@@ -30,6 +30,7 @@ namespace DomainMOD;
  *     $op->created('domain', $new_id);          // after an insert (its snapshot is taken at finish())
  *     $op->deleting('ssl', $ssl_ids);           // before a delete: one delete row per item, with a snapshot
  *     $op->record('domain', $id, 'dns_servers', $old, $new, 'rdap');   // an explicit change
+ *     $op->event('user', $id, 'recovery_codes', 'regenerated');      // an event, with no old value (from 4.28.0)
  *     $op->finish();                            // just before the commit
  *
  * Its change_operations row is written with its first change row, so an action that changed nothing leaves nothing
@@ -64,6 +65,12 @@ class ChangeHistoryOperation
     // started. A capture compared once keeps nothing per item.
     protected $capture_seq = 0;
     protected $compared = array();
+    // The first hash the action saw for each item's secret (type|id|field => SHA-256, kept in memory only, never written),
+    // so a secret changed and changed back across two captures leaves no row (see writeChanges())
+    protected $secret_first = array();
+    // The events already written in this action (type|id|field), since the unique key allows one row per action, item,
+    // field, and change type (see event())
+    protected $events = array();
 
     public function __construct($pdo, $enabled, $source, $user_id, $action = '', $note = '', $note_code = '')
     {
@@ -137,6 +144,10 @@ class ChangeHistoryOperation
                     if (($value['kind'] ?? '') === 'cost' && isset($this->fee_currencies[$type][$image['fee_id']])) {
                         $image['values'][$key]['d'] = $this->fee_currencies[$type][$image['fee_id']];
                     }
+                    // A secret's first hash in this action (and a registrar account's Account ID's, which can become one)
+                    if (isset($value['h']) && ($value['kind'] === 'secret' || ($type === 'reg_acct' && $key === 'account_id'))) {
+                        $this->secret_first[$type . '|' . $id . '|' . $key] ??= (string) $value['h'];
+                    }
                 }
                 $images[$id] = $image;
             }
@@ -169,6 +180,8 @@ class ChangeHistoryOperation
         $again = $capture_id > 0 && isset($this->compared[$capture_id]);
         if ($capture_id > 0) $this->compared[$capture_id] = true;
         $ids = array_keys(array_diff_key($before['images'], $this->created[$type]));
+        // Only the item types whose account_id is a reference follow one (a registrar account's is its registrar's own
+        // account number)
         $follows = ChangeHistory::FOLLOWS_ACCOUNT[$type];
 
         foreach (array_chunk($ids, $this->chunkSize($before['fields'], $before['custom'])) as $chunk) {
@@ -181,18 +194,21 @@ class ChangeHistoryOperation
                 if (!isset($after[$id])) continue; // deleted in this action: its delete row says so
                 $old_image = $before['images'][$id];
                 $new_image = $after[$id];
-                $account_changed = isset($old_image['values']['account_id'])
+                $account_changed = $follows && isset($old_image['values']['account_id'])
                     && !ChangeHistory::same('id', $old_image['values']['account_id'], $new_image['values']['account_id']);
 
                 foreach ($new_image['values'] as $key => $new) {
                     if (!isset($old_image['values'][$key])) continue;
                     if ($account_changed && in_array($key, $follows, true)) continue;
                     $old = $old_image['values'][$key];
+                    // A value that's a secret on either side (a registrar account's Account ID whose registrar keeps a
+                    // secret there before or after the change) is compared and recorded as one
+                    $kind = ($new['kind'] === 'secret' || $old['kind'] === 'secret') ? 'secret' : $new['kind'];
                     // Unchanged since the capture. A capture compared again passes it on anyway, so a row the first
                     // compare() wrote for it goes (writeChanges() skips it when there's none).
-                    if (!$again && ChangeHistory::same($new['kind'], $old, $new)) continue;
+                    if (!$again && ChangeHistory::same($kind, $old, $new)) continue;
                     $changes[] = array('type' => $type, 'id' => $id, 'name' => $new_image['name'], 'field' => $key,
-                        'kind' => $new['kind'], 'old' => $old, 'new' => $new, 'detail' => $detail, 'via' => (string) $via);
+                        'kind' => $kind, 'old' => $old, 'new' => $new, 'detail' => $detail, 'via' => (string) $via);
                 }
 
             }
@@ -394,6 +410,42 @@ class ChangeHistoryOperation
     }
 
     /*
+     * Records an event, a change with no old and new value to compare (from 4.28.0, see ChangeHistory::EVENT_FIELDS),
+     * such as a user's Recovery Codes Regenerated: one row whose new value is the event's code ($value), with 'event' in
+     * its detail, so writeChanges() never merges or removes it. $old is a value the event keeps beside it (Clear Change
+     * History's scope), '' for most. The unique key allows one row per action, item, field, and change type, so an action
+     * records each event at most once per item: a second one in the same action is skipped. $name is the item's name, or
+     * null to read it (the system item has none).
+     */
+    public function event($type, $id, $field, $value, $via = '', $old = '', $name = null)
+    {
+        if (!$this->enabled) return;
+        $key = $type . '|' . (int) $id . '|' . $field;
+        if (isset($this->events[$key])) return;
+        $this->events[$key] = true;
+        $name = $name ?? $this->itemName($type, (int) $id);
+        $this->insertRows(array($this->row($type, (int) $id, $name, 'update', (string) $field, (string) $old, (string) $value,
+            '', '', '', 0, '', (string) $via, 'event')));
+    }
+
+    /*
+     * Records a segment's domain list (from 4.28.0) as one Domains row when it changes: the counts removed and added in
+     * the display columns, and the first SEGMENT_SAMPLE domains removed and added, in alphabetical order, as the values,
+     * so a large segment never fills a value or repeats its whole list. $old and $new are lists of bare domain names.
+     */
+    public function recordSegmentDomains($id, array $old, array $new)
+    {
+        if (!$this->enabled || isset($this->created['segment'][(int) $id])) return;
+        list($removed, $added) = ChangeHistory::segmentListChange($old, $new);
+        if (!$removed && !$added) return;
+        $this->writeChanges(array(array('type' => 'segment', 'id' => (int) $id, 'name' => $this->itemName('segment', (int) $id),
+            'field' => 'domains', 'kind' => 'text',
+            'old' => array('v' => implode("\n", array_slice($removed, 0, ChangeHistory::SEGMENT_SAMPLE)), 'd' => (string) count($removed)),
+            'new' => array('v' => implode("\n", array_slice($added, 0, ChangeHistory::SEGMENT_SAMPLE)), 'd' => (string) count($added)),
+            'detail' => '', 'via' => '')));
+    }
+
+    /*
      * Records a change to a domain's hosting services (DomainHostingLinks), from the 4.28.0 update: one 'services' row
      * when the set changes, with the sorted ids as the values and the services' names at the time as the display text
      * (see DomainHostingLinks::historyValue()). The caller has both sets under its locks. $detail is added to the row's
@@ -482,6 +534,8 @@ class ChangeHistoryOperation
             }
             $this->created[$type] = array();
         }
+        $this->secret_first = array();
+        $this->events = array();
 
         if ($this->operation_id === 0) return;
 
@@ -642,9 +696,18 @@ class ChangeHistoryOperation
 
             // Each value's alias is numbered (v0, v1, ...), and a long value's hash and lengths add a letter (v0h), so no
             // field's name can ever produce another field's alias
-            // An item type without fees (a watched domain) has no fee_id
-            $columns = array('i.id AS item_id', 'i.`' . $info['name'] . '` AS item_name',
+            // An item type without fees (a watched domain) has no fee_id, and a type named from several columns gets its
+            // names afterwards (see lookupNames())
+            $columns = array('i.id AS item_id', $info['name'] !== '' ? 'i.`' . $info['name'] . '` AS item_name' : "'' AS item_name",
                 $info['fee_table'] !== '' ? 'i.fee_id AS item_fee_id' : '0 AS item_fee_id');
+            // A fee's amounts are in its own currency, and a registrar account's Account ID can be a secret (see below)
+            $money = in_array('money', $fields, true);
+            if ($money) $columns[] = 'i.currency_id AS item_currency_id';
+            $account_id = $type === 'reg_acct' && isset($fields['account_id']);
+            if ($account_id) {
+                $columns[] = "SHA2(COALESCE(i.account_id, ''), 256) AS item_account_hash";
+                $columns[] = 'i.registrar_id AS item_registrar_id';
+            }
             $aliases = array();
             $long = array();
             foreach ($fields as $field => $kind) {
@@ -671,11 +734,18 @@ class ChangeHistoryOperation
             $stmt->execute();
 
             $fee_ids = array();
+            $currency_ids = array();
+            $registrar_ids = array();
             while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
                 $id = (int) $row['item_id'];
                 if (isset($images[$id])) continue; // a damaged database's second custom field data row
                 $image = array('name' => (string) $row['item_name'], 'fee_id' => (int) $row['item_fee_id'], 'values' => array(),
                     'facts' => array());
+                if ($money) $image['currency_id'] = $currency_ids[] = (int) $row['item_currency_id'];
+                if ($account_id) {
+                    $image['registrar_id'] = $registrar_ids[] = (int) $row['item_registrar_id'];
+                    $image['account_hash'] = (string) $row['item_account_hash'];
+                }
                 foreach ($fields as $field => $kind) $image['values'][$field] = $this->value($kind, $row, $aliases[$field]);
                 foreach ($custom_fields as $field_name => $field) {
                     // A check box is marked as one, as it is now, so its history shows Yes or No even if the field's name
@@ -712,6 +782,45 @@ class ChangeHistoryOperation
                 }
             }
 
+            // A type named from several columns, by an unlocked read (see lookupNames())
+            if ($info['name'] === '') {
+                $names = $this->lookupNames($type, array_keys(array_intersect_key($images, array_flip($chunk))));
+                foreach ($chunk as $id) {
+                    if (isset($images[$id])) $images[$id]['name'] = $names[$id] ?? '';
+                }
+            }
+
+            // A fee's amounts, each with the fee's own currency, read with a shared locking read as the costs' are
+            if ($money) {
+                $codes = $this->currencyCodes($currency_ids);
+                foreach ($chunk as $id) {
+                    if (!isset($images[$id])) continue;
+                    foreach ($fields as $field => $kind) {
+                        if ($kind === 'money') $images[$id]['values'][$field]['d'] = $codes[$images[$id]['currency_id']] ?? '';
+                    }
+                }
+            }
+
+            /*
+             * A registrar account's Account ID is the registrar's own account number, unless the registrar's API keeps a
+             * secret there (Api::isSecretAccountIdApi(), such as OVH's consumer key): then it's a secret in this image,
+             * as the registrar's API is at the time it's read, so a capture taken before an API switch uses the old API
+             * and the compare after it the new one. Its hash is kept either way, in memory only, so a change on either
+             * side of a switch compares as a secret (see compare()).
+             */
+            if ($account_id) {
+                $secret_registrars = $this->secretAccountIdRegistrars($registrar_ids);
+                foreach ($chunk as $id) {
+                    if (!isset($images[$id])) continue;
+                    if (isset($secret_registrars[$images[$id]['registrar_id']])) {
+                        $images[$id]['values']['account_id'] = array('kind' => 'secret', 'v' => '', 'd' => '', 'h' => $images[$id]['account_hash']);
+                    } else {
+                        $images[$id]['values']['account_id']['h'] = $images[$id]['account_hash'];
+                    }
+                    unset($images[$id]['account_hash']);
+                }
+            }
+
             // Each cost's currency: its fee's, read with a locking read so it's the latest committed
             if (isset($fields['total_cost'])) {
                 $currencies = $this->feeCurrencies($type, array_keys($fee_ids));
@@ -726,9 +835,13 @@ class ChangeHistoryOperation
         return $images;
     }
 
-    // One column of an image's query: long text as its kept start (except for a single item), hash, and lengths
+    /*
+     * One column of an image's query: long text as its kept start (except for a single item), hash, and lengths, and a
+     * secret as its SHA-256 only, worked out by the database, so its value never reaches PHP
+     */
     protected function columnSql($column, $alias, $kind, $single)
     {
+        if ($kind === 'secret') return 'SHA2(COALESCE(' . $column . ", ''), 256) AS " . $alias;
         if ($kind !== 'long') return $column . ' AS ' . $alias;
         return ($single ? "'' AS " . $alias : 'SUBSTRING(' . $column . ', 1, ' . ChangeHistory::MAX_VALUE_BYTES . ') AS ' . $alias)
             . ', SHA2(COALESCE(' . $column . ", ''), 256) AS " . $alias . 'h'
@@ -739,12 +852,61 @@ class ChangeHistoryOperation
     // One value of an image from its query row
     protected function value($kind, array $row, $alias)
     {
+        // A secret keeps only its hash, in memory (it's never written: see writeChanges())
+        if ($kind === 'secret') return array('kind' => 'secret', 'v' => '', 'd' => '', 'h' => (string) ($row[$alias] ?? ''));
         if ($kind !== 'long') return array('kind' => $kind, 'v' => ChangeHistory::normalize($kind, $row[$alias] ?? ''), 'd' => '');
 
         list($text, $cut) = ChangeHistory::cut((string) ($row[$alias] ?? ''), ChangeHistory::MAX_VALUE_BYTES);
         return array('kind' => 'long', 'v' => $text, 'd' => '', 'h' => (string) $row[$alias . 'h'],
             'l' => (int) $row[$alias . 'l'], 'b' => (int) $row[$alias . 'b'],
             'cut' => $cut || (int) $row[$alias . 'b'] > strlen($text));
+    }
+
+    // The code of each currency (currency id => code), by a shared locking read, for a fee's own amounts
+    protected function currencyCodes(array $currency_ids)
+    {
+        $currency_ids = array_values(array_unique(array_filter(array_map('intval', $currency_ids))));
+        if (!$currency_ids) return array();
+
+        $codes = array();
+        foreach (array_chunk($currency_ids, ChangeHistory::MAX_CHUNK) as $chunk) {
+            $stmt = $this->pdo->query("
+                SELECT id, currency
+                FROM currencies
+                WHERE id IN (" . implode(',', $chunk) . ")
+                LOCK IN SHARE MODE");
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $codes[(int) $row[0]] = (string) $row[1];
+            $stmt->closeCursor();
+        }
+        return $codes;
+    }
+
+    // The registrars (registrar id => true) whose API keeps a secret in an account's Account ID (see readImages())
+    protected function secretAccountIdRegistrars(array $registrar_ids)
+    {
+        $registrar_ids = array_values(array_unique(array_filter(array_map('intval', $registrar_ids))));
+        if (!$registrar_ids) return array();
+
+        $secret = array();
+        foreach (array_chunk($registrar_ids, ChangeHistory::MAX_CHUNK) as $chunk) {
+            /*
+             * A shared locking read, so the API is the one committed now, not the one in a snapshot the transaction took
+             * before it locked the account: an API switch to OVH, and a consumer key saved after it, could otherwise
+             * both commit in between, and the key be recorded as a plain Account ID. The registrar's edit page holds its
+             * row while it switches an API, so this waits for that switch.
+             */
+            $stmt = $this->pdo->query("
+                SELECT r.id, apir.name
+                FROM registrars AS r
+                JOIN api_registrars AS apir ON apir.id = r.api_registrar_id
+                WHERE r.id IN (" . implode(',', $chunk) . ")
+                LOCK IN SHARE MODE");
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
+                if (Api::isSecretAccountIdApi($row[1])) $secret[(int) $row[0]] = true;
+            }
+            $stmt->closeCursor();
+        }
+        return $secret;
     }
 
     // The currency code of each fee (fee id => code), by a locking read of the fees and currencies
@@ -768,6 +930,63 @@ class ChangeHistoryOperation
     }
 
     /*
+     * The query that names what an id field refers to (with %s for the ids), or null for a field that isn't a reference:
+     * an account as its registrar or provider, owner, and username, an IP address as its name and address, a currency by
+     * its code, a custom field's type by its name, and a user (the email signature) by name and username. The settings'
+     * defaults name the same assets as the items' fields do.
+     */
+    public static function referenceSql($type, $field)
+    {
+        $ip = "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)";
+        $accounts = array(
+            'registrar' => "SELECT ra.id, CONCAT(r.name, ', ', o.name, ' (', ra.username, ')') FROM registrar_accounts AS ra JOIN registrars AS r ON r.id = ra.registrar_id JOIN owners AS o ON o.id = ra.owner_id WHERE ra.id IN (%s)",
+            'ssl' => "SELECT sa.id, CONCAT(p.name, ', ', o.name, ' (', sa.username, ')') FROM ssl_accounts AS sa JOIN ssl_providers AS p ON p.id = sa.ssl_provider_id JOIN owners AS o ON o.id = sa.owner_id WHERE sa.id IN (%s)",
+            'hosting' => "SELECT hpa.id, CONCAT(h.name, ', ', o.name, ' (', hpa.username, ')') FROM hosting_provider_accounts AS hpa JOIN hosting AS h ON h.id = hpa.hosting_id JOIN owners AS o ON o.id = hpa.owner_id WHERE hpa.id IN (%s)");
+        $ssl_types = "SELECT id, `type` FROM ssl_cert_types WHERE id IN (%s)";
+        $hosting_types = "SELECT id, `type` FROM hosting_types WHERE id IN (%s)";
+
+        // A field whose meaning depends on the type
+        if ($field === 'account_id') {
+            return array('domain' => $accounts['registrar'], 'ssl' => $accounts['ssl'], 'hosting' => $accounts['hosting'])[$type] ?? null;
+        }
+        if ($field === 'type_id') {
+            if ($type === 'ssl' || $type === 'ssl_fee') return $ssl_types;
+            if ($type === 'hosting' || $type === 'host_fee') return $hosting_types;
+            if (in_array($type, array('dom_field', 'ssl_field', 'host_field'), true)) {
+                return "SELECT id, `name` FROM custom_field_types WHERE id IN (%s)";
+            }
+            return null;
+        }
+
+        $owners = "SELECT id, `name` FROM owners WHERE id IN (%s)";
+        $categories = "SELECT id, `name` FROM categories WHERE id IN (%s)";
+        $registrars = "SELECT id, `name` FROM registrars WHERE id IN (%s)";
+        $ssl_providers = "SELECT id, `name` FROM ssl_providers WHERE id IN (%s)";
+        $hosting = "SELECT id, `name` FROM hosting WHERE id IN (%s)";
+        $dns = "SELECT id, `name` FROM dns WHERE id IN (%s)";
+        // A certificate's or subdomain's domain, in its own statement, apart from the hosting names below
+        $domains = "SELECT id, domain FROM domains WHERE id IN (%s)";
+        $references = array(
+            'owner_id' => $owners, 'registrar_id' => $registrars, 'cat_id' => $categories, 'dns_id' => $dns, 'ip_id' => $ip,
+            'service_id' => "SELECT id, `name` FROM hosting_services WHERE id IN (%s)", 'domain_id' => $domains,
+            'subdomain_id' => "SELECT id, subdomain FROM subdomains WHERE id IN (%s)",
+            'ssl_provider_id' => $ssl_providers, 'hosting_id' => $hosting, 'api_ip_id' => $ip,
+            'api_registrar_id' => "SELECT id, `name` FROM api_registrars WHERE id IN (%s)",
+            'currency_id' => "SELECT id, currency FROM currencies WHERE id IN (%s)",
+            'email_signature' => "SELECT id, CONCAT(TRIM(CONCAT(first_name, ' ', last_name)), ' (', username, ')') FROM users WHERE id IN (%s)",
+            'default_category_domains' => $categories, 'default_category_ssl' => $categories,
+            'default_category_hosting' => $categories, 'default_dns' => $dns, 'default_host' => $hosting,
+            'default_ip_address_domains' => $ip, 'default_ip_address_ssl' => $ip, 'default_ip_address_hosting' => $ip,
+            'default_owner_domains' => $owners, 'default_owner_ssl' => $owners, 'default_owner_hosting' => $owners,
+            'default_registrar' => $registrars, 'default_registrar_account' => $accounts['registrar'],
+            'default_ssl_provider_account' => $accounts['ssl'], 'default_ssl_type' => $ssl_types,
+            'default_ssl_provider' => $ssl_providers, 'default_hosting_provider_account' => $accounts['hosting'],
+            'default_hosting_type' => $hosting_types);
+        if (!isset($references[$field]) || (ChangeHistory::FIELDS[$type][$field] ?? '') !== 'id') return null;
+        return $references[$field];
+    }
+
+    /*
      * The name of each referenced asset for an id field, at the time (so a later rename or delete doesn't change what
      * the history says). An id that names nothing (such as an SSL certificate's domain 0, or a hosting service's IP
      * address 0) has no name, and the page shows "None" for a certificate's domain, a hosting service's IP address, and
@@ -775,44 +994,15 @@ class ChangeHistoryOperation
      */
     protected function displayNames($type, $field, array $ids)
     {
-        $sql = array(
-            'domain' => array(
-                'account_id' => "SELECT ra.id, CONCAT(r.name, ', ', o.name, ' (', ra.username, ')') FROM registrar_accounts AS ra JOIN registrars AS r ON r.id = ra.registrar_id JOIN owners AS o ON o.id = ra.owner_id WHERE ra.id IN (%s)",
-                'owner_id' => "SELECT id, `name` FROM owners WHERE id IN (%s)",
-                'registrar_id' => "SELECT id, `name` FROM registrars WHERE id IN (%s)",
-                'cat_id' => "SELECT id, `name` FROM categories WHERE id IN (%s)",
-                'dns_id' => "SELECT id, `name` FROM dns WHERE id IN (%s)",
-                'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)",
-                'service_id' => "SELECT id, `name` FROM hosting_services WHERE id IN (%s)"),
-            'ssl' => array(
-                'domain_id' => "SELECT id, domain FROM domains WHERE id IN (%s)",
-                'subdomain_id' => "SELECT id, subdomain FROM subdomains WHERE id IN (%s)",
-                'account_id' => "SELECT sa.id, CONCAT(p.name, ', ', o.name, ' (', sa.username, ')') FROM ssl_accounts AS sa JOIN ssl_providers AS p ON p.id = sa.ssl_provider_id JOIN owners AS o ON o.id = sa.owner_id WHERE sa.id IN (%s)",
-                'owner_id' => "SELECT id, `name` FROM owners WHERE id IN (%s)",
-                'ssl_provider_id' => "SELECT id, `name` FROM ssl_providers WHERE id IN (%s)",
-                'type_id' => "SELECT id, `type` FROM ssl_cert_types WHERE id IN (%s)",
-                'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)",
-                'cat_id' => "SELECT id, `name` FROM categories WHERE id IN (%s)"));
-        // A hosting service's names, in their own statement, apart from the certificate's domain query above
-        $sql['hosting'] = array(
-            'account_id' => "SELECT hpa.id, CONCAT(h.name, ', ', o.name, ' (', hpa.username, ')') FROM hosting_provider_accounts AS hpa JOIN hosting AS h ON h.id = hpa.hosting_id JOIN owners AS o ON o.id = hpa.owner_id WHERE hpa.id IN (%s)",
-            'owner_id' => "SELECT id, `name` FROM owners WHERE id IN (%s)",
-            'hosting_id' => "SELECT id, `name` FROM hosting WHERE id IN (%s)",
-            'type_id' => "SELECT id, `type` FROM hosting_types WHERE id IN (%s)",
-            'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)",
-            'cat_id' => "SELECT id, `name` FROM categories WHERE id IN (%s)");
-        $sql['subdomain'] = array(
-            'domain_id' => "SELECT id, domain FROM domains WHERE id IN (%s)",
-            'ip_id' => "SELECT id, CONCAT(`name`, ' (', ip, ')') FROM ip_addresses WHERE id IN (%s)");
-
+        $sql = self::referenceSql($type, $field);
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
-        if (!$ids || !isset($sql[$type][$field])) return array();
+        if (!$ids || $sql === null) return array();
 
         $names = array();
         foreach (array_chunk($ids, ChangeHistory::MAX_CHUNK) as $chunk) {
             // Read without a lock: the names are only for display, and a lock here would come after the item's own (a
             // certificate's domain, or an account the SSL Queue locks before its certificates), against the lock order
-            $stmt = $this->pdo->query(sprintf($sql[$type][$field], implode(',', $chunk)));
+            $stmt = $this->pdo->query(sprintf($sql, implode(',', $chunk)));
             foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
                 $names[(int) $row[0]] = mb_substr((string) $row[1], 0, 255, 'UTF-8');
             }
@@ -821,31 +1011,42 @@ class ChangeHistoryOperation
         return $names;
     }
 
-    // An item's name for an explicit change (record()), read once per item
     // Reads the names itemName() would read one at a time, in chunks, for the ids not already known
     protected function prefetchNames($type, array $ids)
     {
-        $info = ChangeHistory::ITEM_TYPES[$type];
         $ids = array_values(array_filter(array_map('intval', $ids), function ($id) use ($type) {
             return !isset($this->names[$type][$id]);
         }));
-        foreach (array_chunk($ids, ChangeHistory::MAX_CHUNK) as $chunk) {
-            $stmt = $this->pdo->query("SELECT id, `" . $info['name'] . "` FROM " . $info['table'] . " WHERE id IN (" . implode(',', $chunk) . ")");
-            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $this->names[$type][(int) $row[0]] = (string) $row[1];
-            $stmt->closeCursor();
-        }
+        foreach ($this->lookupNames($type, $ids) as $id => $name) $this->names[$type][$id] = $name;
     }
 
+    // An item's name for an explicit change (record()) or an event, read once per item (the system item has none)
     protected function itemName($type, $id)
     {
         if (isset($this->names[$type][$id])) return $this->names[$type][$id];
+        $names = $this->lookupNames($type, array((int) $id));
+        return $this->names[$type][$id] = $names[(int) $id] ?? '';
+    }
+
+    /*
+     * The items' names (id => name), read without locks in chunks: the name column, or for a type named from several
+     * columns its query in ChangeHistory::NAMES. A type without a table (the system item) has none.
+     */
+    protected function lookupNames($type, array $ids)
+    {
         $info = ChangeHistory::ITEM_TYPES[$type];
-        $stmt = $this->pdo->prepare("SELECT `" . $info['name'] . "` FROM " . $info['table'] . " WHERE id = :id");
-        $stmt->bindValue('id', $id, \PDO::PARAM_INT);
-        $stmt->execute();
-        $name = $stmt->fetchColumn();
-        $stmt->closeCursor();
-        return $this->names[$type][$id] = (string) ($name === false ? '' : $name);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (!$ids || $info['table'] === '') return array();
+
+        $sql = $info['name'] !== '' ? "SELECT id, `" . $info['name'] . "` FROM " . $info['table'] . " WHERE id IN (%s)"
+            : ChangeHistory::NAMES[$type];
+        $names = array();
+        foreach (array_chunk($ids, ChangeHistory::MAX_CHUNK) as $chunk) {
+            $stmt = $this->pdo->query(sprintf($sql, implode(',', $chunk)));
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $names[(int) $row[0]] = (string) $row[1];
+            $stmt->closeCursor();
+        }
+        return $names;
     }
 
     // Whether the SSL Queue's status table exists (checked once per action)
@@ -906,10 +1107,27 @@ class ChangeHistoryOperation
             }
         }
 
+        // A segment's domain list, as its count and its first SEGMENT_SAMPLE domains in alphabetical order (from 4.28.0)
+        $segment_lists = array();
+        if ($type === 'segment') {
+            $stmt = $this->pdo->query("
+                SELECT id, segment
+                FROM segments
+                WHERE id IN (" . implode(',', array_keys($images)) . ")");
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
+                $list = ChangeHistory::segmentNames(ChangeHistory::decodeSegmentList((string) $row[1]));
+                $segment_lists[(int) $row[0]] = array('v' => implode("\n", array_slice($list, 0, ChangeHistory::SEGMENT_SAMPLE)),
+                    'd' => (string) count($list));
+            }
+            $stmt->closeCursor();
+        }
+
         $snapshots = array();
         foreach ($images as $id => $image) {
             $values = array();
             foreach ($image['values'] as $key => $value) {
+                // A secret is never in a snapshot (not its value, its hash, or its length)
+                if ($value['kind'] === 'secret') continue;
                 $entry = array('v' => $value['v'], 'd' => $value['d'], 'long' => $value['kind'] === 'long',
                     'cut' => !empty($value['cut']));
                 if (isset($display[$key])) $entry['d'] = $display[$key][(int) $value['v']] ?? '';
@@ -920,6 +1138,7 @@ class ChangeHistoryOperation
             foreach ($image['facts'] as $fact => $fact_value) $values['fact:' . $fact] = array('v' => $fact_value, 'd' => '');
             if ($type === 'ssl') $values['issuer'] = array('v' => $issuers[$id] ?? '', 'd' => '');
             if (isset($services[$id])) $values['services'] = $services[$id];
+            if (isset($segment_lists[$id])) $values['domains'] = $segment_lists[$id];
             $snapshots[$id] = array('name' => $image['name'], 'json' => ChangeHistory::snapshotJson($values));
         }
         return $snapshots;
@@ -956,6 +1175,29 @@ class ChangeHistoryOperation
             $new = $change['new'];
             $detail = $change['detail'] !== '' ? array($change['detail']) : array();
 
+            /*
+             * A secret: one row saying it changed, with no value, hash, or length (its 'secret' detail code reads
+             * "(changed)"). It's back where it started when its hash matches the first one the action saw for it, across
+             * every capture, and then its row goes (or none is written), and a row that's kept stays as it is.
+             */
+            if ($kind === 'secret') {
+                $key = $change['type'] . '|' . $change['id'] . '|' . $change['field'];
+                $back = (string) $new['h'] === ($this->secret_first[$key] ?? (string) $old['h']);
+                if (isset($existing[$key])) {
+                    if ($back) {
+                        $stmt = $this->pdo->prepare("DELETE FROM change_history WHERE id = :id");
+                        $stmt->bindValue('id', (int) $existing[$key]['id'], \PDO::PARAM_INT);
+                        $stmt->execute();
+                    }
+                    continue;
+                }
+                if ($back) continue;
+                $detail[] = 'secret';
+                $rows[] = $this->row($change['type'], $change['id'], $change['name'], 'update', $change['field'], '', '', '', '',
+                    '', 0, '', $change['via'], implode(',', array_unique($detail)));
+                continue;
+            }
+
             if ($kind === 'id') {
                 $old['d'] = $display[$change['type']][$change['field']][(int) $old['v']] ?? '';
                 $new['d'] = $display[$change['type']][$change['field']][(int) $new['v']] ?? '';
@@ -977,8 +1219,8 @@ class ChangeHistoryOperation
                 $row = $existing[$key];
                 if ($kind === 'long') {
                     $back = (string) $row['old_hash'] === (string) $new['h'] && (int) $row['old_length'] === (int) $new['l'];
-                } elseif ($kind === 'cost') {
-                    $back = ChangeHistory::same('cost', array('v' => $row['old_value'], 'd' => $row['old_display']), $new);
+                } elseif ($kind === 'cost' || $kind === 'money') {
+                    $back = ChangeHistory::same($kind, array('v' => $row['old_value'], 'd' => $row['old_display']), $new);
                 } else {
                     $back = ChangeHistory::normalize($kind, $row['old_value']) === ChangeHistory::normalize($kind, $new['v'])
                         && ($kind !== 'text' || (string) $row['old_display'] === (string) $new['d']

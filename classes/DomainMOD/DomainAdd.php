@@ -185,7 +185,7 @@ class DomainAdd
 
             // If the category doesn't exist, create it and get the category ID
             $cat_id = $this->assets->createCategory($category, $stakeholder, $category_notes, $creation_type_id,
-                $user_id);
+                $user_id, $this->domain->history_op);
 
         }
 
@@ -201,7 +201,7 @@ class DomainAdd
 
             // If the Domain IP address doesn't exist, create it and get the Domain IP address ID
             $domain_ip_id = $this->assets->createIpAddress($domain_ip_address_name, $domain_ip_address,
-                $domain_ip_address_rdns, $domain_ip_address_notes, $creation_type_id, $user_id);
+                $domain_ip_address_rdns, $domain_ip_address_notes, $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -217,7 +217,7 @@ class DomainAdd
 
             // If the registrar doesn't exist, create it and get the registrar ID
             $registrar_id = $this->assets->createRegistrar($registrar, $registrar_url, $registrar_notes,
-                $creation_type_id, $user_id);
+                $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -233,7 +233,7 @@ class DomainAdd
 
             // If the registrar account owner doesn't exist, create it and get the registrar account owner ID
             $registrar_account_owner_id = $this->assets->createOwner($registrar_account_owner,
-                $registrar_account_owner_notes, $creation_type_id, $user_id);
+                $registrar_account_owner_notes, $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -249,7 +249,7 @@ class DomainAdd
 
             // If the API IP address doesn't exist, create it and get the API IP address ID
             $api_ip_id = $this->assets->createIpAddress($api_ip_address_name, $api_ip_address, $api_ip_address_rdns,
-                $api_ip_address_notes, $creation_type_id, $user_id);
+                $api_ip_address_notes, $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -267,7 +267,7 @@ class DomainAdd
             $account_id = $this->assets->createRegistrarAccount($registrar_account_owner_id, $registrar_id,
                 $registrar_account_email_address, $registrar_account_username, $registrar_account_password,
                 $registrar_account_id, $registrar_reseller, $registrar_reseller_id, $api_app_name, $api_key,
-                $api_secret, $api_ip_id, $registrar_account_notes, $creation_type_id, $user_id);
+                $api_secret, $api_ip_id, $registrar_account_notes, $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -283,7 +283,7 @@ class DomainAdd
             // If the registrar account doesn't exist, create it and get the registrar account ID
             $dns_id = $this->assets->createDnsProfile($dns_server_name, $dns_servers, $dns_ip_1, $dns_ip_2, $dns_ip_3,
                 $dns_ip_4, $dns_ip_5, $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10, $dns_notes,
-                $creation_type_id, $user_id);
+                $creation_type_id, $user_id, $this->domain->history_op);
 
         }
 
@@ -302,7 +302,7 @@ class DomainAdd
             $cleared = FeeAssign::clearDangling($this->deeb->cnxx, 'domain');
             if ($this->domain->history_op !== null) FeeAssign::recordCleared($this->domain->history_op, 'domain', $cleared);
             $this->assets->createFee($registrar_id, $tld, $registration_fee, $renewal_fee, $transfer_fee,
-                $privacy_fee, $misc_fee, $fee_currency);
+                $privacy_fee, $misc_fee, $fee_currency, $this->domain->history_op);
 
         }
 

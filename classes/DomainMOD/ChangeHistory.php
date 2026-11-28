@@ -22,9 +22,10 @@
 namespace DomainMOD;
 
 /*
- * The Change History of domains, SSL certificates, and watched domains (the Watch List): one row in change_operations per action (one Save, one bulk
- * action, one import, one fee change), and one row in change_history per field that changed (or per item created or
- * deleted). Every write site calls start() inside its own transaction, so a change and its history commit or roll back
+ * The Change History: every change to the items (domains, subdomains, SSL certificates, hosting services, and watched
+ * domains), and from 4.28.0 to the assets, segments, custom field definitions, settings, users, and Task Scheduler
+ * tasks, as an audit trail. One row in change_operations per action (one Save, one bulk action, one import, one fee
+ * change), and one row in change_history per field that changed (or per item created or deleted, or per event). Every write site calls start() inside its own transaction, so a change and its history commit or roll back
  * together (see ChangeHistoryOperation). This class holds what's recorded and how values compare, and the history's
  * availability, retention, and pruning.
  */
@@ -55,9 +56,14 @@ class ChangeHistory
     const SOURCE_UPGRADE = 'upgrade';
     const SOURCE_RESTORE = 'restore';
     const SOURCE_SYSTEM = 'system';
+    // From 4.28.0: a segment's pages, an administrator's pages (System Settings, System Defaults, the Debug Log switch,
+    // users, and the Task Scheduler), and a user's own settings and security pages
+    const SOURCE_SEGMENT = 'segment';
+    const SOURCE_ADMIN = 'admin';
+    const SOURCE_ACCOUNT = 'account';
 
     const SOURCES = array('user', 'bulk', 'csv_import', 'queue', 'ssl_queue', 'refresh', 'scheduled_refresh', 'asset',
-        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system');
+        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system', 'segment', 'admin', 'account');
 
     // The most a stored value holds (a TEXT column), in bytes
     const MAX_VALUE_BYTES = 65535;
@@ -74,6 +80,15 @@ class ChangeHistory
     // Pruning: rows per batch, and the time it may take, in seconds
     const PRUNE_BATCH = 5000;
     const PRUNE_BUDGET = 60;
+    // The ids per statement when a removal locks and deletes its rows and tidies the operations it emptied: short enough
+    // that the database reads each id through the primary key (MariaDB turns an IN list of 1,000 values or more into a
+    // derived table, and its optimizer can choose to scan a whole index for a long list, see removePrefix())
+    const IN_CHUNK = 500;
+    // Clear Change History's longest run, in seconds, even when PHP has no time limit, and its lock wait, in seconds
+    const CLEAR_BUDGET = 120;
+    const CLEAR_LOCK_WAIT = 3;
+    // The most domains a segment's Domains row keeps of those removed and of those added (see recordSegmentDomains())
+    const SEGMENT_SAMPLE = 50;
     // Months the history is kept when the setting can't be read (0 in the setting is Forever)
     const DEFAULT_RETENTION_MONTHS = 36;
     const RETENTION_CHOICES = array(12, 24, 36, 60, 120, 0);
@@ -83,6 +98,9 @@ class ChangeHistory
     /*
      * Each item type: its table, the column with its name, its custom field data table and that table's item id column,
      * its custom field definitions, and its fee table. A watched domain has no custom fields and no fees, so those are ''.
+     * A type whose name is built from more than one column (an account, a fee, a user, or a user's settings) has '' as
+     * its name column, and its names come from NAMES. The administration events' type (system) has no table: it's only
+     * ever written by ChangeHistoryOperation::event().
      */
     const ITEM_TYPES = array(
         'domain' => array('table' => 'domains', 'name' => 'domain', 'field_data' => 'domain_field_data',
@@ -95,12 +113,72 @@ class ChangeHistory
             'fee_table' => ''),
         // From the 4.28.0 update (Subdomains)
         'subdomain' => array('table' => 'subdomains', 'name' => 'subdomain', 'field_data' => '', 'field_id' => '',
-            'fields' => '', 'fee_table' => ''));
+            'fields' => '', 'fee_table' => ''),
+        // From 4.28.0, the audit trail: the assets, segments, custom field definitions, and administration types
+        'registrar' => array('table' => 'registrars', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'reg_acct' => array('table' => 'registrar_accounts', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ssl_prov' => array('table' => 'ssl_providers', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ssl_acct' => array('table' => 'ssl_accounts', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'host_prov' => array('table' => 'hosting', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'host_acct' => array('table' => 'hosting_provider_accounts', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'owner' => array('table' => 'owners', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'category' => array('table' => 'categories', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'dns' => array('table' => 'dns', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ip' => array('table' => 'ip_addresses', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'dom_fee' => array('table' => 'fees', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ssl_fee' => array('table' => 'ssl_fees', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'host_fee' => array('table' => 'hosting_fees', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ssl_type' => array('table' => 'ssl_cert_types', 'name' => 'type', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'host_type' => array('table' => 'hosting_types', 'name' => 'type', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'dom_field' => array('table' => 'domain_fields', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'ssl_field' => array('table' => 'ssl_cert_fields', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'host_field' => array('table' => 'hosting_service_fields', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'segment' => array('table' => 'segments', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'setting' => array('table' => 'settings', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'user' => array('table' => 'users', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'user_set' => array('table' => 'user_settings', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'task' => array('table' => 'scheduler', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        'system' => array('table' => '', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''));
+
+    /*
+     * The names of the types whose name comes from more than one column, read without locks (they're only for display,
+     * and a lock here would come after the item's own, against the lock order), with %s for the ids. An account is
+     * named as item rows already name one (its registrar or provider, its owner, and its username), a fee by what it's
+     * for, and a user's settings by the user. System Settings has no name of its own: the page shows its type's name.
+     */
+    const NAMES = array(
+        'reg_acct' => "SELECT i.id, CONCAT(COALESCE(r.name, ''), ', ', COALESCE(o.name, ''), ' (', i.username, ')') FROM registrar_accounts AS i LEFT JOIN registrars AS r ON r.id = i.registrar_id LEFT JOIN owners AS o ON o.id = i.owner_id WHERE i.id IN (%s)",
+        'ssl_acct' => "SELECT i.id, CONCAT(COALESCE(p.name, ''), ', ', COALESCE(o.name, ''), ' (', i.username, ')') FROM ssl_accounts AS i LEFT JOIN ssl_providers AS p ON p.id = i.ssl_provider_id LEFT JOIN owners AS o ON o.id = i.owner_id WHERE i.id IN (%s)",
+        'host_acct' => "SELECT i.id, CONCAT(COALESCE(h.name, ''), ', ', COALESCE(o.name, ''), ' (', i.username, ')') FROM hosting_provider_accounts AS i LEFT JOIN hosting AS h ON h.id = i.hosting_id LEFT JOIN owners AS o ON o.id = i.owner_id WHERE i.id IN (%s)",
+        'dom_fee' => "SELECT i.id, CONCAT(COALESCE(r.name, ''), ' (.', i.tld, ')') FROM fees AS i LEFT JOIN registrars AS r ON r.id = i.registrar_id WHERE i.id IN (%s)",
+        'ssl_fee' => "SELECT i.id, CONCAT(COALESCE(p.name, ''), ' (', COALESCE(t.type, ''), ')') FROM ssl_fees AS i LEFT JOIN ssl_providers AS p ON p.id = i.ssl_provider_id LEFT JOIN ssl_cert_types AS t ON t.id = i.type_id WHERE i.id IN (%s)",
+        'host_fee' => "SELECT i.id, CONCAT(COALESCE(h.name, ''), ' (', COALESCE(t.type, ''), ', ', i.billing_term, ')') FROM hosting_fees AS i LEFT JOIN hosting AS h ON h.id = i.hosting_id LEFT JOIN hosting_types AS t ON t.id = i.type_id WHERE i.id IN (%s)",
+        'setting' => "SELECT i.id, '' FROM settings AS i WHERE i.id IN (%s)",
+        'user' => "SELECT i.id, CONCAT(TRIM(CONCAT(i.first_name, ' ', i.last_name)), ' (', i.username, ')') FROM users AS i WHERE i.id IN (%s)",
+        'user_set' => "SELECT i.id, COALESCE(CONCAT(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ' (', u.username, ')'), '') FROM user_settings AS i LEFT JOIN users AS u ON u.id = i.user_id WHERE i.id IN (%s)");
+
+    /*
+     * The types only administrators see (Greg's choice 1): System Settings, users, each user's settings, the Task
+     * Scheduler's tasks, and the administration events, and the custom field definitions, which are edited only on the
+     * administrator's pages. Whether the viewer is an administrator comes from the live role (System::authFlags()), never
+     * the session (see ChangeHistoryList::visibleTypesSql()).
+     */
+    const ADMIN_TYPES = array('dom_field', 'ssl_field', 'host_field', 'setting', 'user', 'user_set', 'task', 'system');
+
+    // The types in each group of the Change History's Item Type menu, in the menu's order
+    const TYPE_GROUPS = array(
+        'items' => array('domain', 'subdomain', 'hosting', 'ssl', 'watch'),
+        'assets' => array('registrar', 'reg_acct', 'host_prov', 'host_acct', 'ssl_prov', 'ssl_acct', 'owner', 'category',
+            'dns', 'ip', 'dom_fee', 'host_fee', 'ssl_fee', 'host_type', 'ssl_type'),
+        'segments' => array('segment'),
+        'fields' => array('dom_field', 'host_field', 'ssl_field'),
+        'admin' => array('setting', 'user', 'user_set', 'task', 'system'));
 
     /*
      * The recorded columns of each item type, and how each compares: 'text' as stored, 'long' (notes) by hash and length,
-     * 'date' as Y-m-d (an unset date as blank), 'id' and 'int' as whole numbers (an id also keeps the referenced asset's name), and 'cost' as a
-     * two-decimal amount with its fee's currency. Everything else (fee_id, fee_fixed, tld, the insert-only columns,
+     * 'date' as Y-m-d (an unset date as blank), 'id' and 'int' as whole numbers (an id also keeps the referenced asset's name), 'cost' as a
+     * two-decimal amount with its fee's currency, and 'money' (a fee's own amounts, from 4.28.0) as a two-decimal amount
+     * with the row's own currency_id, read in the same capture. A secret is never here: see SECRET. Everything else (fee_id, fee_fixed, tld, the insert-only columns,
      * update_time, and the registry status columns) isn't recorded. A watched domain's check results (its stage, expiry
      * date, registrar, and statuses) are recorded with ChangeHistoryOperation::record() by WatchCheck, not compared.
      */
@@ -117,11 +195,143 @@ class ChangeHistory
             'renewal_day' => 'int', 'expiry_date' => 'date', 'autorenew' => 'int', 'notes' => 'long', 'active' => 'int',
             'total_cost' => 'cost'),
         'watch' => array('reason' => 'text', 'notes' => 'long', 'archived' => 'int'),
-        'subdomain' => array('subdomain' => 'text', 'domain_id' => 'id', 'ip_id' => 'id', 'active' => 'int', 'notes' => 'long'));
+        'subdomain' => array('subdomain' => 'text', 'domain_id' => 'id', 'ip_id' => 'id', 'active' => 'int', 'notes' => 'long'),
+        // From 4.28.0, the audit trail. A registrar account's account_id is the registrar's own account number, compared as
+        // text, unless its registrar keeps a secret there (see ChangeHistoryOperation::readImages()).
+        'registrar' => array('name' => 'text', 'url' => 'text', 'api_registrar_id' => 'id', 'notes' => 'long'),
+        'reg_acct' => array('owner_id' => 'id', 'registrar_id' => 'id', 'username' => 'text', 'email_address' => 'text',
+            'account_id' => 'text', 'reseller' => 'int', 'api_ip_id' => 'id'),
+        'ssl_prov' => array('name' => 'text', 'url' => 'text', 'notes' => 'long'),
+        'ssl_acct' => array('owner_id' => 'id', 'ssl_provider_id' => 'id', 'username' => 'text', 'email_address' => 'text',
+            'reseller' => 'int'),
+        'host_prov' => array('name' => 'text', 'url' => 'text', 'notes' => 'long'),
+        'host_acct' => array('owner_id' => 'id', 'hosting_id' => 'id', 'username' => 'text', 'email_address' => 'text',
+            'reseller' => 'int'),
+        'owner' => array('name' => 'text', 'notes' => 'long'),
+        'category' => array('name' => 'text', 'stakeholder' => 'text', 'notes' => 'long'),
+        'dns' => array('name' => 'text', 'dns1' => 'text', 'dns2' => 'text', 'dns3' => 'text', 'dns4' => 'text', 'dns5' => 'text',
+            'dns6' => 'text', 'dns7' => 'text', 'dns8' => 'text', 'dns9' => 'text', 'dns10' => 'text', 'ip1' => 'text',
+            'ip2' => 'text', 'ip3' => 'text', 'ip4' => 'text', 'ip5' => 'text', 'ip6' => 'text', 'ip7' => 'text', 'ip8' => 'text',
+            'ip9' => 'text', 'ip10' => 'text', 'notes' => 'long'),
+        'ip' => array('name' => 'text', 'ip' => 'text', 'rdns' => 'text', 'notes' => 'long'),
+        'dom_fee' => array('registrar_id' => 'id', 'tld' => 'text', 'initial_fee' => 'money', 'renewal_fee' => 'money',
+            'transfer_fee' => 'money', 'privacy_fee' => 'money', 'misc_fee' => 'money', 'currency_id' => 'id'),
+        'ssl_fee' => array('ssl_provider_id' => 'id', 'type_id' => 'id', 'initial_fee' => 'money', 'renewal_fee' => 'money',
+            'misc_fee' => 'money', 'currency_id' => 'id'),
+        'host_fee' => array('hosting_id' => 'id', 'type_id' => 'id', 'billing_term' => 'int', 'initial_fee' => 'money',
+            'renewal_fee' => 'money', 'misc_fee' => 'money', 'currency_id' => 'id'),
+        'ssl_type' => array('type' => 'text', 'notes' => 'long'),
+        'host_type' => array('type' => 'text', 'notes' => 'long'),
+        'dom_field' => array('name' => 'text', 'type_id' => 'id', 'description' => 'text', 'notes' => 'long'),
+        'ssl_field' => array('name' => 'text', 'type_id' => 'id', 'description' => 'text', 'notes' => 'long'),
+        'host_field' => array('name' => 'text', 'type_id' => 'id', 'description' => 'text', 'notes' => 'long'),
+        'segment' => array('name' => 'text', 'description' => 'long', 'notes' => 'long'),
+        'setting' => array('email_address' => 'text', 'expiration_days' => 'int', 'email_signature' => 'id',
+            'currency_converter' => 'text', 'use_smtp' => 'int', 'smtp_server' => 'text', 'smtp_protocol' => 'text',
+            'smtp_port' => 'text', 'smtp_email_address' => 'text', 'smtp_username' => 'text', 'debug_mode' => 'int',
+            'local_php_log' => 'int', 'two_factor_required' => 'int', 'history_retention_months' => 'int',
+            'use_watch_list' => 'int', 'full_url' => 'text', 'default_category_domains' => 'id', 'default_category_ssl' => 'id',
+            'default_category_hosting' => 'id', 'default_dns' => 'id', 'default_host' => 'id',
+            'default_ip_address_domains' => 'id', 'default_ip_address_ssl' => 'id', 'default_ip_address_hosting' => 'id',
+            'default_owner_domains' => 'id', 'default_owner_ssl' => 'id', 'default_owner_hosting' => 'id',
+            'default_registrar' => 'id', 'default_registrar_account' => 'id', 'default_ssl_provider_account' => 'id',
+            'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
+            'default_hosting_type' => 'id'),
+        'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
+            'admin' => 'int', 'read_only' => 'int', 'active' => 'int'),
+        'user_set' => array('default_language' => 'text', 'default_currency' => 'text', 'default_timezone' => 'text',
+            'default_category_domains' => 'id', 'default_category_ssl' => 'id', 'default_category_hosting' => 'id',
+            'default_dns' => 'id', 'default_host' => 'id', 'default_ip_address_domains' => 'id', 'default_ip_address_ssl' => 'id',
+            'default_ip_address_hosting' => 'id', 'default_owner_domains' => 'id', 'default_owner_ssl' => 'id',
+            'default_owner_hosting' => 'id', 'default_registrar' => 'id', 'default_registrar_account' => 'id',
+            'default_ssl_provider_account' => 'id', 'default_ssl_type' => 'id', 'default_ssl_provider' => 'id',
+            'default_hosting_provider_account' => 'id', 'default_hosting_type' => 'id', 'expiration_emails' => 'int',
+            'number_of_domains' => 'int', 'number_of_ssl_certs' => 'int', 'number_of_hosting_services' => 'int',
+            'display_domain_owner' => 'int', 'display_domain_registrar' => 'int', 'display_domain_account' => 'int',
+            'display_domain_expiry_date' => 'int', 'display_domain_category' => 'int', 'display_domain_dns' => 'int',
+            'display_domain_host' => 'int', 'display_domain_ip' => 'int', 'display_domain_tld' => 'int',
+            'display_domain_fee' => 'int', 'display_domain_lock' => 'int', 'display_domain_live_dns' => 'int',
+            'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
+            'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
+            'display_ssl_ip' => 'int', 'display_ssl_category' => 'int', 'display_ssl_fee' => 'int',
+            'display_hosting_owner' => 'int', 'display_hosting_provider' => 'int', 'display_hosting_account' => 'int',
+            'display_hosting_type' => 'int', 'display_hosting_expiry_date' => 'int', 'display_hosting_ip' => 'int',
+            'display_hosting_category' => 'int', 'display_hosting_fee' => 'int', 'display_inactive_assets' => 'int',
+            'display_dw_intro_page' => 'int', 'display_getting_started' => 'int', 'dark_mode' => 'int'),
+        'task' => array('active' => 'int', 'interval' => 'text', 'expression' => 'text', 'timezone' => 'text'),
+        'system' => array());
+
+    /*
+     * Secrets, recorded as Changed only: a row says the value changed, never the value, a hash of it, or its length, and
+     * a create or delete snapshot leaves it out (see ChangeHistoryOperation). An account's notes are here too, since
+     * they're the likeliest place for a pasted key or password.
+     */
+    const SECRET = array(
+        'reg_acct' => array('password', 'api_key', 'api_secret', 'api_app_name', 'reseller_id', 'notes'),
+        'ssl_acct' => array('password', 'reseller_id', 'notes'),
+        'host_acct' => array('reseller_id', 'notes'),
+        'setting' => array('smtp_password'));
+
+    /*
+     * The columns of each audited table that are never recorded: the row's id and update time, hashes and tokens, the
+     * stored columns whose changes are recorded as derived events (a user's password and two-factor columns),
+     * bookkeeping DomainMOD writes as it runs, and fixed metadata it sets itself. A unit test checks that every column
+     * of each audited table is in exactly one of FIELDS, SECRET, SNAPSHOT_FACTS, or NEVER, so a new column has to be
+     * placed.
+     */
+    const NEVER = array(
+        'subdomain' => array('id', 'update_time'),
+        'registrar' => array('id', 'update_time'),
+        'reg_acct' => array('id', 'update_time'),
+        'ssl_prov' => array('id', 'update_time'),
+        'ssl_acct' => array('id', 'update_time'),
+        'host_prov' => array('id', 'update_time'),
+        'host_acct' => array('id', 'update_time'),
+        'owner' => array('id', 'update_time'),
+        'category' => array('id', 'update_time'),
+        // Counted from dns1 to dns10 whenever a profile is saved
+        'dns' => array('id', 'number_of_servers', 'update_time'),
+        'ip' => array('id', 'update_time'),
+        'dom_fee' => array('id', 'fee_fixed', 'update_time'),
+        'ssl_fee' => array('id', 'fee_fixed', 'update_time'),
+        'host_fee' => array('id', 'fee_fixed', 'update_time'),
+        'ssl_type' => array('id', 'update_time'),
+        'host_type' => array('id', 'update_time'),
+        'dom_field' => array('id', 'update_time'),
+        'ssl_field' => array('id', 'update_time'),
+        'host_field' => array('id', 'update_time'),
+        // The raw list (recorded only as the Domains field) and the count the clean-up refreshes
+        'segment' => array('id', 'segment', 'number_of_domains', 'update_time'),
+        // db_version is recorded only by Upgrade::database()'s derived field, and the rest is bookkeeping and the
+        // Dashboard suggestions' one-time flags
+        'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
+            'cron_last_run', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
+            'insert_time', 'update_time'),
+        // The password and two-factor columns' changes are the derived events (see EVENT_FIELDS), and the rest is
+        // sign-in bookkeeping, which belongs to the Sign-in Log
+        'user' => array('id', 'password', 'new_password', 'number_of_logins', 'last_login', 'two_factor_secret',
+            'two_factor_last_step', 'two_factor_failures', 'two_factor_locked_until', 'two_factor_stamp',
+            'two_factor_codes_confirmed', 'two_factor_enabled_time', 'update_time'),
+        'user_set' => array('id', 'update_time'),
+        // A task's run bookkeeping, and the name, slug, and description DomainMOD sets itself
+        'task' => array('id', 'name', 'slug', 'description', 'last_run', 'last_duration', 'next_run', 'sort_order',
+            'is_running', 'insert_time', 'update_time'));
+
+    // Column names that must never be compared or recorded with their values, whatever list they turn up in (a unit test
+    // checks FIELDS, SNAPSHOT_FACTS, and EXTRA_FIELDS against it)
+    const SECRET_NAMES = array('password', 'api_key', 'api_secret', 'api_app_name', 'secret', 'token', 'two_factor_secret',
+        'two_factor_stamp', 'code_hash', 'token_hash', 'smtp_password', 'reseller_id', 'new_password');
 
     // The fields that follow the account: recorded only when they change without the account changing
+    // (Only the item types whose account_id is a reference follow one: a registrar account's account_id is the
+    // registrar's own account number.)
     const FOLLOWS_ACCOUNT = array('domain' => array('owner_id', 'registrar_id'), 'ssl' => array('owner_id', 'ssl_provider_id'),
-        'hosting' => array('owner_id', 'hosting_id'), 'watch' => array(), 'subdomain' => array());
+        'hosting' => array('owner_id', 'hosting_id'), 'watch' => array(), 'subdomain' => array(), 'registrar' => array(),
+        'reg_acct' => array(), 'ssl_prov' => array(), 'ssl_acct' => array(), 'host_prov' => array(), 'host_acct' => array(),
+        'owner' => array(), 'category' => array(), 'dns' => array(), 'ip' => array(), 'dom_fee' => array(), 'ssl_fee' => array(),
+        'host_fee' => array(), 'ssl_type' => array(), 'host_type' => array(), 'dom_field' => array(), 'ssl_field' => array(),
+        'host_field' => array(), 'segment' => array(), 'setting' => array(), 'user' => array(), 'user_set' => array(),
+        'task' => array(), 'system' => array());
 
     /*
      * The facts a create or delete snapshot keeps: the insert-only ones, and for a watched domain what its checks last
@@ -132,15 +342,56 @@ class ChangeHistory
         'hosting' => array('creation_type_id', 'created_by', 'insert_time'),
         'watch' => array('tld', 'stage', 'statuses', 'expiry_date', 'registration_date', 'registrar_name',
             'registrar_iana_id', 'moved_domain_id', 'created_by', 'insert_time'),
-        'subdomain' => array('creation_type_id', 'created_by', 'insert_time'));
+        'subdomain' => array('creation_type_id', 'created_by', 'insert_time'),
+        // From 4.28.0, the audit trail's insert-only columns (a custom field's database column is set once, when it's
+        // added, and a user's settings row belongs to one user)
+        'registrar' => array('creation_type_id', 'created_by', 'insert_time'),
+        'reg_acct' => array('creation_type_id', 'created_by', 'insert_time'),
+        'ssl_prov' => array('creation_type_id', 'created_by', 'insert_time'),
+        'ssl_acct' => array('creation_type_id', 'created_by', 'insert_time'),
+        'host_prov' => array('creation_type_id', 'created_by', 'insert_time'),
+        'host_acct' => array('creation_type_id', 'created_by', 'insert_time'),
+        'owner' => array('creation_type_id', 'created_by', 'insert_time'),
+        'category' => array('creation_type_id', 'created_by', 'insert_time'),
+        'dns' => array('creation_type_id', 'created_by', 'insert_time'),
+        'ip' => array('creation_type_id', 'created_by', 'insert_time'),
+        'dom_fee' => array('insert_time'),
+        'ssl_fee' => array('insert_time'),
+        'host_fee' => array('insert_time'),
+        'ssl_type' => array('creation_type_id', 'created_by', 'insert_time'),
+        'host_type' => array('creation_type_id', 'created_by', 'insert_time'),
+        'dom_field' => array('field_name', 'creation_type_id', 'created_by', 'insert_time'),
+        'ssl_field' => array('field_name', 'creation_type_id', 'created_by', 'insert_time'),
+        'host_field' => array('field_name', 'creation_type_id', 'created_by', 'insert_time'),
+        'segment' => array('creation_type_id', 'created_by', 'insert_time'),
+        'setting' => array(),
+        'user' => array('creation_type_id', 'created_by', 'insert_time'),
+        'user_set' => array('user_id', 'insert_time'),
+        'task' => array(),
+        'system' => array());
 
-    // Fields that aren't columns, recorded with ChangeHistoryOperation::record() by the code that owns them
+    // Fields that aren't columns, recorded with ChangeHistoryOperation::record() by the code that owns them (fee_id is a
+    // deleted fee cleared to "No fee", see FeeAssign::recordCleared(), db_version is Upgrade::database()'s, and domains is
+    // a segment's domain list)
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
-        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services');
+        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services', 'fee_id', 'db_version', 'domains');
 
-    // Column names that are never recorded, whatever list they turn up in (a unit test checks the lists against it)
-    const DENY = array('password', 'api_key', 'api_secret', 'api_app_name', 'username', 'email_address', 'secret',
-        'token', 'two_factor_secret', 'two_factor_stamp', 'code_hash', 'token_hash', 'smtp_password', 'reseller_id');
+    /*
+     * The events (ChangeHistoryOperation::event()): changes with no old and new value to compare, each on its own field.
+     * A user's password and two-factor events, the administration actions on the system item, and Clear Change History's
+     * two permanent records (see PERMANENT_FIELDS).
+     */
+    const EVENT_FIELDS = array(
+        'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten'),
+        'system' => array('clear_log', 'clear_queues', 'clear_processing', 'backup_made', 'history_clear',
+            'history_clear_done'));
+
+    // Clear Change History's records, which no clear or pruning ever removes (see removePrefix())
+    const PERMANENT_FIELDS = array('history_clear', 'history_clear_done');
+
+    // A custom field's display preference in a user's settings (the field's type and definition id, see
+    // ChangeHistoryOperation::recordDisplayColumns())
+    const DISPLAY_FIELD_PREFIX = 'cf_display:';
 
     // Custom field types (custom_field_types.id) and how their values compare: Text Area by hash and length, and a Date or
     // Time Stamp left blank as blank (see normalize())
@@ -281,10 +532,12 @@ class ChangeHistory
         self::$available = array();
     }
 
-    // The fields of an item type a capture reads, limited to $only when it's given (unknown names are left out)
+    // The fields of an item type a capture reads (its secrets as 'secret', see SECRET), limited to $only when it's given
+    // (unknown names are left out)
     public static function fields($type, $only = null)
     {
         $fields = self::FIELDS[$type];
+        foreach (self::SECRET[$type] ?? array() as $secret) $fields[$secret] = 'secret';
         // From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
         // by the code that writes them (ChangeHistoryOperation::recordServices()), and domains.service_id is gone
         if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
@@ -306,20 +559,22 @@ class ChangeHistory
         if ($value === null) $value = '';
         if (($kind === 'date' || $kind === 'stamp') && Time::isUnset($value)) return '';
         if ($kind === 'date') return substr(trim((string) $value), 0, 10);
-        if ($kind === 'cost') return number_format((float) $value, 2, '.', '');
+        if ($kind === 'cost' || $kind === 'money') return number_format((float) $value, 2, '.', '');
         if ($kind === 'id' || $kind === 'int') return (string) (int) $value;
         return (string) $value;
     }
 
     /*
      * Whether two captured values are the same. Each is array('v' => value, 'h' => hash, 'l' => length, 'd' => display):
-     * a long value compares by its full value's SHA-256 and length, a cost by its amount and currency, and anything else
-     * by its normalised value.
+     * a long value compares by its full value's SHA-256 and length, a secret by its SHA-256 alone (kept in memory only,
+     * see ChangeHistoryOperation), a cost or a fee's amount by its amount and currency, and anything else by its
+     * normalised value.
      */
     public static function same($kind, array $old, array $new)
     {
         if ($kind === 'long') return (string) $old['h'] === (string) $new['h'] && (int) $old['l'] === (int) $new['l'];
-        if ($kind === 'cost') {
+        if ($kind === 'secret') return (string) $old['h'] === (string) $new['h'];
+        if ($kind === 'cost' || $kind === 'money') {
             return self::normalize('cost', $old['v']) === self::normalize('cost', $new['v'])
                 && (string) $old['d'] === (string) $new['d'];
         }
@@ -464,13 +719,11 @@ class ChangeHistory
     }
 
     /*
-     * Removes history older than the retention setting, run by the daily cleanup under its shared restore lock. It
-     * prunes a prefix of ids, never rows picked by time alone, so a delete row (which always has a higher id than the
-     * changes it ends) is never removed while an earlier change to the same item is kept: rows go in id order up to the
-     * first one dated at or after the cutoff (see the comment in the method). Each batch of PRUNE_BATCH rows is its own
-     * transaction, followed by the operations it left with no changes (never the start and restore markers). It stops
-     * at the first recent row, at a short batch, or when its time budget runs out, so a backlog clears over several
-     * days. Returns how many change rows it removed.
+     * Removes history older than the retention setting, run by the daily cleanup under its shared restore lock, through
+     * removePrefix(): a prefix of ids, never rows picked by time alone, so a delete row (which always has a higher id
+     * than the changes it ends) is never removed while an earlier change to the same item is kept. Each batch checks the
+     * setting again inside its transaction, with a shared lock, and the run stops if it changed (such as to Forever). A
+     * run while Clear Change History holds the removal lock is skipped. Returns how many change rows it removed.
      */
     public function prune($budget = self::PRUNE_BUDGET, $now = null)
     {
@@ -483,73 +736,181 @@ class ChangeHistory
         if ($months <= 0) return 0;
 
         $cutoff = self::monthsBefore($now ?? 'now', $months);
-        $started = microtime(true);
-
-        // The budget is cut down to the time the request has left, so a scheduler run with little time left still
-        // finishes its other steps, and pruning doesn't start at all with less than five seconds to spare
-        $limit = (int) ini_get('max_execution_time');
-        if ($limit > 0) {
-            $elapsed = microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? $started);
-            $budget = min($budget, $limit - $elapsed - 15);
-        }
+        // Pruning doesn't start at all with less than five seconds to spare
+        $budget = self::budgetLeft($budget);
         if ($budget < 5) return 0;
 
-        /*
-         * Pruning removes a whole prefix of ids, found a batch at a time: each batch reads the next rows in id order
-         * without locks, takes them up to the first one dated at or after the cutoff (where pruning stops), and locks and
-         * removes just those, so it never waits on another action's rows (a batch that starts at a recent row locks
-         * nothing). An item's life is a run of ids ending with its delete row, so a prefix never keeps part of a life
-         * whose delete row it removed. A row a wrong clock dated out of order can only stop pruning early, and a slow
-         * action's row committed late isn't seen until it's committed, when its recent date stops the prefix. Each batch
-         * is bounded, so a large backlog makes progress on every run.
-         */
-        // The budget is checked before each batch
+        // Clearing and pruning never remove rows at the same time: a run while a clear holds the lock is skipped
+        if (!self::lockRemoval($this->pdo, 0)) return 0;
+        try {
+            $run = $this->removePrefix($cutoff, null, $budget, function () use ($months) {
+                // The setting, read with a shared lock inside the batch, so a change saved meanwhile (such as to
+                // Forever) either commits first and stops this run, or waits for this batch
+                $setting = $this->pdo->query("SELECT history_retention_months FROM settings LIMIT 1 LOCK IN SHARE MODE")->fetchColumn();
+                return $setting !== false && (int) $setting === $months;
+            });
+        } finally {
+            self::unlockRemoval($this->pdo);
+        }
+
+        return $run['removed'];
+    }
+
+    /*
+     * The time a removal may take: $budget cut down to the time the request has left less a margin, so a scheduler run
+     * with little time left still finishes its other steps, and never more than $cap seconds (when given), even when
+     * PHP has no time limit
+     */
+    public static function budgetLeft($budget, $cap = null)
+    {
+        if ($cap !== null) $budget = min($budget, $cap);
+        $limit = (int) ini_get('max_execution_time');
+        if ($limit > 0) {
+            $elapsed = microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
+            $budget = min($budget, $limit - $elapsed - 15);
+        }
+        return $budget;
+    }
+
+    // The named lock pruning and Clear Change History both hold for their whole run (keyed by the database name, as the
+    // other named locks are)
+    public static function removalLockName()
+    {
+        return 'domainmod_history_removal_' . substr(md5(DB_NAME), 0, 12);
+    }
+
+    // Takes the removal lock, waiting up to $wait seconds, and says whether it got it
+    public static function lockRemoval(\PDO $pdo, $wait)
+    {
+        $stmt = $pdo->prepare("SELECT GET_LOCK(:lock_name, :wait)");
+        $stmt->bindValue('lock_name', self::removalLockName(), \PDO::PARAM_STR);
+        $stmt->bindValue('wait', (int) $wait, \PDO::PARAM_INT);
+        $stmt->execute();
+        $got = (int) $stmt->fetchColumn() === 1;
+        $stmt->closeCursor();
+        return $got;
+    }
+
+    // Lets go of the removal lock (a failure, such as a lost connection, is ignored: the lock goes with it)
+    public static function unlockRemoval(\PDO $pdo)
+    {
+        try {
+            $stmt = $pdo->prepare("SELECT RELEASE_LOCK(:lock_name)");
+            $stmt->bindValue('lock_name', self::removalLockName(), \PDO::PARAM_STR);
+            $stmt->execute();
+            $stmt->closeCursor();
+        } catch (\Throwable $e) {
+        }
+    }
+
+    // Whether a history row is one of Clear Change History's permanent records, which no removal ever takes
+    public static function isPermanent(array $row)
+    {
+        return ($row['item_type'] ?? '') === 'system' && in_array((string) ($row['field'] ?? ''), self::PERMANENT_FIELDS, true);
+    }
+
+    // The SQL condition for rows that aren't permanent records (see isPermanent()), over change_history aliased $alias
+    public static function notPermanentSql($alias = 'ch')
+    {
+        return "NOT (" . $alias . ".item_type = 'system' AND " . $alias . ".field IN ('" . implode("', '", self::PERMANENT_FIELDS) . "'))";
+    }
+
+    /*
+     * The removal shared by pruning and Clear Change History, so the two can't drift: the oldest rows in id order, up
+     * to the first one dated at or after $cutoff (a UTC time, or null for none) or above $bound (the highest id to
+     * remove, or null for none), a batch of PRUNE_BATCH rows at a time, each in its own transaction, followed by the
+     * operations it left with no changes (never the start and restore markers). Clear Change History's permanent records
+     * are stepped past and kept. Each batch reads the next rows after the last batch's without locks, so it never waits
+     * on another action's rows that aren't committed yet, and locks just the ones it removes, by primary key. It reads
+     * one row more than it removes, so the batch that removes the last rows already knows they're the last (it reached
+     * the cutoff or the bound, or no row is left after them), and $last($removed) then runs inside that batch's
+     * transaction (Clear Change History writes its completion record there). A batch that finds the end with nothing to
+     * remove still runs $last in its own transaction.
+     *
+     * $budget is the deadline for starting another batch, in seconds. $check, when given, runs inside each batch's
+     * transaction first, and a false answer rolls the batch back and stops the run. RestoreLock::shared() is checked
+     * before each batch as a second guard (the request's own restore gate is the first). A batch that gives up on a lock
+     * wait or is chosen as a deadlock's victim rolls back and ends the run part-way, and any other error rolls back and is
+     * thrown. Returns array('removed' => change rows removed, 'finished' => whether the run reached its end, 'stopped' =>
+     * '' or why it stopped: 'budget', 'check', 'restore', or 'lock').
+     */
+    public function removePrefix($cutoff, $bound, $budget, ?callable $check = null, ?callable $last = null)
+    {
+        $started = microtime(true);
         $removed = 0;
-        while (microtime(true) - $started < $budget) {
+        $after = 0;
+
+        while (true) {
+
+            if (microtime(true) - $started >= $budget) return array('removed' => $removed, 'finished' => false, 'stopped' => 'budget');
+            $lock = RestoreLock::shared();
+            if ($lock['state'] !== 'held' || $lock['flag']) return array('removed' => $removed, 'finished' => false, 'stopped' => 'restore');
 
             $this->pdo->beginTransaction();
             try {
-                // The setting, read with a shared lock inside the batch, so a change saved meanwhile (such as to Forever)
-                // either commits first and stops this run, or waits for this batch
-                $setting = $this->pdo->query("SELECT history_retention_months FROM settings LIMIT 1 LOCK IN SHARE MODE")->fetchColumn();
-                if ($setting === false || (int) $setting !== $months) {
+
+                if ($check !== null && !$check()) {
                     $this->pdo->rollBack();
-                    break;
+                    return array('removed' => $removed, 'finished' => false, 'stopped' => 'check');
                 }
 
-                // The next rows in id order, read without locks (pruning does nothing else in this transaction), so a batch
-                // never waits on another action's rows that aren't committed yet (those stay, as recent rows do)
-                $stmt = $this->pdo->query("
-                    SELECT id, operation_id, changed_time
+                $stmt = $this->pdo->prepare("
+                    SELECT id, operation_id, changed_time, item_type, field
                     FROM change_history FORCE INDEX (PRIMARY)
+                    WHERE id > :after
                     ORDER BY id
-                    LIMIT " . self::PRUNE_BATCH);
+                    LIMIT " . (self::PRUNE_BATCH + 1));
+                $stmt->bindValue('after', $after, \PDO::PARAM_INT);
+                $stmt->execute();
                 $fetched = $stmt->fetchAll(\PDO::FETCH_ASSOC);
                 $stmt->closeCursor();
-                // The batch's prefix: its rows up to the first one dated at or after the cutoff
+
+                // The batch's prefix: its rows up to the first one out of scope (dated at or after the cutoff, or above
+                // the bound), at most PRUNE_BATCH of them, with the permanent records stepped past
                 $rows = array();
-                $reached = false;
+                $processed = 0;
+                $finished = false;
+                $next_after = $after;
+                $full = false;
                 foreach ($fetched as $row) {
-                    if ((string) $row['changed_time'] >= $cutoff) {
-                        $reached = true;
+                    if (self::outOfScope($row, $cutoff, $bound)) {
+                        $finished = true;
                         break;
                     }
-                    $rows[] = $row;
+                    // A row in scope past a full batch
+                    if ($processed === self::PRUNE_BATCH) {
+                        $full = true;
+                        break;
+                    }
+                    $processed++;
+                    $next_after = (int) $row['id'];
+                    if (!self::isPermanent($row)) $rows[] = $row;
                 }
-                // Then just those rows are locked, by primary key, before they're removed
-                if ($rows) {
-                    $this->pdo->query("
-                        SELECT id
-                        FROM change_history
-                        WHERE id IN (" . implode(',', array_map('intval', array_column($rows, 'id'))) . ")
-                        FOR UPDATE")->closeCursor();
-                }
+                // Every row read was in scope and taken, and none is left after them. After a full batch, the rows that
+                // follow are looked at past any permanent records in scope, so a batch followed only by those knows
+                // it's the last.
+                if (!$finished && !$full && $processed === count($fetched)) $finished = true;
+                if ($full && !$this->moreToRemove($next_after, $cutoff, $bound)) $finished = true;
 
                 if ($rows) {
                     $ids = array_map('intval', array_column($rows, 'id'));
-                    $this->pdo->exec("DELETE FROM change_history WHERE id IN (" . implode(',', $ids) . ")");
+                    /*
+                     * Just those rows are locked, by primary key, before they're removed, IN_CHUNK ids per statement: a
+                     * locking read of a long list can scan the whole index instead (MariaDB turns a list of 1,000 values or
+                     * more into a derived table, in_predicate_conversion_threshold), waiting on every other action's rows
+                     */
+                    foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) {
+                        $this->pdo->query("
+                            SELECT id
+                            FROM change_history
+                            WHERE id IN (" . implode(',', $chunk) . ")
+                            FOR UPDATE")->closeCursor();
+                    }
+                    foreach (array_chunk($ids, self::IN_CHUNK) as $chunk) {
+                        $this->pdo->exec("DELETE FROM change_history WHERE id IN (" . implode(',', $chunk) . ")");
+                    }
                     $operation_ids = array_values(array_unique(array_map('intval', array_column($rows, 'operation_id'))));
-                    foreach (array_chunk($operation_ids, self::MAX_CHUNK) as $chunk) {
+                    foreach (array_chunk($operation_ids, self::IN_CHUNK) as $chunk) {
                         $this->pdo->exec("
                             DELETE FROM change_operations
                             WHERE id IN (" . implode(',', $chunk) . ")
@@ -557,18 +918,83 @@ class ChangeHistory
                               AND NOT EXISTS (SELECT 1 FROM change_history AS ch WHERE ch.operation_id = change_operations.id)");
                     }
                 }
+                if ($finished && $last !== null) $last($removed + count($rows));
                 $this->pdo->commit();
+
             } catch (\Throwable $e) {
                 if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                // A lock wait given up on (1205) or a deadlock's victim (1213) ends the run part-way
+                if ($e instanceof \PDOException && in_array((int) ($e->errorInfo[1] ?? 0), array(1205, 1213), true)) {
+                    return array('removed' => $removed, 'finished' => false, 'stopped' => 'lock');
+                }
                 throw $e;
             }
 
             $removed += count($rows);
-            if ($reached || count($fetched) < self::PRUNE_BATCH) break;
+            $after = $next_after;
+            if ($finished) return array('removed' => $removed, 'finished' => true, 'stopped' => '');
 
         }
+    }
 
-        return $removed;
+    // Whether a row is past the removal's end: dated at or after the cutoff, or above the bound (see removePrefix())
+    protected static function outOfScope(array $row, $cutoff, $bound)
+    {
+        return ($bound !== null && (int) $row['id'] > (int) $bound) || ($cutoff !== null && (string) $row['changed_time'] >= $cutoff);
+    }
+
+    /*
+     * Whether any row after $after is still to remove: the next rows in id order, stepping past permanent records in
+     * scope, until one that's removable (true) or one out of scope, or the end of the table (false)
+     */
+    protected function moreToRemove($after, $cutoff, $bound)
+    {
+        while (true) {
+            $stmt = $this->pdo->prepare("
+                SELECT id, changed_time, item_type, field
+                FROM change_history FORCE INDEX (PRIMARY)
+                WHERE id > :after
+                ORDER BY id
+                LIMIT 100");
+            $stmt->bindValue('after', (int) $after, \PDO::PARAM_INT);
+            $stmt->execute();
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            foreach ($rows as $row) {
+                if (self::outOfScope($row, $cutoff, $bound)) return false;
+                if (!self::isPermanent($row)) return true;
+                $after = (int) $row['id'];
+            }
+            if (count($rows) < 100) return false;
+        }
+    }
+
+    /*
+     * A segment's stored list (segments.segment, which Format::formatForMysql() keeps as quoted, comma-separated names)
+     * as bare names, in the same form as the edit page's normalized submission (Format::cleanAndSplitDomains())
+     */
+    public static function decodeSegmentList($stored)
+    {
+        $stored = trim((string) $stored);
+        if (strlen($stored) >= 2 && $stored[0] === "'" && substr($stored, -1) === "'") $stored = substr($stored, 1, -1);
+        if ($stored === '') return array();
+        return explode("','", $stored);
+    }
+
+    // A segment's domains as a sorted list of distinct names, so the same list always gives the same sample
+    public static function segmentNames(array $names)
+    {
+        $names = array_values(array_unique(array_filter(array_map('strval', $names), 'strlen')));
+        sort($names, SORT_STRING);
+        return $names;
+    }
+
+    // The domains a segment's Save removed and added, as array(removed, added), each sorted (see segmentNames())
+    public static function segmentListChange(array $old, array $new)
+    {
+        $old = self::segmentNames($old);
+        $new = self::segmentNames($new);
+        return array(array_values(array_diff($old, $new)), array_values(array_diff($new, $old)));
     }
 
     // The columns this version creates in each history table, for the restore's check of a restored table's shape

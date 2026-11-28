@@ -316,6 +316,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 $stmt->execute();
 
                 $new_fee_id = $pdo->lastInsertId('id');
+                // The fee's own create row, with its amounts and currency, in the same action as the costs it sets
+                $history_op->created('dom_fee', $new_fee_id);
 
                 // The new fee goes to the domains fixed above, with their cost worked out from it
                 DomainMOD\FeeAssign::assignCaptured($pdo, 'domain', $new_fee_id, $fee_group, $timestamp);

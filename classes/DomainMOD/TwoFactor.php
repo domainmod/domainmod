@@ -57,6 +57,9 @@ class TwoFactor
     public $totp;
     public $recovery;
     public $time;
+    // The Change History action of the transaction inTransaction() is running, started by the first event recorded in
+    // it (see recordEvent()), or null
+    protected $history_op = null;
 
     public function __construct()
     {
@@ -387,8 +390,12 @@ class TwoFactor
             if (($result !== true && !is_array($result) && !is_string($result)) || $result === 'ok') $result = 'failed';
 
             if (is_string($result)) {
+                $this->history_op = null;
                 $this->pdo->rollBack();
             } else {
+                // The events the change recorded (see recordEvent()) commit with it
+                if ($this->history_op !== null) $this->history_op->finish();
+                $this->history_op = null;
                 $this->pdo->commit();
             }
 
@@ -396,10 +403,25 @@ class TwoFactor
 
         } catch (\Throwable $e) {
 
+            $this->history_op = null;
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
             throw $e;
 
         }
+    }
+
+    /*
+     * Records a user's two-factor or password event in the Change History (an event on the user's item, see
+     * ChangeHistoryOperation::event()), inside the transaction inTransaction() is running, whose commit finishes it (so a
+     * refused or failed change records nothing). The user acts on their own account (source account).
+     */
+    public function recordEvent($user_id, $field, $value, $via = '')
+    {
+        if (!$this->pdo->inTransaction()) throw new \LogicException('A two-factor event has to be recorded inside its transaction');
+        if ($this->history_op === null) {
+            $this->history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ACCOUNT, (int) $user_id);
+        }
+        $this->history_op->event('user', (int) $user_id, $field, $value, $via);
     }
 
     /*
@@ -604,6 +626,13 @@ class TwoFactor
             $codes = $this->replaceRecoveryCodes($context['user_id']);
             $this->deleteDevices($context['user_id']);
 
+            // Two-factor sign-in turned on (a first setup), or its authenticator replaced while it stays on
+            if ((string) $context['secret'] === '') {
+                $this->recordEvent($context['user_id'], 'two_factor', 'on');
+            } else {
+                $this->recordEvent($context['user_id'], 'authenticator_replaced', 'replaced');
+            }
+
             return array('stamp' => $stamp, 'codes' => $codes);
 
         });
@@ -629,6 +658,7 @@ class TwoFactor
 
         $codes = $this->replaceRecoveryCodes($context['user_id']);
         $this->deleteDevices($context['user_id']);
+        $this->recordEvent($context['user_id'], 'recovery_codes', 'regenerated');
 
         return array('stamp' => $stamp, 'codes' => $codes);
     }
@@ -724,6 +754,8 @@ class TwoFactor
 
         try {
 
+            // The administrator's action, recorded on the user's item (administrators only)
+            $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ADMIN, (int) $admin_id);
             $rows = $this->lockAdmin($admin_id, $password_hash, $stamp, $user_id);
             $user = $rows ? ($rows[(int) $user_id] ?? null) : null;
 
@@ -735,10 +767,12 @@ class TwoFactor
                 $result = 'off';
             } else {
                 $this->clearIn($user_id);
+                $history_op->event('user', (int) $user_id, 'two_factor', 'reset');
                 $result = $user;
             }
 
             if (is_array($result)) {
+                $history_op->finish();
                 $this->pdo->commit();
             } else {
                 $this->pdo->rollBack();
@@ -766,6 +800,9 @@ class TwoFactor
 
         try {
 
+            // An administration action on System Settings (administrators only). The stamps it gives users who don't
+            // have two-factor sign-in on are bookkeeping, so only the setting itself is recorded.
+            $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ADMIN, (int) $admin_id);
             $rows = $this->lockAdmin($admin_id, $password_hash, $stamp);
 
             if (!$rows) {
@@ -774,6 +811,8 @@ class TwoFactor
                 $result = 'not_on';
             } else {
 
+                $history_before = $history_op->capture('setting',
+                    $this->pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(\PDO::FETCH_COLUMN), array('two_factor_required'));
                 $stmt = $this->pdo->prepare("
                     UPDATE settings
                     SET two_factor_required = :required,
@@ -781,6 +820,7 @@ class TwoFactor
                 $stmt->bindValue('required', $required ? 1 : 0, \PDO::PARAM_INT);
                 $stmt->bindValue('update_time', $this->time->stamp(), \PDO::PARAM_STR);
                 $stmt->execute();
+                $history_op->compare($history_before);
 
                 if ($required) {
 
@@ -811,6 +851,7 @@ class TwoFactor
             }
 
             if ($result === 'ok') {
+                $history_op->finish();
                 $this->pdo->commit();
             } else {
                 $this->pdo->rollBack();
@@ -972,9 +1013,12 @@ class TwoFactor
     /*
      * Runs a password write ($write, which returns whether it changed the row) and, once two-factor sign-in is
      * available, forgets the user's remembered devices in the same transaction, so a new password always ends them.
-     * Returns $write's result.
+     * The change is recorded in the same transaction as a Password Changed event on the user's item, with how it happened
+     * in $via ('self' for the Security page, 'admin' for an administrator's Reset Password, 'email' for an emailed reset)
+     * and who did it in $acting_user_id (the user, or the administrator), so a failed history write rolls the password
+     * back before any email goes out. Returns $write's result.
      */
-    public function changePassword($user_id, callable $write)
+    public function changePassword($user_id, callable $write, $via = 'self', $acting_user_id = null)
     {
         if (!$this->isAvailableNow()) return $write();
 
@@ -982,8 +1026,14 @@ class TwoFactor
 
         try {
 
+            $history_op = (new ChangeHistory($this->pdo))->start($via === 'admin' ? ChangeHistory::SOURCE_ADMIN : ChangeHistory::SOURCE_ACCOUNT,
+                (int) ($acting_user_id ?? $user_id));
             $changed = $write();
-            if ($changed) $this->deleteDevices($user_id);
+            if ($changed) {
+                $this->deleteDevices($user_id);
+                $history_op->event('user', (int) $user_id, 'password_changed', 'changed', $via);
+            }
+            $history_op->finish();
             $this->pdo->commit();
             return $changed;
 
@@ -1140,21 +1190,41 @@ class TwoFactor
         return $count;
     }
 
-    // Forget All Devices: only while the account still matches the session
+    /*
+     * Forget All Devices: only while the account still matches the session, recorded as a Remembered Devices Forgotten
+     * event in the same transaction, only when it removed devices. Returns how many it removed.
+     */
     public function forgetDevices($user_id, $password_hash, $stamp)
     {
-        $stmt = $this->pdo->prepare("
-            DELETE d
-            FROM user_remembered_devices AS d, users AS u
-            WHERE d.user_id = u.id
-              AND u.id = :user_id
-              AND u.active = '1'
-              AND u.`password` = :password_hash
-              AND u.two_factor_stamp = :stamp");
-        $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
-        $stmt->bindValue('password_hash', (string) $password_hash, \PDO::PARAM_STR);
-        $stmt->bindValue('stamp', (string) $stamp, \PDO::PARAM_STR);
-        $stmt->execute();
+        $this->pdo->beginTransaction();
+
+        try {
+
+            $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ACCOUNT, (int) $user_id);
+            $stmt = $this->pdo->prepare("
+                DELETE d
+                FROM user_remembered_devices AS d, users AS u
+                WHERE d.user_id = u.id
+                  AND u.id = :user_id
+                  AND u.active = '1'
+                  AND u.`password` = :password_hash
+                  AND u.two_factor_stamp = :stamp");
+            $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+            $stmt->bindValue('password_hash', (string) $password_hash, \PDO::PARAM_STR);
+            $stmt->bindValue('stamp', (string) $stamp, \PDO::PARAM_STR);
+            $stmt->execute();
+            $removed = $stmt->rowCount();
+            if ($removed > 0) $history_op->event('user', (int) $user_id, 'devices_forgotten', 'forgotten');
+            $history_op->finish();
+            $this->pdo->commit();
+            return $removed;
+
+        } catch (\Throwable $e) {
+
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+
+        }
     }
 
     /*

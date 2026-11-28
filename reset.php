@@ -90,7 +90,8 @@ if ($reset_id > 0 || $reset_token !== '') {
         $new_password = $user->generatePassword(30);
 
         // Matching on the old hash means only one request can use the link. A new password also forgets the user's
-        // remembered devices (two-factor sign-in), in the same transaction.
+        // remembered devices (two-factor sign-in), in the same transaction. It's recorded in the
+        // Change History as an emailed reset, the account's own change, since whoever had the link acted for it.
         $two_factor = new DomainMOD\TwoFactor();
         $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result) {
 
@@ -110,7 +111,7 @@ if ($reset_id > 0 || $reset_token !== '') {
 
             return $stmt->rowCount() === 1;
 
-        });
+        }, 'email', $result->id);
 
         if (!$changed) {
 

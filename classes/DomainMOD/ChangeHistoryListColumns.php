@@ -66,7 +66,7 @@ class ChangeHistoryListColumns extends ListColumns
         $type_names = array();
         foreach (array_keys(ChangeHistory::ITEM_TYPES) as $type) $type_names[$type] = self::typeName($type);
         $source_names = array();
-        foreach (ChangeHistory::SOURCES as $source) $source_names[$source] = self::sourceText($source, '', '');
+        foreach (ChangeHistory::SOURCES as $source) $source_names[$source] = self::sourceName($source);
         $by_sort = "CASE WHEN ch.user_id = 0 THEN " . self::sqlText(SOFTWARE_TITLE) . "
             ELSE COALESCE(NULLIF(" . self::decodedSql("(SELECT co.username FROM change_operations AS co WHERE co.id = ch.operation_id)")
             . ", ''), CONCAT('#', ch.user_id)) END";
@@ -93,9 +93,11 @@ class ChangeHistoryListColumns extends ListColumns
      * An edit page's Change History section: the item's last 20 changes in its current life (When, What Changed, From,
      * To, Source, and By), and a link to every change kept for it on the Change History page. It's wrapped in an element
      * that's always on the page (#domainmod-change-history), so an in-place Refresh can replace it with an out-of-band
-     * swap ($oob). Before the database update that adds the history, it's an empty wrapper.
+     * swap ($oob). Before the database update that adds the history, it's an empty wrapper. $is_admin is the viewer's live
+     * role (System::authFlags()['admin'] === 1, never the session's copy), so the section shows only the rows the viewer
+     * can see (see ChangeHistoryList::visibleTypesSql()).
      */
-    public static function editSection(\PDO $pdo, $type, $id, $oob = false, $intro = '')
+    public static function editSection(\PDO $pdo, $type, $id, $is_admin, $oob = false, $intro = '')
     {
         $wrapper = '<div id="domainmod-change-history"' . ($oob ? ' hx-swap-oob="true"' : '') . '>';
         if (!ChangeHistory::isAvailable($pdo)) return $wrapper . '</div>';
@@ -105,7 +107,7 @@ class ChangeHistoryListColumns extends ListColumns
         };
         $columns = new self(self::sessionCopy($_SESSION), self::SECTION_KEYS);
         $columns->setFactNames(Export::creationTypeNames($pdo), self::usernames($pdo));
-        $list = new ChangeHistoryList($pdo, (int) ($_SESSION['s_user_id'] ?? 0));
+        $list = new ChangeHistoryList($pdo, (int) ($_SESSION['s_user_id'] ?? 0), $is_admin);
         $rows = $list->itemRows($type, (int) $id, 20);
         $columns->setOperationCounts($list->operationCounts(array_map(function ($row) {
             return $row->operation_id;
@@ -123,7 +125,8 @@ class ChangeHistoryListColumns extends ListColumns
                 . $esc(array('ssl' => _('Recent changes to this SSL certificate'),
                     'hosting' => _('Recent changes to this hosting service'),
                     'watch' => _('Recent changes to this watched domain'),
-                    'subdomain' => _('Recent changes to this subdomain'))[$type] ?? _('Recent changes to this domain'))
+                    'subdomain' => _('Recent changes to this subdomain'),
+                    'domain' => _('Recent changes to this domain'))[$type] ?? _('Recent changes'))
                 . '"><table class="table table-sm mb-0"><thead><tr>';
             foreach ($columns->columns() as $column) $body .= '<th scope="col">' . $esc($column['title']) . '</th>';
             $body .= '</tr></thead><tbody>';
@@ -136,8 +139,9 @@ class ChangeHistoryListColumns extends ListColumns
         $link_texts = array('ssl' => _('See all changes to this SSL certificate'),
             'hosting' => _('See all changes to this hosting service'),
             'watch' => _('See all changes to this watched domain'),
-            'subdomain' => _('See all changes to this subdomain'));
-        $link_text = $link_texts[$type] ?? _('See all changes to this domain');
+            'subdomain' => _('See all changes to this subdomain'),
+            'domain' => _('See all changes to this domain'));
+        $link_text = $link_texts[$type] ?? _('See all changes');
         $body .= '<p class="domainmod-span-all mb-2"><a href="' . $esc(WEB_ROOT . '/history/?' . http_build_query(array(
             'type' => $type, 'id' => (int) $id, 'range' => 'all'))) . '">' . $esc($link_text) . '</a></p>';
 
@@ -253,24 +257,69 @@ class ChangeHistoryListColumns extends ListColumns
         if ($type === 'watch') return _('Watched Domain');
         if ($type === 'subdomain') return _('Subdomain');
         if ($type === 'hosting') return _('Hosting Service');
+        // From 4.28.0, the audit trail's types, by the names their pages use
+        $names = array('registrar' => _('Registrar'), 'reg_acct' => _('Registrar Account'), 'ssl_prov' => _('SSL Provider'),
+            'ssl_acct' => _('SSL Provider Account'), 'host_prov' => _('Hosting Provider'), 'host_acct' => _('Hosting Account'),
+            'owner' => _('Owner'), 'category' => _('Category'), 'dns' => _('DNS Profile'), 'ip' => _('IP Address'),
+            'dom_fee' => _('Domain Fee'), 'ssl_fee' => _('SSL Fee'), 'host_fee' => _('Hosting Fee'), 'ssl_type' => _('SSL Type'),
+            'host_type' => _('Service Type'), 'dom_field' => _('Custom Domain Field'), 'ssl_field' => _('Custom SSL Field'),
+            'host_field' => _('Custom Hosting Field'), 'segment' => _('Segment'), 'setting' => _('System Settings'),
+            'user' => _('User'), 'user_set' => _('User Settings'), 'task' => _('Task'), 'system' => _('Administration'));
+        if (isset($names[$type])) return $names[$type];
         return $type === 'ssl' ? _('SSL Certificate') : _('Domain');
+    }
+
+    // The Item Type menu's groups (ChangeHistory::TYPE_GROUPS) by their names
+    public static function typeGroupNames()
+    {
+        return array('items' => _('Items'), 'assets' => _('Assets'), 'segments' => _('Segments'),
+            'fields' => _('Custom Fields'), 'admin' => _('Settings and Users'));
     }
 
     // The item's edit page, while the row's item still exists (no delete row for its type and id after it)
     public static function itemUrl($row)
     {
         if ($row->change_type === 'delete' || (int) ($row->last_delete_id ?? 0) > (int) $row->id) return '';
+        // System Settings and the Task Scheduler are one page each, the administration events have none, and a user's
+        // settings link to the user they belong to
+        if ($row->item_type === 'setting') return WEB_ROOT . '/admin/settings/';
+        if ($row->item_type === 'task') return WEB_ROOT . '/admin/scheduler/';
+        if ($row->item_type === 'system') return '';
+        if ($row->item_type === 'user_set') {
+            return (int) ($row->set_user_id ?? 0) > 0 ? WEB_ROOT . '/admin/users/edit.php?uid=' . (int) $row->set_user_id : '';
+        }
         $pages = array('ssl' => '/ssl/edit.php?sslcid=', 'hosting' => '/hosting/edit.php?hsid=', 'watch' => '/watch/edit.php?wid=',
-            'subdomain' => '/subdomains/edit.php?sid=');
+            'subdomain' => '/subdomains/edit.php?sid=', 'registrar' => '/assets/edit/registrar.php?rid=',
+            'reg_acct' => '/assets/edit/registrar-account.php?raid=', 'ssl_prov' => '/assets/edit/ssl-provider.php?sslpid=',
+            'ssl_acct' => '/assets/edit/ssl-provider-account.php?sslpaid=', 'host_prov' => '/assets/edit/host.php?whid=',
+            'host_acct' => '/assets/edit/hosting-provider-account.php?hpaid=', 'owner' => '/assets/edit/account-owner.php?oid=',
+            'category' => '/assets/edit/category.php?pcid=', 'dns' => '/assets/edit/dns.php?dnsid=',
+            'ip' => '/assets/edit/ip-address.php?ipid=', 'dom_fee' => '/assets/edit/registrar-fee.php?fee_id=',
+            'ssl_fee' => '/assets/edit/ssl-provider-fee.php?fee_id=', 'host_fee' => '/assets/edit/hosting-fee.php?fee_id=',
+            'ssl_type' => '/assets/edit/ssl-type.php?ssltid=', 'host_type' => '/assets/edit/hosting-type.php?htid=',
+            'dom_field' => '/admin/domain-fields/edit.php?cdfid=', 'ssl_field' => '/admin/ssl-fields/edit.php?csfid=',
+            'host_field' => '/admin/hosting-fields/edit.php?chfid=', 'segment' => '/segments/edit.php?segid=',
+            'user' => '/admin/users/edit.php?uid=');
         return WEB_ROOT . ($pages[$row->item_type] ?? '/domains/edit.php?did=') . (int) $row->item_id;
+    }
+
+    // The item's name as text. System Settings and the administration events have no name of their own, so the type's
+    // name stands for them.
+    public function itemText($row)
+    {
+        $name = $this->plain($row->item_name);
+        if ($name === '' && in_array($row->item_type, array('setting', 'system'), true)) $name = self::typeName($row->item_type);
+        return $name;
     }
 
     protected function itemCell($row)
     {
-        $name = $this->plain($row->item_name);
+        $name = $this->itemText($row);
         $text = in_array($row->item_type, array('domain', 'watch', 'subdomain'), true) ? $this->layout->ltr($name) : $this->esc($name);
         $url = self::itemUrl($row);
         if ($url !== '') return '<a href="' . $this->esc($url) . '">' . $text . '</a>';
+        // The administration events have no page, and are never deleted
+        if ($row->item_type === 'system') return $text;
         $text .= ' <span class="text-body-secondary">(' . $this->esc(_('Deleted')) . ')</span>';
         // A delete row ends its item's life, which it links to, so an id used by several items in turn never mixes them
         if ($row->change_type === 'delete') {
@@ -295,9 +344,21 @@ class ChangeHistoryListColumns extends ListColumns
             $name = (string) $row->old_display;
             return $name !== '' ? (string) (new Unsanitize())->text($name) : substr($field, 3);
         }
+        // A custom field's display preference keeps the field's name at the time (see ChangeHistory::DISPLAY_FIELD_PREFIX)
+        if (strpos($field, ChangeHistory::DISPLAY_FIELD_PREFIX) === 0) return self::displayFieldName($row);
 
         $names = self::fieldNames($row->item_type);
         return $names[$field] ?? $field;
+    }
+
+    // A custom field display preference's name: the field's name as it was, and which list it's for
+    public static function displayFieldName($row)
+    {
+        $parts = explode(':', (string) $row->field);
+        $name = (string) (new Unsanitize())->text((string) ($row->old_display !== '' ? $row->old_display : $row->new_display));
+        $lists = array('domain' => _('Main Domain Page'), 'ssl' => _('Main SSL Certificate Page'), 'hosting' => _('Main Hosting Page'));
+        if ($name === '') $name = '#' . (int) ($parts[2] ?? 0);
+        return isset($lists[$parts[1] ?? '']) ? sprintf('%1$s (%2$s)', $name, $lists[$parts[1]]) : $name;
     }
 
     // The names a snapshot's creation facts are shown with, read once for the page (Export::creationTypeNames() and
@@ -328,6 +389,8 @@ class ChangeHistoryListColumns extends ListColumns
     // The fields' names by code, as their edit forms label them
     public static function fieldNames($type)
     {
+        $asset = ChangeHistoryFieldNames::forType($type);
+        if ($asset !== null) return $asset;
         if ($type === 'hosting') {
             return array('name' => _('Name'), 'account_id' => _('Account'), 'owner_id' => _('Owner'),
                 'hosting_id' => _('Hosting Provider'), 'type_id' => _('Type'), 'ip_id' => _('IP Address'),
@@ -398,7 +461,8 @@ class ChangeHistoryListColumns extends ListColumns
             'fact:creation_type_id' => _('Creation Type'), 'fact:created_by' => _('Created By'), 'fact:tld' => _('TLD'),
             'fact:stage' => _('Stage'), 'fact:statuses' => _('Registry Status'), 'fact:expiry_date' => _('Expiry Date'),
             'fact:registration_date' => _('Registration Date'), 'fact:registrar_name' => _('Registrar'),
-            'fact:registrar_iana_id' => _('Registrar IANA ID'), 'fact:moved_domain_id' => _('Moved to Domain'));
+            'fact:registrar_iana_id' => _('Registrar IANA ID'), 'fact:moved_domain_id' => _('Moved to Domain'),
+            'fact:field_name' => _('Database Field Name'), 'fact:user_id' => _('User'));
         $lines = array();
         foreach ($snapshot as $key => $entry) {
             if (!is_array($entry)) continue;
@@ -430,6 +494,11 @@ class ChangeHistoryListColumns extends ListColumns
                 }
                 if ($key === 'fact:registrar_name') $value = $this->plain($value);
                 if ($key === 'fact:moved_domain_id') $value = (int) $value === 0 ? _('None') : '#' . (int) $value;
+                // A user's settings row by its user's username, as Created By reads
+                if ($key === 'fact:user_id') {
+                    $value = $this->user_names !== null && isset($this->user_names[(int) $value])
+                        ? trim((string) $this->unsanitize->text($this->user_names[(int) $value])) : '#' . (int) $value;
+                }
                 $lines[] = array($names[$key] ?? $key, $value);
                 continue;
             }
@@ -437,6 +506,12 @@ class ChangeHistoryListColumns extends ListColumns
                 $label = $this->plain($entry['name'] ?? substr($key, 3));
             } else {
                 $label = $names[$key] ?? $key;
+            }
+            // A segment's Domains: its count, then its first domains (see segmentSnapshotText()), isolated left to right
+            // as its change rows are
+            if ($row->item_type === 'segment' && $key === 'domains') {
+                $lines[] = array($label, $this->segmentSnapshotText($entry), true);
+                continue;
             }
             $value = $this->valueText($row->item_type, $key, (string) ($entry['v'] ?? ''), (string) ($entry['d'] ?? ''),
                 !empty($entry['cb']));
@@ -456,8 +531,14 @@ class ChangeHistoryListColumns extends ListColumns
      * certificate's domain, a hosting service's IP address, or a domain's hosting service when it's 0 or gone, as
      * None), a hosting service's billing term in months, a cost with its currency, and text decoded
      */
-    public function valueText($type, $field, $value, $display, $checkbox = false)
+    public function valueText($type, $field, $value, $display, $checkbox = false, $detail = '')
     {
+        // A secret (and a registrar account's notes) reads "(changed)" wherever it's shown: its row holds no value
+        if (in_array('secret', explode(',', (string) $detail), true)) return _('(changed)');
+        // An event's value, by its name (see ChangeHistory::EVENT_FIELDS)
+        if (in_array('event', explode(',', (string) $detail), true)) return self::eventText($field, $value);
+        $audit = $this->auditValueText($type, $field, $value, $display);
+        if ($audit !== null) return $audit;
         // A custom check box recorded as one (see ChangeHistoryOperation) shows Yes or No, as the built-in flags do. Rows
         // from before that was recorded keep the stored value, since a field's name may since have been reused.
         if (strpos($field, 'cf:') === 0) {
@@ -525,6 +606,93 @@ class ChangeHistoryListColumns extends ListColumns
         return $this->plain($value);
     }
 
+    /*
+     * The audit trail's values (from 4.28.0), or null for an item type's field: a fee's amount with its currency, flags
+     * as Yes or No or On or Off, fixed choices by their menu's text, a task's status, interval, and time zone, and a
+     * segment's Domains as its count
+     */
+    protected function auditValueText($type, $field, $value, $display)
+    {
+        if (!isset(ChangeHistory::ITEM_TYPES[$type]) || in_array($type, ChangeHistory::TYPE_GROUPS['items'], true)) return null;
+        $kind = ChangeHistory::FIELDS[$type][$field] ?? '';
+
+        if ($kind === 'money') {
+            return $display !== '' ? $value . ' ' . $this->plain($display) : sprintf(_('%s (no currency)'), $value);
+        }
+        if ($kind === 'id') {
+            if ($display !== '') return $this->plain($display);
+            return (int) $value === 0 ? _('None') : '#' . (int) $value;
+        }
+        $yes_no = array('reseller', 'admin', 'read_only', 'expiration_emails', 'use_smtp', 'use_watch_list', 'local_php_log',
+            'debug_mode', 'two_factor_required');
+        if (in_array($field, $yes_no, true) || strpos($field, 'display_') === 0) return (int) $value === 1 ? _('Yes') : _('No');
+        if ($type === 'user' && $field === 'active') return (int) $value === 1 ? _('Yes') : _('No');
+        if ($type === 'task') {
+            if ($field === 'active') return (int) $value === 1 ? _('Active') : _('Inactive');
+            if ($field === 'interval') return Scheduler::intervalText($value);
+            return $this->plain($value);
+        }
+        if ($type === 'setting' && $field === 'smtp_protocol') {
+            return array('tls' => _('TLS'), 'ssl' => _('SSL'), '' => _('None'))[$value] ?? $this->plain($value);
+        }
+        if ($type === 'setting' && $field === 'currency_converter') {
+            return $value === 'fcra' ? _('Free Currency Rates API') : $this->plain($value);
+        }
+        if ($type === 'setting' && $field === 'history_retention_months') {
+            return (int) $value === 0 ? _('Forever') : sprintf(ngettext('%s Year', '%s Years', (int) $value / 12), (int) $value / 12);
+        }
+        if ($type === 'user_set' && $field === 'dark_mode') {
+            return array('0' => _('Light'), '1' => _('Dark'), '2' => _('Auto (follows your system setting)'))[$value] ?? $value;
+        }
+        if ($type === 'host_fee' && $field === 'billing_term') return Hosting::termLabel((int) $value);
+        // A segment's Domains: the counts are in the display columns, and the values are the first domains (see
+        // segmentDomainsText())
+        return $this->plain($value);
+    }
+
+    // An event's value as text (see ChangeHistory::EVENT_FIELDS)
+    public static function eventText($field, $value)
+    {
+        if ($field === 'two_factor') {
+            return array('on' => _('On'), 'off' => _('Off'), 'reset' => _('Reset by an administrator'))[$value] ?? (string) $value;
+        }
+        if ($field === 'history_clear' || $field === 'history_clear_done') {
+            return sprintf(ngettext('%s change', '%s changes', (int) $value), number_format((int) $value));
+        }
+        return '';
+    }
+
+    /*
+     * A segment's Domains row as text, on one side: the domains removed (From) or added (To), as "%s domain removed"
+     * and the first SEGMENT_SAMPLE names, with "and %s more" when there were more
+     */
+    public function segmentDomainsText($row, $side)
+    {
+        $count = (int) ($side === 'old' ? $row->old_display : $row->new_display);
+        $names = array_values(array_filter(explode("\n", $this->plain($side === 'old' ? $row->old_value : $row->new_value)), 'strlen'));
+        if ($count === 0) return '';
+        $line = $side === 'old'
+            ? sprintf(ngettext('%s domain removed', '%s domains removed', $count), number_format($count))
+            : sprintf(ngettext('%s domain added', '%s domains added', $count), number_format($count));
+        $more = $count - count($names);
+        if ($more > 0) $names[] = sprintf(ngettext('and %s more', 'and %s more', $more), number_format($more));
+        return $line . ($names ? "\n" . implode("\n", $names) : '');
+    }
+
+    /*
+     * A segment's Domains in a create or delete snapshot: how many domains it had, then the first SEGMENT_SAMPLE names,
+     * with "and %s more" when there were more
+     */
+    public function segmentSnapshotText(array $entry)
+    {
+        $count = (int) ($entry['d'] ?? 0);
+        $names = array_values(array_filter(explode("\n", $this->plain((string) ($entry['v'] ?? ''))), 'strlen'));
+        $line = sprintf(ngettext('%s domain', '%s domains', $count), number_format($count));
+        $more = $count - count($names);
+        if ($more > 0) $names[] = sprintf(ngettext('and %s more', 'and %s more', $more), number_format($more));
+        return $line . ($names ? "\n" . implode("\n", $names) : '');
+    }
+
     public static function statusName($type, $code)
     {
         // A hosting service's own statuses (DomainMOD\Hosting), so 0 reads Cancelled
@@ -548,6 +716,21 @@ class ChangeHistoryListColumns extends ListColumns
         if ($row->change_type !== 'update') return '';
 
         $field = (string) $row->field;
+        $codes = explode(',', (string) $row->detail);
+        // A secret (and a registrar account's notes) reads "(changed)" on its To side, before the notes' line diff
+        if (in_array('secret', $codes, true)) {
+            return $side === 'new' ? $this->esc(_('(changed)')) : '';
+        }
+        // An event has only a To side (see ChangeHistory::EVENT_FIELDS)
+        if (in_array('event', $codes, true)) return $side === 'new' ? $this->esc(self::eventText($field, (string) $row->new_value)) : '';
+        // A segment's Domains: the domains removed, and the domains added, one per line
+        if ($row->item_type === 'segment' && $field === 'domains') {
+            return implode('<br>', array_map(array($this->layout, 'ltr'), array_filter(explode("\n", $this->segmentDomainsText($row, $side)), 'strlen')));
+        }
+        // A custom field's display preference shows Yes or No
+        if (strpos($field, ChangeHistory::DISPLAY_FIELD_PREFIX) === 0) {
+            return $this->esc((int) $row->{$side . '_value'} === 1 ? _('Yes') : _('No'));
+        }
         $value = (string) $row->{$side . '_value'};
         // A custom field's display column holds its name, not a value's
         $display = strpos($field, 'cf:') === 0 ? '' : (string) $row->{$side . '_display'};
@@ -708,20 +891,33 @@ class ChangeHistoryListColumns extends ListColumns
     // Where a change came from, such as "Bulk Updater: Change DNS Profile" or "Refresh, RDAP"
     public static function sourceText($source, $action, $via)
     {
+        $actions = self::actionNames();
+        $text = self::sourceName($source);
+        if ($source === 'custom_field') {
+            // A custom field's action names it whole ("Custom Field Added"), and a delete recorded before 4.28.0, which has
+            // no action, reads as it always has
+            $text = ($actions[$action] ?? '') !== '' ? $actions[$action] : _('Custom Field Deleted');
+        } elseif (($actions[$action] ?? '') !== '') {
+            $text .= ': ' . $actions[$action];
+        }
+
+        $vias = array('registrar' => _('Registrar API'), 'rdap' => 'RDAP', 'whois' => 'WHOIS', 'dns' => 'DNS',
+            'tls' => 'TLS', 'self' => _('Security page'), 'admin' => _('Reset by an administrator'), 'email' => _('Emailed reset'));
+        if (isset($vias[$via])) $text .= ', ' . $vias[$via];
+        return $text;
+    }
+
+    // A source's own name, for the Source menu and the start of the Source column (a custom field's adds, changes, and
+    // deletes all read Custom Field there)
+    public static function sourceName($source)
+    {
         $sources = array('user' => _('Add or Edit Page'), 'bulk' => _('Bulk Updater'), 'csv_import' => _('CSV Importer'),
             'queue' => _('Domain Queue'), 'ssl_queue' => _('SSL Queue'), 'refresh' => _('Refresh'),
             'scheduled_refresh' => _('Scheduled Refresh'), 'asset' => _('Asset Change'), 'maintenance' => _('Maintenance'),
-            'custom_field' => _('Custom Field Deleted'), 'watch_list' => _('Watch List'), 'api' => _('API'),
-            'upgrade' => _('Database Upgrade'), 'restore' => _('Restore'), 'system' => SOFTWARE_TITLE);
-        $text = $sources[$source] ?? $source;
-
-        $actions = self::actionNames();
-        if (($actions[$action] ?? '') !== '') $text .= ': ' . $actions[$action];
-
-        $vias = array('registrar' => _('Registrar API'), 'rdap' => 'RDAP', 'whois' => 'WHOIS', 'dns' => 'DNS',
-            'tls' => 'TLS');
-        if (isset($vias[$via])) $text .= ', ' . $vias[$via];
-        return $text;
+            'custom_field' => _('Custom Field'), 'watch_list' => _('Watch List'), 'api' => _('API'),
+            'upgrade' => _('Database Upgrade'), 'restore' => _('Restore'), 'system' => SOFTWARE_TITLE, 'segment' => _('Segment'),
+            'admin' => _('Administration'), 'account' => _('Account'));
+        return $sources[$source] ?? $source;
     }
 
     // The finer actions' names (change_operations.action), such as a Bulk Updater action or an asset page
@@ -811,7 +1007,20 @@ class ChangeHistoryListColumns extends ListColumns
             'watch_bulk_delete' => _('Delete Selected'),
             'watch_bulk_reason' => _('Change Reason'),
             'watch_moved' => _('Now in Domains'),
-            'watch_move' => _('Added to Domains'));
+            'watch_move' => _('Added to Domains'),
+            // From 4.28.0, the audit trail. A custom field's actions are its source's whole name (see sourceText()).
+            'custom_field_add' => _('Custom Field Added'),
+            'custom_field_edit' => _('Custom Field Changed'),
+            'custom_field_delete' => _('Custom Field Deleted'),
+            'task_enable_all' => _('Enable All'),
+            'task_disable_all' => _('Disable All'),
+            'clear_log' => _('Clear Debug Log'),
+            'clear_queues' => _('Clear Queues'),
+            'clear_processing' => _('Clear Queue Processing'),
+            'backup' => _('Backup Made'),
+            'history_clear' => _('Clearing Change History Started'),
+            'history_clear_done' => _('Change History Cleared'),
+            'db_version' => '');
     }
 
     protected function sourceCell($row)

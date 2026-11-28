@@ -96,6 +96,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $pdo->beginTransaction();
 
+                // One segment action (from 4.28.0): the new segment's create row holds its first list, with its count
+                $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
+
                 $number_of_domains = count($domain_array);
 
                 $domain = new DomainMOD\Domain();
@@ -127,6 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->execute();
 
                 $temp_segment_id = $pdo->lastInsertId('id');
+                $history_op->created('segment', $temp_segment_id);
 
                 $stmt = $pdo->prepare("
                     INSERT INTO segment_data
@@ -144,6 +148,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 }
 
                 $maint->updateSegments();
+
+                $history_op->finish();
 
                 if ($pdo->InTransaction()) $pdo->commit();
 

@@ -192,7 +192,7 @@ class SslQueueSameAsDomainTest extends TestCase
         $this->assertStringContainsString("\$domain = \$this->lockRow('domains', 'id', (int) \$row->domain_id, 'domain, owner_id, cat_id, ip_id');", $source);
         $this->assertStringContainsString("\$saved = self::savedChoices(\$row, \$domain, \$fallback);", $source);
         $this->assertStringContainsString("array('categories', \$saved['cat_id'], \$row->cat_id), array('ip_addresses', \$saved['ip_id'], \$row->ip_id)) as \$check) {", $source);
-        $this->assertStringContainsString("\$ssl_assets->resolve(\$details['issuer'], \$saved['owner_id'], (int) \$row->created_by);", $source);
+        $this->assertStringContainsString("\$ssl_assets->resolve(\$details['issuer'], \$saved['owner_id'], (int) \$row->created_by, \$history_op);", $source);
         $this->assertStringContainsString("\$stmt->bindValue('ip_id', \$saved['ip_id'], \\PDO::PARAM_INT);", $source);
         $this->assertStringContainsString("\$stmt->bindValue('cat_id', \$saved['cat_id'], \\PDO::PARAM_INT);", $source);
         $this->assertStringContainsString("? \$this->fallbackChoices((int) \$row->created_by) : array();", $source);

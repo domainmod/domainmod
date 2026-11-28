@@ -28,6 +28,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
+$log = new DomainMOD\Log('/assets/edit/dns.php');
 $layout = new DomainMOD\Layout();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
@@ -89,60 +90,86 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         if ($new_dns2 == '') $new_number_of_servers = '1';
         if ($new_dns1 == '') $new_number_of_servers = '0';
 
-        $stmt = $pdo->prepare("
-            UPDATE dns
-            SET `name` = :new_name,
-                dns1 = :new_dns1,
-                dns2 = :new_dns2,
-                dns3 = :new_dns3,
-                dns4 = :new_dns4,
-                dns5 = :new_dns5,
-                dns6 = :new_dns6,
-                dns7 = :new_dns7,
-                dns8 = :new_dns8,
-                dns9 = :new_dns9,
-                dns10 = :new_dns10,
-                ip1 = :new_ip1,
-                ip2 = :new_ip2,
-                ip3 = :new_ip3,
-                ip4 = :new_ip4,
-                ip5 = :new_ip5,
-                ip6 = :new_ip6,
-                ip7 = :new_ip7,
-                ip8 = :new_ip8,
-                ip9 = :new_ip9,
-                ip10 = :new_ip10,
-                notes = :new_notes,
-                number_of_servers = :new_number_of_servers,
-                update_time = :timestamp
-            WHERE id = :new_dnsid");
-        $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns1', $new_dns1, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns2', $new_dns2, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns3', $new_dns3, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns4', $new_dns4, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns5', $new_dns5, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns6', $new_dns6, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns7', $new_dns7, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns8', $new_dns8, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns9', $new_dns9, PDO::PARAM_STR);
-        $stmt->bindValue('new_dns10', $new_dns10, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip1', $new_ip1, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip2', $new_ip2, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip3', $new_ip3, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip4', $new_ip4, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip5', $new_ip5, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip6', $new_ip6, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip7', $new_ip7, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip8', $new_ip8, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip9', $new_ip9, PDO::PARAM_STR);
-        $stmt->bindValue('new_ip10', $new_ip10, PDO::PARAM_STR);
-        $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-        $stmt->bindValue('new_number_of_servers', $new_number_of_servers, PDO::PARAM_INT);
-        $timestamp = $time->stamp();
-        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('new_dnsid', $new_dnsid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('dns', array($new_dnsid));
+
+            $stmt = $pdo->prepare("
+                UPDATE dns
+                SET `name` = :new_name,
+                    dns1 = :new_dns1,
+                    dns2 = :new_dns2,
+                    dns3 = :new_dns3,
+                    dns4 = :new_dns4,
+                    dns5 = :new_dns5,
+                    dns6 = :new_dns6,
+                    dns7 = :new_dns7,
+                    dns8 = :new_dns8,
+                    dns9 = :new_dns9,
+                    dns10 = :new_dns10,
+                    ip1 = :new_ip1,
+                    ip2 = :new_ip2,
+                    ip3 = :new_ip3,
+                    ip4 = :new_ip4,
+                    ip5 = :new_ip5,
+                    ip6 = :new_ip6,
+                    ip7 = :new_ip7,
+                    ip8 = :new_ip8,
+                    ip9 = :new_ip9,
+                    ip10 = :new_ip10,
+                    notes = :new_notes,
+                    number_of_servers = :new_number_of_servers,
+                    update_time = :timestamp
+                WHERE id = :new_dnsid");
+            $stmt->bindValue('new_name', $new_name, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns1', $new_dns1, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns2', $new_dns2, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns3', $new_dns3, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns4', $new_dns4, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns5', $new_dns5, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns6', $new_dns6, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns7', $new_dns7, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns8', $new_dns8, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns9', $new_dns9, PDO::PARAM_STR);
+            $stmt->bindValue('new_dns10', $new_dns10, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip1', $new_ip1, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip2', $new_ip2, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip3', $new_ip3, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip4', $new_ip4, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip5', $new_ip5, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip6', $new_ip6, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip7', $new_ip7, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip8', $new_ip8, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip9', $new_ip9, PDO::PARAM_STR);
+            $stmt->bindValue('new_ip10', $new_ip10, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $stmt->bindValue('new_number_of_servers', $new_number_of_servers, PDO::PARAM_INT);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_dnsid', $new_dnsid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update DNS profile';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $dnsid = $new_dnsid;
 
@@ -224,11 +251,36 @@ if ($del === 1) {
 
     } else {
 
-        $stmt = $pdo->prepare("
-            DELETE FROM dns
-            WHERE id = :dnsid");
-        $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
-        $stmt->execute();
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_op->deleting('dns', array($dnsid));
+
+            $stmt = $pdo->prepare("
+                DELETE FROM dns
+                WHERE id = :dnsid");
+            $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to delete DNS profile';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
 
         $_SESSION['s_message_success'] .= sprintf(_('DNS Profile %s deleted'), $new_name) . '<BR>';
 
@@ -287,6 +339,8 @@ echo $form->showInputHidden('new_dnsid', $dnsid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'dns', (int) $dnsid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('DNS Profile'), $new_name, 'dns.php?dnsid=' . $dnsid . '&del=1', _('Delete this DNS profile'), sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>

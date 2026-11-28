@@ -2310,7 +2310,8 @@ class SslQueue
 
         } else {
 
-            list($provider_id, $account_id, $owner_id) = $ssl_assets->resolve($details['issuer'], $saved['owner_id'], (int) $row->created_by);
+            // A provider or account it creates is recorded in the import's action, with the certificate
+            list($provider_id, $account_id, $owner_id) = $ssl_assets->resolve($details['issuer'], $saved['owner_id'], (int) $row->created_by, $history_op);
 
         }
 

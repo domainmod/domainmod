@@ -82,6 +82,26 @@ if (in_array($a, array('u', 'e', 'd'), true) && !$schedule->getTaskLock($id)) {
 
 }
 
+/*
+ * Runs a task's prepared UPDATE as one administration action in the Change History (administrators only), capturing
+ * and comparing only the columns it records ($fields: its run time and time zone, or its Active switch). The next run
+ * it also sets is bookkeeping. The task's lock is held around it.
+ */
+$history_task_save = function ($stmt, array $fields) use ($pdo, $id) {
+    $pdo->beginTransaction();
+    try {
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $history_before = $history_op->capture('task', array($id), $fields);
+        $stmt->execute();
+        $history_op->compare($history_before);
+        $history_op->finish();
+        $pdo->commit();
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollback();
+        throw $e;
+    }
+};
+
 if ($a == 'u') {
 
     // The form only sends a whole hour from 0 to 23, so ignore anything else rather than saving a wrong time.
@@ -125,7 +145,7 @@ if ($a == 'u') {
     $stmt->bindValue('timezone', $timezone, PDO::PARAM_STR);
     $stmt->bindValue('new_time_utc', $new_time_utc, PDO::PARAM_STR);
     $stmt->bindValue('id', $id, PDO::PARAM_INT);
-    $stmt->execute();
+    $history_task_save($stmt, array('expression', 'timezone'));
 
     $message = _('Task Updated') . '<BR>';
 
@@ -150,7 +170,7 @@ if ($a == 'u') {
             WHERE id = :id");
         $stmt->bindValue('next_run', $next_run, PDO::PARAM_STR);
         $stmt->bindValue('id', $id, PDO::PARAM_INT);
-        $stmt->execute();
+        $history_task_save($stmt, array('active'));
 
         // Turning on Refresh Domains or Find Missing SSL Certificates clears its Dashboard suggestion for good
         if (($task->slug ?? '') === DomainMOD\RefreshSuggestion::TASK_SLUG) DomainMOD\RefreshSuggestion::clear($pdo);
@@ -168,7 +188,7 @@ if ($a == 'u') {
             next_run = '1970-01-01 00:00:00'
         WHERE id = :id");
     $stmt->bindValue('id', $id, PDO::PARAM_INT);
-    $stmt->execute();
+    $history_task_save($stmt, array('active'));
 
     $message = _('Task Disabled') . '<BR>';
 

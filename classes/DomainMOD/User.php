@@ -161,7 +161,9 @@ class User
         return '*' . strtoupper(sha1(sha1($password, true)));
     }
 
-    public function setDarkMode()
+    // Saves the colour mode: $dark_mode when given (Display Settings passes the one submitted, since it updates the session
+    // only after its commit), or the session's (the header toggle sets that first)
+    public function setDarkMode($dark_mode = null)
     {
         $stmt = $this->deeb->cnxx->prepare("
             UPDATE user_settings
@@ -169,7 +171,7 @@ class User
                 update_time = :update_time
             WHERE user_id = :user_id");
         $timestamp = $this->time->stamp();
-        $stmt->bindValue('dark_mode', $_SESSION['s_dark_mode'], \PDO::PARAM_INT);
+        $stmt->bindValue('dark_mode', $dark_mode ?? $_SESSION['s_dark_mode'], \PDO::PARAM_INT);
         $stmt->bindValue('update_time', $timestamp, \PDO::PARAM_STR);
         $stmt->bindValue('user_id', $_SESSION['s_user_id'], \PDO::PARAM_INT);
         $stmt->execute();

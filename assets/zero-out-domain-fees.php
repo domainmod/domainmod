@@ -89,6 +89,8 @@ try {
     $default_currency = $currency->getCurrencyId($user->getDefaultCurrency($_SESSION['s_user_id']));
     $repair = DomainMOD\FeeAssign::repairMissing($pdo, 'domain', $default_currency, $time->stamp());
     DomainMOD\FeeAssign::recordCleared($history_op, 'domain', $repair['cleared']);
+    // Each fee of 0 it added gets its own create row, in the same action
+    foreach ($repair['added_ids'] as $added_fee_id) $history_op->created('dom_fee', $added_fee_id);
 
     $queryB = new DomainMOD\QueryBuild();
 

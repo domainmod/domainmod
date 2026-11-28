@@ -102,6 +102,9 @@ register_shutdown_function(function () use ($backup_file) {
 
 });
 
+// Who made the backup, for its Change History event, read before the session is released
+$backup_user_id = (int) ($_SESSION['s_user_id'] ?? 0);
+
 // Every check has passed and the locks are held, so the session is released for the dump and the download, and the
 // user's other pages and tabs can carry on meanwhile (see DomainMOD\SessionLock). Nothing after this writes to the
 // session. A failed backup's error goes to the restore gate's handler, which only reads the session, or on to PHP's
@@ -130,6 +133,20 @@ try {
         throw new DomainMOD\RestoreLockException(_("The backup couldn't be finished, since DomainMOD's restore lock was lost while it ran. Please try again."));
     }
     DomainMOD\RestoreRecovery::addManifest($backup_file, $table_counts, $backup_version);
+
+    // The dump is complete, so it's recorded once, as an administrator-only event on the system item (a backup that
+    // fails before this point records nothing, and one whose event can't be written isn't handed out)
+    $pdo->beginTransaction();
+    try {
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $backup_user_id, 'backup');
+        $history_op->event('system', 0, 'backup_made', 'made', '', '', '');
+        $history_op->finish();
+        $pdo->commit();
+    } catch (\Throwable $history_error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $history_error;
+    }
+
     foreach ($custom_field_locks as $held_type) DomainMOD\ChangeHistory::unlockCustomFields($pdo, $held_type);
 
 } catch (Exception $e) {

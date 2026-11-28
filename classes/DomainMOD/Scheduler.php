@@ -992,19 +992,23 @@ class Scheduler
      * All, which includes the tasks that are off on a new install. Each task is changed as Disable or Enable changes it
      * (update.php), once its lock is taken without waiting, so a running task is left as it is, and it can't overwrite
      * the change when it finishes (see finishTask()). Returns how many tasks were changed and how many were running.
+     * Each task's change is its own Change History action (administrators only), captured and compared inside the
+     * task's lock and its own transaction, named for the page's button (Enable All or Disable All), by $user_id (the
+     * signed-in user when it's null).
      */
-    public function disableAll()
+    public function disableAll($user_id = null)
     {
-        return $this->changeAll(false);
+        return $this->changeAll(false, $user_id);
     }
 
-    public function enableAll()
+    public function enableAll($user_id = null)
     {
-        return $this->changeAll(true);
+        return $this->changeAll(true, $user_id);
     }
 
-    protected function changeAll($enable)
+    protected function changeAll($enable, $user_id = null)
     {
+        $user_id = (int) ($user_id ?? ($_SESSION['s_user_id'] ?? 0));
         $pdo = $this->deeb->cnxx;
         $ids = $pdo->query("
             SELECT id
@@ -1058,9 +1062,21 @@ class Scheduler
                 }
 
                 // A task another admin turned on or off since it was read is left as it is, and out of the count
-                $stmt->bindValue('id', $task_id, \PDO::PARAM_INT);
-                $stmt->execute();
-                if ($stmt->rowCount() > 0) $changed++;
+                $pdo->beginTransaction();
+                try {
+                    $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_ADMIN, $user_id,
+                        $enable ? 'task_enable_all' : 'task_disable_all');
+                    $history_before = $history_op->capture('task', array($task_id), array('active'));
+                    $stmt->bindValue('id', $task_id, \PDO::PARAM_INT);
+                    $stmt->execute();
+                    if ($stmt->rowCount() > 0) $changed++;
+                    $history_op->compare($history_before);
+                    $history_op->finish();
+                    $pdo->commit();
+                } catch (\Throwable $e) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    throw $e;
+                }
 
             } finally {
 

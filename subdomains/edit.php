@@ -328,7 +328,7 @@ if (!$available) {
     // TRANSLATORS: The heading of the card listing a subdomain's SSL certificates. %s is how many there are.
     echo '<div class="domainmod-form">' . $layout->formSection(sprintf(_('SSL Certificates (%s)'), number_format(count($certificates))), 'certificates', ob_get_clean()) . '</div>';
 
-    echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'subdomain', $sid) . '</div>';
+    echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'subdomain', $sid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 
     // The shared Danger Zone (Layout::dangerZone()) confirms with a link, so this one is written out to confirm with a
     // form that posts the name, parent, and generation the page was drawn with

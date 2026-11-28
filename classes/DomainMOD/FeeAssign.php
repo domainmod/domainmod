@@ -521,8 +521,8 @@ class FeeAssign
      * "Set all missing fees to 0" for a section: clears dangling fee_ids (see clearDangling()), fixes the items with no
      * fee (captureMissing()), and for each of their groups uses the group's existing fee (pickId()) or, when it has
      * none, adds a 0 fee in $currency_id, then gives that fee to those items only. A priced item is never changed, and no
-     * group gets a second fee. Returns array('repaired' => items given a fee, 'added' => fees added, 'cleared' =>
-     * clearDangling()'s list).
+     * group gets a second fee. Returns array('repaired' => items given a fee, 'added' => fees added, 'added_ids' => the
+     * added fees' ids (for their create rows in the Change History), 'cleared' => clearDangling()'s list).
      */
     public static function repairMissing(\PDO $pdo, $section, $currency_id, $timestamp)
     {
@@ -530,16 +530,17 @@ class FeeAssign
         self::captureMissing($pdo, $section);
         $repaired = 0;
         $added = 0;
+        $added_ids = array();
         foreach (self::capturedGroups($pdo, $section) as $group) {
             $fee_id = self::pickId($pdo, $section, $group);
             if ($fee_id === 0) {
-                $fee_id = self::insertZeroFee($pdo, $section, $group, $currency_id, $timestamp);
+                $fee_id = $added_ids[] = self::insertZeroFee($pdo, $section, $group, $currency_id, $timestamp);
                 $added++;
             }
             $repaired += self::assignCaptured($pdo, $section, $fee_id, $group, $timestamp);
         }
         self::releaseCaptured($pdo, $section);
-        return array('repaired' => $repaired, 'added' => $added, 'cleared' => $cleared);
+        return array('repaired' => $repaired, 'added' => $added, 'added_ids' => $added_ids, 'cleared' => $cleared);
     }
 
     // Adds a fee of 0 for a group, in $currency_id, and returns its id

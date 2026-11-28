@@ -68,38 +68,80 @@ $hosting_defaults = array('default_hosting_provider_account', 'default_hosting_t
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
-    $stmt = $pdo->prepare("
-        UPDATE settings
-        SET default_category_domains = :default_category_domains,
-            default_category_ssl = :default_category_ssl,
-            default_dns = :default_dns,
-            default_host = :default_host,
-            default_ip_address_domains = :default_ip_address_domains,
-            default_ip_address_ssl = :default_ip_address_ssl,
-            default_owner_domains = :default_owner_domains,
-            default_owner_ssl = :default_owner_ssl,
-            default_registrar = :default_registrar,
-            default_registrar_account = :default_registrar_account,
-            default_ssl_provider_account = :default_ssl_provider_account,
-            default_ssl_type = :default_ssl_type,
-            default_ssl_provider = :default_ssl_provider,
-            update_time = :update_time");
-    $stmt->bindValue('default_category_domains', $new_default_category_domains, PDO::PARAM_INT);
-    $stmt->bindValue('default_category_ssl', $new_default_category_ssl, PDO::PARAM_INT);
-    $stmt->bindValue('default_dns', $new_default_dns, PDO::PARAM_INT);
-    $stmt->bindValue('default_host', $new_default_host, PDO::PARAM_INT);
-    $stmt->bindValue('default_ip_address_domains', $new_default_ip_address_domains, PDO::PARAM_INT);
-    $stmt->bindValue('default_ip_address_ssl', $new_default_ip_address_ssl, PDO::PARAM_INT);
-    $stmt->bindValue('default_owner_domains', $new_default_owner_domains, PDO::PARAM_INT);
-    $stmt->bindValue('default_owner_ssl', $new_default_owner_ssl, PDO::PARAM_INT);
-    $stmt->bindValue('default_registrar', $new_default_registrar, PDO::PARAM_INT);
-    $stmt->bindValue('default_registrar_account', $new_default_registrar_account, PDO::PARAM_INT);
-    $stmt->bindValue('default_ssl_provider_account', $new_default_ssl_provider_account, PDO::PARAM_INT);
-    $stmt->bindValue('default_ssl_type', $new_default_ssl_type, PDO::PARAM_INT);
-    $stmt->bindValue('default_ssl_provider', $new_default_ssl_provider, PDO::PARAM_INT);
-    $timestamp = $time->stamp();
-    $stmt->bindValue('update_time', $timestamp, PDO::PARAM_STR);
-    $stmt->execute();
+    // The save and its Change History action (administrators only) commit together, and the session follows the commit
+    $pdo->beginTransaction();
+    try {
+
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $history_columns = array('default_category_domains', 'default_category_ssl', 'default_dns', 'default_host',
+            'default_ip_address_domains', 'default_ip_address_ssl', 'default_owner_domains', 'default_owner_ssl',
+            'default_registrar', 'default_registrar_account', 'default_ssl_provider_account', 'default_ssl_type',
+            'default_ssl_provider');
+        if ($hosting_offered) $history_columns = array_merge($history_columns, $hosting_defaults);
+        $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), $history_columns);
+
+        $stmt = $pdo->prepare("
+            UPDATE settings
+            SET default_category_domains = :default_category_domains,
+                default_category_ssl = :default_category_ssl,
+                default_dns = :default_dns,
+                default_host = :default_host,
+                default_ip_address_domains = :default_ip_address_domains,
+                default_ip_address_ssl = :default_ip_address_ssl,
+                default_owner_domains = :default_owner_domains,
+                default_owner_ssl = :default_owner_ssl,
+                default_registrar = :default_registrar,
+                default_registrar_account = :default_registrar_account,
+                default_ssl_provider_account = :default_ssl_provider_account,
+                default_ssl_type = :default_ssl_type,
+                default_ssl_provider = :default_ssl_provider,
+                update_time = :update_time");
+        $stmt->bindValue('default_category_domains', $new_default_category_domains, PDO::PARAM_INT);
+        $stmt->bindValue('default_category_ssl', $new_default_category_ssl, PDO::PARAM_INT);
+        $stmt->bindValue('default_dns', $new_default_dns, PDO::PARAM_INT);
+        $stmt->bindValue('default_host', $new_default_host, PDO::PARAM_INT);
+        $stmt->bindValue('default_ip_address_domains', $new_default_ip_address_domains, PDO::PARAM_INT);
+        $stmt->bindValue('default_ip_address_ssl', $new_default_ip_address_ssl, PDO::PARAM_INT);
+        $stmt->bindValue('default_owner_domains', $new_default_owner_domains, PDO::PARAM_INT);
+        $stmt->bindValue('default_owner_ssl', $new_default_owner_ssl, PDO::PARAM_INT);
+        $stmt->bindValue('default_registrar', $new_default_registrar, PDO::PARAM_INT);
+        $stmt->bindValue('default_registrar_account', $new_default_registrar_account, PDO::PARAM_INT);
+        $stmt->bindValue('default_ssl_provider_account', $new_default_ssl_provider_account, PDO::PARAM_INT);
+        $stmt->bindValue('default_ssl_type', $new_default_ssl_type, PDO::PARAM_INT);
+        $stmt->bindValue('default_ssl_provider', $new_default_ssl_provider, PDO::PARAM_INT);
+        $timestamp = $time->stamp();
+        $stmt->bindValue('update_time', $timestamp, PDO::PARAM_STR);
+        $stmt->execute();
+
+        if ($hosting_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE settings
+                SET default_hosting_provider_account = :default_hosting_provider_account,
+                    default_hosting_type = :default_hosting_type,
+                    default_ip_address_hosting = :default_ip_address_hosting,
+                    default_category_hosting = :default_category_hosting,
+                    default_owner_hosting = :default_owner_hosting");
+            foreach ($hosting_defaults as $column) {
+                $stmt->bindValue($column, (int) ($_POST['new_' . $column] ?? 0), PDO::PARAM_INT);
+            }
+            $stmt->execute();
+
+        }
+
+        $history_op->compare($history_before);
+        $history_op->finish();
+        $pdo->commit();
+
+    } catch (Exception $e) {
+
+        if ($pdo->inTransaction()) $pdo->rollback();
+        (new DomainMOD\Log('/admin/defaults/index.php'))->critical('Unable to update the System Defaults', array('Error' => $e));
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Unable to update the System Defaults') . '<BR>';
+        throw $e;
+
+    }
 
     $_SESSION['s_system_default_category_domains'] = $new_default_category_domains;
     $_SESSION['s_system_default_category_ssl'] = $new_default_category_ssl;
@@ -116,18 +158,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $_SESSION['s_system_default_ssl_provider'] = $new_default_ssl_provider;
 
     if ($hosting_offered) {
-
-        $stmt = $pdo->prepare("
-            UPDATE settings
-            SET default_hosting_provider_account = :default_hosting_provider_account,
-                default_hosting_type = :default_hosting_type,
-                default_ip_address_hosting = :default_ip_address_hosting,
-                default_category_hosting = :default_category_hosting,
-                default_owner_hosting = :default_owner_hosting");
-        foreach ($hosting_defaults as $column) {
-            $stmt->bindValue($column, (int) ($_POST['new_' . $column] ?? 0), PDO::PARAM_INT);
-        }
-        $stmt->execute();
 
         foreach ($hosting_defaults as $column) {
             $_SESSION['s_system_' . $column] = (int) ($_POST['new_' . $column] ?? 0);

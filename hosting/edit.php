@@ -1024,7 +1024,7 @@ if (!$hosting_available) {
     if ($renewal_state !== DomainMOD\Hosting::STATE_CONFIRM && !$read_only) echo $renew_card(false);
 
     // The hosting service's Change History, read-only and outside the forms, at the same width as the cards above it
-    echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'hosting', $hsid) . '</div>';
+    echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'hosting', $hsid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 
     $layout->dangerZone(_('Hosting Service'), $new_name, 'edit.php?hsid=' . $hsid . '&del=1&insert_time=' . rawurlencode((string) $saved_record->insert_time), _('Delete this hosting service'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($saved_record->name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE)
         . ' ' . (DomainMOD\Subdomains::isAvailable($pdo) ? _('Any linked domains and subdomains are kept, and only their links to this hosting service are removed.')

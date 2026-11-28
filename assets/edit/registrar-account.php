@@ -182,6 +182,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $api_key_column = $api_key_to_store !== null ? 'api_key = :new_api_key,' : '';
             $api_secret_column = $api_secret_to_store !== null ? 'api_secret = :new_api_secret,' : '';
 
+            // The account's own row in the same action (its secrets and notes as Changed only)
+            $history_account = $history_op->capture('reg_acct', array($new_raid));
             $stmt = $pdo->prepare("
                 UPDATE registrar_accounts
                 SET owner_id = :new_owner_id,
@@ -216,6 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('new_raid', $new_raid, PDO::PARAM_INT);
             $stmt->execute();
+            $history_op->compare($history_account);
 
             /*
              * The account's items, captured and locked after the account's own row is saved (the SSL Queue also locks an
@@ -385,9 +388,11 @@ if ($del === 1) {
         try {
 
             $pdo->beginTransaction();
+            // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
 
             $stmt = $pdo->prepare("
-                SELECT ra.username AS username, o.name AS owner_name, r.name AS registrar_name
+                SELECT ra.username AS username, ra.registrar_id AS registrar_id, o.name AS owner_name, r.name AS registrar_name
                 FROM registrar_accounts AS ra, owners AS o, registrars AS r
                 WHERE ra.owner_id = o.id
                   AND ra.registrar_id = r.id
@@ -411,6 +416,40 @@ if ($del === 1) {
             $temp_owner_name = $result->owner_name;
             $temp_registrar_name = $result->registrar_name;
 
+            /*
+             * The account's registrar is locked before the account, in the order the registrar's edit page takes them, so
+             * this delete and an API switch never deadlock, and the snapshot reads the registrar's API as it's committed
+             * now (see DomainMOD\ChangeHistoryOperation::secretAccountIdRegistrars()). An account moved to another
+             * registrar since the read above isn't deleted, since its own registrar isn't the one locked.
+             */
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM registrars
+                WHERE id = :registrar_id
+                LOCK IN SHARE MODE");
+            $stmt->bindValue('registrar_id', (int) $result->registrar_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt->closeCursor();
+            $stmt = $pdo->prepare("
+                SELECT registrar_id
+                FROM registrar_accounts
+                WHERE id = :raid
+                FOR UPDATE");
+            $stmt->bindValue('raid', $raid, PDO::PARAM_INT);
+            $stmt->execute();
+            $locked_registrar_id = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            if ($locked_registrar_id === false || (int) $locked_registrar_id !== (int) $result->registrar_id) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _("This registrar account was changed while you were deleting it, so it wasn't deleted. Please try again.") . '<BR>';
+                header("Location: registrar-account.php?raid=" . urlencode($raid));
+                exit;
+
+            }
+
+            $history_op->deleting('reg_acct', array($raid));
             $stmt = $pdo->prepare("
                 DELETE FROM registrar_accounts
                 WHERE id = :raid");
@@ -419,6 +458,7 @@ if ($del === 1) {
 
             $system->checkExistingAssets();
 
+            $history_op->finish();
             if ($pdo->InTransaction()) $pdo->commit();
 
             $_SESSION['s_message_success'] .= sprintf(_('Registrar Account %s (%s, %s) deleted'), $temp_username, $temp_registrar_name, $temp_owner_name) . '<BR>';
@@ -666,6 +706,8 @@ echo $form->showInputHidden('account_id_secret', $account_id_is_secret ? '1' : '
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
+echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'reg_acct', (int) $raid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('Registrar Account'), $new_username, 'registrar-account.php?raid=' . $raid . '&del=1', _('Delete this registrar account'), sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

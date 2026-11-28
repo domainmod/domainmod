@@ -1074,8 +1074,10 @@ class DomainQueue
                 }
 
 
+                // A registrar or account resolve() creates is recorded in this action (source queue), finished just
+                // before the commit below, so a rolled-back import leaves neither the asset nor its row
                 list($registrar_id, $account_id) = $rdap_assets->resolve($lookup['registrar_name'],
-                    $lookup['registrar_iana_id'], $lookup['registrar_url'], $row->owner_id, $row->created_by);
+                    $lookup['registrar_iana_id'], $lookup['registrar_url'], $row->owner_id, $row->created_by, $rdap_fee_lock);
 
                 $stmt = $pdo->prepare("
                     UPDATE domain_queue
@@ -1150,6 +1152,7 @@ class DomainQueue
 
                 if ($imported) {
 
+                    $rdap_fee_lock->finish();
                     $pdo->commit();
                     $rdap_assets->remember();
 
@@ -1654,9 +1657,12 @@ class DomainQueue
     /*
      * The DNS profile for a list of DNS servers: array(id, created). An existing profile with the same servers (in any
      * order and case) is used, otherwise a new one is created with $name and $notes. Refreshing a domain passes $lock,
-     * inside its transaction, so a matched profile is locked and checked again before it's used.
+     * inside its transaction, so a matched profile is locked and checked again before it's used, and its own Change
+     * History action ($history_op), which records a profile it creates. Without one, a created profile gets an action of
+     * its own (see insertAsset()).
      */
-    public function findOrCreateDnsProfile($dns_servers, $created_by, $name = '[created by queue]', $notes = 'Created by queue.', $lock = false)
+    public function findOrCreateDnsProfile($dns_servers, $created_by, $name = '[created by queue]', $notes = 'Created by queue.', $lock = false,
+                                           ?ChangeHistoryOperation $history_op = null)
     {
         $pdo = $this->deeb->cnxx;
 
@@ -1723,53 +1729,86 @@ class DomainQueue
 
             $creation_type_id = $this->system->getCreationTypeId('Queue');
 
-            $stmt = $pdo->prepare("
-                INSERT INTO dns
-                (`name`, dns1, dns2, dns3, dns4, dns5, dns6, dns7, dns8, dns9, dns10, notes, number_of_servers,
-                 creation_type_id, created_by, insert_time)
-                VALUES
-                (:name, :new_servers0, :new_servers1, :new_servers2, :new_servers3, :new_servers4,
-                 :new_servers5, :new_servers6, :new_servers7, :new_servers8, :new_servers9, :notes, :number_of_servers,
-                 :creation_type_id, :created_by, :insert_time)");
+            for ($n = 0; $n < 10; $n++) {
+                if (!isset($new_servers[$n])) $new_servers[$n] = '';
+            }
 
-            if (!isset($new_servers[0])) $new_servers[0] = '';
-            if (!isset($new_servers[1])) $new_servers[1] = '';
-            if (!isset($new_servers[2])) $new_servers[2] = '';
-            if (!isset($new_servers[3])) $new_servers[3] = '';
-            if (!isset($new_servers[4])) $new_servers[4] = '';
-            if (!isset($new_servers[5])) $new_servers[5] = '';
-            if (!isset($new_servers[6])) $new_servers[6] = '';
-            if (!isset($new_servers[7])) $new_servers[7] = '';
-            if (!isset($new_servers[8])) $new_servers[8] = '';
-            if (!isset($new_servers[9])) $new_servers[9] = '';
+            $insert_dns = function () use ($pdo, $name, $new_servers, $notes, $number_of_servers, $creation_type_id, $created_by) {
 
-            $temp_notes = $this->time->timeBasic() . ' - ' . $notes;
+                $stmt = $pdo->prepare("
+                    INSERT INTO dns
+                    (`name`, dns1, dns2, dns3, dns4, dns5, dns6, dns7, dns8, dns9, dns10, notes, number_of_servers,
+                     creation_type_id, created_by, insert_time)
+                    VALUES
+                    (:name, :new_servers0, :new_servers1, :new_servers2, :new_servers3, :new_servers4,
+                     :new_servers5, :new_servers6, :new_servers7, :new_servers8, :new_servers9, :notes, :number_of_servers,
+                     :creation_type_id, :created_by, :insert_time)");
 
-            $stmt->bindValue('name', $name, \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers0', $new_servers[0], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers1', $new_servers[1], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers2', $new_servers[2], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers3', $new_servers[3], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers4', $new_servers[4], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers5', $new_servers[5], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers6', $new_servers[6], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers7', $new_servers[7], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers8', $new_servers[8], \PDO::PARAM_STR);
-            $stmt->bindValue('new_servers9', $new_servers[9], \PDO::PARAM_STR);
-            $stmt->bindValue('notes', $temp_notes, \PDO::PARAM_LOB);
-            $stmt->bindValue('number_of_servers', $number_of_servers, \PDO::PARAM_INT);
-            $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
-            $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->execute();
+                $temp_notes = $this->time->timeBasic() . ' - ' . $notes;
 
-            $new_dns_id = $pdo->lastInsertId('id');
+                $stmt->bindValue('name', $name, \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers0', $new_servers[0], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers1', $new_servers[1], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers2', $new_servers[2], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers3', $new_servers[3], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers4', $new_servers[4], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers5', $new_servers[5], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers6', $new_servers[6], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers7', $new_servers[7], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers8', $new_servers[8], \PDO::PARAM_STR);
+                $stmt->bindValue('new_servers9', $new_servers[9], \PDO::PARAM_STR);
+                $stmt->bindValue('notes', $temp_notes, \PDO::PARAM_LOB);
+                $stmt->bindValue('number_of_servers', $number_of_servers, \PDO::PARAM_INT);
+                $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
+                $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
+                $bind_timestamp = $this->time->stamp();
+                $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
+                $stmt->execute();
+
+                return $pdo->lastInsertId('id');
+
+            };
+
+            if ($history_op !== null) {
+                $new_dns_id = $insert_dns();
+                $history_op->created('dns', (int) $new_dns_id);
+            } else {
+                $new_dns_id = $this->insertAsset('dns', $created_by, $insert_dns);
+            }
             $created = true;
 
         }
 
         return array($new_dns_id, $created);
+    }
+
+    /*
+     * Inserts an asset the queue adds for a domain it's preparing ($insert runs the INSERT and returns the new id) in an
+     * action of its own (source queue) with its create row: inside the caller's transaction when there is one (the
+     * prepared details stay even when the domain is then skipped, so the asset isn't part of the import's action), and
+     * otherwise in a transaction opened here around the insert, so every committed asset has its create row
+     */
+    protected function insertAsset($type, $created_by, callable $insert)
+    {
+        $pdo = $this->deeb->cnxx;
+        $own = !$pdo->inTransaction();
+        if ($own) $pdo->beginTransaction();
+
+        try {
+
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_QUEUE, (int) $created_by);
+            $id = $insert();
+            $history_op->created($type, (int) $id);
+            $history_op->finish();
+            if ($own) $pdo->commit();
+            return $id;
+
+        } catch (\Throwable $e) {
+
+            if ($own && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+
+        }
     }
 
     // The first of $dns_ids whose profile still has exactly $dns_servers (already lower case), locked for the rest of the
@@ -1869,24 +1908,28 @@ class DomainQueue
             
             $creation_type_id = $this->system->getCreationTypeId('Queue');
 
-            $stmt = $pdo->prepare("
-                INSERT INTO ip_addresses
-                (`name`, ip, rdns, notes, creation_type_id, created_by, insert_time)
-                VALUES
-                ('[created by queue]', :live_ip, :rdns, :notes, :creation_type_id, :created_by, :insert_time)");
+            $new_ip_id = $this->insertAsset('ip', $created_by, function () use ($pdo, $live_ip, $rdns, $creation_type_id, $created_by) {
 
-            $temp_notes = $this->time->timeBasic() . ' - Created by queue.';
+                $stmt = $pdo->prepare("
+                    INSERT INTO ip_addresses
+                    (`name`, ip, rdns, notes, creation_type_id, created_by, insert_time)
+                    VALUES
+                    ('[created by queue]', :live_ip, :rdns, :notes, :creation_type_id, :created_by, :insert_time)");
 
-            $stmt->bindValue('live_ip', $live_ip, \PDO::PARAM_STR);
-            $stmt->bindValue('rdns', $rdns, \PDO::PARAM_STR);
-            $stmt->bindValue('notes', $temp_notes, \PDO::PARAM_LOB);
-            $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
-            $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->execute();
+                $temp_notes = $this->time->timeBasic() . ' - Created by queue.';
 
-            $new_ip_id = $pdo->lastInsertId('id');
+                $stmt->bindValue('live_ip', $live_ip, \PDO::PARAM_STR);
+                $stmt->bindValue('rdns', $rdns, \PDO::PARAM_STR);
+                $stmt->bindValue('notes', $temp_notes, \PDO::PARAM_LOB);
+                $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
+                $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
+                $bind_timestamp = $this->time->stamp();
+                $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
+                $stmt->execute();
+
+                return $pdo->lastInsertId('id');
+
+            });
 
         }
 
@@ -1916,18 +1959,22 @@ class DomainQueue
 
             $creation_type_id = $this->system->getCreationTypeId('Queue');
 
-            $stmt = $pdo->prepare("
-                INSERT INTO categories
-                (`name`, stakeholder, creation_type_id, created_by, insert_time)
-                VALUES
-                ('" . _('[created by queue]') . "', '" . _('[created by queue]') . "', :creation_type_id, :created_by, :insert_time)");
-            $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
-            $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
-            $bind_timestamp = $this->time->stamp();
-            $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
-            $stmt->execute();
+            $category_id = $this->insertAsset('category', $created_by, function () use ($pdo, $creation_type_id, $created_by) {
 
-            $category_id = $pdo->lastInsertId('id');
+                $stmt = $pdo->prepare("
+                    INSERT INTO categories
+                    (`name`, stakeholder, creation_type_id, created_by, insert_time)
+                    VALUES
+                    ('" . _('[created by queue]') . "', '" . _('[created by queue]') . "', :creation_type_id, :created_by, :insert_time)");
+                $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
+                $stmt->bindValue('created_by', $created_by, \PDO::PARAM_INT);
+                $bind_timestamp = $this->time->stamp();
+                $stmt->bindValue('insert_time', $bind_timestamp, \PDO::PARAM_STR);
+                $stmt->execute();
+
+                return $pdo->lastInsertId('id');
+
+            });
 
         } else { // If there's an existing '[created by queue]' category use it
 
@@ -2587,9 +2634,10 @@ class DomainQueue
     /*
      * Maintenance's Clear Queue Processing. It takes the Domain Queue Processing task's lock first, as Run Now does, so it
      * can't clear the flags of a run that's still going, and returns false without clearing anything while a run holds
-     * the lock.
+     * the lock. Both flags are cleared and recorded in one transaction, committed while the lock is still held, as an
+     * administrator-only event by $user_id (nothing is recorded when no flag was set).
      */
-    public function clearProcessing()
+    public function clearProcessing($user_id = 0)
     {
         $task_id = $this->getTaskId();
 
@@ -2597,8 +2645,28 @@ class DomainQueue
 
         try {
 
-            $this->releaseListProcessing();
-            $this->releaseDomainProcessing();
+            $pdo = $this->deeb->cnxx;
+            $pdo->beginTransaction();
+            try {
+                $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_ADMIN, $user_id, 'clear_processing');
+                // How many flags are set, read with the rows locked, so the event is recorded only when something was
+                $changed = 0;
+                foreach (array('domain_queue_list', 'domain_queue') as $queue_table) {
+                    $changed += (int) $pdo->query("
+                        SELECT COUNT(*)
+                        FROM " . $queue_table . "
+                        WHERE processing = '1'
+                        FOR UPDATE")->fetchColumn();
+                }
+                $this->releaseListProcessing();
+                $this->releaseDomainProcessing();
+                if ($changed > 0) $history_op->event('system', 0, 'clear_processing', 'cleared', '', '', '');
+                $history_op->finish();
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $e;
+            }
 
         } finally {
 
@@ -2649,13 +2717,27 @@ class DomainQueue
             WHERE processing = '1'");
     }
 
-    public function clearQueues()
+    /*
+     * Maintenance's Clear Queues: deletes every list and domain in the Domain Queue, in one transaction with its
+     * administrator-only event by $user_id (nothing is recorded when the queues were already empty), so a failed history
+     * write leaves the queues as they were
+     */
+    public function clearQueues($user_id = 0)
     {
         $pdo = $this->deeb->cnxx;
 
-        $pdo->query("DELETE FROM domain_queue_list");
-
-        $pdo->query("DELETE FROM domain_queue");
+        $pdo->beginTransaction();
+        try {
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_ADMIN, $user_id, 'clear_queues');
+            $removed = (int) $pdo->query("DELETE FROM domain_queue_list")->rowCount();
+            $removed += (int) $pdo->query("DELETE FROM domain_queue")->rowCount();
+            if ($removed > 0) $history_op->event('system', 0, 'clear_queues', 'cleared', '', '', '');
+            $history_op->finish();
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
 
         return _('Queues Cleared') . '<BR>';
     }

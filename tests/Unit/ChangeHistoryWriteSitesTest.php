@@ -25,9 +25,11 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * A safety net for the Change History: every PHP file that writes the item tables (domains, ssl_certs, hosting_services,
- * their custom field data, and watch_domains), deletes fee rows (which can take an item's cost currency away), or writes a table named by a variable,
- * must be a site that records its changes or an exempt one, so a new write can't skip the history. Code review still
- * checks the write sites by hand.
+ * their custom field data, and watch_domains), and from 4.28.0 the audit trail's tables (the assets, segments, custom
+ * field definitions, settings, users, user settings, the Task Scheduler, and subdomains), or writes a table named by a
+ * variable, must be a site that records its changes or an exempt one, so a new write can't skip the history. Files that
+ * mix recorded writes with bookkeeping or past database updates' steps are checked by method (METHODS), and a shared
+ * setter by its callers. Code review still checks the write sites by hand.
  */
 class ChangeHistoryWriteSitesTest extends TestCase
 {
@@ -60,7 +62,21 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/Subdomains.php',
         // The shared fee rules (4.28.0, OPTIONAL-FEES-PLAN.local.md): its callers capture and compare the costs, and its
         // fee_id resets are recorded through recordCleared() (see FeeAssignCallersTest)
-        'classes/DomainMOD/FeeAssign.php');
+        'classes/DomainMOD/FeeAssign.php',
+        // The audit trail (4.28.0, AUDIT-TRAIL-PLAN.local.md): the asset pages, the zero-out pages, and the registrar's API
+        // switch (Api::clearSecretAccountIds(), captured by its page)
+        'assets/add/account-owner.php', 'assets/add/category.php', 'assets/add/dns.php', 'assets/add/host.php',
+        'assets/add/hosting-provider-account.php', 'assets/add/hosting-type.php', 'assets/add/ip-address.php',
+        'assets/add/registrar-account.php', 'assets/add/registrar.php', 'assets/add/ssl-provider-account.php',
+        'assets/add/ssl-provider.php', 'assets/add/ssl-type.php', 'assets/edit/account-owner.php', 'assets/edit/category.php',
+        'assets/edit/dns.php', 'assets/edit/ip-address.php',
+        // The assets the queues, the CSV Importer, and Refresh add (in the caller's action, or one of their own)
+        'classes/DomainMOD/Assets.php', 'classes/DomainMOD/RdapAssets.php', 'classes/DomainMOD/SslAssets.php',
+        // Segments, custom field definitions (their edit pages and CustomFieldSchema, above), and the settings and users
+        'segments/add.php', 'segments/edit.php', 'admin/settings/index.php', 'admin/defaults/index.php', 'debug/on/index.php',
+        'debug/off/index.php', 'admin/users/add.php', 'admin/users/edit.php', 'admin/users/reset-password.php',
+        'admin/scheduler/update.php', 'settings/profile/index.php', 'settings/defaults/index.php',
+        'settings/display/index.php', 'settings/security/index.php', 'reset.php');
 
     // The comment on a domain insert's pre-update form (see HostingNamesTest)
     const LEGACY_MARKER = '// Legacy: domains.hosting_id before 4.27.0';
@@ -75,17 +91,68 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/DwClean.php' => 'the Data Warehouse tables',
         'classes/DomainMOD/HostingLinkImport.php' => "the 4.27.0 database update's import of the old hosting links, before the history starts",
         'classes/DomainMOD/Segment.php' => 'the segment tables',
+        // From 4.28.0, the audit trail's bookkeeping in files with no recorded writes (their UPDATE statements are checked
+        // against NEVER in testBookkeepingWritesOnlyNeverColumns())
+        'index.php' => "the password rehash at sign-in (users.password, in NEVER)",
+        '_includes/update.inc.php' => "the upgrade's upgrade_available flag (in NEVER)",
         'classes/DomainMOD/DomainHostingLinks.php' => "the 4.28.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it");
 
     // Any file under these folders is exempt: the database updates run before the history exists, or build it
-    const EXEMPT_FOLDERS = array('_includes/updates/', 'vendor/', 'tests/', '.data/', 'theme/');
+    // (modules/ holds local add-ons a checkout may have, which git doesn't track and DomainMOD doesn't ship)
+    const EXEMPT_FOLDERS = array('_includes/updates/', 'vendor/', 'tests/', '.data/', 'theme/', 'modules/');
 
     // SQL keywords in capitals or in lower case, as MariaDB takes either (mixed case is left out, so English text such
     // as "Update domains" doesn't match)
     const VERBS = '(INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|ALTER TABLE|insert into|update|delete from|replace into|alter table)';
 
-    const WRITES = '/' . self::VERBS . '\s+`?(domains|ssl_certs|hosting_services|domain_field_data|ssl_cert_field_data|hosting_service_field_data|watch_domains)\b'
+    // The tables the audit trail records from 4.28.0, as written in SQL
+    const AUDITED = 'registrars|registrar_accounts|ssl_providers|ssl_accounts|hosting|hosting_provider_accounts|owners|categories'
+        . '|dns|ip_addresses|fees|ssl_fees|hosting_fees|ssl_cert_types|hosting_types|domain_fields|ssl_cert_fields'
+        . '|hosting_service_fields|segments|settings|users|user_settings|scheduler|subdomains';
+
+    // Writes to the item tables or the audited ones (including a joined delete such as "DELETE s FROM subdomains AS s"),
+    // and writes to a table named by a variable
+    const WRITES = '/' . self::VERBS . '\s+`?(domains|ssl_certs|hosting_services|domain_field_data|ssl_cert_field_data|hosting_service_field_data|watch_domains|' . self::AUDITED . ')\b'
+        . '|(DELETE|delete)\s+\w+\s+(FROM|from)\s+`?(domains|ssl_certs|hosting_services|watch_domains|' . self::AUDITED . ')\b'
         . '|(DELETE FROM|delete from)\s+`?(fees|ssl_fees|hosting_fees)\b|' . self::VERBS . '\s+`?"\s*\.\s*\$/';
+
+    /*
+     * The files checked by method: each method that writes an item or audited table is 'recorded' (it starts an action,
+     * receives one, or records through TwoFactor::recordEvent()), 'bookkeeping' (its UPDATE statements name only NEVER
+     * columns), 'update' (a past database update's step, called only from _includes/updates/), or a list of the files
+     * allowed to call it, whose own writes record it (a shared setter, checked by caller). A method left out fails.
+     */
+    const METHODS = array(
+        'classes/DomainMOD/Maintenance.php' => array(
+            'lowercaseDomains' => array('classes/DomainMOD/Maintenance.php'),
+            'lowercaseTlds' => 'recorded',
+            'updateTlds' => array('classes/DomainMOD/Maintenance.php', 'bulk/main/index.php'),
+            'updateDomainFees' => 'bookkeeping', 'updateDomainFee' => 'bookkeeping', 'updateSslFees' => 'bookkeeping',
+            'updateHostingFees' => 'recorded', 'deleteUnusedFees' => 'recorded', 'zeroInvalidIpIds' => 'recorded',
+            'normalizeIdnData' => 'update', 'changeIdnCollations' => 'update', 'finishIdnUpgrade' => 'update', 'normalizeIdnTable' => 'update',
+            'normalizeIdnFees' => 'update', 'normalizeIdnSegments' => 'update'),
+        'classes/DomainMOD/Scheduler.php' => array('isRunning' => 'bookkeeping', 'isFinished' => 'bookkeeping',
+            'updateTime' => 'bookkeeping', 'recordCronRun' => 'bookkeeping', 'changeAll' => 'recorded'),
+        'classes/DomainMOD/System.php' => array('checkLatestVersion' => 'bookkeeping'),
+        // Display Settings records both inside its action, and the header's toggles are left out (Greg's choice 2)
+        'classes/DomainMOD/User.php' => array(
+            'setDarkMode' => array('settings/display/index.php', 'settings/toggles/dark-mode/index.php'),
+            'setGettingStartedDisplay' => array('settings/display/index.php', 'settings/toggles/getting-started/index.php')),
+        'classes/DomainMOD/TwoFactor.php' => array('recordFailureIn' => 'bookkeeping', 'useCode' => 'bookkeeping',
+            'saveSecret' => 'recorded', 'regenerateCodesIn' => 'recorded', 'setRequired' => 'recorded',
+            'confirmCodes' => 'bookkeeping', 'newStampsForEveryone' => 'bookkeeping',
+            // An administrator's MFA reset (adminReset(), which records its event) and the Security page's turn-off
+            'clearIn' => array('classes/DomainMOD/TwoFactor.php', 'settings/security/index.php')),
+        'classes/DomainMOD/Login.php' => array('setLastLogin' => 'bookkeeping'),
+        'classes/DomainMOD/Upgrade.php' => array('database' => 'recorded'),
+        // The Dashboard suggestions' one-time flags, in NEVER (written through a column constant, so named here)
+        'classes/DomainMOD/RefreshSuggestion.php' => array('flagOnUpgrade' => 'update', 'clear' => 'bookkeeping'),
+        // The registrar's API switch, captured and compared by its page in the registrar's action
+        'classes/DomainMOD/Api.php' => array('clearSecretAccountIds' => array('assets/edit/registrar.php')));
+
+    // Each audited table's Change History type, for the NEVER check of bookkeeping writes
+    const TABLE_TYPES = array('settings' => 'setting', 'users' => 'user', 'user_settings' => 'user_set', 'scheduler' => 'task',
+        'fees' => 'dom_fee', 'ssl_fees' => 'ssl_fee', 'hosting_fees' => 'host_fee', 'registrar_accounts' => 'reg_acct');
 
     private function files()
     {
@@ -110,10 +177,151 @@ class ChangeHistoryWriteSitesTest extends TestCase
         foreach ($this->files() as $path) {
             $source = file_get_contents(dirname(__DIR__, 2) . '/' . $path);
             if (!preg_match(self::WRITES, $source)) continue;
-            if (in_array($path, self::CAPTURED, true) || isset(self::EXEMPT[$path])) continue;
+            if (in_array($path, self::CAPTURED, true) || isset(self::EXEMPT[$path]) || isset(self::METHODS[$path])) continue;
             $unlisted[] = $path;
         }
         $this->assertSame(array(), $unlisted, 'Writes to the item tables that the Change History doesn\'t know about');
+    }
+
+    // The scanner finds the joined delete form and the audited tables, and leaves an English sentence alone
+    public function testTheScannerFindsEveryWriteForm()
+    {
+        foreach (array('DELETE s FROM subdomains AS s', 'UPDATE settings SET x = 1', 'INSERT INTO owners', 'delete from scheduler',
+                     'UPDATE `user_settings`', 'INSERT INTO hosting (`name`)') as $sql) {
+            $this->assertSame(1, preg_match(self::WRITES, $sql), $sql);
+        }
+        foreach (array('UPDATE hosting_types_x', 'Update settings', 'SELECT * FROM settings') as $sql) {
+            $this->assertSame(0, preg_match(self::WRITES, $sql), $sql);
+        }
+    }
+
+    // The bodies of a file's functions, by name (each with its parameters, so an action it receives counts), read with
+    // PHP's tokenizer
+    private static function methods($path)
+    {
+        $tokens = token_get_all(file_get_contents(dirname(__DIR__, 2) . '/' . $path));
+        $methods = array();
+        $name = null;
+        $pending = null;
+        $depth = 0;
+        $body = '';
+        $signature = '';
+        foreach ($tokens as $i => $token) {
+            if (is_array($token) && $token[0] === T_FUNCTION && $name === null) {
+                $pending = null;
+                $signature = '';
+                for ($j = $i + 1; $j < count($tokens); $j++) {
+                    if (is_array($tokens[$j]) && $tokens[$j][0] === T_STRING) {
+                        $pending = $tokens[$j][1];
+                        break;
+                    }
+                    if ($tokens[$j] === '(') break;
+                }
+                continue;
+            }
+            $text = is_array($token) ? $token[1] : $token;
+            if ($name !== null) $body .= $text;
+            if ($name === null && $pending !== null && $token !== '{') $signature .= $text;
+            if ($token === '{' || (is_array($token) && in_array($token[0], array(T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES), true))) {
+                if ($name === null && $pending !== null) {
+                    $name = $pending;
+                    $pending = null;
+                    $depth = 0;
+                    $body = $signature . '{';
+                    $signature = '';
+                }
+                $depth++;
+            } elseif ($token === '}') {
+                $depth--;
+                if ($name !== null && $depth === 0) {
+                    $methods[$name] = $body;
+                    $name = null;
+                }
+            }
+        }
+        return $methods;
+    }
+
+    // Every method that writes an item or audited table in the files checked by method is placed, and each rule holds
+    public function testEveryWritingMethodIsPlaced()
+    {
+        $root = dirname(__DIR__, 2);
+        foreach (self::METHODS as $path => $rules) {
+            $methods = self::methods($path);
+            foreach ($methods as $method => $body) {
+                if (!preg_match(self::WRITES, $body)) continue;
+                $this->assertArrayHasKey($method, $rules, $path . '::' . $method . ' writes a recorded table but is not placed');
+            }
+            foreach ($rules as $method => $rule) {
+                $this->assertArrayHasKey($method, $methods, $path . '::' . $method);
+                $body = $methods[$method];
+                if ($rule === 'recorded') {
+                    $this->assertMatchesRegularExpression('/->start\(|ChangeHistoryOperation \$|->recordEvent\(/', $body, $path . '::' . $method);
+                } elseif ($rule === 'bookkeeping') {
+                    $this->assertNeverColumns($path . '::' . $method, $body);
+                } elseif ($rule === 'update') {
+                    // Called only from the database updates, or within its own file by another update step
+                    foreach ($this->callers($method) as $caller) {
+                        if ($caller === $path) {
+                            foreach ($methods as $calling => $calling_body) {
+                                if ($calling === $method || !preg_match('/(->|::)' . preg_quote($method, '/') . '\(/', $calling_body)) continue;
+                                $this->assertSame('update', $rules[$calling] ?? '', $path . '::' . $method . ' called from ' . $calling);
+                            }
+                            continue;
+                        }
+                        $this->assertStringStartsWith('_includes/updates/', $caller, $path . '::' . $method . ' called from ' . $caller);
+                    }
+                } else {
+                    // A shared setter: each file that calls it is listed (so a new caller fails until it's placed)
+                    $callers = array_values(array_unique($this->callers($method)));
+                    sort($callers);
+                    $allowed = $rule;
+                    sort($allowed);
+                    $this->assertSame(array(), array_values(array_diff($callers, $allowed)), $path . '::' . $method);
+                }
+            }
+        }
+    }
+
+    // The files that call a method by name (->name( or ::name(), outside the tests
+    private function callers($method)
+    {
+        $found = array();
+        $root = dirname(__DIR__, 2);
+        foreach ($this->files() as $path) {
+            if (preg_match('/(->|::)' . preg_quote($method, '/') . '\(/', file_get_contents($root . '/' . $path))) $found[] = $path;
+        }
+        foreach (glob($root . '/_includes/updates/*.php') as $file) {
+            if (preg_match('/(->|::)' . preg_quote($method, '/') . '\(/', file_get_contents($file))) $found[] = '_includes/updates/' . basename($file);
+        }
+        return $found;
+    }
+
+    // Every UPDATE of an audited table in $code names only that table's NEVER columns, and nothing is inserted or deleted
+    private function assertNeverColumns($label, $code)
+    {
+        $this->assertDoesNotMatchRegularExpression('/(INSERT INTO|DELETE FROM)\s+`?(' . self::AUDITED . ')\b/i', $code, $label);
+        // (with or without an alias, such as UPDATE scheduler AS s SET)
+        preg_match_all('/UPDATE\s+`?(' . self::AUDITED . ')`?(?:\s+(?:AS\s+)?(?!SET\b)[a-z_]\w*)?\s+SET\s+(.*?)(\bWHERE\b|"\)|";)/is', $code, $updates, PREG_SET_ORDER);
+        foreach ($updates as $update) {
+            $type = self::TABLE_TYPES[strtolower($update[1])] ?? null;
+            $this->assertNotNull($type, $label . ': no type for ' . $update[1]);
+            preg_match_all('/`?([a-z_0-9]+)`?\s*=/i', $update[2], $columns);
+            // A column set through a constant (such as RefreshSuggestion::COLUMN) is one of the Dashboard suggestions' flags
+            if (strpos($update[2], 'static::COLUMN') !== false) $columns[1][] = 'refresh_suggestion';
+            $this->assertNotEmpty($columns[1], $label);
+            foreach ($columns[1] as $column) {
+                $this->assertContains(strtolower($column), \DomainMOD\ChangeHistory::NEVER[$type], $label . ' writes ' . $update[1] . '.' . $column);
+            }
+        }
+    }
+
+    // index.php and the update page's bookkeeping writes name only NEVER columns too
+    public function testBookkeepingWritesOnlyNeverColumns()
+    {
+        foreach (array('index.php', '_includes/update.inc.php') as $path) {
+            $this->assertNeverColumns($path, file_get_contents(dirname(__DIR__, 2) . '/' . $path));
+        }
     }
 
     public function testEveryCapturedSiteStillRecords()
@@ -121,7 +329,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         foreach (self::CAPTURED as $path) {
             $source = file_get_contents(dirname(__DIR__, 2) . '/' . $path);
             $this->assertNotFalse($source, $path);
-            $this->assertMatchesRegularExpression('/ChangeHistory|history_op|CustomFieldSchema::/', $source, $path);
+            // (a password write records through TwoFactor::changePassword(), in its own transaction)
+            $this->assertMatchesRegularExpression('/ChangeHistory|history_op|CustomFieldSchema::|->changePassword\(/', $source, $path);
             // Every capture is compared, and every action is finished
             $this->assertSame(substr_count($source, '->captureCosts('), substr_count($source, '->compareCosts('), $path);
             $this->assertSame(preg_match_all('/\$history_before = /', $source), preg_match_all('/->compare\(\$history_before\b/', $source), $path);

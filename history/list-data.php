@@ -75,6 +75,9 @@ if ($search_tokens === false) $respond(400, array('error' => $generic_error));
 // What the rest of the request needs from the session (the viewer's time zone among it), so the session can be let go
 // of now, as the Domains list's endpoint does
 $user_id = (int) ($_SESSION['s_user_id'] ?? 0);
+// The viewer's live role, read by the sign-in check above (never the session's copy), so administrator-only rows stop
+// showing on the next request after a demotion (see DomainMOD\ChangeHistoryList)
+$is_admin = (int) ($system->authFlags()['admin'] ?? 0) === 1;
 $settings = DomainMOD\ChangeHistoryListColumns::sessionCopy($_SESSION);
 $page_sizes = DomainMOD\ChangeHistoryList::pageSizes($_SESSION['s_number_of_domains'] ?? 50);
 session_write_close();
@@ -102,7 +105,7 @@ try {
     list($from_time, $to_time) = DomainMOD\ChangeHistoryList::rangeTimes($state['range'], $settings['s_default_timezone'],
         $start_date === 'YYYY-MM-DD' ? '' : $start_date, $end_date === 'YYYY-MM-DD' ? '' : $end_date);
 
-    $history_list = new DomainMOD\ChangeHistoryList($pdo, $user_id);
+    $history_list = new DomainMOD\ChangeHistoryList($pdo, $user_id, $is_admin);
     $filter = $history_list->filterParts($state, $from_time, $to_time);
     $search_sql = $history_list->searchSql($search_tokens, $columns->searchExpressions());
 

@@ -356,6 +356,17 @@ class Form
         return ob_get_clean();
     }
 
+    // A group of a menu's options (an optgroup), named $label (escaped here), closed by showDropdownGroupBottom()
+    public function showDropdownGroupTop($label)
+    {
+        return '<optgroup label="' . htmlspecialchars((string) $label, ENT_QUOTES, 'UTF-8') . '">';
+    }
+
+    public function showDropdownGroupBottom()
+    {
+        return '</optgroup>';
+    }
+
     // Each option takes its direction from its own text (dir="auto"), so in a right-to-left language a long
     // left-to-right name, such as a registrar account, is cut at its end in the closed menu rather than its start.
     // $data adds data-* attributes to the option (name => value).
