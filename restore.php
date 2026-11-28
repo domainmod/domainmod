@@ -157,6 +157,9 @@ if ($mode === 'recover') {
     $had_staged = DomainMOD\RestoreRecovery::stagedRecord() !== null;
     $recovery = DomainMOD\RestoreRecovery::recover($kind);
     foreach ($recovery['notices'] as $notice) $say($notice);
+    // The MFA key's id, beside the restore's MFA notices, once a recovery's clean-up has run (even if its flag couldn't be
+    // removed after it), so the operator can tell which key the check used
+    if (!empty($recovery['cleaned']) && DomainMOD\SecretKey::isSet()) $say(sprintf(_("This installation's MFA key ID is %s."), DomainMOD\SecretKey::currentId()));
     if (!$recovery['ok']) {
         $say(_("The restore couldn't be finished. Please check the server's error log, then try again."));
         exit(1);
@@ -201,6 +204,10 @@ $restore = DomainMOD\RestoreRecovery::restore($file, $temp_real, $kind, function
 });
 
 foreach ($restore['notices'] as $notice) $say($notice);
+// The MFA key's id after a restore that finished, or beside the notices of one that didn't (see the recovery above)
+if (DomainMOD\SecretKey::isSet() && ($restore['error'] === '' || $restore['notices'] !== array())) {
+    $say(sprintf(_("This installation's MFA key ID is %s."), DomainMOD\SecretKey::currentId()));
+}
 if ($restore['error'] !== '') {
 
     foreach (DomainMOD\RestoreRecovery::failureLines($restore, false) as $line) $say($line);

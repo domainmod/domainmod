@@ -204,6 +204,10 @@ class RefreshSuggestionTest extends TestCase
         $this->assertStringContainsString('$suggestion = $suggestions[$task];', $source);
         $this->assertLessThan(strpos($source, '$suggestion::clear('), strpos($source, 'if (!is_string($task) || !isset($suggestions[$task])) {'));
         $this->assertStringContainsString('sprintf($suggestion::clearedMessage(),', $source);
+        // Each suggestion's cleared message links to its own page (clearedUrl()), not always the Task Scheduler
+        $this->assertStringContainsString("'<a href=\"' . htmlspecialchars(\$suggestion::clearedUrl(), ENT_QUOTES, 'UTF-8') . '\">'", $source);
+        $this->assertStringNotContainsString("WEB_ROOT . '/admin/scheduler/\">'", $source);
+        $this->assertSame('/dm/admin/scheduler/', RefreshSuggestion::clearedUrl());
     }
 
     // The dismissal changes nothing unless it's a POST from an administrator who isn't read-only, with the session's
@@ -213,7 +217,7 @@ class RefreshSuggestionTest extends TestCase
         $source = file_get_contents(DIR_ROOT . '/admin/scheduler/suggestion.php');
         $clear = strpos($source, '$suggestion::clear(');
         $this->assertNotFalse($clear);
-        foreach (array('$system->authCheck();', "!== 'POST'", '$system->checkAdminUser(', '$csrf->check(', '$system->readOnlyCheck(', 'DEMO_INSTALLATION == true') as $check) {
+        foreach (array('$system->authCheck();', "!== 'POST'", "\$system->checkAdminUser(\$system->authFlags()['admin']);", '$csrf->check(', "if (\$system->authFlags()['read_only'] !== 0) {", 'DEMO_INSTALLATION == true') as $check) {
             $at = strpos($source, $check);
             $this->assertNotFalse($at, $check);
             $this->assertLessThan($clear, $at, $check);

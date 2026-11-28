@@ -2044,6 +2044,23 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .domainmod-system-info .domainmod-requirements-fix {
     font-style: italic;
 }
+/* The MFA Key page (admin/mfa-key), kept to the same readable width as the System Information page's details */
+.domainmod-mfa-key-page {
+    max-width: 48rem;
+}
+/* The MFA key's advice (the MFA Key page and the installer's last step, see DomainMOD\SecretKey): paragraphs, a form,
+   and copyable blocks, with the paragraphs spaced like the page's text */
+.domainmod-mfa-key p {
+    margin-bottom: .5rem;
+}
+.domainmod-mfa-key p:last-child {
+    margin-bottom: 0;
+}
+/* A key or command wraps rather than scrolling, so all of it shows on a narrow page */
+.domainmod-mfa-key pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
 
 /* The CSV Importer (domains/csv-importer/): two numbered cards, side by side on wider screens and stacked on phones,
    with the page's text kept to a readable width */

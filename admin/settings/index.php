@@ -364,21 +364,23 @@ echo $layout->formSection(_('SMTP Server Settings'), 'smtp', ob_get_clean());
 echo $form->showSubmitButton(_('Update System Settings'), '', '');
 echo $form->showFormBottom('');
 
-// Two-factor sign-in: the "require" setting, and what a database backup exposes (the secret key)
+// Two-factor sign-in: the "require" setting, and the MFA key's status, from the same buckets as the MFA Key page
+// (see DomainMOD\SecretKey), which shows its details
 if ($two_factor_available && DEMO_INSTALLATION == false) {
 
     $two_factor_admin = $two_factor->getState($_SESSION['s_user_id']);
-    $secret_counts = $two_factor->secretCounts();
-    ob_start();
-    echo '<div class="domainmod-span-all">' . $layout->factList(array(
-        array('label' => _('Secret Key'), 'value' => $two_factor->hasSecretKey() ? _('Set') : _('Not set')),
-        array('label' => _('Secrets Stored Without Encryption'), 'value' => (string) $secret_counts['raw'], 'ltr' => true))) . '</div>';
-    if (!$two_factor->hasSecretKey() && $secret_counts['encrypted'] > 0) {
-        echo '<p class="domainmod-span-all text-danger">' . _("Some users' MFA secrets are encrypted, but no secret key is set in config.inc.php, so they need a recovery code to sign in. Set the same key again.") . '</p>';
-    } elseif ($two_factor_admin && $two_factor->isOn($two_factor_admin) && $two_factor->decodeSecret($two_factor_admin['secret'], $two_factor_admin['id']) === false) {
-        echo '<p class="domainmod-span-all text-danger">' . _('Your own MFA secret could not be decrypted, so the secret key in config.inc.php may have changed.') . '</p>';
+    try {
+        $mfa_key_status = DomainMOD\SecretKey::statusHtml(DomainMOD\SecretKey::counts($pdo));
+    } catch (Throwable $e) {
+        $mfa_key_status = htmlspecialchars(_("Couldn't be checked"), ENT_QUOTES, 'UTF-8');
     }
-    echo '<p class="domainmod-span-all">' . _('Without a secret key, MFA secrets are stored without encryption, so a database backup includes them. Secrets saved before a key was set are encrypted the next time each user signs in with a code from their authenticator app.') . '</p>';
+    ob_start();
+    // Only while the database still has this user as an administrator (see System::authFlags()), like the MFA Key page
+    if ($system->authFlags()['admin'] === 1) {
+        echo '<div class="domainmod-span-all"><dl class="domainmod-facts"><dt>' . _('MFA Key') . '</dt><dd>' . $mfa_key_status . '</dd></dl></div>';
+        echo '<p class="domainmod-span-all">' . sprintf(_('%sAdministration -> MFA Key%s shows the MFA key\'s details.'), '<a href="' . WEB_ROOT . '/admin/mfa-key/">', '</a>') . '</p>';
+    }
+    echo '<p class="domainmod-span-all">' . _('Without an MFA key, MFA secrets are stored without encryption, so a database backup includes them. Secrets saved before a key was set are encrypted the next time each user enters a correct code from their authenticator app.') . '</p>';
     echo $form->showInputHidden('two_factor_form', '1');
     echo $form->showSwitch(_('Require MFA for All Users'), _('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first.'), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
     // Its own form, set apart from System Settings above, with its button under its card like that form's

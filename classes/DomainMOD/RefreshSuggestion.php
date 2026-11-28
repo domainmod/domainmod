@@ -35,6 +35,7 @@ class RefreshSuggestion
     const AVAILABLE_FROM = '4.28.0';
     const TASK_SLUG = 'domain-refresh';
     const COLUMN = 'refresh_suggestion';
+    const LINK = '/admin/scheduler/'; // the page the suggestion and its cleared message link to
 
     // Whether the database has the settings flag (COLUMN): version AVAILABLE_FROM or later (code can arrive before the
     // database update that adds the column). A database that can't be read has no suggestion.
@@ -140,17 +141,24 @@ class RefreshSuggestion
         return _("Refresh Domains keeps the expiry dates, DNS servers, and other details of your domains up to date in the background, and new installations have it on by default. It's off on this installation, and you can turn it on in the %sTask Scheduler%s.");
     }
 
-    // The message shown once the suggestion is hidden for good, with %s placeholders around the Task Scheduler link
+    // The message shown once the suggestion is hidden for good, with %s placeholders around the link (clearedUrl())
     public static function clearedMessage()
     {
         return _("The suggestion won't be shown again. You can turn on Refresh Domains in the %sTask Scheduler%s at any time.");
+    }
+
+    // Where the cleared message's link goes (admin/scheduler/suggestion.php fills in clearedMessage()'s %s with it): the
+    // page the suggestion itself links to (LINK)
+    public static function clearedUrl()
+    {
+        return WEB_ROOT . static::LINK;
     }
 
     // The suggestion, as an info message with a link to the Task Scheduler and a form that clears it for good (the form
     // names its task, so admin/scheduler/suggestion.php clears this suggestion and not another)
     public static function html(System $system, $csrf_field)
     {
-        $message = sprintf(static::message(), '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>')
+        $message = sprintf(static::message(), '<a href="' . WEB_ROOT . static::LINK . '">', '</a>')
             . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
             . $csrf_field
             . '<input type="hidden" name="task" value="' . htmlspecialchars(static::TASK_SLUG, ENT_QUOTES, 'UTF-8') . '">'

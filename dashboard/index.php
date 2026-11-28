@@ -115,6 +115,18 @@ if (DomainMOD\SslFindSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SES
     echo DomainMOD\SslFindSuggestion::html($system, (new DomainMOD\Csrf())->field());
 }
 
+// And while no MFA key is set: a suggestion to set one, or a warning when some MFA secrets are encrypted with a key that
+// isn't set now (see DomainMOD\MfaKeySuggestion), with the administrator and read-only flags as the database has them.
+// The session's administrator flag is needed too, since the MFA Key page the notices link to checks both.
+$mfa_key_flags = $system->authFlags();
+$mfa_key_admin = $mfa_key_flags['admin'] === 1 && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;
+$mfa_key_notice = DomainMOD\MfaKeySuggestion::kind($pdo, $mfa_key_admin, $mfa_key_flags['read_only'], DEMO_INSTALLATION == true);
+if ($mfa_key_notice === 'missing') {
+    echo DomainMOD\MfaKeySuggestion::missingHtml($system);
+} elseif ($mfa_key_notice === 'suggest') {
+    echo DomainMOD\MfaKeySuggestion::html($system, (new DomainMOD\Csrf())->field());
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // The totals strip: each total's icon, number, and label, the label linking to its list (Greg's choice, 2026-11-21)
 ////////////////////////////////////////////////////////////////////////////////////////////////////

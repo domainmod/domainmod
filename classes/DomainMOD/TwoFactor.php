@@ -424,7 +424,7 @@ class TwoFactor
 
             $secret = $this->decodeSecret($context['secret'], $context['user_id']);
             if ($secret === false) {
-                $this->logEvent('error', 'The MFA secret could not be decrypted (check $secret_key)', $context['user_id']);
+                $this->logEvent('error', $this->unreadableReason($context['secret'], $context['user_id']), $context['user_id']);
                 return array('result' => 'unreadable', 'type' => $type, 'change' => null);
             }
 
@@ -876,16 +876,6 @@ class TwoFactor
         exit;
     }
 
-    // How many users' secrets are stored encrypted, and how many without encryption, for Admin > Settings
-    public function secretCounts()
-    {
-        $row = $this->pdo->query("
-            SELECT SUM(two_factor_secret LIKE 'enc1:%') AS encrypted, SUM(two_factor_secret LIKE 'raw:%') AS raw
-            FROM users")->fetch(\PDO::FETCH_ASSOC);
-
-        return array('encrypted' => (int) ($row['encrypted'] ?? 0), 'raw' => (int) ($row['raw'] ?? 0));
-    }
-
     /*
      * Deletes a user's recovery codes and remembered devices, inside the caller's transaction, after it has locked the
      * user's row (admin/users/edit.php's delete), so nothing can add more while the user is being deleted.
@@ -1255,6 +1245,15 @@ class TwoFactor
     // secret of the wrong length, or an encrypted one with no key, the wrong key, or another user's id
     public function decodeSecret($stored, $user_id)
     {
+        return self::decodeWithKey($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+    }
+
+    /*
+     * decodeSecret() with $key in place of the configured key ('' for none), so SecretKey can sort stored secrets into
+     * its buckets without a database connection
+     */
+    public static function decodeWithKey($stored, $user_id, $key)
+    {
         if (!is_string($stored) || $stored === '') return false;
 
         if (strncmp($stored, self::RAW_PREFIX, strlen(self::RAW_PREFIX)) === 0) {
@@ -1265,7 +1264,7 @@ class TwoFactor
         }
 
         if (strncmp($stored, self::ENCRYPTED_PREFIX, strlen(self::ENCRYPTED_PREFIX)) !== 0) return false;
-        if (!$this->hasSecretKey()) return false;
+        if (!is_string($key) || $key === '') return false;
 
         $data = base64_decode(substr($stored, strlen(self::ENCRYPTED_PREFIX)), true);
         if (!is_string($data) || strlen($data) <= self::NONCE_BYTES + self::TAG_BYTES) return false;
@@ -1273,8 +1272,8 @@ class TwoFactor
         $nonce = substr($data, 0, self::NONCE_BYTES);
         $tag = substr($data, -self::TAG_BYTES);
         $ciphertext = substr($data, self::NONCE_BYTES, -self::TAG_BYTES);
-        $secret = openssl_decrypt($ciphertext, self::CIPHER, $this->encryptionKey(), OPENSSL_RAW_DATA, $nonce, $tag,
-            $this->additionalData($user_id));
+        $secret = openssl_decrypt($ciphertext, self::CIPHER, self::encryptionKeyFor($key), OPENSSL_RAW_DATA, $nonce, $tag,
+            self::additionalDataFor($user_id));
 
         return is_string($secret) && strlen($secret) === self::SECRET_BYTES ? $secret : false;
     }
@@ -1291,12 +1290,34 @@ class TwoFactor
             && strncmp($stored, self::RAW_PREFIX, strlen(self::RAW_PREFIX)) === 0;
     }
 
+    /*
+     * Why a stored secret couldn't be read, for the debug log, in the same buckets as the MFA Key page (see
+     * SecretKey::bucket()), never with the key or its id
+     */
+    public function unreadableReason($stored, $user_id)
+    {
+        $bucket = SecretKey::bucket($stored, $user_id, $this->hasSecretKey() ? $this->secret_key : '');
+        if ($bucket === 'unreadable') return 'The MFA secret could not be read with the MFA key';
+        if ($bucket === 'encrypted') return 'The MFA secret could not be read, because no MFA key is set';
+        return 'The stored MFA secret is damaged';
+    }
+
     protected function encryptionKey()
     {
-        return hash_hkdf('sha256', $this->secret_key, 32, 'domainmod-two-factor');
+        return self::encryptionKeyFor($this->secret_key);
+    }
+
+    protected static function encryptionKeyFor($key)
+    {
+        return hash_hkdf('sha256', (string) $key, 32, 'domainmod-two-factor');
     }
 
     protected function additionalData($user_id)
+    {
+        return self::additionalDataFor($user_id);
+    }
+
+    protected static function additionalDataFor($user_id)
     {
         return 'user:' . (int) $user_id;
     }

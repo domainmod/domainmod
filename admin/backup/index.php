@@ -258,6 +258,8 @@ if ($restore_post && isset($_POST['finish_restore'])) {
         // A staged copy left without a restore was only cleared up, so the administrator stays signed in
         if ($recovery['ok']) $add_messages($recovery['notices']);
         if (!$recovery['ok']) {
+            // With the clean-up's own notices (such as the MFA key's), since it may have run before the flag got stuck
+            $add_messages($recovery['notices']);
             $add_messages(array(_("The restore couldn't be finished. Please check the server's error log, then try again.")));
             // Shown in this response, since the clean-up may already have given every user a new two-factor stamp
             $restore_failed = true;
@@ -440,6 +442,24 @@ if ($restore_finish_for === '' && empty($restore_failed) && DomainMOD\ChangeHist
 
 }
 
+// What backups mean for the MFA key, which isn't in them (see DomainMOD\SecretKey::backupLines()), once the database
+// has MFA. Like the share above, not after a failed restore, and a check that fails says nothing.
+$mfa_backup_lines = array();
+if ($restore_finish_for === '' && empty($restore_failed)) {
+
+    try {
+        $mfa_db_version = (string) $pdo->query("
+            SELECT db_version
+            FROM settings")->fetchColumn();
+        if (DomainMOD\TwoFactor::isAvailable($mfa_db_version)) {
+            $mfa_backup_lines = DomainMOD\SecretKey::backupLines(DomainMOD\SecretKey::counts($pdo));
+        }
+    } catch (Throwable $e) {
+        $mfa_backup_lines = array();
+    }
+
+}
+
 // A staged copy the Finish Restore form can't clear (the command line's) is named in a message, since the form is only
 // shown for the web's own
 if ($restore_staged !== null && $restore_finish_for === '') {
@@ -503,6 +523,9 @@ ob_start(); ?>
 </dl>
 <?php if ($history_share !== '') { ?>
 <p class="domainmod-span-all form-text mb-3"><?php echo htmlspecialchars($history_share, ENT_QUOTES, 'UTF-8'); ?></p>
+<?php }
+foreach ($mfa_backup_lines as $mfa_backup_line) { ?>
+<p class="domainmod-span-all form-text mb-3"><?php echo $mfa_backup_line; ?></p>
 <?php } ?>
 <div class="domainmod-span-all mb-3"><?php echo $layout->linkButton('download/', _('Backup Entire Database'), 'primary'); ?></div><?php
 echo '<div class="domainmod-form">' . $layout->formSection(_('Back Up'), 'backup', ob_get_clean()) . '</div>';

@@ -479,18 +479,21 @@ class RestoreRecovery
         $recovered_imported = false;
 
         if (self::flagId() !== '') {
-            $recovery = self::recover($kind);
+            $recovery = self::recover($kind, false);
             $notices = array_merge($notices, $recovery['notices']);
             if (!$recovery['ok']) {
                 // The earlier restore's recovery may have changed the database before it failed, and its flag stays
+                // A recovery whose clean-up ran leaves that database in place, so its MFA secrets are counted
                 return array('started' => false, 'error' => _("An earlier restore that didn't finish couldn't be finished, so this backup wasn't restored."),
-                    'notices' => $notices, 'recovered' => false, 'recovery_failed' => true);
+                    'notices' => array_merge($notices, self::mfaNotices($recovery)), 'recovered' => false, 'recovery_failed' => true);
             }
             $recovered = true;
             $recovered_imported = !empty($recovery['imported']);
         }
 
         $result = self::restoreBackup($source, $folder, $kind, $import, $notices, $restore_id);
+        // A backup turned down before its import leaves the recovered database in place, so that's the one counted
+        if ($recovered && empty($result['started'])) $result['notices'] = array_merge($result['notices'], SecretKey::restoreNotices());
         $result['recovered'] = $recovered;
         $result['recovered_imported'] = $recovered && $recovered_imported;
         return $result;
@@ -598,7 +601,7 @@ class RestoreRecovery
         if (!self::clearStaged($kind)) $notices[] = self::stagedNotice();
 
         $finished = self::finish($restore_id);
-        $notices = array_merge($notices, $finished['notices']);
+        $notices = array_merge($notices, $finished['notices'], self::mfaNotices($finished));
         // An import that worked but whose clean-up didn't leaves the flag and verdict, so the clean-up can be finished
         $cleanup_failed = !$finished['ok'] && $error === '';
         if ($cleanup_failed) $error = _("Its clean-up couldn't be completed. Please check the server's error log.");
@@ -611,9 +614,11 @@ class RestoreRecovery
      * Finishes a restore that died part-way (the flag is there), or only cleans up a staged copy left by a restore that
      * died during its scan (no flag, but a record of the same kind). A flag without a restore id (written by an older
      * release) is converted first, so every later recovery uses the same id. Returns array('ok', 'notices', and, when a
-     * flag was finished, 'imported': whether its verdict confirmed the import finished).
+     * flag was finished, 'imported': whether its verdict confirmed the import finished). A flag's recovery also counts
+     * the restored MFA secrets (mfaNotices()), unless $count_mfa is false: restore() runs a recovery first, and the import
+     * after it replaces that database, so the count would describe data that's gone.
      */
-    public static function recover($kind)
+    public static function recover($kind, $count_mfa = true)
     {
         $notices = array();
         // Checked again under the exclusive lock: a verdict or flag this process can't read would be judged unverified (an
@@ -637,6 +642,7 @@ class RestoreRecovery
             $result = self::readResult($restore_id);
             $finished = self::finish($restore_id, $kind);
             $finished['imported'] = is_array($result) && !empty($result['complete']) && !empty($result['import_ok']);
+            if ($count_mfa) $finished['notices'] = array_merge($finished['notices'], self::mfaNotices($finished));
             return $finished;
         }
 
@@ -644,7 +650,18 @@ class RestoreRecovery
         return array('ok' => true, 'notices' => $notices);
     }
 
-    // The cleanup, then the staged copy, then the flag (cleared first) and the verdict, as array('ok', 'notices')
+    /*
+     * The restored MFA secrets' notices (damaged ones, and ones this installation's MFA key can't read, see
+     * SecretKey::restoreNotices()), for the database left in place once a finish() has run its clean-up, whatever the
+     * clean-up's early returns skipped. A clean-up that threw has no count. Counting never fails the restore.
+     */
+    protected static function mfaNotices(array $finished)
+    {
+        return empty($finished['cleaned']) ? array() : SecretKey::restoreNotices();
+    }
+
+    // The cleanup, then the staged copy, then the flag (cleared first) and the verdict, as array('ok', 'notices', and
+    // 'cleaned': whether the cleanup itself ran to the end)
     protected static function finish($restore_id, $kind = null)
     {
         $notices = array();
@@ -665,11 +682,11 @@ class RestoreRecovery
                 // Logged with the reason (such as a flag owned by another user in a sticky temp folder), since the
                 // message people see points to the error log
                 error_log("DomainMOD: the restore's clean-up finished, but temp/restore.flag couldn't be removed: " . $unlink_error);
-                return array('ok' => false, 'notices' => $notices);
+                return array('ok' => false, 'notices' => $notices, 'cleaned' => true);
             }
         }
         @unlink(domainmod_restore_path('result'));
-        return array('ok' => true, 'notices' => $notices);
+        return array('ok' => true, 'notices' => $notices, 'cleaned' => true);
     }
 
     // From cron.php: the lock taken exclusively without waiting, the recovery, and the lock let go for the run's own

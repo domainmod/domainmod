@@ -235,7 +235,7 @@ class RestoreFinishValueTest extends TestCase
     public function testAFailedRecoveryShowsTheFlagsValueAsItIsThen()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/admin/backup/index.php');
-        $failed = substr($source, strpos($source, 'if (!$recovery[\'ok\']) {'), 600);
+        $failed = substr($source, strpos($source, 'if (!$recovery[\'ok\']) {'), 900);
         $this->assertStringContainsString('$restore_flag_value = DomainMOD\RestoreRecovery::finishValue();', $failed);
         $this->assertStringContainsString('if ($restore_flag_value !== \'\') $restore_finish_for = $restore_flag_value;', $failed);
     }

@@ -646,6 +646,36 @@ if (!$two_factor_available) {
     ob_start(); ?>
     <div class="domainmod-two-factor-qr domainmod-span-all mb-3" data-domainmod-otpauth="<?php echo htmlspecialchars($uri, ENT_QUOTES, 'UTF-8'); ?>" data-domainmod-qr-label="<?php echo htmlspecialchars(_('QR code for your authenticator app'), ENT_QUOTES, 'UTF-8'); ?>"></div>
     <p class="domainmod-span-all"><?php echo _('Key'); ?>: <strong><?php echo $layout->ltr(implode(' ', str_split($setup['secret'], 4))); ?></strong></p><?php
+    // An administrator (as the database has them now, and as the session has them, since the MFA Key page checks both)
+    // is told when no MFA key is set, since they can set one. Other users can't act on it, so they're not told.
+    // While some secrets are encrypted with a key that isn't set now (such as after a Docker redeploy that left the key
+    // out), setting up a secret is the moment to put the key back instead, since a new one would be stored without
+    // encryption. During a sign-in step (MFA required, or a forced replacement), the advice is to finish the step first:
+    // putting the key back can end the sign-in (recreating a Docker container does), and a recovery code is already
+    // spent, while a secret stored without encryption is encrypted once the key is back. A check that fails says so,
+    // without pointing to the MFA Key page, which can't say more then either.
+    if ((string) ($state['admin'] ?? '') === '1' && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 && !DomainMOD\SecretKey::isSet()) {
+        try {
+            $mfa_key_state = DomainMOD\SecretKey::state(DomainMOD\SecretKey::counts($pdo, '')) === 'missing' ? 'missing' : 'none';
+        } catch (Throwable $e) {
+            $mfa_key_state = 'unknown';
+        }
+        $in_step = in_array($do, $steps, true);
+        if ($mfa_key_state === 'missing' && $in_step) {
+            echo '<p class="domainmod-span-all text-danger">' . _("Some users' MFA secrets are encrypted with an MFA key that isn't set now. Finish this step before you put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container), since doing it now could end this sign-in. Until then, your new secret will be stored without encryption, and it will be encrypted the next time you enter a correct code from your authenticator app after the key is back.") . '</p>';
+        } elseif ($mfa_key_state === 'missing') {
+            echo '<p class="domainmod-span-all text-danger">' . _("Some users' MFA secrets are encrypted with an MFA key that isn't set now. If you can, put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container) before you go on, since a secret set up now would be stored without encryption.") . '</p>';
+        } elseif ($mfa_key_state === 'unknown') {
+            echo '<p class="domainmod-span-all form-text">' . _("Your MFA secret will be stored without encryption, because no MFA key is set. DomainMOD couldn't check whether other users' MFA secrets are encrypted with an earlier key.") . '</p>';
+        } else {
+            // The MFA Key page can't be opened until a sign-in step is done, so it's named without a link then. It shows
+            // how to set a key only to administrators who aren't read-only, so it's not named for the others.
+            echo '<p class="domainmod-span-all form-text">' . _("Your MFA secret will be stored without encryption, because no MFA key is set. After one is set, it will be encrypted the next time you enter a correct code from your authenticator app.")
+                . ((string) ($state['read_only'] ?? '') !== '0' ? '' : ' ' . ($in_step
+                    ? _("Once you've finished this step, Administration -> MFA Key shows how to set one.")
+                    : sprintf(_('%sAdministration -> MFA Key%s shows how to set one.'), '<a href="' . WEB_ROOT . '/admin/mfa-key/">', '</a>'))) . '</p>';
+        }
+    }
     echo $form->showInputHidden('action', $do);
     echo $form->showInputText('code', _('Code'), '', '', '7', '', '1', '', '', '1', 'ltr');
     echo $layout->formSection($setup_label, 'setup', ob_get_clean());

@@ -34,12 +34,13 @@ require_once DIR_INC . '/config-demo.inc.php';
 require_once DIR_INC . '/debug.inc.php';
 
 /*
- * Clears one of the Dashboard's suggestions to turn on a task for good (Refresh Domains, see
- * DomainMOD\RefreshSuggestion, or Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion), from its "Don't show
- * this again" button, then goes back to the Dashboard. The button's form names its task. A form without one, from a
- * Dashboard opened before the forms named their task, clears the Refresh Domains suggestion, the only one there was,
- * and any other task clears nothing. Only an administrator who isn't read-only can clear it, only with a POST carrying
- * the session's token, and never on the demo, where every visitor shares one install.
+ * Clears one of the Dashboard's suggestions for good (to turn on Refresh Domains, see DomainMOD\RefreshSuggestion, or
+ * Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion, or to set an MFA key, see DomainMOD\MfaKeySuggestion),
+ * from its "Don't show this again" button, then goes back to the Dashboard. The button's form names its suggestion. A
+ * form without one, from a Dashboard opened before the forms named their task, clears the Refresh Domains suggestion,
+ * the only one there was, and any other name clears nothing. Only an administrator who isn't read-only can clear it (as the database has them
+ * now, see System::authFlags(), not the session's cached flags), only with a POST carrying the session's token, and
+ * never on the demo, where every visitor shares one install.
  */
 $system->authCheck();
 $dashboard_url = WEB_ROOT . '/dashboard/';
@@ -51,10 +52,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 }
 
-$system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
+$system->checkAdminUser($system->authFlags()['admin']);
 $csrf = new DomainMOD\Csrf();
 $csrf->check($dashboard_url);
-$system->readOnlyCheck($dashboard_url); // read-only users can't delete or change data
+// Read-only users can't delete or change data
+if ($system->authFlags()['read_only'] !== 0) {
+
+    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('You are not authorized to perform that action.') . '<BR>';
+    header('Location: ' . $dashboard_url);
+    exit;
+
+}
 
 if (DEMO_INSTALLATION == true) {
 
@@ -64,10 +72,11 @@ if (DEMO_INSTALLATION == true) {
 
 }
 
-// A form without a task is an older Refresh Domains one, and a task that isn't one of the two clears nothing
+// A form without a task is an older Refresh Domains one, and a name that isn't one of these clears nothing
 $task = $_POST['task'] ?? DomainMOD\RefreshSuggestion::TASK_SLUG;
 $suggestions = array(DomainMOD\RefreshSuggestion::TASK_SLUG => DomainMOD\RefreshSuggestion::class,
-    DomainMOD\SslFindSuggestion::TASK_SLUG => DomainMOD\SslFindSuggestion::class);
+    DomainMOD\SslFindSuggestion::TASK_SLUG => DomainMOD\SslFindSuggestion::class,
+    DomainMOD\MfaKeySuggestion::TASK_SLUG => DomainMOD\MfaKeySuggestion::class);
 if (!is_string($task) || !isset($suggestions[$task])) {
 
     header('Location: ' . $dashboard_url);
@@ -78,7 +87,7 @@ $suggestion = $suggestions[$task];
 
 if ($suggestion::clear($deeb->cnxx)) {
 
-    $_SESSION['s_message_success'] = ($_SESSION['s_message_success'] ?? '') . sprintf($suggestion::clearedMessage(), '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>') . '<BR>';
+    $_SESSION['s_message_success'] = ($_SESSION['s_message_success'] ?? '') . sprintf($suggestion::clearedMessage(), '<a href="' . htmlspecialchars($suggestion::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>') . '<BR>';
 
 } else {
 

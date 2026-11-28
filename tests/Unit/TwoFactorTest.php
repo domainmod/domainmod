@@ -326,6 +326,40 @@ class TwoFactorTest extends TestCase
         $this->assertSame(array(), $db->executedWith('UPDATE'));
     }
 
+    // The debug log says why an authenticator code's secret couldn't be read, in the MFA Key page's buckets, never
+    // with the key or its id
+    public function testTheLogSaysWhyASecretCantBeRead()
+    {
+        $cases = array(
+            array($this->twoFactor('the old key')->encodeSecret(self::SECRET, 7), 'The MFA secret could not be read with the MFA key', 'a new key'),
+            array($this->twoFactor('the old key')->encodeSecret(self::SECRET, 7), 'The MFA secret could not be read, because no MFA key is set', ''),
+            array('raw:ABC', 'The stored MFA secret is damaged', 'a new key'),
+            array('enc1:short', 'The stored MFA secret is damaged', ''),
+        );
+        foreach ($cases as $case) {
+            list($stored, $message, $key) = $case;
+            $two_factor = $this->withDatabase($this->codeDatabase(), $this->loggingTwoFactor());
+            $two_factor->secret_key = $key;
+            $result = $two_factor->useCode($this->context(array('secret' => $stored)), $this->code(), self::NOW);
+            $this->assertSame('unreadable', $result['result']);
+            $this->assertSame(array($message), $two_factor->events);
+            if ($key !== '') {
+                $this->assertStringNotContainsString($key, $message);
+                $this->assertStringNotContainsString(\DomainMOD\SecretKey::idOf($key), $message);
+            }
+        }
+    }
+
+    // decodeWithKey() reads a secret as decodeSecret() does, with the key it's given
+    public function testASecretCanBeReadWithAGivenKey()
+    {
+        $stored = $this->twoFactor('a long random key')->encodeSecret(self::SECRET, 7);
+        $this->assertSame(self::SECRET, TwoFactor::decodeWithKey($stored, 7, 'a long random key'));
+        $this->assertFalse(TwoFactor::decodeWithKey($stored, 7, 'another key'));
+        $this->assertFalse(TwoFactor::decodeWithKey($stored, 7, ''));
+        $this->assertSame(self::SECRET, TwoFactor::decodeWithKey($this->twoFactor('')->encodeSecret(self::SECRET, 7), 7, ''));
+    }
+
     public function testARawSecretIsSavedEncryptedOnceAKeyIsSet()
     {
         $two_factor = $this->twoFactor('a key');

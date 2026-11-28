@@ -37,6 +37,32 @@ require_once DIR_INC . '/settings/admin-info.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $pdo = $deeb->cnxx;
+
+/*
+ * The MFA Key row (see DomainMOD\SecretKey and .data/plans/MFA-SECRET-KEY-PLAN.local.md): the key's status and a link to
+ * Administration -> MFA Key, which shows the details and how to set one. It's shown only while the database has this
+ * user as an administrator (System::authFlags(), not the session's cached flag), once the database has MFA.
+ */
+$auth_flags = $system->authFlags();
+$mfa_key_row = null;
+if ($auth_flags['admin'] === 1) {
+
+    try {
+        $mfa_key_version = (string) $pdo->query("
+            SELECT db_version
+            FROM settings")->fetchColumn();
+        $mfa_key_counts = DomainMOD\TwoFactor::isAvailable($mfa_key_version) ? DomainMOD\SecretKey::counts($pdo) : null;
+        $mfa_key_status = $mfa_key_counts === null ? null : DomainMOD\SecretKey::statusHtml($mfa_key_counts);
+    } catch (Throwable $e) {
+        $mfa_key_status = htmlspecialchars(_("Couldn't be checked"), ENT_QUOTES, 'UTF-8');
+    }
+
+    if ($mfa_key_status !== null) {
+        $mfa_key_row = array(_('MFA Key'), $mfa_key_status,
+            sprintf(_('%sAdministration -> MFA Key%s shows the MFA key\'s details.'), '<a href="' . WEB_ROOT . '/admin/mfa-key/">', '</a>'));
+    }
+
+}
 // Restores are off while temp/ isn't writable, which administrators are told here (see _includes/restore-gate.inc.php)
 domainmod_restore_warn_admin();
 ?>
@@ -97,9 +123,11 @@ if (isset($_SESSION['s_remote_ip_lookup'])) {
             'domainmod-remote-ip-working', ' class="btn btn-sm btn-outline-secondary domainmod-css-button"')
         . '</span>' . $layout->htmxSpinner('domainmod-remote-ip-working');
 }
+$domainmod_rows = array(
+    array(_('Version'), '<bdi dir="ltr">' . $esc(SOFTWARE_VERSION) . ' (<em>' . $esc($_SESSION['s_system_db_version']) . '</em>)</bdi>'));
+if ($mfa_key_row !== null) $domainmod_rows[] = $mfa_key_row;
 $info_groups = array(
-    array(SOFTWARE_TITLE, array(
-        array(_('Version'), '<bdi dir="ltr">' . $esc(SOFTWARE_VERSION) . ' (<em>' . $esc($_SESSION['s_system_db_version']) . '</em>)</bdi>'))),
+    array(SOFTWARE_TITLE, $domainmod_rows),
     array(_('Web Server'), array(
         array(_('Local IP Address'), $layout->ltr($_SERVER['SERVER_ADDR'] ?? '')),
         array(_('Remote IP Address'), $remote_ip_value),

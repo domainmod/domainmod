@@ -45,12 +45,13 @@ $dbpassword = 'dbPassword123';
 
 // MFA Key (optional, but recommended: set it when you install, before anyone turns on MFA)
 // If you set a key, DomainMOD encrypts each user's MFA secret with it, so a copy of the database (such as a backup)
-// doesn't give away the second step. Secrets saved before the key was set are encrypted the next time each user signs
-// in with a code from their authenticator app, so backups taken before then still include them. Use a long random
-// value, such as the output of `openssl rand -hex 32` or `php -r 'echo bin2hex(random_bytes(32)), "\n";'`, and keep it
-// safe with your other settings: the key isn't in DomainMOD's backups. If the key is lost or changed, users with MFA on
-// need a recovery code or an administrator's reset to sign in, so use the same value when you move or restore your
-// installation.
+// doesn't give away the second step. Secrets saved before the key was set are encrypted the next time each user enters
+// a correct code from their authenticator app (at sign-in or on the Security page), so backups taken before then still
+// include them. Use a long random value, such as the output of `openssl rand -hex 32` or
+// `php -r 'echo bin2hex(random_bytes(32)), "\n";'`, and keep it safe with your other settings: the key isn't in
+// DomainMOD's backups. If the key is lost or changed, users with MFA on need a recovery code or an administrator's reset
+// to sign in, so use the same value when you move or restore your installation. Administration -> MFA Key shows
+// whether a key is set and its key ID, and can make one for you over HTTPS.
 // $secret_key = '';
 
 // Installation Type (optional)

@@ -395,6 +395,12 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a href="<?php echo $web_root; ?>/admin/mfa-key/" class="nav-link<?php if ($slug == "admin-mfa-key") echo " active"; ?>" aria-label="<?php echo _('MFA Key'); ?>">
+                            <i class="nav-icon bi"></i>
+                            <p><?php echo _('MFA Key') ?></p>
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a href="<?php echo $web_root; ?>/admin/defaults/" class="nav-link<?php if ($slug == "admin-defaults") echo " active"; ?>" aria-label="<?php echo _('System Defaults'); ?>">
                             <i class="nav-icon bi"></i>
                             <p><?php echo _('System Defaults') ?></p>

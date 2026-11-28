@@ -59,6 +59,28 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
+/*
+ * The MFA key (see DomainMOD\SecretKey and .data/plans/MFA-SECRET-KEY-PLAN.local.md): with no key set, a short section
+ * above the Install form suggests one, freshly made on each load and never saved, shown only when the web server itself
+ * says the request came over HTTPS (there's no Full DomainMOD URL yet), otherwise the command that makes one on the
+ * server. A database that already holds MFA secrets (a partly restored one the installer would keep) gets no section,
+ * nor does one that can't be checked. The page is never cached, since it can hold a key.
+ */
+header('Cache-Control: no-store');
+$mfa_key_html = '';
+if (!DomainMOD\SecretKey::isSet()) {
+    try {
+        $mfa_key_show = DomainMOD\SecretKey::installerMayShow(DomainMOD\Database::getInstance()->cnxx);
+    } catch (Throwable $e) {
+        $mfa_key_show = false;
+    }
+    if ($mfa_key_show) {
+        $mfa_key_docker = (new DomainMOD\InstallType())->detect(INSTALL_TYPE)['type'] === 'docker';
+        $mfa_key_html = DomainMOD\SecretKey::setupHtml('install', $mfa_key_docker,
+            DomainMOD\SecretKey::canShow('') ? DomainMOD\SecretKey::suggest() : null, new DomainMOD\UpgradeGuide());
+    }
+}
+
 // Every choice, each with a link back to the step that sets it. The values are escaped, and the password isn't shown.
 $esc = function ($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
 $language_code = $_SESSION['s_installation_language'];
@@ -108,6 +130,10 @@ $summary = array(
     } ?>
     </div>
 </div>
+<?php if ($mfa_key_html !== '') { // Outside the Install form, so nothing in it is ever submitted ?>
+<h2 class="h5 mt-4 mb-2"><?php echo _('MFA Key (Recommended)'); ?></h2>
+<div class="domainmod-mfa-key mb-4"><?php echo $mfa_key_html; ?></div>
+<?php } ?>
 <?php // The Install button shows a spinner while the installation runs (js/install-ready.js), like the CSV Importer's, and
       // the status line below tells screen readers it has started ?>
 <div class="visually-hidden" role="status" id="domainmod-install-status"></div>
@@ -122,5 +148,6 @@ require DIR_INC . '/layout/install-buttons.inc.php';
 </form>
 <?php require_once DIR_INC . '/layout/footer-install.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/install-ready.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/copy-command.js'); ?>"></script>
 </body>
 </html>
