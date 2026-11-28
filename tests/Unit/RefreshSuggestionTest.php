@@ -22,8 +22,6 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\RefreshSuggestion;
-use DomainMOD\System;
-use DomainMOD\Tests\Support\Instance;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -31,7 +29,7 @@ use PHPUnit\Framework\TestCase;
  * Refresh Domains on by default from 4.28.0: a new install seeds the task on, and an upgraded install keeps its setting,
  * with the Dashboard's one-time suggestion to turn it on (DomainMOD\RefreshSuggestion) when the task was off at the
  * upgrade. The suggestion shows only to administrators who aren't read-only, never on the demo, and turning the task on
- * or "Don't show this again" clears it for good.
+ * or its Hide button in the Dashboard's Suggestions card clears it for good.
  */
 #[RunTestsInSeparateProcesses]
 class RefreshSuggestionTest extends TestCase
@@ -153,6 +151,20 @@ class RefreshSuggestionTest extends TestCase
         $this->assertFalse(RefreshSuggestion::clear($this->database('4.27.0', 1, '0')));
     }
 
+    // A database that says 4.28.0 but has no suggestion column (such as one restored part way) shows and clears nothing,
+    // rather than stopping the Dashboard
+    public function testItNeverShowsWithoutTheColumn()
+    {
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("CREATE TABLE settings (db_version TEXT NOT NULL)");
+        $pdo->exec("INSERT INTO settings (db_version) VALUES ('4.28.0')");
+        $pdo->exec("CREATE TABLE scheduler (slug TEXT NOT NULL, active TEXT NOT NULL)");
+        $pdo->exec("INSERT INTO scheduler (slug, active) VALUES ('domain-refresh', '0')");
+        $this->assertFalse(RefreshSuggestion::shows($pdo, 1, '0', false));
+        $this->assertFalse(RefreshSuggestion::clear($pdo));
+    }
+
     public function testItNeverShowsUnflaggedOrWithoutATaskRow()
     {
         $this->assertFalse(RefreshSuggestion::shows($this->database('4.28.0', 0, '0'), 1, '0', false));
@@ -179,14 +191,21 @@ class RefreshSuggestionTest extends TestCase
         $this->assertSame(0, $this->flag($pdo));
     }
 
-    public function testTheSuggestionLinksToTheTaskSchedulerAndPostsItsDismissal()
+    // Its row in the Suggestions card: a short summary linking to the Task Scheduler, the full text (with the same link)
+    // for the card's More, and its task, which the card's Hide form posts
+    public function testTheSuggestionsRowLinksToTheTaskSchedulerAndNamesItsTask()
     {
-        $html = RefreshSuggestion::html(Instance::withoutConstructor(System::class), '<input type="hidden" name="csrf" value="t">');
-        $this->assertStringContainsString('<a href="/dm/admin/scheduler/">Task Scheduler</a>', $html);
-        $this->assertStringContainsString('<form method="post" action="/dm/admin/scheduler/suggestion.php"', $html);
-        $this->assertStringContainsString('<input type="hidden" name="csrf" value="t">', $html);
-        $this->assertStringContainsString("Don&#039;t show this again", $html);
-        $this->assertStringContainsString('<input type="hidden" name="task" value="domain-refresh">', $html);
+        $row = RefreshSuggestion::row();
+        $this->assertSame(array('task', 'icon', 'colour', 'summary', 'url', 'details'), array_keys($row));
+        $this->assertSame('domain-refresh', $row['task']);
+        $this->assertSame('Turn on Refresh Domains', $row['summary']);
+        $this->assertSame('/dm/admin/scheduler/', $row['url']);
+        $this->assertSame('bi-arrow-repeat', $row['icon']);
+        $this->assertSame('info', $row['colour']);
+        $this->assertStringContainsString('Refresh Domains keeps the expiry dates', $row['details']);
+        $this->assertStringContainsString('<a href="/dm/admin/scheduler/">Task Scheduler</a>', $row['details']);
+        // The alert it used to be is gone, as the card has the form now
+        $this->assertFalse(method_exists(RefreshSuggestion::class, 'html'));
     }
 
     // The dismissal clears the suggestion its form names, a form that names none (one from before the form named its
@@ -232,9 +251,14 @@ class RefreshSuggestionTest extends TestCase
         $this->assertStringContainsString("if ((\$task->slug ?? '') === DomainMOD\\RefreshSuggestion::TASK_SLUG) DomainMOD\\RefreshSuggestion::clear(\$pdo);", $source);
     }
 
-    public function testTheDashboardAsksWithTheSessionsRoleAndTheDemoFlag()
+    // The flags as the database has them (as admin/scheduler/suggestion.php checks them), plus the session's flags (as
+    // the Task Scheduler pages check them), and the demo flag
+    public function testTheDashboardAsksWithTheDatabasesRoleAndTheDemoFlag()
     {
         $source = file_get_contents(DIR_ROOT . '/dashboard/index.php');
-        $this->assertStringContainsString("DomainMOD\\RefreshSuggestion::shows(\$pdo, \$_SESSION['s_is_admin'] ?? 0, \$_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)", $source);
+        $this->assertStringContainsString('$task_suggestion_flags = $system->authFlags();', $source);
+        $this->assertStringContainsString("\$task_suggestion_admin = \$task_suggestion_flags['admin'] === 1 && (int) (\$_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;", $source);
+        $this->assertStringContainsString("\$task_suggestion_read_only = \$task_suggestion_flags['read_only'] === 0 && (string) (\$_SESSION['s_read_only'] ?? '') === '0' ? '0' : '1';", $source);
+        $this->assertStringContainsString("if (DomainMOD\\RefreshSuggestion::shows(\$pdo, \$task_suggestion_admin, \$task_suggestion_read_only, DEMO_INSTALLATION == true)) {\n    \$suggestions[] = DomainMOD\\RefreshSuggestion::row();\n}", $source);
     }
 } //@formatter:on

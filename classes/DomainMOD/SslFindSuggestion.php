@@ -26,13 +26,19 @@ namespace DomainMOD;
  * The Dashboard's one-time suggestion to turn on Find Missing SSL Certificates, a task new in 4.28.0 that's off by
  * default, since it adds certificates (and their providers and accounts) to people's data. It works as
  * RefreshSuggestion does: the 4.28.0 database update sets settings.ssl_find_suggestion while the task is off, and
- * administrators see the suggestion until they turn the task on or press "Don't show this again". A fresh install,
- * which imports certificates through the SSL Queue, never sets it.
+ * administrators see the suggestion until they turn the task on or press its Hide button. A fresh install, which
+ * imports certificates through the SSL Queue, never sets it.
  */
 class SslFindSuggestion extends RefreshSuggestion
 {
     const TASK_SLUG = 'ssl-find';
     const COLUMN = 'ssl_find_suggestion';
+    const ICON = 'bi-search';
+
+    public static function summary()
+    {
+        return _('Turn on Find Missing SSL Certificates');
+    }
 
     protected static function message()
     {

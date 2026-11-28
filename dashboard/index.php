@@ -99,37 +99,51 @@ $show_getting_started = $dashboard->showGettingStarted();
 // Administrators are warned when cron.php has stopped running (or, once there are domains, has never run)
 echo $schedule->healthAlert('dashboard', $show_getting_started);
 
-// Administrators of an install upgraded with Refresh Domains off are asked once to turn it on, since new installs have it
-// on from 4.28.0 (see DomainMOD\RefreshSuggestion)
-if (DomainMOD\RefreshSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)) {
-    echo DomainMOD\RefreshSuggestion::html($system, (new DomainMOD\Csrf())->field());
+// The one-time tips for administrators, gathered into the Suggestions card under the problems (Greg's choice,
+// 2026-11-27, see Dashboard::suggestions()), each with its own rules for when it shows
+$suggestions = array();
+
+// The two task suggestions use the administrator and read-only flags as the database has them, as
+// admin/scheduler/suggestion.php checks them before hiding one, and the session's flags too, since the Task Scheduler
+// pages they link to check those
+$task_suggestion_flags = $system->authFlags();
+$task_suggestion_admin = $task_suggestion_flags['admin'] === 1 && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;
+$task_suggestion_read_only = $task_suggestion_flags['read_only'] === 0 && (string) ($_SESSION['s_read_only'] ?? '') === '0' ? '0' : '1';
+
+// To turn on Refresh Domains, on an install upgraded with it off, since new installs have it on from 4.28.0 (see
+// DomainMOD\RefreshSuggestion)
+if (DomainMOD\RefreshSuggestion::shows($pdo, $task_suggestion_admin, $task_suggestion_read_only, DEMO_INSTALLATION == true)) {
+    $suggestions[] = DomainMOD\RefreshSuggestion::row();
 }
 
-// And once to turn on Find Missing SSL Certificates, new in 4.28.0 and off by default (see DomainMOD\SslFindSuggestion)
-if (DomainMOD\SslFindSuggestion::shows($pdo, $_SESSION['s_is_admin'] ?? 0, $_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)) {
-    echo DomainMOD\SslFindSuggestion::html($system, (new DomainMOD\Csrf())->field());
+// To turn on Find Missing SSL Certificates, new in 4.28.0 and off by default (see DomainMOD\SslFindSuggestion)
+if (DomainMOD\SslFindSuggestion::shows($pdo, $task_suggestion_admin, $task_suggestion_read_only, DEMO_INSTALLATION == true)) {
+    $suggestions[] = DomainMOD\SslFindSuggestion::row();
 }
 
-// And while no MFA key is set: a suggestion to set one, or a warning when some MFA secrets are encrypted with a key that
+// While no MFA key is set: a suggestion to set one, or a warning when some MFA secrets are encrypted with a key that
 // isn't set now (see DomainMOD\MfaKeySuggestion), with the administrator and read-only flags as the database has them.
-// The session's administrator flag is needed too, since the MFA Key page the notices link to checks both.
+// The session's administrator flag is needed too, since the MFA Key page the notices link to checks both. The warning
+// is a problem, not a tip, so it stays a full alert above the card.
 $mfa_key_flags = $system->authFlags();
 $mfa_key_admin = $mfa_key_flags['admin'] === 1 && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;
 $mfa_key_notice = DomainMOD\MfaKeySuggestion::kind($pdo, $mfa_key_admin, $mfa_key_flags['read_only'], DEMO_INSTALLATION == true);
 if ($mfa_key_notice === 'missing') {
     echo DomainMOD\MfaKeySuggestion::missingHtml($system);
 } elseif ($mfa_key_notice === 'suggest') {
-    echo DomainMOD\MfaKeySuggestion::html($system, (new DomainMOD\Csrf())->field());
+    $suggestions[] = DomainMOD\MfaKeySuggestion::row();
 }
 
-// And to add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
+// To add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
 // while there are any (see DomainMOD\DynadotSecretSuggestion), with the administrator and read-only flags as the
 // database has them, as admin/scheduler/suggestion.php checks them before hiding it
 $dynadot_flags = $system->authFlags();
 $dynadot_legacy_count = DomainMOD\DynadotSecretSuggestion::shownCount($pdo, $dynadot_flags['admin'], $dynadot_flags['read_only'], DEMO_INSTALLATION == true);
 if ($dynadot_legacy_count) {
-    echo DomainMOD\DynadotSecretSuggestion::html($system, (new DomainMOD\Csrf())->field(), $dynadot_legacy_count);
+    $suggestions[] = DomainMOD\DynadotSecretSuggestion::row($dynadot_legacy_count);
 }
+
+echo DomainMOD\Dashboard::suggestions($suggestions, (new DomainMOD\Csrf())->field());
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // The totals strip: each total's icon, number, and label, the label linking to its list (Greg's choice, 2026-11-21)

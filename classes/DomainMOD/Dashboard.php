@@ -329,4 +329,49 @@ class Dashboard
         return ob_get_clean();
     }
 
+    /*
+     * The Suggestions card (Greg's choice, 2026-11-27): the one-time tips for administrators, gathered into one compact
+     * card under the problems (the Task Scheduler warning and the MFA key's "Key missing" warning, which stay full
+     * alerts), rather than a full-width alert each. $rows are the tips shown, in order, each from its class's row() (see
+     * RefreshSuggestion::row()), and $csrf_field is the session's token field (Csrf::field()). Each row is the tip's
+     * tinted icon, its one-line summary linking to where it's acted on, a More toggle with its full text, and a Hide
+     * button, which posts the tip's name and the token to admin/scheduler/suggestion.php, as its own alert's "Don't show
+     * this again" button did. The button and the toggle name their tip for screen readers. Nothing shows without a row.
+     */
+    public static function suggestions(array $rows, $csrf_field)
+    {
+        if (!$rows) return '';
+        $esc = function ($text) { return htmlspecialchars($text, ENT_QUOTES, 'UTF-8'); };
+
+        ob_start(); ?>
+
+        <section class="card card-outline card-danger domainmod-dashboard-block domainmod-suggestions mb-4" aria-labelledby="domainmod-suggestions-heading">
+            <div class="card-header domainmod-dashboard-block-header">
+                <h2 class="card-title" id="domainmod-suggestions-heading"><?php echo $esc(_('Suggestions')); ?></h2>
+                <span class="domainmod-dashboard-block-note"><?php echo $esc(sprintf(ngettext('%s suggestion', '%s suggestions', count($rows)), number_format(count($rows)))); ?></span>
+            </div>
+            <ul class="list-group list-group-flush"><?php
+            foreach ($rows as $row) { ?>
+                <li class="list-group-item domainmod-suggestion">
+                    <span class="domainmod-attention-icon bg-<?php echo $esc($row['colour']); ?>-subtle text-<?php echo $esc($row['colour']); ?>-emphasis" aria-hidden="true"><i class="bi <?php echo $esc($row['icon']); ?>"></i></span>
+                    <div class="domainmod-suggestion-text">
+                        <a href="<?php echo $esc($row['url']); ?>" class="domainmod-suggestion-link link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo $esc($row['summary']); ?></a>
+                        <details class="domainmod-suggestion-more">
+                            <summary><span aria-hidden="true"><?php echo $esc(_('More')); ?></span><span class="visually-hidden"><?php echo $esc(sprintf(_('More about: %s'), $row['summary'])); ?></span></summary>
+                            <p class="mb-0"><?php echo $row['details']; ?></p>
+                        </details>
+                    </div>
+                    <form method="post" action="<?php echo $esc(WEB_ROOT . '/admin/scheduler/suggestion.php'); ?>" class="mb-0">
+                        <?php echo $csrf_field; ?>
+                        <input type="hidden" name="task" value="<?php echo $esc($row['task']); ?>">
+                        <button type="submit" class="btn btn-sm btn-link domainmod-suggestion-hide"><i class="bi bi-eye-slash" aria-hidden="true"></i> <span aria-hidden="true"><?php echo $esc(_('Hide')); ?></span><span class="visually-hidden"><?php echo $esc(sprintf(_('Hide: %s'), $row['summary'])); ?></span></button>
+                    </form>
+                </li><?php
+            } ?>
+            </ul>
+        </section><?php
+
+        return ob_get_clean();
+    }
+
 } //@formatter:on

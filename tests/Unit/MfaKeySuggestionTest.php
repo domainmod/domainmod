@@ -119,15 +119,22 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertSame('', MfaKeySuggestion::kind($broken, 1, 0, false, ''), 'no settings table');
     }
 
+    // "No key yet" is a row in the Suggestions card, which the card's Hide form names, and "Key missing" a warning with
+    // no form
     public function testTheNoticesLinkToTheMfaKeyPageAndOnlyNoKeyYetCanBeHidden()
     {
         $system = Instance::withoutConstructor(System::class);
-        $html = MfaKeySuggestion::html($system, '<input type="hidden" name="csrf" value="t">');
-        $this->assertStringContainsString("MFA secrets aren't encrypted, because no MFA key is set.", $html);
-        $this->assertStringContainsString('<a href="/dm/admin/mfa-key/">Administration -&gt; MFA Key</a>', str_replace('->', '-&gt;', $html));
-        $this->assertStringContainsString('<form method="post" action="/dm/admin/scheduler/suggestion.php"', $html);
-        $this->assertStringContainsString('<input type="hidden" name="task" value="mfa-key">', $html);
+        $row = MfaKeySuggestion::row();
+        $this->assertSame('mfa-key', $row['task']);
+        $this->assertSame('Set an MFA key', $row['summary']);
+        $this->assertSame('/dm/admin/mfa-key/', $row['url']);
+        $this->assertSame('bi-key', $row['icon']);
+        $html = $row['details'];
+        // The text is escaped, apart from its link
+        $this->assertStringContainsString('MFA secrets aren&#039;t encrypted, because no MFA key is set.', $html);
+        $this->assertStringContainsString('<a href="/dm/admin/mfa-key/">Administration -&gt; MFA Key</a>', $html);
         $missing = MfaKeySuggestion::missingHtml($system);
+        $this->assertStringContainsString('alert-warning', $missing);
         $this->assertStringContainsString('no MFA key is set. Put the original key back', $missing);
         $this->assertStringNotContainsString('<form', $missing);
         $this->assertSame('/dm/admin/mfa-key/', MfaKeySuggestion::clearedUrl());
@@ -144,6 +151,8 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertStringContainsString('$mfa_key_flags = $system->authFlags();', $dashboard);
         $this->assertStringContainsString("\$mfa_key_admin = \$mfa_key_flags['admin'] === 1 && (int) (\$_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;", $dashboard);
         $this->assertStringContainsString("DomainMOD\\MfaKeySuggestion::kind(\$pdo, \$mfa_key_admin, \$mfa_key_flags['read_only'], DEMO_INSTALLATION == true)", $dashboard);
+        // "Key missing" stays an alert, and "No key yet" joins the card
+        $this->assertStringContainsString("if (\$mfa_key_notice === 'missing') {\n    echo DomainMOD\\MfaKeySuggestion::missingHtml(\$system);\n} elseif (\$mfa_key_notice === 'suggest') {\n    \$suggestions[] = DomainMOD\\MfaKeySuggestion::row();\n}", $dashboard);
         $handler = file_get_contents(DIR_ROOT . '/admin/scheduler/suggestion.php');
         $this->assertStringContainsString('DomainMOD\\MfaKeySuggestion::TASK_SLUG => DomainMOD\\MfaKeySuggestion::class', $handler);
     }

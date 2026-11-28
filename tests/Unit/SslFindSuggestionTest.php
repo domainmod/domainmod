@@ -23,8 +23,6 @@ namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\RefreshSuggestion;
 use DomainMOD\SslFindSuggestion;
-use DomainMOD\System;
-use DomainMOD\Tests\Support\Instance;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -103,20 +101,22 @@ class SslFindSuggestionTest extends TestCase
         $this->assertFalse(SslFindSuggestion::clearIfOn($this->database(1, '0')));
     }
 
-    public function testTheSuggestionNamesItsTaskAndPostsItsDismissal()
+    public function testTheSuggestionsRowNamesItsTask()
     {
-        $html = SslFindSuggestion::html(Instance::withoutConstructor(System::class), '<input type="hidden" name="csrf" value="t">');
-        $this->assertStringContainsString('Find Missing SSL Certificates is a new task', $html);
-        $this->assertStringContainsString('<a href="/dm/admin/scheduler/">Task Scheduler</a>', $html);
-        $this->assertStringContainsString('<form method="post" action="/dm/admin/scheduler/suggestion.php"', $html);
-        $this->assertStringContainsString('<input type="hidden" name="task" value="ssl-find">', $html);
+        $row = SslFindSuggestion::row();
+        $this->assertSame('ssl-find', $row['task']);
+        $this->assertSame('Turn on Find Missing SSL Certificates', $row['summary']);
+        $this->assertSame('/dm/admin/scheduler/', $row['url']);
+        $this->assertSame('bi-search', $row['icon']);
+        $this->assertStringContainsString('Find Missing SSL Certificates is a new task', $row['details']);
+        $this->assertStringContainsString('<a href="/dm/admin/scheduler/">Task Scheduler</a>', $row['details']);
         $this->assertStringContainsString('Find Missing SSL Certificates', SslFindSuggestion::clearedMessage());
     }
 
     public function testTheDashboardTheSchedulerAndTheUpdateUseIt()
     {
         $dashboard = file_get_contents(DIR_ROOT . '/dashboard/index.php');
-        $this->assertStringContainsString("DomainMOD\\SslFindSuggestion::shows(\$pdo, \$_SESSION['s_is_admin'] ?? 0, \$_SESSION['s_read_only'] ?? '', DEMO_INSTALLATION == true)", $dashboard);
+        $this->assertStringContainsString("if (DomainMOD\\SslFindSuggestion::shows(\$pdo, \$task_suggestion_admin, \$task_suggestion_read_only, DEMO_INSTALLATION == true)) {\n    \$suggestions[] = DomainMOD\\SslFindSuggestion::row();\n}", $dashboard);
         $update = file_get_contents(DIR_ROOT . '/admin/scheduler/update.php');
         $this->assertStringContainsString('DomainMOD\\SslFindSuggestion::clearIfOn($pdo);', $update);
         $this->assertStringContainsString("if ((\$task->slug ?? '') === DomainMOD\\SslFindSuggestion::TASK_SLUG) DomainMOD\\SslFindSuggestion::clear(\$pdo);", $update);

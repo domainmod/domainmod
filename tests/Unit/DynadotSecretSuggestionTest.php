@@ -24,8 +24,6 @@ namespace DomainMOD\Tests\Unit;
 use DomainMOD\DynadotSecretSuggestion;
 use DomainMOD\RefreshSuggestion;
 use DomainMOD\SslFindSuggestion;
-use DomainMOD\System;
-use DomainMOD\Tests\Support\Instance;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -122,7 +120,7 @@ class DynadotSecretSuggestionTest extends TestCase
         $this->assertSame(1, DynadotSecretSuggestion::shownCount($pdo, 1, '0', false), 'a secret removed later');
     }
 
-    // "Don't show this again" hides it for good, whatever the accounts, and leaves the other two suggestions as they were
+    // Its Hide button hides it for good, whatever the accounts, and leaves the other two suggestions as they were
     public function testHidingItClearsOnlyItsOwnFlag()
     {
         $pdo = $this->database(1, array(array(1, 'k1', '')));
@@ -135,19 +133,21 @@ class DynadotSecretSuggestionTest extends TestCase
         $this->assertSame(0, (int) $pdo->query("SELECT dynadot_secret_suggestion FROM settings")->fetchColumn(), 'the upgrade sets nothing');
     }
 
-    public function testTheSuggestionCountsTheAccountsAndPostsItsDismissal()
+    // Its row in the Suggestions card counts the accounts in its summary and full text, and names its suggestion for the
+    // card's Hide form
+    public function testTheSuggestionCountsTheAccountsAndNamesItsDismissal()
     {
-        $system = Instance::withoutConstructor(System::class);
-        $one = DynadotSecretSuggestion::html($system, '<input type="hidden" name="csrf" value="t">', 1);
-        $this->assertStringContainsString('and 1 Dynadot registrar account still uses it because it has no API Secret.', $one);
-        $this->assertStringContainsString('open Tools -&gt; API in your Dynadot account and enter the Secret Key as the account&#039;s API Secret in <a href="/dm/assets/registrar-accounts.php">Registrar Accounts</a>.', $one);
-        $this->assertStringContainsString('alert-warning', $one);
-        $this->assertStringContainsString('<form method="post" action="/dm/admin/scheduler/suggestion.php"', $one);
-        $this->assertStringContainsString('<input type="hidden" name="task" value="dynadot-secret">', $one);
-        $this->assertStringContainsString('<input type="hidden" name="csrf" value="t">', $one);
-        $this->assertStringContainsString("Don&#039;t show this again", $one);
-        $many = DynadotSecretSuggestion::html($system, '', 1234);
-        $this->assertStringContainsString('and 1,234 Dynadot registrar accounts still use it because they have no API Secret.', $many);
+        $one = DynadotSecretSuggestion::row(1);
+        $this->assertSame('dynadot-secret', $one['task']);
+        $this->assertSame('Add the API Secret to 1 Dynadot account', $one['summary']);
+        $this->assertSame('/dm/assets/registrar-accounts.php', $one['url']);
+        $this->assertSame('bi-plug', $one['icon']);
+        $this->assertSame('warning', $one['colour']);
+        $this->assertStringContainsString('and 1 Dynadot registrar account still uses it because it has no API Secret.', $one['details']);
+        $this->assertStringContainsString('open Tools -&gt; API in your Dynadot account and enter the Secret Key as the account&#039;s API Secret in <a href="/dm/assets/registrar-accounts.php">Registrar Accounts</a>.', $one['details']);
+        $many = DynadotSecretSuggestion::row(1234);
+        $this->assertSame('Add the API Secret to 1,234 Dynadot accounts', $many['summary']);
+        $this->assertStringContainsString('and 1,234 Dynadot registrar accounts still use it because they have no API Secret.', $many['details']);
         $this->assertStringContainsString('Registrar Accounts', DynadotSecretSuggestion::clearedMessage());
         // The menu path uses an arrow, and the two values are the ones Dynadot's Tools -> API page names
         foreach (array(DynadotSecretSuggestion::addNotice(), DynadotSecretSuggestion::editNotice()) as $notice) {
@@ -162,7 +162,7 @@ class DynadotSecretSuggestionTest extends TestCase
         $dashboard = file_get_contents(DIR_ROOT . '/dashboard/index.php');
         $this->assertStringContainsString("\$dynadot_flags = \$system->authFlags();", $dashboard);
         $this->assertStringContainsString("\$dynadot_legacy_count = DomainMOD\\DynadotSecretSuggestion::shownCount(\$pdo, \$dynadot_flags['admin'], \$dynadot_flags['read_only'], DEMO_INSTALLATION == true);", $dashboard);
-        $this->assertStringContainsString("echo DomainMOD\\DynadotSecretSuggestion::html(\$system, (new DomainMOD\\Csrf())->field(), \$dynadot_legacy_count);", $dashboard);
+        $this->assertStringContainsString("    \$suggestions[] = DomainMOD\\DynadotSecretSuggestion::row(\$dynadot_legacy_count);", $dashboard);
 
         $dismissal = file_get_contents(DIR_ROOT . '/admin/scheduler/suggestion.php');
         $this->assertStringContainsString('DomainMOD\\DynadotSecretSuggestion::TASK_SLUG => DomainMOD\\DynadotSecretSuggestion::class);', $dismissal);

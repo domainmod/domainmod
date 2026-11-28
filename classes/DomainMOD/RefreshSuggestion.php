@@ -26,8 +26,8 @@ namespace DomainMOD;
  * The Dashboard's one-time suggestion to turn on Refresh Domains. New installs have the task on from 4.28.0, while an
  * install upgraded from an earlier version keeps the setting it had. The 4.28.0 database update sets
  * settings.refresh_suggestion on an install whose Refresh Domains is off at that moment (flagOnUpgrade()), and
- * administrators see the suggestion on the Dashboard while the flag is set and the task is still off. Turning the task
- * on, or the suggestion's "Don't show this again" button, clears the flag for good. A fresh install never sets it.
+ * administrators see the suggestion in the Dashboard's Suggestions card while the flag is set and the task is still off.
+ * Turning the task on, or the suggestion's Hide button, clears the flag for good. A fresh install never sets it.
  * SslFindSuggestion asks the same way about Find Missing SSL Certificates, with its own task and flag (COLUMN), and
  * DynadotSecretSuggestion reuses the flag and its form for Dynadot accounts without an API Secret.
  */
@@ -37,6 +37,8 @@ class RefreshSuggestion
     const TASK_SLUG = 'domain-refresh';
     const COLUMN = 'refresh_suggestion';
     const LINK = '/admin/scheduler/'; // the page the suggestion and its cleared message link to
+    const ICON = 'bi-arrow-repeat'; // the icon and its tint in the Dashboard's Suggestions card
+    const COLOUR = 'info';
 
     // Whether the database has the settings flag (COLUMN): version AVAILABLE_FROM or later (code can arrive before the
     // database update that adds the column). A database that can't be read has no suggestion.
@@ -155,17 +157,28 @@ class RefreshSuggestion
         return WEB_ROOT . static::LINK;
     }
 
-    // The suggestion, as an info message with a link to the Task Scheduler and a form that clears it for good (the form
-    // names its task, so admin/scheduler/suggestion.php clears this suggestion and not another)
-    public static function html(System $system, $csrf_field)
+    // The suggestion's one line in the Dashboard's Suggestions card (plain text, escaped there)
+    public static function summary()
     {
-        $message = sprintf(static::message(), '<a href="' . WEB_ROOT . static::LINK . '">', '</a>')
-            . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
-            . $csrf_field
-            . '<input type="hidden" name="task" value="' . htmlspecialchars(static::TASK_SLUG, ENT_QUOTES, 'UTF-8') . '">'
-            . '<button type="submit" class="btn btn-link p-0 align-baseline">' . htmlspecialchars(_("Don't show this again"), ENT_QUOTES, 'UTF-8') . '</button>'
-            . '</form>';
-        return $system->showMessageInfo($message);
+        return _('Turn on Refresh Domains');
+    }
+
+    // The suggestion's full text, shown under the card's More, with a link to the Task Scheduler
+    public static function details()
+    {
+        return sprintf(htmlspecialchars(static::message(), ENT_QUOTES, 'UTF-8'), '<a href="' . htmlspecialchars(static::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>');
+    }
+
+    /*
+     * The suggestion's row in the Dashboard's Suggestions card (see Dashboard::suggestions()): its task (the name its
+     * Hide form gives admin/scheduler/suggestion.php, so it clears this suggestion and not another), icon, colour (a
+     * Bootstrap colour, for the icon's tint), one-line summary, the link to where it's acted on (the page its cleared
+     * message links to), and its full text
+     */
+    public static function row()
+    {
+        return array('task' => static::TASK_SLUG, 'icon' => static::ICON, 'colour' => static::COLOUR,
+            'summary' => static::summary(), 'url' => static::clearedUrl(), 'details' => static::details());
     }
 
 } //@formatter:on

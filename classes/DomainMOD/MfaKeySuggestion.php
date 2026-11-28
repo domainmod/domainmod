@@ -25,19 +25,20 @@ namespace DomainMOD;
 /*
  * The Dashboard's MFA key notices for administrators while MFA is available and no MFA key is set (see SecretKey and
  * .data/plans/MFA-SECRET-KEY-PLAN.local.md), in two kinds:
- *   'suggest'  No key yet (no MFA secret is a well-formed encrypted value): a suggestion to set one, linking to
- *              Administration -> MFA Key, which can be hidden for good with "Don't show this again" (settings.mfa_key_suggestion,
- *              on from the 4.28.0 database update and for new installs)
- *   'missing'  Key missing (some MFA secret is a well-formed encrypted value): put the original key back. It ignores the
- *              flag and can't be hidden.
- * Only RefreshSuggestion's flag handling is reused (isAvailable(), clear(), and COLUMN): this suggestion has no task, so
- * it has its own eligibility and rendering. Neither notice ever shows a key.
+ *   'suggest'  No key yet (no MFA secret is a well-formed encrypted value): a suggestion to set one, in the Dashboard's
+ *              Suggestions card, linking to Administration -> MFA Key, which can be hidden for good with its Hide button
+ *              (settings.mfa_key_suggestion, on from the 4.28.0 database update and for new installs)
+ *   'missing'  Key missing (some MFA secret is a well-formed encrypted value): put the original key back. It's a warning
+ *              above the card, since it's a problem rather than a tip, and it ignores the flag and can't be hidden.
+ * Only RefreshSuggestion's flag handling (isAvailable(), clear(), and COLUMN) and its card row (row()) are reused: this
+ * suggestion has no task, so it has its own eligibility and text. Neither notice ever shows a key.
  */
 class MfaKeySuggestion extends RefreshSuggestion
 {
-    // The name the "Don't show this again" form gives admin/scheduler/suggestion.php (not a task)
+    // The name the Hide form gives admin/scheduler/suggestion.php (not a task)
     const TASK_SLUG = 'mfa-key';
     const COLUMN = 'mfa_key_suggestion';
+    const ICON = 'bi-key';
 
     /*
      * Which notice to show: 'suggest', 'missing', or '' for none. Only to administrators who aren't read-only (the flags
@@ -95,16 +96,16 @@ class MfaKeySuggestion extends RefreshSuggestion
         return WEB_ROOT . '/admin/mfa-key/';
     }
 
-    // The "No key yet" suggestion, with a link to the MFA Key page and a form that hides it for good
-    public static function html(System $system, $csrf_field)
+    // The "No key yet" suggestion's one line in the Suggestions card
+    public static function summary()
     {
-        $message = sprintf(static::message(), '<a href="' . htmlspecialchars(static::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>')
-            . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
-            . $csrf_field
-            . '<input type="hidden" name="task" value="' . htmlspecialchars(static::TASK_SLUG, ENT_QUOTES, 'UTF-8') . '">'
-            . '<button type="submit" class="btn btn-link p-0 align-baseline">' . htmlspecialchars(_("Don't show this again"), ENT_QUOTES, 'UTF-8') . '</button>'
-            . '</form>';
-        return $system->showMessageInfo($message);
+        return _('Set an MFA key');
+    }
+
+    // Its full text, with a link to the MFA Key page
+    public static function details()
+    {
+        return sprintf(htmlspecialchars(static::message(), ENT_QUOTES, 'UTF-8'), '<a href="' . htmlspecialchars(static::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>');
     }
 
     // The "Key missing" warning, which offers no key and can't be hidden

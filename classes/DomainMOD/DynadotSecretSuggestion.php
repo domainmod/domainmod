@@ -25,11 +25,12 @@ namespace DomainMOD;
 /*
  * The Dashboard's suggestion to add the API Secret to Dynadot registrar accounts. Dynadot plans to retire its legacy
  * api3, likely in mid to late 2027 (Dynadot support, 2026-11-25), and a Dynadot account with an API Key but no API
- * Secret still uses it (see Dynadot). Administrators see the suggestion while any such account exists, until they press
- * "Don't show this again", which clears settings.dynadot_secret_suggestion for good. Unlike RefreshSuggestion, whose
- * flag handling and form it reuses, there's no task and no flag to set on upgrade: the column starts at 1 on every
- * install, and whether to show it is worked out from the accounts each time. The registrar account's add and edit
- * pages have their own notice (addNotice() and editNotice()), whether or not the suggestion was hidden.
+ * Secret still uses it (see Dynadot). Administrators see the suggestion in the Dashboard's Suggestions card while any
+ * such account exists, until they press its Hide button, which clears settings.dynadot_secret_suggestion for good.
+ * Unlike RefreshSuggestion, whose flag handling it reuses, there's no task and no flag to set on upgrade: the column
+ * starts at 1 on every install, and whether to show it is worked out from the accounts each time. The registrar
+ * account's add and edit pages have their own notice (addNotice() and editNotice()), whether or not the suggestion was
+ * hidden.
  */
 class DynadotSecretSuggestion extends RefreshSuggestion
 {
@@ -37,6 +38,8 @@ class DynadotSecretSuggestion extends RefreshSuggestion
     const COLUMN = 'dynadot_secret_suggestion';
     const LINK = '/assets/registrar-accounts.php';
     const API_NAME = 'Dynadot'; // api_registrars.name
+    const ICON = 'bi-plug';
+    const COLOUR = 'warning'; // an account that will stop working once Dynadot retires api3
 
     // Whether an account still uses api3: a Dynadot account with an API Key and no API Secret, as Dynadot::getDomainList()
     // and getFullInfo() decide it
@@ -139,18 +142,24 @@ class DynadotSecretSuggestion extends RefreshSuggestion
         return _("The suggestion won't be shown again. You can add the API Secret to your Dynadot accounts in %sRegistrar Accounts%s at any time.");
     }
 
-    // The suggestion for $count accounts (see shownCount()), as a warning with a link to Registrar Accounts and the form
-    // that hides it for good (the form names the suggestion, so admin/scheduler/suggestion.php clears this one)
-    public static function html(System $system, $csrf_field, $count = 1)
+    // The suggestion's one line in the Suggestions card, for $count accounts (see shownCount())
+    public static function summary($count = 1)
     {
-        $message = sprintf(htmlspecialchars(static::countedMessage($count), ENT_QUOTES, 'UTF-8'), number_format($count),
-                '<a href="' . WEB_ROOT . static::LINK . '">', '</a>')
-            . '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/suggestion.php', ENT_QUOTES, 'UTF-8') . '" class="mt-1 mb-0">'
-            . $csrf_field
-            . '<input type="hidden" name="task" value="' . htmlspecialchars(static::TASK_SLUG, ENT_QUOTES, 'UTF-8') . '">'
-            . '<button type="submit" class="btn btn-link p-0 align-baseline">' . htmlspecialchars(_("Don't show this again"), ENT_QUOTES, 'UTF-8') . '</button>'
-            . '</form>';
-        return $system->showMessageWarning($message);
+        return sprintf(ngettext('Add the API Secret to %s Dynadot account', 'Add the API Secret to %s Dynadot accounts', $count), number_format($count));
+    }
+
+    // Its full text for $count accounts, with a link to Registrar Accounts
+    public static function details($count = 1)
+    {
+        return sprintf(htmlspecialchars(static::countedMessage($count), ENT_QUOTES, 'UTF-8'), number_format($count),
+            '<a href="' . htmlspecialchars(static::clearedUrl(), ENT_QUOTES, 'UTF-8') . '">', '</a>');
+    }
+
+    // Its row in the Suggestions card for $count accounts (see RefreshSuggestion::row())
+    public static function row($count = 1)
+    {
+        return array('task' => static::TASK_SLUG, 'icon' => static::ICON, 'colour' => static::COLOUR,
+            'summary' => static::summary($count), 'url' => static::clearedUrl(), 'details' => static::details($count));
     }
 
     // The Add Registrar Account page's notice, for a registrar that uses Dynadot's API

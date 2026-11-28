@@ -1056,6 +1056,49 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .domainmod-attention-none .bi {
     margin-inline-end: .25rem;
 }
+/* The Suggestions card's tips, laid out like Needs Attention's items: a tinted icon, the summary (a link) with a More
+   toggle under it that opens the full text, and the Hide button at the end side. Only the summary is a link, so the row
+   has no hover colour, and an open toggle keeps the icon and button at the top. Logical properties and flex order
+   mirror it in right-to-left languages. */
+.domainmod-suggestion {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+}
+.domainmod-suggestion-text {
+    flex: 1;
+    min-width: 0;
+    padding-block: .25rem;
+}
+.domainmod-suggestion-link {
+    font-weight: 600;
+}
+.domainmod-suggestion-more {
+    font-size: .875rem;
+    color: var(--bs-secondary-color);
+}
+.domainmod-suggestion-more summary {
+    cursor: pointer;
+    width: fit-content;
+}
+.domainmod-suggestion-more[open] summary {
+    margin-bottom: .25rem;
+}
+.domainmod-suggestion-more[open] p {
+    color: var(--bs-body-color);
+}
+/* Hide is muted, and underlined only on hover, so the summaries stand out */
+.domainmod-suggestion-hide {
+    --bs-btn-color: var(--bs-secondary-color);
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-active-color: var(--bs-body-color);
+    white-space: nowrap;
+    text-decoration: none;
+}
+.domainmod-suggestion-hide:hover,
+.domainmod-suggestion-hide:focus-visible {
+    text-decoration: underline;
+}
 /* Coming Up's table: the type in the first column with its chart colour as a dot, and the counts after it, at the start
    side like the other tables, in tabular figures. A zero is muted and isn't a link. */
 .domainmod-coming-up {

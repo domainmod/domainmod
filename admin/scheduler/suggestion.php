@@ -36,8 +36,8 @@ require_once DIR_INC . '/debug.inc.php';
 /*
  * Clears one of the Dashboard's suggestions for good (to turn on Refresh Domains, see DomainMOD\RefreshSuggestion, or
  * Find Missing SSL Certificates, see DomainMOD\SslFindSuggestion, to set an MFA key, see DomainMOD\MfaKeySuggestion, or
- * to add the API Secret to Dynadot accounts, see DomainMOD\DynadotSecretSuggestion), from its "Don't show this again"
- * button, then goes back to the Dashboard. The button's form names its suggestion. A form without one, from a
+ * to add the API Secret to Dynadot accounts, see DomainMOD\DynadotSecretSuggestion), from its Hide button in the
+ * Dashboard's Suggestions card, then goes back to the Dashboard. The button's form names its suggestion. A form without one, from a
  * Dashboard opened before the forms named their task, clears the Refresh Domains suggestion, the only one there was,
  * and any other name clears nothing. Only an administrator who isn't read-only can clear it (as the database has them
  * now, see System::authFlags(), not the session's cached flags), only with a POST carrying the session's token, and
