@@ -442,48 +442,13 @@ if ($restore_finish_for === '' && empty($restore_failed) && DomainMOD\ChangeHist
 
 }
 
-// What backups mean for the MFA key, which isn't in them (see DomainMOD\SecretKey::backupLines()), once the database
-// has MFA. Like the share above, not after a failed restore, and a check that fails says nothing.
-$mfa_backup_lines = array();
+// The "Before You Back Up" checklist (see DomainMOD\BackupChecklist), which also says what backups mean for the MFA key
+// and the saved credentials (SecretKey::backupLines() and BackupChecklist::credentialLines()). Like the share above,
+// not after a failed restore, and a check that fails is shown as one that couldn't be checked.
+$backup_checklist = '';
 if ($restore_finish_for === '' && empty($restore_failed)) {
 
-    try {
-        $mfa_db_version = (string) $pdo->query("
-            SELECT db_version
-            FROM settings")->fetchColumn();
-        if (DomainMOD\TwoFactor::isAvailable($mfa_db_version)) {
-            // The no-key line covers the saved credentials stored without encryption too (see DomainMOD\CredentialCleanup)
-            $plain_credentials = DomainMOD\KeyState::isReady($pdo) ? DomainMOD\CredentialCleanup::counts($pdo)['credentials']['plain'] : 0;
-            $mfa_backup_lines = DomainMOD\SecretKey::backupLines(DomainMOD\SecretKey::counts($pdo), null, $plain_credentials);
-        }
-    } catch (Throwable $e) {
-        $mfa_backup_lines = array();
-    }
-
-    /*
-     * And for the saved credentials (see DomainMOD\CredentialCleanup), once the database has the key's columns: what
-     * backups from this installation hold, the counts for the database as it is now (each backup's own counts are in
-     * its file, which the restore reads, since the download can't show them on the page), and a note while a previous
-     * key is set. A check that fails says nothing.
-     */
-    try {
-        if (DomainMOD\KeyState::isReady($pdo)) {
-            $key_counts = DomainMOD\CredentialCleanup::counts($pdo);
-            $esc = function ($line) { return htmlspecialchars($line, ENT_QUOTES, 'UTF-8'); };
-            $mfa_backup_lines[] = $esc(_("Backups hold the saved credentials (registrar and SSL provider account passwords, API keys, API secrets, and Account IDs, the Data Warehouse servers' API tokens and remote access keys, and the SMTP password) as they're stored: encrypted when a key was set, never the key itself. Each backup lists the key IDs its values need, so keep each key, labelled with its ID, for as long as you keep the backups that need it, but not in the same place."));
-            foreach (DomainMOD\CredentialCleanup::countLines($key_counts['credentials'], _('Saved credentials now')) as $line) $mfa_backup_lines[] = $esc($line);
-            // (with no key, the no-key line above already says so)
-            if (DomainMOD\SecretKey::isSet() && ($key_counts['credentials']['plain'] > 0 || $key_counts['mfa']['plain'] > 0)) {
-                $mfa_backup_lines[] = $esc(_("Some values are stored without encryption, so a backup taken now contains them unencrypted. Keep it private."));
-            }
-            if (DomainMOD\SecretKey::isSet(DomainMOD\SecretBox::previousKey())) {
-                $mfa_backup_lines[] = $esc(sprintf(_('A previous key (key ID %s) is set. Backups taken before the key was changed still need it, and so do backups taken since, until Encrypt Saved Credentials has sealed everything with the current key.'),
-                    DomainMOD\SecretKey::idOf(DomainMOD\SecretBox::previousKey())));
-            }
-        }
-    } catch (Throwable $e) {
-        // nothing more is said
-    }
+    $backup_checklist = DomainMOD\BackupChecklist::html(DomainMOD\BackupChecklist::items($pdo));
 
 }
 
@@ -537,8 +502,9 @@ if ($restore_finish_for !== '') {
 echo sprintf(_('This page enables you to perform complete backups and restores of your %s database.'), SOFTWARE_TITLE) . ' ';
 echo _('This allows you to export your entire system in a single file so that it can easily be backed up and restored.') . ' ';
 echo sprintf(_('This is helpful if you want to perform regular backups of your data, you need to move %s to a new server, or if you want to change your installation method.'), SOFTWARE_TITLE); ?></p>
-<p><?php echo _('This process backs up the data saved in your database. If you also want to save your database connection information, you should back up your /_includes/config.inc.php file.'); ?></p>
+<p><?php echo _('This process backs up the data saved in your database. It doesn\'t include your /_includes/config.inc.php file, which holds your database connection information and your MFA key, so back up that file too and keep the copy somewhere private.'); ?></p>
 </div>
+<?php echo $backup_checklist; ?>
 
 <?php
 // Back up and restore in titled cards at the forms' width, like the edit pages (Layout::formSection()). The card body
@@ -550,9 +516,6 @@ ob_start(); ?>
 </dl>
 <?php if ($history_share !== '') { ?>
 <p class="domainmod-span-all form-text mb-3"><?php echo htmlspecialchars($history_share, ENT_QUOTES, 'UTF-8'); ?></p>
-<?php }
-foreach ($mfa_backup_lines as $mfa_backup_line) { ?>
-<p class="domainmod-span-all form-text mb-3"><?php echo $mfa_backup_line; ?></p>
 <?php } ?>
 <div class="domainmod-span-all mb-3"><?php echo $layout->showButton('submit', _('Back Up Entire Database')); ?></div><?php
 $backup_fields = ob_get_clean();

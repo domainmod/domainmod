@@ -312,8 +312,10 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertStringContainsString("\$mfa_key_state = in_array(\$mfa_key_status, array('missing', 'pending'), true) ? \$mfa_key_status : 'none';", $security);
         $this->assertStringContainsString("\$mfa_key_state = 'unknown';", $security);
         $this->assertStringContainsString("if (\$mfa_key_state === 'missing' && \$in_step) {", $security);
-        $backup = file_get_contents(DIR_ROOT . '/admin/backup/index.php');
-        $this->assertStringContainsString('DomainMOD\\SecretKey::backupLines(DomainMOD\\SecretKey::counts($pdo), null, $plain_credentials)', $backup);
+        // Backup & Restore's lines come from its checklist's MFA key item (see BackupChecklistTest)
+        $backup = file_get_contents(DIR_ROOT . '/classes/DomainMOD/BackupChecklist.php');
+        $this->assertStringContainsString('$counts = SecretKey::counts($pdo, $key);', $backup);
+        $this->assertStringContainsString('$lines = array_merge(SecretKey::backupLines($counts, $key, $plain_credentials), self::credentialLines($key_counts, $key));', $backup);
     }
 
     // The restore counts the database left at the end: after its own clean-up, after a Finish Restore on its own, and

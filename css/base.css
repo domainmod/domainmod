@@ -2039,6 +2039,26 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     text-align: start;
 }
 
+/* Backup & Restore's "Before You Back Up" checklist (BackupChecklist::html()), in the Getting Started card and circles.
+   A done item keeps its title and text (nothing is struck through, since it's something to keep doing), a warning has
+   the warning colour's circle, and notes and checks that failed keep the outlined circle. */
+.domainmod-backup-checklist {
+    --domainmod-step-warning-color: #000;
+}
+[data-bs-theme="dark"] .domainmod-backup-checklist {
+    --domainmod-step-warning-color: #2e3440;
+}
+.domainmod-backup-checklist .domainmod-getting-started-step.is-done .domainmod-getting-started-title {
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+    text-decoration: none;
+}
+.domainmod-backup-checklist .domainmod-getting-started-step.is-warning .domainmod-step-number {
+    color: var(--domainmod-step-warning-color);
+    background-color: var(--bs-warning);
+    border-color: var(--bs-warning);
+}
+
 /* The edit domain and SSL certificate pages' titled cards (Layout::formSection()): each card at the forms' width, its
    fields in two columns from tablet width up and one on phones, the notes and other text areas across both columns.
    Grid placement follows the page's direction, so the columns swap by themselves in right-to-left languages. */
