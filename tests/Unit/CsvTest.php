@@ -21,18 +21,21 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\Assets;
 use DomainMOD\Csv;
+use DomainMOD\DomainAdd;
 use DomainMOD\Export;
 use DomainMOD\Sanitize;
 use DomainMOD\Tests\Support\Instance;
+use DomainMOD\Tests\Support\RecordingPdo;
 use DomainMOD\Unsanitize;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /*
  * Csv::checkColumns(), the CSV Importer's check that every row has the template's columns, and Csv::storedText(), how
- * it stores a domain's Function and Notes. The files are written here rather than kept as fixtures, so git's line ending
- * rules can't change them.
+ * it stores a domain's Function and Notes and the assets' text columns. The files are written here rather than kept as
+ * fixtures, so git's line ending rules can't change them.
  */
 class CsvTest extends TestCase
 {
@@ -183,6 +186,132 @@ class CsvTest extends TestCase
         $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Csv.php');
         $this->assertStringContainsString('$function = $this->storedText($row[2]);', $source);
         $this->assertStringContainsString('$domain_notes = $this->storedText($row[12]);', $source);
+    }
+
+    /*
+     * The importer stored the category, registrar, owner, account, IP address, and DNS profile columns as they came,
+     * while their asset forms store them HTML-escaped, so a file's "R&D" category didn't match the "R&amp;D" the
+     * Categories form saved, and a second "R&D" category was added. They're escaped on import now, and matched by
+     * that stored value.
+     */
+    public static function assetTextColumns()
+    {
+        $columns = array(13 => 'category', 14 => 'stakeholder', 15 => 'category_notes', 19 => 'registrar',
+            20 => 'registrar_url', 21 => 'registrar_notes', 22 => 'registrar_account_owner',
+            23 => 'registrar_account_owner_notes', 24 => 'registrar_account_email_address', 25 => 'registrar_username',
+            29 => 'registrar_reseller_id', 30 => 'registrar_account_notes', 31 => 'api_app_name',
+            34 => 'api_ip_address_name', 35 => 'api_ip_address', 36 => 'api_ip_address_rdns',
+            37 => 'api_ip_address_notes', 38 => 'domain_ip_address_name', 39 => 'domain_ip_address',
+            40 => 'domain_ip_address_rdns', 41 => 'domain_ip_address_notes', 42 => 'dns_server_name',
+            53 => 'dns_notes');
+        for ($i = 1; $i <= 10; $i++) {
+            $columns[42 + $i] = 'dns_server_' . $i;
+            $columns[53 + $i] = 'dns_ip_' . $i;
+        }
+        $cases = array();
+        foreach ($columns as $column => $variable) $cases[$variable] = array($column, $variable);
+        return $cases;
+    }
+
+    #[DataProvider('assetTextColumns')]
+    public function testAssetTextColumnsAreStoredAsTheirFormsStoreThem($column, $variable)
+    {
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Csv.php');
+        $this->assertStringContainsString('$' . $variable . ' = $this->storedText($row[' . $column . ']);', $source);
+        // and that variable, not the file's column, is what's passed on
+        $start = strpos($source, '$added = $this->domainadd->addDomainFull(');
+        $call = substr($source, $start, strpos($source, ');', $start) - $start);
+        $this->assertStringNotContainsString('$row[', $call);
+        $this->assertMatchesRegularExpression('/\$' . $variable . '\b/', $call);
+    }
+
+    // The credentials are still stored as they are in the file, as checkCredentials() reads them
+    public function testCredentialColumnsAreStoredAsTheyCame()
+    {
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Csv.php');
+        foreach (array(26 => 'registrar_password', 27 => 'registrar_account_id', 32 => 'api_key',
+                     33 => 'api_secret') as $column => $variable) {
+            $this->assertContains($column, Csv::CREDENTIAL_COLUMNS);
+            $this->assertStringContainsString('$' . $variable . ' = $row[' . $column . '];', $source);
+        }
+    }
+
+    // A file's "R&D" is looked up as the "R&amp;D" the Categories form stored, so the existing category is found
+    public function testAnEscapedNameMatchesTheCategoryTheFormSaved()
+    {
+        $csv = Instance::withoutConstructor(Csv::class);
+        $form_saved = (new Sanitize())->text('R&D');
+        $pdo = new RecordingPdo(array('FROM categories' => function ($sql, $params) use ($form_saved) {
+            return $params['category_name'] === $form_saved ? array(array('id' => 7)) : array();
+        }));
+        $assets = Instance::withoutConstructor(Assets::class);
+        $assets->deeb = (object) array('cnxx' => $pdo);
+
+        $this->assertTrue($assets->checkForCatByName($csv->storedText('R&D')));
+        $this->assertFalse($assets->checkForCatByName('R&D'));
+    }
+
+    /*
+     * Earlier imports stored these columns as they came, so an asset one of them added is still matched by its
+     * unescaped name ("R&D"), once no asset has the escaped one, rather than being added again. The escaped name wins
+     * when both exist.
+     */
+    public function testAnEarlierImportsUnescapedNameIsStillMatched()
+    {
+        $csv = Instance::withoutConstructor(Csv::class);
+        $add = Instance::withoutConstructor(DomainAdd::class);
+        $escaped = $csv->storedText('R&D');
+
+        $earlier_import = function ($name) { return $name === 'R&D'; };
+        $this->assertSame('R&D', $add->storedMatch($escaped, $earlier_import));
+
+        $both = function ($name) { return $name === 'R&D' || $name === 'R&amp;D'; };
+        $this->assertSame($escaped, $add->storedMatch($escaped, $both));
+
+        $none = function ($name) { return false; };
+        $this->assertFalse($add->storedMatch($escaped, $none));
+
+        // A file's literal "R&amp;D" isn't matched unescaped, as that would find the "R&amp;D" a form stored for "R&D"
+        $form_saved = function ($name) { return $name === 'R&amp;D'; };
+        $this->assertFalse($add->storedMatch($csv->storedText('R&amp;D'), $form_saved));
+        $this->assertSame('R&amp;D', $add->storedMatch($csv->storedText('R&D'), $form_saved));
+
+        // A name with nothing escaped is looked up once
+        $lookups = array();
+        $count = function ($name) use (&$lookups) { $lookups[] = $name; return false; };
+        $this->assertFalse($add->storedMatch('Example Registrar', $count));
+        $this->assertSame(array('Example Registrar'), $lookups);
+    }
+
+    // Each named asset DomainAdd::addDomainFull() looks up goes through storedMatch(), and the match it finds is used
+    public function testTheImportersAssetLookupsUseStoredMatch()
+    {
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/DomainAdd.php');
+        // Each lookup: the value looked up, the closure and its check, and the line that uses the match
+        $lookups = array(
+            array('$category', 'function ($name) {', 'checkForCatByName($name)', '$cat_id = $this->assets->getCatId($found);'),
+            array('$domain_ip_address', 'function ($ip_address) {', 'checkForIpAddress($ip_address)',
+                '$domain_ip_id = $this->assets->getIpAddressId($found);'),
+            array('$registrar', 'function ($name) {', 'checkForRegistrarByName($name)',
+                '$registrar_id = $this->assets->getRegistrarId($found);'),
+            array('$registrar_account_owner', 'function ($name) {', 'checkForOwner($name)',
+                '$registrar_account_owner_id = $this->assets->getOwnerId($found);'),
+            array('$api_ip_address', 'function ($ip_address) {', 'checkForIpAddress($ip_address)',
+                '$api_ip_id = $this->assets->getIpAddressId($found);'),
+            array('$registrar_account_username', 'function ($username) use ($registrar_id) {',
+                'checkForRegistrarAccount($registrar_id, $username)',
+                '$account_id = $this->assets->getRegistrarAccountId($registrar_id, $found);'),
+        );
+        foreach ($lookups as $lookup) {
+            list($value, $closure, $check, $use) = $lookup;
+            $this->assertMatchesRegularExpression('/\$found = \$this->storedMatch\(' . preg_quote($value, '/') . ', ' . preg_quote($closure, '/') .
+                '\s*return \$this->assets->' . preg_quote($check, '/') . ';\s*\}\);\s*if \(\$found !== false\) \{\s*\/\/[^\n]*\n\s*' .
+                preg_quote($use, '/') . '/', $source, $value);
+        }
+        // Only the DNS profile and the fee are still checked directly, since they're matched by their servers, or by
+        // the registrar and TLD, rather than by a name
+        preg_match_all('/\$result = \$this->assets->(checkFor\w+)\(/', $source, $direct);
+        $this->assertSame(array('checkForDnsProfile', 'checkForFee'), $direct[1]);
     }
 
 } //@formatter:on

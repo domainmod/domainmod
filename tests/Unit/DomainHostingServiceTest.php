@@ -216,7 +216,7 @@ class DomainHostingServiceTest extends TestCase
         $this->assertStringNotContainsString('$row[16]', $csv);
         $this->assertStringNotContainsString('$row[17]', $csv);
         $this->assertStringNotContainsString('$row[18]', $csv);
-        $this->assertStringContainsString('$registrar = $row[19];', $csv);
+        $this->assertStringContainsString('$registrar = $this->storedText($row[19]);', $csv);
         $add = file_get_contents(DIR_ROOT . '/classes/DomainMOD/DomainAdd.php');
         foreach (array('createHost(', 'checkForHostByName(', 'getHostId(', 'hosting_provider', '$host_id') as $text) {
             $this->assertStringNotContainsString($text, $add, $text);

@@ -188,7 +188,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/ssl-type.php?ssltid=<?php echo $row->id; ?>"><?php echo $row->type; ?></a><?php if ($_SESSION['s_default_ssl_type'] == $row->id) echo $default_marker; ?>
+                    <a href="edit/ssl-type.php?ssltid=<?php echo $row->id; ?>"><bdi><?php echo $row->type; ?></bdi></a><?php if ($_SESSION['s_default_ssl_type'] == $row->id) echo $default_marker; ?>
                 </td>
                 <td><?php
 

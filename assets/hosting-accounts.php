@@ -243,15 +243,15 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/host.php?whid=<?php echo $row->whid; ?>"><?php echo $row->hname; ?></a>
+                    <a href="edit/host.php?whid=<?php echo $row->whid; ?>"><bdi><?php echo $row->hname; ?></bdi></a>
                 </td>
                 <td>
-                    <a href="edit/hosting-provider-account.php?hpaid=<?php echo $row->hpaid; ?>"><?php echo $row->username; ?></a><?php
+                    <a href="edit/hosting-provider-account.php?hpaid=<?php echo $row->hpaid; ?>"><bdi><?php echo $row->username; ?></bdi></a><?php
                     if ((int) $row->hpaid === $default_account) echo $default_marker; ?><?php
                     if ($row->reseller == '1') echo $reseller_marker; ?>
                 </td>
                 <td>
-                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><?php echo $row->oname; ?></a>
+                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><bdi><?php echo $row->oname; ?></bdi></a>
                 </td>
                 <td class="pe-3"><?php
 

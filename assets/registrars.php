@@ -214,7 +214,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/registrar.php?rid=<?php echo $row->rid; ?>"><?php echo $row->rname; ?></a><?php if ($_SESSION['s_default_registrar'] == $row->rid) echo $default_marker; ?>
+                    <a href="edit/registrar.php?rid=<?php echo $row->rid; ?>"><bdi><?php echo $row->rname; ?></bdi></a><?php if ($_SESSION['s_default_registrar'] == $row->rid) echo $default_marker; ?>
                 </td>
                 <td><?php
 

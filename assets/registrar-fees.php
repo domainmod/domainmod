@@ -141,7 +141,7 @@ if ($export_data === 1) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
-<div class="domainmod-intro"><?php echo _('Below is a list of all the fees associated with'); ?> <a href="edit/registrar.php?rid=<?php echo urlencode($rid); ?>"><?php echo $registrar_name; ?></a>.</div>
+<div class="domainmod-intro"><?php echo _('Below is a list of all the fees associated with'); ?> <a href="edit/registrar.php?rid=<?php echo urlencode($rid); ?>"><bdi><?php echo $registrar_name; ?></bdi></a>.</div>
 <BR>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())

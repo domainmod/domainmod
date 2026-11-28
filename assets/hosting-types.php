@@ -205,7 +205,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/hosting-type.php?htid=<?php echo $row->id; ?>"><?php echo $row->type; ?></a><?php if ((int) $row->id === $default_type) echo $default_marker; ?>
+                    <a href="edit/hosting-type.php?htid=<?php echo $row->id; ?>"><bdi><?php echo $row->type; ?></bdi></a><?php if ((int) $row->id === $default_type) echo $default_marker; ?>
                 </td>
                 <td><?php
 

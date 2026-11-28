@@ -1577,6 +1577,24 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .domainmod-calendar li.text-truncate {
     max-width: 100%;
 }
+/* In a right-to-left language, the name (isolated in a <bdi>, so it takes its own text's direction) is cut short on
+   its own instead, so a left-to-right name keeps its start and loses its end ("averyverylongname…", not
+   "…bblecanopy.com"), with the icon still at the start of the line. The <bdi> is what's cut, rather than the link,
+   since Firefox puts the ellipsis by the direction of the box that's cut, and the <bdi>'s is the name's own. */
+[dir="rtl"] .domainmod-calendar li.text-truncate {
+    display: flex;
+    gap: .25rem;
+    align-items: baseline;
+}
+[dir="rtl"] .domainmod-calendar li.text-truncate > a {
+    display: flex;
+    min-width: 0;
+}
+[dir="rtl"] .domainmod-calendar li.text-truncate > a > bdi {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 /* The list under the calendar: one table per day, with the same column widths in each, so the days line up. From
    576px up each table is at least 40rem wide (its box scrolls sideways if it must), and on phones it stacks
    (.domainmod-stack-table, below). */
@@ -1757,6 +1775,14 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 [dir="rtl"] :is(#domains-main, #ssl-main, #hosting-main, #watch-main, #history-main, .domainmod-dense-table) > tbody > tr > td {
     unicode-bidi: plaintext;
     text-align: right;
+}
+/* A cell that starts with a name isolated in a <bdi> (the asset lists' names) keeps the page's direction instead, since
+   the name already keeps its own punctuation in place, so a marker after it, such as the default badge, sits after it
+   in right-to-left order, with its gap on the right side. It names the same tables as the rule above, so it's at least
+   as specific. */
+[dir="rtl"] :is(#domains-main, #ssl-main, #hosting-main, #watch-main, #history-main, .domainmod-dense-table) > tbody > tr >
+    td:has(> a:first-child > bdi:only-child) {
+    unicode-bidi: isolate;
 }
 /* The box has the same border all round as the dividers between columns, so the table is boxed in wherever it's
    scrolled to, with any scrollbar inside the box. The last row's cells lose their bottom border, so the bottom isn't
@@ -2489,6 +2515,22 @@ html.domainmod-toasts-compact {
 /* AdminLTE's right-to-left build already turns the sidebar's sub-menu arrows round, so they aren't flipped again */
 [dir="rtl"] .nav-arrow::before {
     transform: none;
+}
+/* DataTables Responsive's row control (the tables that still fold columns away, such as the Data Warehouse lists on a
+   domain's edit page) is a triangle drawn with borders, so it's turned round here: a closed row's points left, into
+   the row, with its gap on the other side. An open row's points down, as in left-to-right. */
+[dir="rtl"] table.dataTable.dtr-inline.collapsed > tbody > tr:not(.dtr-expanded) > :is(td, th).dtr-control::before,
+[dir="rtl"] table.dataTable.dtr-column > tbody > tr:not(.dtr-expanded) > :is(td, th):is(.dtr-control, .control)::before {
+    border-left: 0 solid transparent;
+    border-right: calc(var(--dtr-control-triangle_size) * 2) solid var(--dtr-control-triangle_color);
+}
+[dir="rtl"] table.dataTable.dtr-inline.collapsed > tbody > tr > :is(td, th).dtr-control::before {
+    margin-right: 0;
+    margin-left: .5em;
+}
+[dir="rtl"] table.dataTable.dtr-inline.collapsed.compact > tbody > tr > :is(td, th).dtr-control {
+    padding-left: 0;
+    padding-right: .333em;
 }
 
 /* The filter toolbar (DomainMOD\FilterToolbar, on the Domains and SSL lists): each active filter as a chip that

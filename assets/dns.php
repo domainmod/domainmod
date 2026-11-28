@@ -231,7 +231,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/dns.php?dnsid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a><?php if ($_SESSION['s_default_dns'] == $row->id) echo $default_marker; ?>
+                    <a href="edit/dns.php?dnsid=<?php echo $row->id; ?>"><bdi><?php echo $row->name; ?></bdi></a><?php if ($_SESSION['s_default_dns'] == $row->id) echo $default_marker; ?>
                 </td>
                 <td>
                     <a href="edit/dns.php?dnsid=<?php echo $row->id; ?>"><?php echo $row->number_of_servers; ?></a>

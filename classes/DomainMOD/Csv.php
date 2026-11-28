@@ -135,57 +135,64 @@ class Csv
                 $misc_fee = $row[10];
                 $fee_currency = $row[11];
                 $domain_notes = $this->storedText($row[12]);
-                $category = $row[13];
-                $stakeholder = $row[14];
-                $category_notes = $row[15];
+                /*
+                 * The category, registrar, owner, account, IP address, and DNS profile columns are HTML-escaped too, as
+                 * their asset forms store them, so an existing asset is matched by its stored value ("R&D" finds the
+                 * "R&amp;D" the Categories form saved) instead of being added again. The credentials (the password,
+                 * Account ID, API key, and API secret) are still stored as they are in the file (see
+                 * checkCredentials()).
+                 */
+                $category = $this->storedText($row[13]);
+                $stakeholder = $this->storedText($row[14]);
+                $category_notes = $this->storedText($row[15]);
                 // Columns 16 to 18 (the hosting provider, its URL, and its notes) are still accepted, so older files
                 // import, but they're ignored: domains no longer name a hosting provider (they can be given a hosting
                 // service afterwards), so no provider is created
-                $registrar = $row[19];
-                $registrar_url = $row[20];
-                $registrar_notes = $row[21];
-                $registrar_account_owner = $row[22];
-                $registrar_account_owner_notes = $row[23];
-                $registrar_account_email_address = $row[24];
-                $registrar_username = $row[25];
+                $registrar = $this->storedText($row[19]);
+                $registrar_url = $this->storedText($row[20]);
+                $registrar_notes = $this->storedText($row[21]);
+                $registrar_account_owner = $this->storedText($row[22]);
+                $registrar_account_owner_notes = $this->storedText($row[23]);
+                $registrar_account_email_address = $this->storedText($row[24]);
+                $registrar_username = $this->storedText($row[25]);
                 $registrar_password = $row[26];
                 $registrar_account_id = $row[27];
                 $registrar_reseller = $row[28];
-                $registrar_reseller_id = $row[29];
-                $registrar_account_notes = $row[30];
-                $api_app_name = $row[31];
+                $registrar_reseller_id = $this->storedText($row[29]);
+                $registrar_account_notes = $this->storedText($row[30]);
+                $api_app_name = $this->storedText($row[31]);
                 $api_key = $row[32];
                 $api_secret = $row[33];
-                $api_ip_address_name = $row[34];
-                $api_ip_address = $row[35];
-                $api_ip_address_rdns = $row[36];
-                $api_ip_address_notes = $row[37];
-                $domain_ip_address_name = $row[38];
-                $domain_ip_address = $row[39];
-                $domain_ip_address_rdns = $row[40];
-                $domain_ip_address_notes = $row[41];
-                $dns_server_name = $row[42];
-                $dns_server_1 = $row[43];
-                $dns_server_2 = $row[44];
-                $dns_server_3 = $row[45];
-                $dns_server_4 = $row[46];
-                $dns_server_5 = $row[47];
-                $dns_server_6 = $row[48];
-                $dns_server_7 = $row[49];
-                $dns_server_8 = $row[50];
-                $dns_server_9 = $row[51];
-                $dns_server_10 = $row[52];
-                $dns_notes = $row[53];
-                $dns_ip_1 = $row[54];
-                $dns_ip_2 = $row[55];
-                $dns_ip_3 = $row[56];
-                $dns_ip_4 = $row[57];
-                $dns_ip_5 = $row[58];
-                $dns_ip_6 = $row[59];
-                $dns_ip_7 = $row[60];
-                $dns_ip_8 = $row[61];
-                $dns_ip_9 = $row[62];
-                $dns_ip_10 = $row[63];
+                $api_ip_address_name = $this->storedText($row[34]);
+                $api_ip_address = $this->storedText($row[35]);
+                $api_ip_address_rdns = $this->storedText($row[36]);
+                $api_ip_address_notes = $this->storedText($row[37]);
+                $domain_ip_address_name = $this->storedText($row[38]);
+                $domain_ip_address = $this->storedText($row[39]);
+                $domain_ip_address_rdns = $this->storedText($row[40]);
+                $domain_ip_address_notes = $this->storedText($row[41]);
+                $dns_server_name = $this->storedText($row[42]);
+                $dns_server_1 = $this->storedText($row[43]);
+                $dns_server_2 = $this->storedText($row[44]);
+                $dns_server_3 = $this->storedText($row[45]);
+                $dns_server_4 = $this->storedText($row[46]);
+                $dns_server_5 = $this->storedText($row[47]);
+                $dns_server_6 = $this->storedText($row[48]);
+                $dns_server_7 = $this->storedText($row[49]);
+                $dns_server_8 = $this->storedText($row[50]);
+                $dns_server_9 = $this->storedText($row[51]);
+                $dns_server_10 = $this->storedText($row[52]);
+                $dns_notes = $this->storedText($row[53]);
+                $dns_ip_1 = $this->storedText($row[54]);
+                $dns_ip_2 = $this->storedText($row[55]);
+                $dns_ip_3 = $this->storedText($row[56]);
+                $dns_ip_4 = $this->storedText($row[57]);
+                $dns_ip_5 = $this->storedText($row[58]);
+                $dns_ip_6 = $this->storedText($row[59]);
+                $dns_ip_7 = $this->storedText($row[60]);
+                $dns_ip_8 = $this->storedText($row[61]);
+                $dns_ip_9 = $this->storedText($row[62]);
+                $dns_ip_10 = $this->storedText($row[63]);
 
                 // the stored form first (example.com. and xn--mnchen-3ya.de are valid), then the format check
                 $domain = Domain::normalizeOrKeep($domain);
@@ -254,10 +261,12 @@ class Csv
     }
 
     /*
-     * A domain's Function or Notes from the file, HTML-escaped as the add and edit forms store them (see
-     * Sanitize::text()), so the list, the edit form, and exports, which all decode them, show what the file had. Stored
-     * as it came, a file's "R&amp;D" read back as "R&D". A byte that isn't UTF-8 (in a file saved as Windows-1252, say)
-     * becomes U+FFFD, as DwDisplay::escape() does, rather than emptying the whole field, as Sanitize::text() would.
+     * A text column from the file (a domain's Function or Notes, or an asset's name, notes, or other details),
+     * HTML-escaped as the add and edit forms store it (see Sanitize::text()), so the lists, the edit forms, and exports,
+     * which all decode it, show what the file had, and an asset is matched by the value its form stored. Stored as it
+     * came, a file's "R&amp;D" read back as "R&D", and a file's "R&D" didn't match the "R&amp;D" a form saved. A byte
+     * that isn't UTF-8 (in a file saved as Windows-1252, say) becomes U+FFFD, as DwDisplay::escape() does, rather than
+     * emptying the whole field, as Sanitize::text() would.
      */
     public function storedText($value)
     {

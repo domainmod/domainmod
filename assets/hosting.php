@@ -248,7 +248,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/host.php?whid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a><?php if ($_SESSION['s_default_host'] == $row->id) echo $default_marker; ?>
+                    <a href="edit/host.php?whid=<?php echo $row->id; ?>"><bdi><?php echo $row->name; ?></bdi></a><?php if ($_SESSION['s_default_host'] == $row->id) echo $default_marker; ?>
                 </td><?php
 
                 if (!$hosting_available) { ?>

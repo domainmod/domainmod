@@ -180,7 +180,7 @@ if ($export_data === 1) {
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
-<div class="domainmod-intro"><?php echo _('Below is a list of all the fees associated with'); ?> <a href="edit/host.php?whid=<?php echo urlencode($hosting_id); ?>"><?php echo $provider_name; ?></a>.</div>
+<div class="domainmod-intro"><?php echo _('Below is a list of all the fees associated with'); ?> <a href="edit/host.php?whid=<?php echo urlencode($hosting_id); ?>"><bdi><?php echo $provider_name; ?></bdi></a>.</div>
 <BR>
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
@@ -258,7 +258,7 @@ if (!$result) {
             <td>
                 <?php
                 if ($can_edit) { ?>
-                    <a href="edit/hosting-fee.php?hosting_id=<?php echo urlencode($hosting_id); ?>&fee_id=<?php echo urlencode($row->id); ?>"><?php echo $row->type; ?></a><?php
+                    <a href="edit/hosting-fee.php?hosting_id=<?php echo urlencode($hosting_id); ?>&fee_id=<?php echo urlencode($row->id); ?>"><bdi><?php echo $row->type; ?></bdi></a><?php
                 } else {
                     echo $row->type;
                 } ?>

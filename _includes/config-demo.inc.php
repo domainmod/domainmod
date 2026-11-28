@@ -20,7 +20,20 @@
  */
 ?>
 <?php
-if (isset($_SERVER['HTTP_HOST']) && $_SERVER['HTTP_HOST'] == 'demo.domainmod.org') {
+/*
+ * Demo mode (DEMO_INSTALLATION) turns on the guards that keep the public demo usable for everyone. It's set by the
+ * demo's own config.inc.php ($demo_installation = true;), which a request can't change, so a request that reaches the
+ * demo with another Host header still gets every guard. Other installations leave it out.
+ *
+ * Until the demo's config.inc.php has the setting, a request for demo.domainmod.org still turns demo mode on, as it
+ * always has, so the demo keeps its guards through the release that adds the setting. Remove the host check once the
+ * demo has the setting.
+ */
+if (isset($demo_installation) && $demo_installation === true) {
+
+    define('DEMO_INSTALLATION', true);
+
+} elseif (isset($_SERVER['HTTP_HOST']) && $_SERVER['HTTP_HOST'] == 'demo.domainmod.org') {
 
     define('DEMO_INSTALLATION', true);
 

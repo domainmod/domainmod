@@ -250,10 +250,10 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/category.php?pcid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a><?php if ($_SESSION['s_default_category_domains'] == $row->id) echo $default_domains_marker; ?><?php if ($hosting_available && $default_hosting === (int) $row->id) echo $default_hosting_marker; ?><?php if ($_SESSION['s_default_category_ssl'] == $row->id) echo $default_ssl_marker; ?>
+                    <a href="edit/category.php?pcid=<?php echo $row->id; ?>"><bdi><?php echo $row->name; ?></bdi></a><?php if ($_SESSION['s_default_category_domains'] == $row->id) echo $default_domains_marker; ?><?php if ($hosting_available && $default_hosting === (int) $row->id) echo $default_hosting_marker; ?><?php if ($_SESSION['s_default_category_ssl'] == $row->id) echo $default_ssl_marker; ?>
                 </td>
                 <td>
-                    <a href="edit/category.php?pcid=<?php echo $row->id; ?>"><?php echo $row->stakeholder; ?></a>
+                    <a href="edit/category.php?pcid=<?php echo $row->id; ?>"><bdi><?php echo $row->stakeholder; ?></bdi></a>
                 </td>
                 <td><?php
 

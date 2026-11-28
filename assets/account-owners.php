@@ -278,7 +278,7 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/account-owner.php?oid=<?php echo $row->id; ?>"><?php echo $row->name; ?></a><?php if ($_SESSION['s_default_owner_domains'] == $row->id) echo $default_domains_marker; ?><?php if ($hosting_available && $default_owner_hosting === (int) $row->id) echo $default_hosting_marker; ?><?php if ($_SESSION['s_default_owner_ssl'] == $row->id) echo $default_ssl_marker; ?>
+                    <a href="edit/account-owner.php?oid=<?php echo $row->id; ?>"><bdi><?php echo $row->name; ?></bdi></a><?php if ($_SESSION['s_default_owner_domains'] == $row->id) echo $default_domains_marker; ?><?php if ($hosting_available && $default_owner_hosting === (int) $row->id) echo $default_hosting_marker; ?><?php if ($_SESSION['s_default_owner_ssl'] == $row->id) echo $default_ssl_marker; ?>
                 </td>
                 <td><?php
 

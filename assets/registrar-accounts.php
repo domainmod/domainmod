@@ -256,15 +256,15 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/registrar.php?rid=<?php echo $row->rid; ?>"><?php echo $row->rname; ?></a>
+                    <a href="edit/registrar.php?rid=<?php echo $row->rid; ?>"><bdi><?php echo $row->rname; ?></bdi></a>
                 </td>
                 <td>
-                    <a href="edit/registrar-account.php?raid=<?php echo $row->raid; ?>"><?php echo $row->username; ?></a><?php
+                    <a href="edit/registrar-account.php?raid=<?php echo $row->raid; ?>"><bdi><?php echo $row->username; ?></bdi></a><?php
                     if ($_SESSION['s_default_registrar_account'] == $row->raid) echo $default_marker; ?><?php
                     if ($row->reseller == '1') echo $reseller_marker; ?>
                 </td>
                 <td>
-                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><?php echo $row->oname; ?></a>
+                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><bdi><?php echo $row->oname; ?></bdi></a>
                 </td>
                 <td class="pe-3"><?php
 

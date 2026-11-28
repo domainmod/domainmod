@@ -177,12 +177,14 @@ class DomainAdd
         }
 
         // Check to see if the category already exists
-        $result = $this->assets->checkForCatByName($category);
+        $found = $this->storedMatch($category, function ($name) {
+            return $this->assets->checkForCatByName($name);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the category exists, get the category ID
-            $cat_id = $this->assets->getCatId($category);
+            $cat_id = $this->assets->getCatId($found);
 
         } else {
 
@@ -193,12 +195,14 @@ class DomainAdd
         }
 
         // Check to see if the Domain IP address already exists
-        $result = $this->assets->checkForIpAddress($domain_ip_address);
+        $found = $this->storedMatch($domain_ip_address, function ($ip_address) {
+            return $this->assets->checkForIpAddress($ip_address);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the Domain IP address exists, get the Domain IP address ID
-            $domain_ip_id = $this->assets->getIpAddressId($domain_ip_address);
+            $domain_ip_id = $this->assets->getIpAddressId($found);
 
         } else {
 
@@ -209,12 +213,14 @@ class DomainAdd
         }
 
         // Check to see if the registrar already exists
-        $result = $this->assets->checkForRegistrarByName($registrar);
+        $found = $this->storedMatch($registrar, function ($name) {
+            return $this->assets->checkForRegistrarByName($name);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the registrar exists, get the registrar ID
-            $registrar_id = $this->assets->getRegistrarId($registrar);
+            $registrar_id = $this->assets->getRegistrarId($found);
 
         } else {
 
@@ -225,12 +231,14 @@ class DomainAdd
         }
 
         // Check to see if the registrar account owner already exists
-        $result = $this->assets->checkForOwner($registrar_account_owner);
+        $found = $this->storedMatch($registrar_account_owner, function ($name) {
+            return $this->assets->checkForOwner($name);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the registrar account owner exists, get the owner ID
-            $registrar_account_owner_id = $this->assets->getOwnerId($registrar_account_owner);
+            $registrar_account_owner_id = $this->assets->getOwnerId($found);
 
         } else {
 
@@ -241,12 +249,14 @@ class DomainAdd
         }
 
         // Check to see if the API IP address already exists
-        $result = $this->assets->checkForIpAddress($api_ip_address);
+        $found = $this->storedMatch($api_ip_address, function ($ip_address) {
+            return $this->assets->checkForIpAddress($ip_address);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the API IP address exists, get the API IP address ID
-            $api_ip_id = $this->assets->getIpAddressId($api_ip_address);
+            $api_ip_id = $this->assets->getIpAddressId($found);
 
         } else {
 
@@ -257,12 +267,14 @@ class DomainAdd
         }
 
         // Check to see if the registrar account already exists
-        $result = $this->assets->checkForRegistrarAccount($registrar_id, $registrar_account_username);
+        $found = $this->storedMatch($registrar_account_username, function ($username) use ($registrar_id) {
+            return $this->assets->checkForRegistrarAccount($registrar_id, $username);
+        });
 
-        if ($result == true) {
+        if ($found !== false) {
 
             // If the registrar account exists, get the registrar account ID
-            $account_id = $this->assets->getRegistrarAccountId($registrar_id, $registrar_account_username);
+            $account_id = $this->assets->getRegistrarAccountId($registrar_id, $found);
 
         } else {
 
@@ -330,6 +342,21 @@ class DomainAdd
 
         return true;
 
+    }
+
+    /*
+     * The stored value an imported name matches ($check says whether an asset has it), or false for none: the
+     * HTML-escaped form the asset forms and the CSV Importer store first, then the unescaped form earlier CSV imports
+     * stored, so a file's "R&D" still finds the "R&D" an earlier import added instead of adding a second one. A name
+     * that itself holds an escaped character, such as a file's "R&amp;D", is only matched escaped, since unescaped it
+     * would also match the "R&amp;D" a form stored for "R&D".
+     */
+    public function storedMatch($value, $check)
+    {
+        if ($check($value)) return $value;
+        $unescaped = htmlspecialchars_decode((string) $value, ENT_QUOTES);
+        if ($unescaped === $value || htmlspecialchars_decode($unescaped, ENT_QUOTES) !== $unescaped) return false;
+        return $check($unescaped) ? $unescaped : false;
     }
 
 } //@formatter:on

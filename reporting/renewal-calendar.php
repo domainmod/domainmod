@@ -396,7 +396,7 @@ if ($hosting_available) {
                             <div class="small fw-semibold"><?php echo $day['costed'] > 0 ? $money($day['cost']) : _('No fee or rate'); ?></div>
                             <ul class="list-unstyled mb-0 mt-1"><?php
                             foreach (array_slice($day['items'], 0, 3) as $item) { ?>
-                                <li class="text-truncate"><i class="bi <?php echo $type_icons[$item['type']]; ?> text-body-secondary" aria-hidden="true"></i> <a href="<?php echo $item_url($item); ?>" title="<?php echo $html($item['name']); ?>"><span class="visually-hidden"><?php echo $type_name($item); ?>: </span><?php echo $html($item['name']); ?></a></li><?php
+                                <li class="text-truncate"><i class="bi <?php echo $type_icons[$item['type']]; ?> text-body-secondary" aria-hidden="true"></i> <a href="<?php echo $item_url($item); ?>" title="<?php echo $html($item['name']); ?>"><span class="visually-hidden"><?php echo $type_name($item); ?>: </span><bdi><?php echo $html($item['name']); ?></bdi></a></li><?php
                             }
                             $more = count($day['items']) - 3;
                             if ($more > 0) { ?>

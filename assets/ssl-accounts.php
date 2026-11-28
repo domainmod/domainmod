@@ -226,15 +226,15 @@ if ($result) {
 
                 <tr>
                 <td>
-                    <a href="edit/ssl-provider.php?sslpid=<?php echo $row->sslpid; ?>"><?php echo $row->sslpname; ?></a>
+                    <a href="edit/ssl-provider.php?sslpid=<?php echo $row->sslpid; ?>"><bdi><?php echo $row->sslpname; ?></bdi></a>
                 </td>
                 <td>
-                    <a href="edit/ssl-provider-account.php?sslpaid=<?php echo $row->sslpaid; ?>"><?php echo $row->username; ?></a><?php
+                    <a href="edit/ssl-provider-account.php?sslpaid=<?php echo $row->sslpaid; ?>"><bdi><?php echo $row->username; ?></bdi></a><?php
                     if ($_SESSION['s_default_ssl_provider_account'] == $row->sslpaid) echo $default_marker; ?><?php
                     if ($row->reseller == '1') echo $reseller_marker; ?>
                 </td>
                 <td>
-                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><?php echo $row->oname; ?></a>
+                    <a href="edit/account-owner.php?oid=<?php echo $row->oid; ?>"><bdi><?php echo $row->oname; ?></bdi></a>
                 </td>
                 <td class="pe-3"><?php
 

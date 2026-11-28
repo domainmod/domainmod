@@ -65,7 +65,8 @@ header('X-Frame-Options: DENY');
 header("X-XSS-Protection: 1; mode=block");
 // DomainMOD is a private dashboard, so search engines are asked not to index its pages or follow their links. The
 // public demo is the exception, since people find it through search. config-demo.inc.php (require_once, so the pages that
-// load it again are unaffected) sets DEMO_INSTALLATION from the host name, here and for head-tags.inc.php later.
+// load it again are unaffected) sets DEMO_INSTALLATION from the demo's config.inc.php setting (or, until the demo has
+// it, the demo's host name), here and for head-tags.inc.php later.
 require_once DIR_INC . '/config-demo.inc.php';
 if (DEMO_INSTALLATION !== true) {
     header('X-Robots-Tag: noindex, nofollow');
