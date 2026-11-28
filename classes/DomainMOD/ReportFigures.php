@@ -27,11 +27,14 @@ namespace DomainMOD;
  * worked out in one place from the same rows and rules the reports use, so a figure always matches the report it
  * opens: what's at risk (At-Risk Domains, SSL Certificates, and Hosting Services), the fees that are missing (the fees
  * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), and
- * TLD Price Comparison's potential yearly saving. Each reader is run at most once per page, and the Dashboard can hand
- * over the renewal rows it has already read, so the figures add few database reads.
+ * TLD Price Comparison's and SSL Price Comparison's potential yearly savings. Each reader is run at most once per
+ * page, and the Dashboard can hand over the renewal rows it has already read, so the figures add few database reads.
  */
 class ReportFigures
 {
+    // Above this many active SSL certificates, the landing page skips the SSL savings figure, as it does for domains
+    // above SAVINGS_MAX_DOMAINS
+    const SAVINGS_MAX_CERTS = 20000;
     const UPCOMING_DAYS = 30; // The Upcoming Renewals report's shortest window, which the Reporting page's card shows
     const SAVINGS_MAX_DOMAINS = 20000; // Above this many live domains, the landing page skips the savings figure
 
@@ -322,7 +325,8 @@ class ReportFigures
         }
     }
 
-    // TLD Price Comparison's potential yearly saving from Reporting::tldSavings() (the sum of every domain's saving)
+    // TLD Price Comparison's or SSL Price Comparison's potential yearly saving from Reporting::tldSavings() or
+    // Reporting::sslSavings() (the sum of every domain's or certificate's saving)
     public static function totalSaving($savings)
     {
         return array_sum(array_column($savings['rows'] ?? array(), 'saving'));
@@ -347,6 +351,27 @@ class ReportFigures
             return $reporting->tldPrices();
         });
         $savings = $this->reporting->tldSavings($prices);
+        return array('count' => count($savings['rows']), 'total' => self::totalSaving($savings));
+    }
+
+    /*
+     * SSL Price Comparison's potential savings, as tldSaving() gives TLD Price Comparison's: how many certificates could
+     * move to a cheaper provider ('count'), and the yearly total ('total', in the user's currency), or null with more
+     * than SAVINGS_MAX_CERTS active certificates
+     */
+    public function sslSaving()
+    {
+        $active = (int) $this->pdo->query("
+            SELECT count(*)
+            FROM ssl_certs
+            WHERE active NOT IN ('0', '10')")->fetchColumn();
+        if ($active > self::SAVINGS_MAX_CERTS) return null;
+        // The fees and the certificates in one read-only snapshot, as SSL Price Comparison reads them
+        $reporting = $this->reporting;
+        $prices = ListQuery::readInSnapshot($this->pdo, function () use ($reporting) {
+            return $reporting->sslPrices();
+        });
+        $savings = $this->reporting->sslSavings($prices);
         return array('count' => count($savings['rows']), 'total' => self::totalSaving($savings));
     }
 

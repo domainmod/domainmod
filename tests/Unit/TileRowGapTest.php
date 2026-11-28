@@ -38,7 +38,7 @@ class TileRowGapTest extends TestCase
         $this->assertSame(array('_includes/layout/cost-report.inc.php', 'reporting/costs.php', 'reporting/domains/at-risk.php',
             'reporting/domains/tld-pricing.php', 'reporting/domains/upcoming-renewals.php', 'reporting/dw/potential-problems.php',
             'reporting/hosting/at-risk.php', 'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php',
-            'reporting/ssl/at-risk.php', 'reporting/ssl/upcoming-renewals.php'), $files);
+            'reporting/ssl/at-risk.php', 'reporting/ssl/ssl-pricing.php', 'reporting/ssl/upcoming-renewals.php'), $files);
         foreach ($files as $path) {
             $source = file_get_contents($root . '/' . $path);
             $before = substr($source, 0, strpos($source, '$dashboard->displayPanel('));

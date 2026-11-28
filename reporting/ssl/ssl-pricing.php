@@ -32,6 +32,7 @@ $layout = new DomainMOD\Layout;
 $time = new DomainMOD\Time();
 $reporting = new DomainMOD\Reporting();
 $currency = new DomainMOD\Currency();
+$dashboard = new DomainMOD\Dashboard();
 $chart = new DomainMOD\Chart();
 
 require_once DIR_INC . '/head.inc.php';
@@ -44,8 +45,13 @@ $system->authCheck();
 
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
-$prices = $reporting->sslPrices();
+// The fees and the certificates are read in one read-only snapshot, as TLD Price Comparison reads them, so a fee
+// changed between the reads can't give a saving whose percentage disagrees with its prices
+$prices = DomainMOD\ListQuery::readInSnapshot($deeb->cnxx, function () use ($reporting) {
+    return $reporting->sslPrices();
+});
 $overview = $reporting->sslOverview($prices);
+$savings = $reporting->sslSavings($prices);
 
 // The certificate type to compare: one from the overview (the one with the most certificates when none is asked for,
 // and none when an unknown one is asked for), and the price type: renewal or initial (anything else shows renewal)
@@ -81,6 +87,8 @@ foreach ($prices['certs'] as $row) {
     $certs_at[(int) $row->type_id][(int) $row->ssl_provider_id] = (int) $row->certs;
 }
 
+$total_saving = DomainMOD\ReportFigures::totalSaving($savings);
+
 // An amount in the user's currency, as the other reports show it
 $money = function ($amount) use ($currency) {
     return $currency->format($amount, $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
@@ -90,8 +98,9 @@ $provider_names = function ($row, $indexes) {
     return implode(', ', array_map(function ($index) use ($row) { return $row['fees'][$index]->ssl_provider_name; }, $indexes));
 };
 
-$intro = _('Which of your SSL providers is cheapest and most expensive for each certificate type. It only uses the fees you\'ve entered.');
-$prices_note = _('The certificate types use each provider\'s renewal fee plus its misc fee, in your currency, and the type comparison uses whichever fee you pick there, plus the misc fee.');
+$intro = _('Which of your SSL providers is cheapest and most expensive for each certificate type, and how much you could save by moving certificates to the cheapest provider you already have fees for. It only uses the fees you\'ve entered.');
+$prices_note = _('The certificate types and the savings use each provider\'s renewal fee plus its misc fee, in your currency, and the type comparison uses whichever fee you pick there, plus the misc fee.');
+$savings_note = _('Savings compare the renewal fees plus any other fees you\'ve entered, and leave out the initial fee for a new certificate at another provider. A provider\'s prices can change, so check before moving a certificate.');
 
 $query_string = function ($extra) use ($type_id, $price_type) {
     $parts = array();
@@ -142,6 +151,40 @@ if ($export_data === 1 && $overview['rows']) {
             $money($row['high']),
             $row['providers'] > 1 ? $money($row['spread']) : '',
             $row['providers']
+        );
+        $export->writeRow($export_file, $row_contents);
+    }
+
+    $export->writeBlankRow($export_file);
+
+    $row_contents = array(_('Potential Savings'));
+    $export->writeRow($export_file, $row_contents);
+
+    $row_contents = array(_('Total Yearly Saving') . ':', $money($total_saving));
+    $export->writeRow($export_file, $row_contents);
+
+    $row_contents = array(
+        _('SSL Certificate'),
+        _('Certificate Type'),
+        _('Current Provider'),
+        _('Current Yearly Price'),
+        _('Cheapest Provider'),
+        _('Cheapest Yearly Price'),
+        _('Yearly Saving'),
+        _('% Saved')
+    );
+    $export->writeRow($export_file, $row_contents);
+
+    foreach ($savings['rows'] as $row) {
+        $row_contents = array(
+            $row['cert']->name,
+            $row['cert']->type,
+            $row['cert']->ssl_provider_name,
+            $money($row['current']),
+            $row['destination']->ssl_provider_name,
+            $money($row['destination_cost']),
+            $money($row['saving']),
+            DomainMOD\Reporting::savedShare($row)['text']
         );
         $export->writeRow($export_file, $row_contents);
     }
@@ -210,7 +253,12 @@ if (!$overview['rows']) {
 
 } else { ?>
 
-    <h2 class="h4" id="overview"><?php echo _('Certificate Types'); ?></h2><?php
+    <div class="row gy-4"><?php
+        echo $dashboard->displayPanel(_('Potential Yearly Savings'), count($savings['rows']), 'success', 'bi-piggy-bank', '/reporting/ssl/ssl-pricing.php?' . $query_string(array()) . '#savings', _('SSL Price Comparison'), $money($total_saving));
+        echo $dashboard->displayPanel(_('Certificate Types Compared'), $savings['types_compared'], 'secondary', 'bi-shield-lock', '/reporting/ssl/ssl-pricing.php?' . $query_string(array()) . '#overview', _('SSL Price Comparison')); ?>
+    </div>
+
+    <h2 class="h4 mt-4" id="overview"><?php echo _('Certificate Types'); ?></h2><?php
 
     if ($overview['left_out'] > 0) { ?>
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php
@@ -334,7 +382,64 @@ if (!$overview['rows']) {
 
     } ?>
 
-    </div><?php
+    </div>
+
+    <h2 class="h4 mt-5" id="savings"><?php echo _('Potential Savings'); ?></h2><?php
+
+    if ($savings['rows']) { ?>
+
+        <?php echo $layout->factList(array(
+            array('label' => _('Total Yearly Saving'), 'value' => html_entity_decode($money($total_saving), ENT_QUOTES, 'UTF-8'), 'ltr' => true),
+            array('label' => _('Number of SSL Certificates'), 'value' => number_format(count($savings['rows']))))); ?>
+
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
+        <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Potential Savings'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table id="<?php echo $slug; ?>-savings" class="<?php echo $datatable_class; ?>">
+            <thead>
+            <tr>
+                <th><?php echo _('SSL Certificate'); ?></th>
+                <th><?php echo _('Certificate Type'); ?></th>
+                <th><?php echo _('Current Provider'); ?></th>
+                <th><?php echo _('Current Yearly Price'); ?></th>
+                <th><?php echo _('Cheapest Provider'); ?></th>
+                <th><?php echo _('Cheapest Yearly Price'); ?></th>
+                <th><?php echo _('Yearly Saving'); ?></th>
+                <th><?php echo _('% Saved'); ?></th>
+            </tr>
+            </thead>
+            <tbody><?php
+
+            foreach ($savings['rows'] as $row) { ?>
+
+                <tr>
+                    <td><a href="<?php echo WEB_ROOT; ?>/ssl/edit.php?sslcid=<?php echo (int) $row['cert']->id; ?>"><?php echo $row['cert']->name; ?></a></td>
+                    <td><?php echo $row['cert']->type; ?></td>
+                    <td><?php echo $row['cert']->ssl_provider_name; ?></td>
+                    <td data-order="<?php echo round($row['current'], 2); ?>"><?php echo $money($row['current']); ?></td>
+                    <td><?php echo $row['destination']->ssl_provider_name; ?></td>
+                    <td data-order="<?php echo round($row['destination_cost'], 2); ?>"><?php echo $money($row['destination_cost']); ?></td>
+                    <td data-order="<?php echo round($row['saving'], 2); ?>"><?php echo $money($row['saving']); ?></td><?php
+                    $saved = DomainMOD\Reporting::savedShare($row); ?>
+                    <td data-order="<?php echo $saved['order']; ?>"><?php echo $layout->ltr($saved['text']); ?></td>
+                </tr><?php
+
+            } ?>
+
+            </tbody>
+        </table>
+        </div><?php
+
+    } else {
+
+        echo '<p>' . _('No savings found among the SSL certificates that could be compared.') . '</p>';
+
+    }
+
+    if ($savings['left_out'] > 0) { ?>
+        <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s SSL certificate is left out, since its fee is missing or its fee\'s currency has no conversion rate for you.', '%s SSL certificates are left out, since their fees are missing or their fees\' currencies have no conversion rates for you.', $savings['left_out']), number_format($savings['left_out'])); ?></p><?php
+    } ?>
+
+    <p class="small text-body-secondary"><?php echo $savings_note; ?></p><?php
 
 }
 ?>

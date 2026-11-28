@@ -666,10 +666,11 @@ class Reporting
     }
 
     /*
-     * A potential saving's "% Saved": the saving as a share of the domain's current cost, as the table shows them (each
-     * rounded to the cent), as its text and its sort value (see Format::percent()), so a $0.09 saving on $20.00 is 0.5%
-     * even when the unrounded saving is a hair under $0.09. It's "-" (with an empty sort value) unless the current cost
-     * is above zero and the destination's cost isn't negative.
+     * A potential saving's "% Saved" (on TLD Price Comparison and SSL Price Comparison): the saving as a share of the
+     * domain's or certificate's current cost, as the table shows them (each rounded to the cent), as its text and its
+     * sort value (see Format::percent()), so a $0.09 saving on $20.00 is 0.5% even when the unrounded saving is a hair
+     * under $0.09. It's "-" (with an empty sort value) unless the current cost is above zero and the destination's cost
+     * isn't negative.
      */
     public static function savedShare($row)
     {
@@ -738,14 +739,16 @@ class Reporting
     }
 
     /*
-     * Every SSL provider fee, with its amounts converted to the user's currency, and the user's active SSL certificates
-     * counted by type and provider, for SSL Price Comparison. A fee whose currency has no rate for the user is kept
-     * with has_rate 0, so the page can say how many were left out. Each fee gains its yearly price for each price type
-     * (the fee plus the misc fee), as Maintenance's fee update works out total_cost.
+     * Every SSL provider fee, with its amounts converted to the user's currency, the user's active SSL certificates
+     * counted by type and provider, and each of those certificates, for SSL Price Comparison. A fee whose currency has
+     * no rate for the user is kept with has_rate 0, so the page can say how many were left out. Each fee gains its
+     * yearly price for each price type (the fee plus the misc fee), and each certificate its current yearly cost (its
+     * own fee's renewal and misc fees), as Maintenance's fee update works out total_cost.
      */
     public function sslPrices()
     {
         $pdo = Database::getInstance()->cnxx;
+        $user_id = (int) ($_SESSION['s_user_id'] ?? 0);
 
         $stmt = $pdo->prepare("
             SELECT f.id AS fee_id, f.ssl_provider_id, sslp.name AS ssl_provider_name, f.type_id, sslt.type,
@@ -756,7 +759,7 @@ class Reporting
             JOIN currencies AS c ON f.currency_id = c.id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
             ORDER BY sslt.type, sslp.name");
-        $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
+        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
         $stmt->execute();
         $fees = $stmt->fetchAll();
 
@@ -777,7 +780,24 @@ class Reporting
             WHERE active NOT IN ('0')
             GROUP BY type_id, ssl_provider_id")->fetchAll();
 
-        return array('fees' => $fees, 'certs' => $certs);
+        // The rate is joined on the fee's currency row, so a fee whose currency no longer exists has no rate
+        $stmt = $pdo->prepare("
+            SELECT sslc.id, sslc.name, sslc.type_id, sslt.type, sslc.ssl_provider_id, sslp.name AS ssl_provider_name,
+                (f.id IS NOT NULL) AS has_fee, (cc.id IS NOT NULL) AS has_rate,
+                (f.renewal_fee + f.misc_fee) * cc.conversion AS current_cost
+            FROM ssl_certs AS sslc
+            LEFT JOIN ssl_providers AS sslp ON sslc.ssl_provider_id = sslp.id
+            LEFT JOIN ssl_cert_types AS sslt ON sslc.type_id = sslt.id
+            LEFT JOIN ssl_fees AS f ON sslc.fee_id = f.id
+            LEFT JOIN currencies AS fc ON fc.id = f.currency_id
+            LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
+            WHERE sslc.active NOT IN ('0', '10')
+            ORDER BY sslc.name, sslc.id");
+        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $certificates = $stmt->fetchAll();
+
+        return array('fees' => $fees, 'certs' => $certs, 'certificates' => $certificates);
     }
 
     /*
@@ -834,6 +854,67 @@ class Reporting
             'spread' => $ranked['spread'],
             'providers' => $ranked['sellers'],
             'certs' => (int) $cert_count);
+    }
+
+    /*
+     * SSL Price Comparison's potential savings from sslPrices(), as tldSavings() works them out for domains: every
+     * active certificate of a type with fees (with rates) at two or more providers where another provider's yearly
+     * cost for that type (renewal and misc) is lower than its current cost. The destination is the provider with the
+     * lowest cost (ties: the first by name), worked out per certificate. Sorted by saving, largest first. Also returns
+     * how many certificates of those types were left out because their own fee is missing or has no rate, and how many
+     * types were compared.
+     */
+    public function sslSavings($prices)
+    {
+        $by_type = array();
+        foreach ($prices['fees'] as $fee) {
+            if ($fee->has_rate) $by_type[(int) $fee->type_id][] = $fee;
+        }
+        $compared = array();
+        foreach ($by_type as $type_id => $fees) {
+            $providers = array();
+            foreach ($fees as $fee) $providers[$fee->ssl_provider_id] = true;
+            if (count($providers) >= 2) $compared[$type_id] = $fees;
+        }
+
+        $rows = array();
+        $left_out = 0;
+        foreach ($prices['certificates'] ?? array() as $cert) {
+            if (!isset($compared[(int) $cert->type_id])) continue;
+            if (!$cert->has_fee || !$cert->has_rate) {
+                $left_out++;
+                continue;
+            }
+            $current = round((float) $cert->current_cost, 2);
+            $best = null;
+            $best_cost = null;
+            foreach ($compared[(int) $cert->type_id] as $fee) {
+                if ((int) $fee->ssl_provider_id === (int) $cert->ssl_provider_id) continue;
+                $cost = round($fee->price['renewal'], 2);
+                if ($best === null || $cost < $best_cost
+                    || ($cost == $best_cost && strcmp($fee->ssl_provider_name, $best->ssl_provider_name) < 0)) {
+                    $best = $fee;
+                    $best_cost = $cost;
+                }
+            }
+            if ($best !== null && $best_cost < $current) {
+                $rows[] = array(
+                    'cert' => $cert,
+                    'current' => $current,
+                    'destination' => $best,
+                    'destination_cost' => $best_cost,
+                    'saving' => $current - $best_cost);
+            }
+        }
+
+        usort($rows, function ($a, $b) {
+            $difference = round($b['saving'], 2) <=> round($a['saving'], 2);
+            if ($difference !== 0) return $difference;
+            $difference = strcmp($a['cert']->name, $b['cert']->name);
+            return $difference !== 0 ? $difference : (int) $a['cert']->id <=> (int) $b['cert']->id;
+        });
+
+        return array('rows' => $rows, 'left_out' => $left_out, 'types_compared' => count($compared));
     }
 
     /*

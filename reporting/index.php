@@ -47,10 +47,10 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
 
 /*
  * The cards' figures (Greg's choices, 2026-11-27), from the rows and rules the reports use (see ReportFigures), so each
- * matches the report it opens: what's at risk, the missing fees, the next 30 days' renewals, and the potential saving.
+ * matches the report it opens: what's at risk, the missing fees, the next 30 days' renewals, and the potential savings.
  * Each is added to its line on the card (see Layout::landingLinks()). They use the conversion rates already saved, so
  * the menu never waits on a rate lookup: a renewal without a rate shows its count only, a fee without one is left out
- * of the saving, and an auto-renewing hosting service without one counts as at risk, as the reports count them with
+ * of the savings, and an auto-renewing hosting service without one counts as at risk, as the reports count them with
  * the same saved rates. A report's own page looks up any missing rate when it's opened, so its figures can then differ
  * from the card's until the card's page is loaded again.
  */
@@ -60,6 +60,7 @@ $at_risk_reasons = $figures->atRiskReasons();
 $missing_fees = $figures->missingFees();
 $upcoming = $figures->upcoming();
 $tld_saving = $figures->tldSaving();
+$ssl_saving = $figures->sslSaving();
 
 // An amount in the user's currency, as the reports show it
 $money = function ($amount) use ($currency) {
@@ -166,12 +167,15 @@ if ($attention_clear) { ?>
     echo $layout->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), DomainMOD\ReportTypes::menu('costs', $hosting_available), 'bi-wallet2');
     echo $layout->landingLinks(_('Registrar and Provider Fees'), _('Fees in use, and any that are missing'), $with_figures(DomainMOD\ReportTypes::menu('fees', $hosting_available, array('all' => 0)),
         DomainMOD\ReportTypes::types('fees', $hosting_available), $missing_figure), 'bi-cash-coin');
-    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD, with potential savings, and the cheapest provider for each SSL certificate type'), array(
+    echo $layout->landingLinks(_('Price Comparisons'), _('The cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings'), array(
         array('/reporting/domains/tld-pricing.php', _('TLDs'), _('TLD Price Comparison'), 'bi-diagram-3',
             // The potential yearly saving, as TLD Price Comparison's Potential Savings totals it, when there is one
             $tld_saving !== null && round($tld_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($tld_saving['total'])),
                 'spoken' => sprintf(_('save %s a year'), $money($tld_saving['total'])), 'tone' => '') : array()),
-        array('/reporting/ssl/ssl-pricing.php', _('SSL Certificates'), _('SSL Price Comparison'), 'bi-lock')), 'bi-tags'); ?>
+        array('/reporting/ssl/ssl-pricing.php', _('SSL Certificates'), _('SSL Price Comparison'), 'bi-lock',
+            // The potential yearly saving, as SSL Price Comparison's Potential Savings totals it, when there is one
+            $ssl_saving !== null && round($ssl_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($ssl_saving['total'])),
+                'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags'); ?>
 </div>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

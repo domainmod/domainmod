@@ -236,7 +236,7 @@ class DenseListTableTest extends TestCase
         'reporting-ssl-at-risk' => array('reporting/ssl/at-risk.php' => array('')),
         'reporting-ssl-costs' => array('_includes/layout/cost-report.inc.php' => array('')),
         'reporting-ssl-fees' => array('reporting/ssl/provider-fees.php' => array('')),
-        'reporting-ssl-pricing' => array('reporting/ssl/ssl-pricing.php' => array('-overview')),
+        'reporting-ssl-pricing' => array('reporting/ssl/ssl-pricing.php' => array('-overview', '-savings')),
         'reporting-ssl-upcoming-renewals' => array('reporting/ssl/upcoming-renewals.php' => array('')),
         'segments-main' => array('segments/index.php' => array('')));
 
@@ -281,7 +281,7 @@ class DenseListTableTest extends TestCase
         'reporting-ssl-at-risk' => array('[[ 4, "asc" ]]'),
         'reporting-ssl-costs' => array('\' . $grouped_options[\'order\'] . \''),
         'reporting-ssl-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ] ]', '[ [ 0, "asc" ] ]'),
-        'reporting-ssl-pricing' => array('[[ 1, "desc" ]]', '[ [ 1, "asc" ] ]'),
+        'reporting-ssl-pricing' => array('[[ 1, "desc" ]]', '[[ 6, "desc" ]]', '[ [ 1, "asc" ] ]'),
         'reporting-ssl-upcoming-renewals' => array('[[ 2, "asc" ]]'),
         'segments-main' => array('[[ 0, "asc" ]]'),
     );

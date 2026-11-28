@@ -380,7 +380,8 @@ class ReportSharesTest extends TestCase
         $reads = array(
             '_includes/layout/cost-report.inc.php' => array('$cost_report->rows(', '$cost_report->totals(', '$cost_report->chartRows(', '$cost_report->subtotals('),
             'reporting/costs.php' => array('$cost_report->totals(', '$cost_report->monthRows(', '$cost_report->rows('),
-            'reporting/domains/tld-pricing.php' => array('$reporting->tldPrices('));
+            'reporting/domains/tld-pricing.php' => array('$reporting->tldPrices('),
+            'reporting/ssl/ssl-pricing.php' => array('$reporting->sslPrices('));
         foreach ($reads as $path => $calls) {
             $page = $this->code($path);
             $this->assertSame(1, substr_count($page, 'DomainMOD\\ListQuery::readInSnapshot($deeb->cnxx,'), $path);
