@@ -185,19 +185,19 @@ class AtRiskSummary
     }
 
     /*
-     * The Dashboard's hint under "16 domains are at risk": what they're made of, as "1 within 3 days, 10 overdue, 6 with
+     * The Dashboard's hint under "16 domains are at risk": what they're made of, as "10 overdue, 1 within 3 days, 6 with
      * auto-renewal off, and 1 with the transfer lock off." The reasons overlap (a domain can have more than one), as
-     * on the report, and what's due within 3 days comes first.
+     * on the report, and they're in order of urgency: what's overdue, then what's due within 3 days.
      */
     public static function dashboardDomains(array $reasons)
     {
         $parts = array();
-        $soon = (int) ($reasons['soon'] ?? 0);
-        if ($soon > 0) $parts[] = self::dashboardSoon($soon);
         // Each phrase is its own ngettext() call, so the strings can be extracted for translation
         $count = (int) ($reasons['overdue'] ?? 0);
         // TRANSLATORS: %s is a number of domains or SSL certificates, on the Dashboard's at-risk lines
         if ($count > 0) $parts[] = sprintf(ngettext('%s overdue', '%s overdue', $count), number_format($count));
+        $soon = (int) ($reasons['soon'] ?? 0);
+        if ($soon > 0) $parts[] = self::dashboardSoon($soon);
         $count = (int) ($reasons['autorenew'] ?? 0);
         // TRANSLATORS: %s is a number of domains
         if ($count > 0) $parts[] = sprintf(ngettext('%s with auto-renewal off', '%s with auto-renewal off', $count), number_format($count));
@@ -210,9 +210,8 @@ class AtRiskSummary
         return self::sentence($parts);
     }
 
-    // The Dashboard's hint under "4 SSL certificates are at risk", as "1 within 3 days, 1 overdue, 3 expiring in the
-    // next
-    // 30 days, and 2 on a domain with a problem."
+    // The Dashboard's hint under "4 SSL certificates are at risk", as "1 overdue, 1 within 3 days, 3 expiring in the
+    // next 30 days, and 2 on a domain with a problem."
     public static function dashboardCerts(array $reasons, $days)
     {
         $parts = array();
@@ -220,8 +219,8 @@ class AtRiskSummary
         $expiring = (int) ($reasons['expiring'] ?? 0);
         $domain = (int) ($reasons['domain'] ?? 0);
         $soon = (int) ($reasons['soon'] ?? 0);
-        if ($soon > 0) $parts[] = self::dashboardSoon($soon);
         if ($overdue > 0) $parts[] = sprintf(ngettext('%s overdue', '%s overdue', $overdue), number_format($overdue));
+        if ($soon > 0) $parts[] = self::dashboardSoon($soon);
         if ($expiring > 0) {
             // TRANSLATORS: %1$s is a number of items and %2$s a number of days
             $parts[] = sprintf(ngettext('%1$s expiring in the next %2$s days', '%1$s expiring in the next %2$s days', $expiring),
@@ -232,7 +231,7 @@ class AtRiskSummary
         return self::sentence($parts);
     }
 
-    // "1 within 3 days", first in the Dashboard's at-risk hints when anything is due that soon
+    // "1 within 3 days", in the Dashboard's at-risk hints when anything is due that soon, after what's overdue
     protected static function dashboardSoon($soon)
     {
         // TRANSLATORS: %1$s is a number of items and %2$s a number of days

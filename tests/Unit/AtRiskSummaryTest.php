@@ -84,11 +84,13 @@ class AtRiskSummaryTest extends TestCase
 
     public function testTheDashboardHintsNameTheirReasons()
     {
-        $this->assertSame('1 within 3 days, 10 overdue, 6 with auto-renewal off, and 1 with the transfer lock off.',
+        $this->assertSame('10 overdue, 1 within 3 days, 6 with auto-renewal off, and 1 with the transfer lock off.',
             AtRiskSummary::dashboardDomains(array('soon' => 1, 'overdue' => 10, 'autorenew' => 6, 'lock' => 1, 'nofee' => 4)));
         $this->assertSame('10 overdue.', AtRiskSummary::dashboardDomains(array('overdue' => 10)));
         $this->assertSame('2 on hold, or being deleted or restored, at the registry.', AtRiskSummary::dashboardDomains(array('registry' => 2)));
         $this->assertSame('2 overdue and 1 on a domain with a problem.', AtRiskSummary::dashboardCerts(array('overdue' => 2, 'domain' => 1), 30));
+        $this->assertSame('1 overdue, 1 within 3 days, 3 expiring in the next 30 days, and 2 on a domain with a problem.',
+            AtRiskSummary::dashboardCerts(array('soon' => 1, 'overdue' => 1, 'expiring' => 3, 'domain' => 2), 30));
         $this->assertSame('', AtRiskSummary::dashboardDomains(array()));
         $this->assertSame('1 within 3 days, 3 expiring in the next 30 days, and 2 on a domain with a problem.',
             AtRiskSummary::dashboardCerts(array('soon' => 1, 'expiring' => 3, 'domain' => 2), 30));
