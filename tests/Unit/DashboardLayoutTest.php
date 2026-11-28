@@ -125,13 +125,13 @@ class DashboardLayoutTest extends TestCase
         $this->assertSame(array('/reporting/domains/at-risk.php', '/reporting/ssl/at-risk.php',
             '/reporting/hosting/at-risk.php?show=confirm#hosting-list', '/watch/?stage=pending_delete'), $links[1]);
         // The items with no fee open their fees report's Missing Fees section, and their counts come from
-        // ReportFigures, as the at-risk counts do, with the Dashboard's own renewal rows
+        // ReportFigures, as the at-risk counts do, for the Dashboard's own day
         foreach (array("'/reporting/domains/registrar-fees.php#missing'", "'/reporting/ssl/provider-fees.php#missing'",
             "'/reporting/hosting/provider-fees.php#missing'", "\$missing_count = \$missing_items[\$type] ?? 0;") as $part) {
             $this->assertStringContainsString(stripslashes($part), $needs, $part);
         }
         $setup = substr($source, 0, strpos($source, '$attention = array();'));
-        foreach (array("\$figures->useRows('domains', \$renewal_rows, \$today);", "\$figures->useRows('ssl', \$renewal_cert_rows, \$today);",
+        foreach (array("\$figures->useToday(\$today);",
             "\$at_risk_counts = \$figures->atRisk(array('domains', 'ssl'));",
             "\$at_risk_count = \$at_risk_counts['domains'];", "\$at_risk_count_ssl = \$at_risk_counts['ssl'];",
             "\$missing_items = \$figures->missingItems();") as $part) {

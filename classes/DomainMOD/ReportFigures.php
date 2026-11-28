@@ -28,7 +28,7 @@ namespace DomainMOD;
  * opens: what's at risk (At-Risk Domains, SSL Certificates, and Hosting Services), the fees that are missing (the fees
  * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), and
  * TLD Price Comparison's and SSL Price Comparison's potential yearly savings. Each reader is run at most once per
- * page, and the Dashboard can hand over the renewal rows it has already read, so the figures add few database reads.
+ * page, and a report can hand over the renewal rows it has already read, so the figures add few database reads.
  */
 class ReportFigures
 {
@@ -73,9 +73,12 @@ class ReportFigures
     protected $time;
     protected $user_id;
     protected $hosting_available;
+    // The rows a report handed over (see useRows()), the days the figures use, and each type's totals (see tally()).
+    // Otherwise the domains and SSL certificates are read one at a time and only their totals are kept, so a very large
+    // installation's renewals are never all held in memory.
     protected $rows = array();
     protected $today = array();
-    protected $at_risk_listed = array();
+    protected $tallies = array();
 
     // $hosting_available is Hosting::isAvailable(), so nothing reads the hosting tables before the database update
     public function __construct(\PDO $pdo, Reporting $reporting, Time $time, $user_id, $hosting_available)
@@ -90,17 +93,25 @@ class ReportFigures
     /*
      * Hands over renewal rows a page has already read, so they aren't read again: 'domains' as
      * Reporting::renewalDomainsWithStatus() gives them and 'ssl' as Reporting::renewalCerts() does, each reaching at
-     * least AT_RISK_DAYS + 1 days ahead (the Dashboard's 12 months do), and 'hosting' as HostingReport::services()
-     * does, through at least AT_RISK_DAYS days ahead (as the At-Risk Hosting Services report reads them). Rows
-     * further ahead are never counted. $today is the date the page read them for (its userToday(), or for hosting
-     * Hosting::hostingDate()), so the figures use that same day.
+     * least AT_RISK_DAYS + 1 days ahead, and 'hosting' as HostingReport::services() does, through at least
+     * AT_RISK_DAYS days ahead (as the At-Risk Hosting Services report reads them). Rows further ahead are never
+     * counted. $today is the date the page read them for (its userToday(), or for hosting Hosting::hostingDate()), so
+     * the figures use that same day.
      */
     public function useRows($type, $rows, $today)
     {
         if (!in_array($type, array('domains', 'ssl', 'hosting'), true)) return;
         $this->rows[$type] = $rows;
         $this->today[$type === 'hosting' ? 'hosting' : 'user'] = $today;
-        unset($this->at_risk_listed[$type]);
+        unset($this->tallies[$type]);
+    }
+
+    // Sets the user's date the domains' and SSL certificates' figures use (the page's own userToday()), so they agree
+    // with the rest of the page, even across midnight, when the figures read their own rows
+    public function useToday($today)
+    {
+        $this->today['user'] = $today;
+        unset($this->tallies['domains'], $this->tallies['ssl']);
     }
 
     // Today in the user's time zone, and the hosting date (see Hosting::hostingDate()) for hosting, worked out once, so
@@ -120,21 +131,24 @@ class ReportFigures
         return $type === 'hosting' ? Hosting::addDays($today, $days) : $this->time->userTodayPlusDays($days, $today);
     }
 
-    // Each type's rows, read once: the renewals of the next AT_RISK_DAYS days, overdue ones included, as the At-Risk
-    // reports read them (the Upcoming Renewals tile's 30 days are the same window)
+    /*
+     * Each type's rows: the renewals of the next AT_RISK_DAYS days, overdue ones included, as the At-Risk reports read
+     * them (the Upcoming Renewals tile's 30 days are the same window). Rows a page handed over (see useRows()) are used
+     * as they are. Otherwise the domains and SSL certificates come one at a time from a fresh read each time (see
+     * Reporting::eachRow(), so nothing may query the database while they're read), and the hosting services, which are
+     * few, are read once and kept.
+     */
     protected function rows($type)
     {
         if (isset($this->rows[$type])) return $this->rows[$type];
         $today = $this->today($type);
         $days = max(Reporting::AT_RISK_DAYS, self::UPCOMING_DAYS);
         if ($type === 'domains') {
-            $rows = $this->reporting->renewalDomainsWithStatus($this->time->userTodayPlusDays($days + 1, $today));
+            return $this->reporting->renewalDomainsWithStatusEach($this->time->userTodayPlusDays($days + 1, $today));
         } elseif ($type === 'ssl') {
-            $rows = $this->reporting->renewalCerts($this->time->userTodayPlusDays($days + 1, $today));
-        } else {
-            $rows = (new HostingReport($this->pdo, $this->user_id))->services(Hosting::addDays($today, $days));
+            return $this->reporting->renewalCertsEach($this->time->userTodayPlusDays($days + 1, $today));
         }
-        return $this->rows[$type] = $rows;
+        return $this->rows[$type] = (new HostingReport($this->pdo, $this->user_id))->services(Hosting::addDays($today, $days));
     }
 
     // The types a group has here, leaving out Hosting until the hosting tables exist
@@ -153,7 +167,7 @@ class ReportFigures
         $counts = array();
         foreach ($this->types() as $type) {
             if ($types && !in_array($type, $types, true)) continue;
-            $counts[$type] = count($this->atRiskListed($type));
+            $counts[$type] = $this->tally($type)['at_risk'];
         }
         return $counts;
     }
@@ -168,34 +182,79 @@ class ReportFigures
         $reasons = array();
         foreach ($this->types() as $type) {
             if ($types && !in_array($type, $types, true)) continue;
-            $today = $this->today($type);
-            $soon_end = $this->windowEnd($type, $today, Reporting::DUE_SOON_DAYS);
-            $reasons[$type] = array();
-            foreach ($this->atRiskListed($type) as $row) {
-                $keys = $type === 'domains' ? Reporting::atRiskDomainReasons($row, $today, $soon_end) : $row->reasons;
-                foreach ($keys as $key) {
-                    $reasons[$type][$key] = ($reasons[$type][$key] ?? 0) + 1;
-                }
-            }
+            $reasons[$type] = $this->tally($type)['reasons'];
         }
         return $reasons;
     }
 
-    // A type's At-Risk items, as its report lists them, worked out once per page
-    protected function atRiskListed($type)
+    /*
+     * A type's figures, worked out once per page in one pass over its rows (see rows()): how many items its At-Risk
+     * report lists ('at_risk'), how many of those have each reason ('reasons', in the order the items first give them),
+     * how many renew as normal ('normal', see renewingNormally()), and for domains and SSL certificates, the Upcoming
+     * Renewals tile ('upcoming', see upcoming()). Each domain and SSL certificate is checked on its own by the report's
+     * own rules (Reporting::atRiskDomains() and atRiskCerts()), and only the totals are kept, so they can be read one at
+     * a time. The hosting services, which are few, are checked together, as HostingReport::atRisk() lists them.
+     */
+    protected function tally($type)
     {
-        if (isset($this->at_risk_listed[$type])) return $this->at_risk_listed[$type];
+        if (isset($this->tallies[$type])) return $this->tallies[$type];
         $today = $this->today($type);
         $end = $this->windowEnd($type, $today, Reporting::AT_RISK_DAYS);
         $soon_end = $this->windowEnd($type, $today, Reporting::DUE_SOON_DAYS);
-        if ($type === 'domains') {
-            $listed = $this->reporting->atRiskDomains($this->rows($type), $today, $end);
-        } elseif ($type === 'ssl') {
-            $listed = $this->reporting->atRiskCerts($this->rows($type), $today, $end, $soon_end);
+        $tally = array('at_risk' => 0, 'reasons' => array(), 'normal' => 0, 'upcoming' => array());
+        $add_reasons = function (array $keys) use (&$tally) {
+            foreach ($keys as $key) {
+                $tally['reasons'][$key] = ($tally['reasons'][$key] ?? 0) + 1;
+            }
+        };
+
+        if ($type === 'hosting') {
+
+            $rows = $this->rows($type);
+            $listed = array();
+            foreach (HostingReport::atRisk($rows, $today, $end, $soon_end) as $row) {
+                $tally['at_risk']++;
+                $add_reasons($row->reasons);
+                $listed[spl_object_id($row)] = true;
+            }
+            foreach ($rows as $row) {
+                if ($row->expiry_date < $today || $row->expiry_date > $end || isset($listed[spl_object_id($row)])) continue;
+                // A hosting service whose renewal date has passed isn't renewing as normal, and one with a billing term
+                // DomainMOD doesn't know isn't on Upcoming Renewals either (HostingReport::renewalList())
+                if (!Hosting::validTerm($row->billing_term)
+                    || Hosting::renewalState($row->active, $row->autorenew, $row->expiry_date, $row->billing_term, $today) !== '') continue;
+                $tally['normal']++;
+            }
+
         } else {
-            $listed = HostingReport::atRisk($this->rows($type), $today, $end, $soon_end);
+
+            $upcoming_ends = array(self::UPCOMING_DAYS => $this->windowEnd($type, $today, self::UPCOMING_DAYS));
+            $tally['upcoming'] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
+            foreach ($this->rows($type) as $row) {
+                if ($type === 'domains') {
+                    if ($this->reporting->atRiskDomains(array($row), $today, $end)) {
+                        $tally['at_risk']++;
+                        $add_reasons(Reporting::atRiskDomainReasons($row, $today, $soon_end));
+                    } elseif ($row->expiry_date >= $today && $row->expiry_date <= $end) {
+                        $tally['normal']++;
+                    }
+                } else {
+                    foreach ($this->reporting->atRiskCerts(array($row), $today, $end, $soon_end) as $listed_row) {
+                        $tally['at_risk']++;
+                        $add_reasons($listed_row->reasons);
+                    }
+                }
+                // The tile's totals, added up row by row in the same order as windowTotals() adds them (a row outside
+                // the window, or without a cost, adds nothing to the cost)
+                $window = self::windowTotals(array($row), $today, $upcoming_ends)[self::UPCOMING_DAYS];
+                $tally['upcoming']['count'] += $window['count'];
+                $tally['upcoming']['cost'] += $window['cost'];
+                $tally['upcoming']['missing'] += $window['missing'];
+            }
+
         }
-        return $this->at_risk_listed[$type] = $listed;
+
+        return $this->tallies[$type] = $tally;
     }
 
     /*
@@ -209,22 +268,7 @@ class ReportFigures
     public function renewingNormally($type)
     {
         if (!in_array($type, array('domains', 'hosting'), true) || !in_array($type, $this->types(), true)) return 0;
-        $today = $this->today($type);
-        $end = $this->windowEnd($type, $today, Reporting::AT_RISK_DAYS);
-        $listed = array();
-        foreach ($this->atRiskListed($type) as $row) {
-            $listed[spl_object_id($row)] = true;
-        }
-        $count = 0;
-        foreach ($this->rows($type) as $row) {
-            if ($row->expiry_date < $today || $row->expiry_date > $end || isset($listed[spl_object_id($row)])) continue;
-            // A hosting service whose renewal date has passed isn't renewing as normal, and one with a billing term
-            // DomainMOD doesn't know isn't on Upcoming Renewals either (HostingReport::renewalList())
-            if ($type === 'hosting' && (!Hosting::validTerm($row->billing_term)
-                    || Hosting::renewalState($row->active, $row->autorenew, $row->expiry_date, $row->billing_term, $today) !== '')) continue;
-            $count++;
-        }
-        return $count;
+        return $this->tally($type)['normal'];
     }
 
     /*
@@ -236,16 +280,16 @@ class ReportFigures
     {
         $figures = array();
         foreach ($this->types() as $type) {
-            $today = $this->today($type);
             if ($type === 'hosting') {
+                // Hosting's projected renewals, as Hosting Renewals lists them
+                $today = $this->today($type);
                 $end = Hosting::addDays($today, self::UPCOMING_DAYS);
                 $totals = HostingReport::windowTotals(HostingReport::renewalList($this->rows($type), $today, $end),
                     $today, array(self::UPCOMING_DAYS));
+                $figures[$type] = $totals[self::UPCOMING_DAYS];
             } else {
-                $totals = self::windowTotals($this->rows($type), $today,
-                    array(self::UPCOMING_DAYS => $this->windowEnd($type, $today, self::UPCOMING_DAYS)));
+                $figures[$type] = $this->tally($type)['upcoming'];
             }
-            $figures[$type] = $totals[self::UPCOMING_DAYS];
         }
         return $figures;
     }

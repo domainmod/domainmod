@@ -92,8 +92,28 @@ class Reporting
         return $this->renewalDomainRows($end_date, $start_date, DomainStatus::isAvailable(Database::getInstance()->cnxx));
     }
 
-    // The statement behind renewalDomains() and renewalDomainsWithStatus(), with the status columns when $with_status
-    private function renewalDomainRows($end_date, $start_date, $with_status)
+    /*
+     * renewalDomains()'s rows one at a time, in the same order, as a generator (see eachRow()), for the Dashboard's
+     * renewal chart, so a very large installation's renewals are never all held in memory. Nothing is read until the
+     * first row is asked for.
+     */
+    public function renewalDomainsEach($end_date)
+    {
+        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalDomainRows($end_date, '', false, true));
+    }
+
+    // renewalDomainsWithStatus()'s rows one at a time, in the same order, as renewalDomainsEach() gives renewalDomains()'s
+    public function renewalDomainsWithStatusEach($end_date)
+    {
+        $pdo = Database::getInstance()->cnxx;
+        yield from self::eachRow($pdo, $this->renewalDomainRows($end_date, '', DomainStatus::isAvailable($pdo), true));
+    }
+
+    /*
+     * The statement behind renewalDomains() and renewalDomainsWithStatus(), with the status columns when $with_status.
+     * With $statement, it returns the statement with its values bound but not run, for eachRow().
+     */
+    private function renewalDomainRows($end_date, $start_date, $with_status, $statement = false)
     {
         $pdo = Database::getInstance()->cnxx;
         $status_columns = $with_status ? ", d.transfer_lock, (" . DomainStatus::findInSet(array_merge(DomainStatus::HOLD_CODES,
@@ -117,6 +137,7 @@ class Reporting
         $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
         $stmt->bindValue('end_date', $end_date, \PDO::PARAM_STR);
         if ($start_date !== '') $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
+        if ($statement) return $stmt;
         $stmt->execute();
 
         return $stmt->fetchAll();
@@ -128,9 +149,10 @@ class Reporting
      * also carries its domain's id, name, expiry date, and status, for the At-Risk report's domain checks. Fees and
      * conversion rates are left joins, so a certificate with no fee, or whose fee's currency has no rate for the user,
      * is still listed with has_fee and has_rate saying why. Sorted by expiry date. $start_date (YYYY-MM-DD, included)
-     * limits the rows to those expiring on or after it, as renewalDomains() does.
+     * limits the rows to those expiring on or after it, as renewalDomains() does. With $statement, it returns the
+     * statement with its values bound but not run, for renewalCertsEach().
      */
-    public function renewalCerts($end_date, $start_date = '')
+    public function renewalCerts($end_date, $start_date = '', $statement = false)
     {
         $pdo = Database::getInstance()->cnxx;
 
@@ -155,9 +177,43 @@ class Reporting
         $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
         $stmt->bindValue('end_date', $end_date, \PDO::PARAM_STR);
         if ($start_date !== '') $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
+        if ($statement) return $stmt;
         $stmt->execute();
 
         return $stmt->fetchAll();
+    }
+
+    // renewalCerts()'s rows one at a time, in the same order, as renewalDomainsEach() gives renewalDomains()'s
+    public function renewalCertsEach($end_date)
+    {
+        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalCerts($end_date, '', true));
+    }
+
+    /*
+     * Runs $stmt (prepared, with its values bound) and gives its rows one at a time, as a generator. On MySQL and
+     * MariaDB the rows are read unbuffered, so neither PHP nor the database driver holds them all, however many there
+     * are. Until the last row has been read (or the generator is dropped, which closes the statement), nothing else can
+     * use the connection, so whatever reads the rows mustn't query the database as it goes.
+     */
+    public static function eachRow(\PDO $pdo, \PDOStatement $stmt)
+    {
+        $buffered = null;
+        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $buffered = $pdo->getAttribute(Database::mysqlAttribute('USE_BUFFERED_QUERY'));
+            $pdo->setAttribute(Database::mysqlAttribute('USE_BUFFERED_QUERY'), false);
+        }
+        try {
+            $stmt->execute();
+            while (($row = $stmt->fetch()) !== false) {
+                yield $row;
+            }
+        } finally {
+            $stmt->closeCursor();
+            // Only this statement is unbuffered: the connection's own setting is put back once its cursor is closed,
+            // not before, since a driver built on libmysqlclient only reports a read that fails part-way (such as a
+            // dropped connection) while the connection is still unbuffered, and would otherwise end early as if done
+            if ($buffered !== null) $pdo->setAttribute(Database::mysqlAttribute('USE_BUFFERED_QUERY'), $buffered);
+        }
     }
 
     /*
@@ -172,9 +228,10 @@ class Reporting
     }
 
     /*
-     * The renewal chart's bars from renewalDomains() rows: Overdue (expiring before $today, shown only when there are
-     * some), then one per month from $today's month through the 11th month after it. Each bar has its label, the number
-     * of domains, the cost of those with a fee and a rate, and how many are left out of the cost for having neither.
+     * The renewal chart's bars from renewalDomains() rows (an array, or renewalDomainsEach()'s generator): Overdue
+     * (expiring before $today, shown only when there are some), then one per month from $today's month through the
+     * 11th month after it. Each bar has its label, the number of domains, the cost of those with a fee and a rate, and
+     * how many are left out of the cost for having neither.
      */
     public function renewalMonths($rows, $today)
     {
@@ -283,8 +340,8 @@ class Reporting
     }
 
     /*
-     * The Dashboard's renewal chart's bars from renewalDomains() and renewalCerts() rows: renewalMonths() for each, lined
-     * up bar by bar. The Overdue bar is shown when either has overdue items, and the other gets an empty one. Each bar
+     * The Dashboard's renewal chart's bars from renewalDomains() and renewalCerts() rows (arrays, or the generators of
+     * renewalDomainsEach() and renewalCertsEach(), which are read in turn): renewalMonths() for each, lined up bar by bar. The Overdue bar is shown when either has overdue items, and the other gets an empty one. Each bar
      * has its label, whether it's the Overdue bar, its domains' and SSL certificates' renewalMonths() buckets, and the
      * costs together. With $hosting_months (renewalHostingMonths()'s month totals), each bar also has its hosting bucket,
      * matched to the month by its year and month (never by position), so a payment before the first month isn't shown,
