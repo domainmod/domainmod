@@ -98,7 +98,7 @@ $registrar_names = function ($row, $indexes) {
     return implode(', ', array_map(function ($index) use ($row) { return $row['fees'][$index]->registrar_name; }, $indexes));
 };
 
-$intro = _('Which of your registrars is cheapest and most expensive for each TLD, and how much you could save by moving domains to the cheapest registrar you already have fees for. It only uses the fees you\'ve entered.');
+$intro = _('Which of your registrars is cheapest and most expensive for each TLD, and how much you could save by moving domains to the cheapest registrar you already have fees for. It only uses the fees you\'ve entered for registrars that have at least one of your live domains.');
 $prices_note = _('The TLDs and the savings use each registrar\'s renewal fee plus its misc fee, in your currency, and the TLD comparison uses whichever fee you pick there, plus the misc fee. Privacy is shown separately and counted in the savings only for domains with privacy on.');
 $savings_note = _('Savings compare the fees you\'ve entered and leave out transfer fees. A registrar\'s prices can change, so check before moving a domain.');
 
@@ -249,7 +249,7 @@ if ($overview['rows']) $layout->addPageAction(_('Export Report'), $report_filena
 
 if (!$overview['rows']) {
 
-    echo $layout->emptyState('bi-tags', _('No TLD fees to compare yet'), _('Add fees for your registrars, and this report compares their prices for each TLD.'), '', '', '/assets/registrars.php', _('Registrars'));
+    echo $layout->emptyState('bi-tags', _('No TLD fees to compare yet'), _('Add fees for the registrars that have your live domains, and this report compares their prices for each TLD.'), '', '', '/assets/registrars.php', _('Registrars'));
 
     if ($overview['left_out'] > 0) { ?>
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php

@@ -98,7 +98,7 @@ $provider_names = function ($row, $indexes) {
     return implode(', ', array_map(function ($index) use ($row) { return $row['fees'][$index]->ssl_provider_name; }, $indexes));
 };
 
-$intro = _('Which of your SSL providers is cheapest and most expensive for each certificate type, and how much you could save by moving certificates to the cheapest provider you already have fees for. It only uses the fees you\'ve entered.');
+$intro = _('Which of your SSL providers is cheapest and most expensive for each certificate type, and how much you could save by moving certificates to the cheapest provider you already have fees for. It only uses the fees you\'ve entered for providers that have at least one of your live SSL certificates.');
 $prices_note = _('The certificate types and the savings use each provider\'s renewal fee plus its misc fee, in your currency, and the type comparison uses whichever fee you pick there, plus the misc fee.');
 $savings_note = _('Savings compare the renewal fees plus any other fees you\'ve entered, and leave out the initial fee for a new certificate at another provider. A provider\'s prices can change, so check before moving a certificate.');
 
@@ -245,7 +245,7 @@ if ($overview['rows']) $layout->addPageAction(_('Export Report'), $report_filena
 
 if (!$overview['rows']) {
 
-    echo $layout->emptyState('bi-lock', _('No SSL fees to compare yet'), _('Add fees for your SSL providers, and this report compares their prices for each certificate type.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
+    echo $layout->emptyState('bi-lock', _('No SSL fees to compare yet'), _('Add fees for the SSL providers that have your live SSL certificates, and this report compares their prices for each certificate type.'), '', '', '/assets/ssl-providers.php', _('SSL Providers'));
 
     if ($overview['left_out'] > 0) { ?>
         <p class="small text-body-secondary"><?php echo sprintf(ngettext('%s fee is left out, since its currency has no conversion rate for you.', '%s fees are left out, since their currency has no conversion rate for you.', $overview['left_out']), number_format($overview['left_out'])); ?></p><?php

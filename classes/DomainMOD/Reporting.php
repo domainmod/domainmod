@@ -577,11 +577,13 @@ class Reporting
     }
 
     /*
-     * Every registrar fee and every live domain, with their amounts converted to the user's currency, for TLD Price
-     * Comparison. A fee whose currency has no rate for the user is kept with has_rate 0, so the page can say how many
-     * were left out. Each fee row gains its yearly price for each price type (the fee plus the misc fee) and its
-     * privacy fee, and each domain its current yearly cost (its own fee's renewal and misc fees, plus privacy when
-     * privacy is on), as Maintenance's fee update works out total_cost.
+     * Every fee at a registrar with at least one live domain, and every live domain, with their amounts converted to
+     * the user's currency, for TLD Price Comparison. Fees at registrars with no live domains are left out, since their
+     * prices are usually out of date or were never real prices (such as $0 fees for domains kept for someone else). A
+     * fee whose currency has no rate for the user is kept with has_rate 0, so the page can say how many were left out.
+     * Each fee row gains its yearly price for each price type (the fee plus the misc fee) and its privacy fee, and each
+     * domain its current yearly cost (its own fee's renewal and misc fees, plus privacy when privacy is on), as
+     * Maintenance's fee update works out total_cost.
      */
     public function tldPrices()
     {
@@ -596,6 +598,11 @@ class Reporting
             JOIN registrars AS r ON f.registrar_id = r.id
             JOIN currencies AS c ON f.currency_id = c.id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            WHERE EXISTS (
+                SELECT 1
+                FROM domains AS live
+                WHERE live.registrar_id = f.registrar_id
+                  AND live.active NOT IN ('0', '10'))
             ORDER BY f.tld, r.name");
         $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
         $stmt->execute();
@@ -796,11 +803,13 @@ class Reporting
     }
 
     /*
-     * Every SSL provider fee, with its amounts converted to the user's currency, the user's active SSL certificates
-     * counted by type and provider, and each of those certificates, for SSL Price Comparison. A fee whose currency has
-     * no rate for the user is kept with has_rate 0, so the page can say how many were left out. Each fee gains its
-     * yearly price for each price type (the fee plus the misc fee), and each certificate its current yearly cost (its
-     * own fee's renewal and misc fees), as Maintenance's fee update works out total_cost.
+     * Every fee at an SSL provider with at least one live SSL certificate, with its amounts converted to the user's
+     * currency, the user's active SSL certificates counted by type and provider, and each of those certificates, for
+     * SSL Price Comparison. Fees at providers with no live certificates are left out, as tldPrices() leaves out
+     * registrars with no live domains. A fee whose currency has no rate for the user is kept with has_rate 0, so the
+     * page can say how many were left out. Each fee gains its yearly price for each price type (the fee plus the misc
+     * fee), and each certificate its current yearly cost (its own fee's renewal and misc fees), as Maintenance's fee
+     * update works out total_cost.
      */
     public function sslPrices()
     {
@@ -815,6 +824,11 @@ class Reporting
             JOIN ssl_cert_types AS sslt ON f.type_id = sslt.id
             JOIN currencies AS c ON f.currency_id = c.id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = f.currency_id AND cc.user_id = :user_id
+            WHERE EXISTS (
+                SELECT 1
+                FROM ssl_certs AS live
+                WHERE live.ssl_provider_id = f.ssl_provider_id
+                  AND live.active NOT IN ('0', '10'))
             ORDER BY sslt.type, sslp.name");
         $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
         $stmt->execute();
