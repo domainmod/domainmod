@@ -72,6 +72,22 @@ $export_data = (int) ($_GET['export_data'] ?? 0);
 $filter = $subdomains_available ? $subdomain_list->filterParts($state) : array('sql' => ' AND 1 = 0', 'params' => array());
 $list_columns = new DomainMOD\SubdomainListColumns(DomainMOD\SubdomainListColumns::sessionCopy($_SESSION));
 
+// The Raw List comes out in the list's default order, by subdomain (SubdomainList::exportKeyBatches()), and keeps the
+// query without its columns, so it can read only the names, in chunks, and add the table's search box when its link
+// carries one (see raw.php). Subdomains have no custom fields, so there are no custom field filters' keys to save.
+if ($subdomains_available) {
+    $list_filter_sql = $filter['sql'];
+    $list_filter_params = $filter['params'];
+    $raw_list_from_sql = $subdomain_list->fromSql() . $list_filter_sql;
+    $raw_list_sql = $subdomain_list->selectSql() . $raw_list_from_sql;
+    $_SESSION['s_raw_list_type'] = 'subdomains';
+    $_SESSION['s_raw_list_sql'] = $raw_list_sql . ' ORDER BY s.subdomain';
+    $_SESSION['s_raw_list_unordered_sql'] = $raw_list_sql;
+    $_SESSION['s_raw_list_from_sql'] = $raw_list_from_sql;
+    $_SESSION['s_raw_list_params'] = $list_filter_params;
+    $_SESSION['s_raw_list_filter_keys'] = array();
+}
+
 if ($export_data === 1 && $subdomains_available) {
 
     $back_url = 'index.php?' . http_build_query(array_diff_key($_GET, array_flip(array('export_data', 'dt_search', 'dt_layout'))));
@@ -184,6 +200,11 @@ if ($subdomains_available) {
         $layout->addPageAction(_('Changes'), $web_root . '/history/?type=subdomain', 'bi-clock-history');
     }
     if ($total_rows > 0) {
+        // The Raw List link always names the list it was made for (see raw.php)
+        $raw_list_url = $web_root . '/raw.php?' . http_build_query(array(
+            'dt_list' => DomainMOD\SubdomainList::savedListKey($raw_list_from_sql, $list_filter_params), 'dt_type' => 'subdomains',
+            'dt_cfk' => ''));
+        $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'subdomain-list-raw'));
         $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'subdomain-list-export'));
     }
 }
@@ -286,6 +307,7 @@ if (!$subdomains_available) {
             'signinUrl' => $web_root . '/',
             'reloadUrl' => $list_state_url,
             'searchLinks' => array(
+                'subdomain-list-raw' => array('dt_layout' => $list_columns->layoutKey()),
                 'subdomain-list-export' => array('dt_layout' => $list_columns->layoutKey()),
             ),
         ); ?>

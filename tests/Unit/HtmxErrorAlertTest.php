@@ -71,14 +71,17 @@ class HtmxErrorAlertTest extends TestCase
             . "                    target.replaceChildren(alert);", $show);
     }
 
-    // Anywhere else (Run Now's card, or the Look up button's own place), only an earlier message goes, and the rest stays
+    // Anywhere else (Run Now's row, or the Look up button's own place), only an earlier message goes, and the rest stays.
+    // In a table row, that's in the row header, or the first cell when there's none.
     public function testElsewhereOnlyTheEarlierMessageGoes()
     {
         list($show) = $this->parts();
         $else = substr($show, strpos($show, 'target.replaceChildren(alert);'));
-        $this->assertMatchesRegularExpression("~\\} else \\{\\s+Array\\.prototype\\.slice\\.call\\(target\\.children\\)\\.forEach\\(function \\(child\\) \\{\\s+"
+        $this->assertStringContainsString("var cell = target.tagName === 'TR' ? (target.querySelector(':scope > th') || target.cells[0]) : null;", $show);
+        $this->assertStringContainsString("var holder = cell ? (cell.querySelector(':scope > div') || cell) : target;", $show);
+        $this->assertMatchesRegularExpression("~\\} else \\{\\s+Array\\.prototype\\.slice\\.call\\(holder\\.children\\)\\.forEach\\(function \\(child\\) \\{\\s+"
             . "if \\(child\\.classList\\.contains\\('domainmod-htmx-error'\\)\\) child\\.remove\\(\\);\\s+\\}\\);\\s+"
-            . "target\\.insertAdjacentElement\\('afterbegin', alert\\);~", $else);
+            . "holder\\.insertAdjacentElement\\('afterbegin', alert\\);~", $else);
     }
 
 } //@formatter:on

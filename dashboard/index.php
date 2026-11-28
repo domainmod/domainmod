@@ -90,6 +90,10 @@ $total_live_ssl = DomainMOD\Dashboard::countOf($ssl_counts, array(0, 10), true);
 $total_sold_domains = DomainMOD\Dashboard::countOf($domain_counts, array(10));
 // Every live service (all but cancelled), as the Domains and SSL Certificates totals count their live items
 $total_live_hosting = DomainMOD\Dashboard::countOf($hosting_counts, array(1, 2, 3, 4, 5, 6, 7, 8, 9));
+// The live subdomains, as the Subdomains list's default Live filter counts them, once the database has subdomains
+$subdomains_available = DomainMOD\Subdomains::isAvailable($pdo);
+$total_live_subdomains = $subdomains_available
+    ? (int) $pdo->query("SELECT COUNT(*) FROM subdomains WHERE active = '" . DomainMOD\Subdomains::LIVE . "'")->fetchColumn() : 0;
 $total_hosting = array_sum($hosting_counts);
 
 // While there are no domains, SSL certificates, or hosting services in any status, the Getting Started checklist takes
@@ -154,6 +158,11 @@ echo DomainMOD\Dashboard::suggestions($suggestions, (new DomainMOD\Csrf())->fiel
 $totals = array();
 $totals[] = array('/domains/index.php?is_active=LIVE', 'bi-globe2', number_format($total_live_domains), ngettext('Domain', 'Domains', $total_live_domains),
     sprintf(ngettext('%s Domain', '%s Domains', $total_live_domains), number_format($total_live_domains)));
+// Subdomains, after Domains as in the menu, once the database has them (Greg's choice, 2026-11-28)
+if ($subdomains_available) {
+    $totals[] = array('/subdomains/index.php?is_active=LIVE', 'bi-signpost-split', number_format($total_live_subdomains), ngettext('Subdomain', 'Subdomains', $total_live_subdomains),
+        sprintf(ngettext('%s Subdomain', '%s Subdomains', $total_live_subdomains), number_format($total_live_subdomains)));
+}
 // Always shown, like SSL Certificates, so an install with no hosting services yet sees its zero (Greg's choice, 2026-11-21)
 if ($hosting_available) {
     $totals[] = array('/hosting/index.php?is_active=LIVE', 'bi-hdd-rack', number_format($total_live_hosting), ngettext('Hosting Service', 'Hosting Services', $total_live_hosting),

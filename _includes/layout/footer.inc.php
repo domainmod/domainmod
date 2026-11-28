@@ -209,17 +209,22 @@ if (file_exists($full_filename)) {
             } else if (target) {
                 // A result area (its content swapped, with the control outside it) holds only the latest answer, so the
                 // message replaces an earlier result or message, as a new result would. Anywhere else, such as Run Now's
-                // card (swapped whole) or the Look up button's own place, the content stays, and the message takes the
-                // place of any earlier one at the start, so repeated failures don't stack.
+                // row (swapped whole) or the Look up button's own place, the content stays, and the message takes the
+                // place of any earlier one at the start, so repeated failures don't stack. A table row (such as a Task
+                // Scheduler task's) holds only cells, so the message goes at the start of its row header (the task's
+                // name), or of its first cell when it has none, inside the box that holds the cell's content (see the
+                // stacked tables on phones, .domainmod-stack-table).
                 var swap_element = control.closest('[hx-swap]');
                 var swapped_whole = swap_element !== null && swap_element.getAttribute('hx-swap').indexOf('outerHTML') === 0;
+                var cell = target.tagName === 'TR' ? (target.querySelector(':scope > th') || target.cells[0]) : null;
+                var holder = cell ? (cell.querySelector(':scope > div') || cell) : target;
                 if (!swapped_whole && !target.contains(control)) {
                     target.replaceChildren(alert);
                 } else {
-                    Array.prototype.slice.call(target.children).forEach(function (child) {
+                    Array.prototype.slice.call(holder.children).forEach(function (child) {
                         if (child.classList.contains('domainmod-htmx-error')) child.remove();
                     });
-                    target.insertAdjacentElement('afterbegin', alert);
+                    holder.insertAdjacentElement('afterbegin', alert);
                 }
             }
         };

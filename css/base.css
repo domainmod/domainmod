@@ -79,8 +79,8 @@ html {
     max-height: 2rem;
     transform: translate(-50%, -50%);
 }
-/* The sidebar's domain search, with its search button inside the field. AdminLTE's styles for a search like this
-   (.navbar-search) only apply in the header. */
+/* The sidebar's domain search and menu filter, each with its icon inside the field, at the start. AdminLTE's styles
+   for a search like this (.navbar-search) only apply in the header. */
 .domainmod-css-search-field {
     position: relative;
 }
@@ -120,6 +120,78 @@ html {
 .domainmod-css-search-submit:focus-visible {
     outline: 2px solid var(--bs-focus-ring-color);
     outline-offset: 2px;
+}
+/* The domain search: a soft filled box with no outline, a step darker than the sidebar (a step lighter in dark mode),
+   with the app's usual field corners rather than AdminLTE's pill. Focus brings back a border and the focus ring. */
+.sidebar-search .domainmod-css-search-filled .form-control {
+    background-color: rgba(var(--bs-emphasis-color-rgb), .08);
+    border-color: transparent;
+    border-radius: var(--bs-border-radius);
+}
+.sidebar-search .domainmod-css-search-filled .form-control:hover {
+    background-color: rgba(var(--bs-emphasis-color-rgb), .11);
+}
+.sidebar-search .domainmod-css-search-filled .form-control:focus {
+    background-color: rgba(var(--bs-emphasis-color-rgb), .11);
+    border-color: var(--lte-search-field-focus-border-color);
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-filled .form-control {
+    background-color: #3b4252;
+    border-color: transparent;
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-filled .form-control:hover {
+    background-color: #434c5e;
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-filled .form-control:focus {
+    background-color: #434c5e;
+    border-color: #88c0d0;
+}
+/* The menu filter: a smaller, quieter plain field with no box, so it steps back from the domain search. Hovering
+   shows a faint fill, and focus shows the same border and focus ring as the domain search. */
+/* The two fields sit close together, and the menu filter close to the menu (Greg's choice, 2026-11-28): AdminLTE's
+   padding under the domain search and above the filter is trimmed, and the menu's own top margin is small (mt-2) */
+/* The two fields line up with the menu below them (Greg's choice, 2026-11-28): the same width as a menu item's
+   highlight, the icons centred in the menu icons' column, and the text starting where the menu labels start */
+.sidebar-wrapper .sidebar-search {
+    padding-inline: 0;
+}
+.sidebar-wrapper .sidebar-search .domainmod-css-search-icon,
+.sidebar-wrapper .sidebar-search .domainmod-css-search-submit {
+    inset-inline-start: .625rem;
+}
+.sidebar-wrapper .sidebar-search:has(.domainmod-css-search-filled) {
+    padding-bottom: .25rem;
+}
+.sidebar-wrapper .sidebar-search:has(.domainmod-css-search-quiet) {
+    padding-bottom: .25rem;
+}
+.sidebar-search .domainmod-css-search-quiet .form-control {
+    padding-block: .2rem;
+    font-size: .8125rem;
+    background-color: transparent;
+    border-color: transparent;
+    border-radius: var(--bs-border-radius);
+}
+.sidebar-search .domainmod-css-search-quiet .form-control:hover {
+    background-color: rgba(var(--bs-emphasis-color-rgb), .05);
+}
+.sidebar-search .domainmod-css-search-quiet .form-control:focus {
+    background-color: rgba(var(--bs-emphasis-color-rgb), .08);
+    border-color: var(--lte-search-field-focus-border-color);
+}
+.domainmod-css-search-quiet .domainmod-css-search-icon {
+    font-size: .8125rem;
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-quiet .form-control {
+    background-color: transparent;
+    border-color: transparent;
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-quiet .form-control:hover {
+    background-color: rgba(216, 222, 233, .05);
+}
+[data-bs-theme="dark"] .sidebar-search .domainmod-css-search-quiet .form-control:focus {
+    background-color: #3b4252;
+    border-color: #88c0d0;
 }
 /* Compact text, as AdminLTE 3's text-sm gave (AdminLTE 4 has no text-sm). The tighter spacing comes from AdminLTE's
    compact-mode class, on the body (see Layout::bodyTag()), since AdminLTE's rules for the collapsed sidebar only
@@ -1200,9 +1272,10 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 .sidebar-wrapper .sidebar-search {
     padding-top: 0;
 }
-/* A little space between the domain search and the menu filter below it */
+/* The menu filter sits right under the domain search (Greg's choice, 2026-11-28): only the domain search's bottom
+   padding separates them */
 .sidebar-wrapper .sidebar-search + .sidebar-search {
-    padding-top: .5rem;
+    padding-top: 0;
 }
 /* Form mistakes on a Tom Select menu (Form::addFieldError()): Tom Select hides the real menu and copies its classes to
    its own wrapper, so Bootstrap's red border for .is-invalid has to be given to Tom Select's control here. */
@@ -1523,13 +1596,15 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 
 /* A table that stacks on phones (below 576px), so it never scrolls sideways: each row becomes a bordered block, and
    each cell shows its column's name (its data-label attribute) before its value, side by side, in the page's
-   direction. The header row is hidden from view only, so screen readers still have it, and the markup gives the table
-   its roles, since some browsers drop a table's meaning once it no longer displays as one. */
+   direction. A row header with a data-label (such as the Task Scheduler's task names) stacks the same way. The header
+   row is hidden from view only, so screen readers still have it, and the markup gives the table its roles, since some
+   browsers drop a table's meaning once it no longer displays as one. */
 @media (max-width: 575.98px) {
     .domainmod-stack-table,
     .domainmod-stack-table > tbody,
     .domainmod-stack-table > tbody > tr,
-    .domainmod-stack-table > tbody > tr > td {
+    .domainmod-stack-table > tbody > tr > td,
+    .domainmod-stack-table > tbody > tr > th[data-label] {
         display: block;
         width: 100%;
     }
@@ -1550,16 +1625,50 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
         border-radius: var(--bs-border-radius);
         overflow: hidden;
     }
-    .domainmod-stack-table > tbody > tr > td {
+    .domainmod-stack-table > tbody > tr > td,
+    .domainmod-stack-table > tbody > tr > th[data-label] {
         display: grid;
         grid-template-columns: minmax(5.5rem, 35%) minmax(0, 1fr);
         gap: .75rem;
         padding: .25rem .5rem;
         border-bottom-width: 0;
     }
-    .domainmod-stack-table > tbody > tr > td::before {
+    .domainmod-stack-table > tbody > tr > td::before,
+    .domainmod-stack-table > tbody > tr > th[data-label]::before {
         content: attr(data-label);
         font-weight: 600;
+    }
+}
+
+/* The Task Scheduler's table (admin/scheduler/index.php), from 576px up: the task names and their descriptions take
+   the room that's left, and the other columns stay on one line, the run time menu included, after "Daily at"
+   (Bootstrap's flex-wrap is !important, so this is too). The cells have more room than table-sm gives, with the
+   headings spaced the same, and every cell starts at the top, so the switch, the menu, and Run Now line up with the
+   task's name. */
+@media (min-width: 576px) {
+    .domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {
+        width: 1%;
+        white-space: nowrap;
+    }
+    .domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td) {
+        padding-inline: .75rem;
+    }
+    .domainmod-scheduler-table > tbody > tr > :is(th, td) {
+        padding-block: .5rem;
+        vertical-align: top;
+    }
+    .domainmod-scheduler-table .domainmod-task-time > .flex-wrap {
+        flex-wrap: nowrap !important;
+    }
+}
+/* Each task's switch (Scheduler::taskSwitch()) is no taller than the line of text beside it */
+.domainmod-scheduler-table .form-switch {
+    min-height: 0;
+}
+/* On phones, a task's name starts at the start edge like the other values (a row header is centred by default) */
+@media (max-width: 575.98px) {
+    .domainmod-scheduler-table > tbody > tr > th {
+        text-align: start;
     }
 }
 
@@ -2229,6 +2338,29 @@ main > a:not([class]) {
     flex: 1;
     min-width: 0;
     max-width: 75ch;
+}
+/* A problem to fix (System::showProblem()) spans the page like the Dashboard's cards, with its links in a row and its
+   More toggle after them, as the Suggestions card's tips have */
+.domainmod-message.domainmod-problem {
+    max-width: none;
+}
+.domainmod-problem-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 1.25rem;
+    row-gap: .25rem;
+    margin-top: .25rem;
+}
+.domainmod-problem-more summary {
+    cursor: pointer;
+    width: fit-content;
+}
+.domainmod-problem-more[open] {
+    flex-basis: 100%;
+}
+.domainmod-problem-more[open] summary {
+    margin-bottom: .25rem;
 }
 .domainmod-message.alert-dismissible {
     padding-inline-end: 1rem;

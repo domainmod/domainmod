@@ -132,9 +132,20 @@ class SchedulerWarningDismissTest extends TestCase
         // The raw last run, as the endpoint compares it, never the time shown in the message
         $this->assertStringContainsString("'\" data-domainmod-dismiss-value=\"' . htmlspecialchars(\$last_run, ENT_QUOTES, 'UTF-8')", $alert);
         $this->assertStringContainsString('(new Csrf())->getToken()', $alert);
-        $this->assertStringContainsString('return $system->showMaintenanceTable($message, $dismiss);', $alert);
-        // The never-run warning is unchanged
-        $this->assertSame(1, substr_count($alert, 'showMaintenanceTable($message, $dismiss)'));
+        $this->assertStringContainsString('return $system->showProblem($headline, $summary, $links, $details, $dismiss);', $alert);
+        // The headline is plain text, so its date and time are isolated with Unicode marks for right-to-left pages
+        $this->assertStringContainsString('"\\u{2066}" . $this->time->toUserTimezone($last_run, \'Y-m-d H:i\') . "\\u{2069}"', $alert);
+        // The same More text on both pages, set before the Dashboard's branch, and the Task Scheduler link put first
+        // there, before the User Guide's
+        $this->assertSame(1, substr_count($alert, '$details = '));
+        $this->assertLessThan($dashboard, strpos($alert, '$details = '));
+        $unshift = strpos($alert, "array_unshift(\$links, array(WEB_ROOT . '/admin/scheduler/', _('Task Scheduler'), false));");
+        $this->assertNotFalse($unshift);
+        $this->assertGreaterThan($dashboard, $unshift);
+        $this->assertLessThan($branch_end, $unshift);
+        // The never-run warning keeps the plain alerts, with no dismissal
+        $this->assertStringContainsString("return (\$page === 'scheduler') ? \$system->showMessageInfo(\$message) : \$system->showMaintenanceTable(\$message);", $alert);
+        $this->assertSame(0, substr_count($alert, 'showMaintenanceTable($message, $dismiss)'));
     }
 
     public function testTheWarningCarriesItsDismissalDetails()
@@ -145,6 +156,24 @@ class SchedulerWarningDismissTest extends TestCase
         $this->assertStringContainsString('data-bs-dismiss="alert"', $html);
         $plain = $system->showMaintenanceTable('Something else.');
         $this->assertStringNotContainsString('data-domainmod-dismiss-url', $plain);
+    }
+
+    // The problem layout (System::showProblem()): the headline, what it means, the escaped links, and More, in a
+    // full-width warning that keeps the dismissal details and close button
+    public function testTheProblemLayoutKeepsItsPartsAndDismissal()
+    {
+        $system = Instance::withoutConstructor(System::class);
+        $html = $system->showProblem('Headline <b>', 'What it means.', array(array('https://example.com/?a=1&b=2', 'Guide', true),
+            array('/dm/admin/scheduler/', 'Task Scheduler', false)), 'The details.', ' data-domainmod-dismiss-url="/x" data-csrf-token="t"');
+        $this->assertMatchesRegularExpression('~<div class="alert alert-warning alert-dismissible[^"]* domainmod-problem" data-domainmod-dismiss-url="/x" data-csrf-token="t">~', $html);
+        $this->assertStringContainsString('<strong class="d-block">Headline &lt;b&gt;</strong><span class="d-block">What it means.</span>', $html);
+        $this->assertStringContainsString('<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener">Guide', $html);
+        $this->assertStringContainsString('<a href="/dm/admin/scheduler/">Task Scheduler', $html);
+        $this->assertStringNotContainsString('bi-arrow-right', $html);
+        $this->assertStringContainsString('<details class="domainmod-problem-more"><summary>More</summary><p class="mb-0">The details.</p></details>', $html);
+        $this->assertStringContainsString('data-bs-dismiss="alert"', $html);
+        $bare = $system->showProblem('Only a headline', '');
+        $this->assertStringNotContainsString('domainmod-problem-actions', $bare);
     }
 
     public function testTheMainLayoutLoadsTheSaveAfterBootstrap()

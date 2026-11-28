@@ -51,39 +51,62 @@ $pdo = $deeb->cnxx;
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $schedule->healthAlert('scheduler'); ?>
 <div class="domainmod-intro">
-<p><?php echo sprintf(_('The Task Scheduler runs various system jobs at specified times, which helps keep your %s installation up to date and running smoothly. It also notifies you of important information, such as emailing you about upcoming domain, hosting service, and SSL certificate renewals.'), SOFTWARE_TITLE); ?></p>
-<p><?php echo sprintf(_('In order to use the Task Scheduler you must set up a cron/scheduled job on your web server to execute the file %scron.php%s, which is located in the root folder of your %s installation.'), '<strong>', '</strong>', SOFTWARE_TITLE); ?>
-<?php
-$emphasized_text = _("every 10 minutes");
-$full_text = sprintf(_("This file should be executed %s, and once it's set up the Task Scheduler will be live."), $emphasized_text);
-echo ' ' . str_replace($emphasized_text, "<em>$emphasized_text</em>", $full_text);
-?></p>
-<p><?php echo sprintf(_('Using the Task Scheduler is optional, but %shighly%s recommended.'), '<em>', '</em>'); ?>
+<p><?php
+// TRANSLATORS: The first and second %s wrap the file name cron.php and must stay. The third %s is the software's name, DomainMOD.
+echo sprintf(_('The Task Scheduler runs background jobs, such as emailing you about upcoming domain, hosting service, and SSL certificate renewals, from a cron job on your web server that runs %scron.php%s (in the root folder of %s) every 10 minutes.'), '<strong>', '</strong>', SOFTWARE_TITLE); ?>
+<?php echo ' ' . sprintf(_('Using the Task Scheduler is optional, but %shighly%s recommended.'), '<em>', '</em>'); ?>
 <?php echo ' ' . sprintf(_('To stop anyone else from running cron.php, you can give it a key in config.inc.php. See the %sUser Guide%s for details.'), '<a target="_blank" href="https://domainmod.org/docs/userguide/getting-started/#cron-job">', '</a>'); ?></p>
 </div>
 <?php
-// The time now, and cron.php's last run, which is left out when the time can't be read (such as while the database
-// upgrade is waiting), rather than showing "Never"
-$facts = array(array('label' => _('Current Timestamp'), 'value' => $time->toUserTimezone($time->stamp()), 'ltr' => true));
-$cron_last_run = $schedule->getCronLastRun();
-if ($cron_last_run !== null) {
-    $facts[] = array('label' => _('Last run of cron.php'), 'value' => $time->toUserTimezone($cron_last_run, 'Y-m-d H:i', _('Never')), 'ltr' => !DomainMOD\Time::isUnset($cron_last_run));
-}
-echo $layout->factList($facts);
-
 $result = $pdo->query("
         SELECT id, `name`, description, `interval`, expression, `timezone`, last_run, last_duration, next_run, active, slug
         FROM scheduler
         ORDER BY sort_order ASC")->fetchAll();
-$schedule->addChangeAllAction($layout, $result); ?>
-<div class="row g-3"><?php
-    foreach ($result as $task) {
-        echo $schedule->taskCard($task);
+$schedule->addChangeAllAction($layout, $result);
+
+// cron.php's last run, which is left out when the time can't be read (such as while the database upgrade is waiting),
+// rather than showing "Never", and the time zone the table's times are in
+$cron_last_run = $schedule->getCronLastRun(); ?>
+<div class="d-flex flex-wrap column-gap-4 row-gap-1 small text-body-secondary mb-2"><?php
+    if ($cron_last_run !== null) {
+        $cron_last_run_text = $time->toUserTimezone($cron_last_run, 'Y-m-d H:i', _('Never'));
+        $cron_last_run_html = DomainMOD\Time::isUnset($cron_last_run) ? htmlspecialchars($cron_last_run_text, ENT_QUOTES, 'UTF-8') : $layout->ltr($cron_last_run_text); ?>
+    <span><?php
+        // TRANSLATORS: %s is the date and time cron.php last ran, such as 2026-11-28 10:00, or "Never".
+        echo sprintf(htmlspecialchars(_('Last run of cron.php: %s'), ENT_QUOTES, 'UTF-8'), $cron_last_run_html); ?></span><?php
     } ?>
+    <span><?php
+        // TRANSLATORS: %1$s is the user's time zone, such as America/Vancouver, and %2$s and %3$s go around the link to
+        // the User Profile.
+        echo sprintf(htmlspecialchars(_('Times are in your time zone (%1$s), which you can change in your %2$sUser Profile%3$s.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($schedule->getZone($_SESSION['s_default_timezone'] ?? 'UTC')->getName()),
+            '<a href="' . htmlspecialchars(WEB_ROOT . '/settings/profile/', ENT_QUOTES, 'UTF-8') . '">', '</a>'); ?></span>
+</div>
+<?php // One row per task, which stacks into a block per task on phones (see Scheduler::taskRow()) ?>
+<div class="table-responsive">
+<table class="table table-striped table-sm domainmod-stack-table domainmod-scheduler-table" role="table">
+    <caption class="visually-hidden"><?php echo _('Tasks'); ?></caption>
+    <thead role="rowgroup">
+    <tr role="row">
+        <th scope="col" role="columnheader"><?php echo _('Task'); ?></th>
+        <th scope="col" role="columnheader"><?php echo _('Runs'); ?></th>
+        <th scope="col" role="columnheader"><?php echo _('Last Run'); ?></th>
+        <th scope="col" role="columnheader"><?php echo _('Next Run'); ?></th>
+        <th scope="col" role="columnheader"><?php echo _('Actions'); ?></th>
+        <th scope="col" role="columnheader"><?php echo _('On'); ?></th>
+    </tr>
+    </thead>
+    <tbody role="rowgroup"><?php
+    foreach ($result as $task) {
+        echo $schedule->taskRow($task);
+    } ?>
+    </tbody>
+</table>
 </div>
 <p class="text-body-secondary small mt-3 mb-0"><?php
 // TRANSLATORS: The two %s wrap the link to the Task Scheduler section of the User Guide and must stay.
 echo sprintf(_('See %sTask Scheduler%s in the User Guide for what each task does.'), '<a target="_blank" href="https://domainmod.org/docs/userguide/administration/#task-scheduler">', '</a>'); ?></p>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/scheduler-run-time.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/scheduler-switch.js'); ?>"></script>
 </body>
 </html>

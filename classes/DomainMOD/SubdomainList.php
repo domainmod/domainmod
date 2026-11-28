@@ -73,7 +73,7 @@ class SubdomainList extends ListQuery
         return "
             SELECT s.id, s.subdomain, s.domain_id, s.ip_id, s.notes, s.active, s.created_by, s.insert_time,
                    d.domain AS domain_name, d.active AS domain_active, ip.name AS ip_name, ip.ip,
-                   cat.name AS cat_name, o.name AS owner_name,
+                   cat.id AS cat_id, cat.name AS cat_name, o.id AS owner_id, o.name AS owner_name,
                    " . Subdomains::liveCertificateSql('s') . " AS ssl_id,
                    " . Subdomains::liveCertificateSql('s', 'name') . " AS ssl_name,
                    " . Subdomains::liveCertificateSql('s', 'expiry_date') . " AS ssl_expiry_date";
@@ -189,6 +189,30 @@ class SubdomainList extends ListQuery
                 foreach ($rows as $row) yield $row;
             })();
             if (count($rows) < $limit) break;
+        }
+    }
+
+    /*
+     * The Raw List's names (see raw.php), by subdomain, a batch at a time, as a generator of batches: each row's full
+     * name (ks_name) and id (ks_id), read by keyset as exportChunks() reads its rows. $from_sql is the list's fromSql()
+     * and filters (the Raw List's saved query), $params their bound values, and $keys_per_chunk the batch size
+     * (EXPORT_CHUNK by default). $sizes only matches ListQuery's, since only the names are read. It never starts or ends
+     * a transaction: raw.php runs it inside beginSnapshot() and endSnapshot().
+     */
+    public function exportKeyBatches($from_sql, array $params, $keys_per_chunk = null, $sizes = true)
+    {
+        $limit = max(1, (int) ($keys_per_chunk ?? self::EXPORT_CHUNK));
+        $last = null;
+        while (true) {
+            $stmt = $this->pdo->prepare("SELECT s.subdomain AS ks_name, s.id AS ks_id" . $from_sql
+                . ($last !== null ? " AND s.subdomain > :ks_subdomain" : '') . " ORDER BY s.subdomain LIMIT " . $limit);
+            $stmt->execute($params + ($last !== null ? array('ks_subdomain' => $last) : array()));
+            $keys = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            if (!$keys) return;
+            $last = (string) end($keys)['ks_name'];
+            yield $keys;
+            if (count($keys) < $limit) return;
         }
     }
 

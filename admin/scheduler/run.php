@@ -393,7 +393,7 @@ if (DEMO_INSTALLATION == false) {
 $task = $schedule->getTask($id);
 if ($system->isHtmxRequest() && $task) {
     $messages = $system->htmxTaskResult();
-    echo $schedule->taskCard($task, $messages);
+    echo $schedule->taskRow($task, $messages);
     exit;
 }
 

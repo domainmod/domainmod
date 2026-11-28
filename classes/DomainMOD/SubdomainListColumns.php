@@ -122,8 +122,11 @@ class SubdomainListColumns extends ListColumns
                 return $text;
             case 'status':
                 return $this->esc(Subdomains::statusNames()[(int) $row->active] ?? '');
+            // The IP address, category, and owner link to their edit pages, as the Domains list's do, and None stays text
             case 'ip':
-                return $this->esc($this->ipText($row));
+                if ($row->ip_name === null) return $this->esc(_('None'));
+                return '<a href="' . $this->esc(WEB_ROOT . '/assets/edit/ip-address.php?ipid=' . (int) $row->ip_id) . '">'
+                    . $this->esc($this->ipText($row)) . '</a>';
             case 'services':
                 $links = array();
                 foreach ($row->services ?? array() as $service) {
@@ -137,9 +140,13 @@ class SubdomainListColumns extends ListColumns
                     . $this->esc($this->plain($row->ssl_name)) . '</a> <span class="text-body-secondary small">'
                     . $this->layout->ltr((string) $row->ssl_expiry_date) . '</span>';
             case 'category':
-                return $this->esc($this->plain($row->cat_name));
+                if ($row->cat_id === null) return $this->esc($this->plain($row->cat_name));
+                return '<a href="' . $this->esc(WEB_ROOT . '/assets/edit/category.php?pcid=' . (int) $row->cat_id) . '">'
+                    . $this->esc($this->plain($row->cat_name)) . '</a>';
             case 'owner':
-                return $this->esc($this->plain($row->owner_name));
+                if ($row->owner_id === null) return $this->esc($this->plain($row->owner_name));
+                return '<a href="' . $this->esc(WEB_ROOT . '/assets/edit/account-owner.php?oid=' . (int) $row->owner_id) . '">'
+                    . $this->esc($this->plain($row->owner_name)) . '</a>';
             case 'added':
                 $added = $this->when($row->insert_time);
                 return $added !== '' ? $this->layout->ltr($added) : '';

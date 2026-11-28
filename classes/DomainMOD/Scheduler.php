@@ -872,8 +872,16 @@ class Scheduler
 
         if ($state === 'stale') {
 
-            $message = sprintf(_("The Task Scheduler hasn't run since %s, so expiry emails aren't being sent and the Import Queue isn't being processed. Check that the cron job for cron.php is still running every 10 minutes, and that its address includes the key if you've given cron.php one. See the %sUser Guide%s for how to set it up."),
-                $this->time->toUserTimezone($last_run, 'Y-m-d H:i'), $guide_link, '</a>');
+            // A headline, what it means, the links to fix it, and the cron details behind More (System::showProblem()).
+            // The date and time stay in order on right-to-left pages (isolated with Unicode marks, since the headline is
+            // plain text).
+            $headline = sprintf(_("The Task Scheduler hasn't run since %s"),
+                "\u{2066}" . $this->time->toUserTimezone($last_run, 'Y-m-d H:i') . "\u{2069}");
+            $summary = _("Expiry emails aren't being sent, and the Import Queue isn't being processed.");
+            // The same details on both pages: the Dashboard links to the Task Scheduler, which has Disable All
+            $details = _("Check that the cron job for cron.php is still running every 10 minutes, and that its address includes the key if you've given cron.php one.")
+                . ' ' . _('To stop using the Task Scheduler, disable all of its tasks.');
+            $links = array(array('https://domainmod.org/docs/userguide/getting-started/#cron-job', _('How to set up cron'), true));
 
             // On the Dashboard, the close button also hides it until sign-out (js/message-dismiss-save.js saves the
             // last run it showed). The Task Scheduler page, where it's fixed, always shows it.
@@ -882,15 +890,15 @@ class Scheduler
 
                 if (self::warningDismissed($_SESSION[self::WARNING_DISMISSED] ?? null, $last_run)) return '';
 
-                $message .= ' ' . sprintf(_('To stop using the Task Scheduler, disable its tasks on the %sTask Scheduler%s page.'),
-                    '<a href="' . WEB_ROOT . '/admin/scheduler/">', '</a>');
+                // The Task Scheduler first, where it's fixed, then the User Guide's cron setup (Greg's choice, 2026-11-28)
+                array_unshift($links, array(WEB_ROOT . '/admin/scheduler/', _('Task Scheduler'), false));
                 $dismiss = ' data-domainmod-dismiss-url="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/dismiss-warning.php', ENT_QUOTES, 'UTF-8')
                     . '" data-domainmod-dismiss-value="' . htmlspecialchars($last_run, ENT_QUOTES, 'UTF-8')
                     . '" data-csrf-token="' . htmlspecialchars((new Csrf())->getToken(), ENT_QUOTES, 'UTF-8') . '"';
 
             }
 
-            return $system->showMaintenanceTable($message, $dismiss);
+            return $system->showProblem($headline, $summary, $links, $details, $dismiss);
 
         } elseif ($state === 'never' && !($page === 'dashboard' && $getting_started)) {
 
@@ -1245,122 +1253,184 @@ class Scheduler
     }
 
     /*
-     * A task's buttons, for the foot of its card: Disable (or Enable), and Run Now, which runs the task in place with htmx
-     * and replaces the whole card with the result (see taskCard()), with the spinner that shows while it runs. These
-     * links change data, so they carry the session's security token (see Csrf).
+     * How often a task runs, as the Task Scheduler's table says it, in lowercase after the first word ("Every 5 minutes"),
+     * or as intervalText() gives it for an interval it doesn't know. intervalText() stays as it is for the Change History.
      */
-    public function createActive($active, $task_id, $can_enable = true)
+    public static function intervalPhrase($stored)
+    {
+        if (preg_match('/^Every (\d+) Minutes$/', (string) $stored, $matches)) {
+            $minutes = (int) $matches[1];
+            // TRANSLATORS: How often a scheduled task runs. %s is a number of minutes, such as 5.
+            return sprintf(ngettext('Every %s minute', 'Every %s minutes', $minutes), number_format($minutes));
+        }
+
+        return self::intervalText($stored);
+    }
+
+    /*
+     * A stored time (UTC) as the Task Scheduler's table shows it, in the user's time zone, as HTML: "Today 16:00" or
+     * "Tomorrow 16:00" on those days there, and otherwise the date and time ("2026-12-03 16:00"), with no seconds, or
+     * $unset when the time was never set. $now (a Unix timestamp) is for testing.
+     */
+    public function shortTime($stored, $unset, $now = null)
+    {
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+        if (Time::isUnset($stored)) return $esc($unset);
+
+        $layout = new Layout();
+        $zone = Time::zone($_SESSION['s_default_timezone'] ?? 'UTC');
+        $date = (new \DateTimeImmutable((string) $stored, new \DateTimeZone('UTC')))->setTimezone($zone);
+        $today = (new \DateTimeImmutable('@' . ($now ?? time())))->setTimezone($zone);
+
+        if ($date->format('Y-m-d') === $today->format('Y-m-d')) {
+            // TRANSLATORS: A scheduled task's run time today. %s is the time, such as 16:00.
+            return sprintf($esc(_('Today %s')), $layout->ltr($date->format('H:i')));
+        }
+        if ($date->format('Y-m-d') === $today->modify('+1 day')->format('Y-m-d')) {
+            // TRANSLATORS: A scheduled task's run time tomorrow. %s is the time, such as 16:00.
+            return sprintf($esc(_('Tomorrow %s')), $layout->ltr($date->format('H:i')));
+        }
+
+        return $layout->ltr($date->format('Y-m-d H:i'));
+    }
+
+    /*
+     * A task's Run Now button, for its row's Actions cell, which runs the task in place with htmx and replaces the
+     * whole row with the result (see taskRow()), with the spinner that shows while it runs. The link changes data, so it
+     * carries the session's security token (see Csrf).
+     */
+    public function runNowButton($task_id)
     {
         $task_id = (int) $task_id;
         $token = (new Csrf())->query();
         $layout = new Layout();
 
-        // A task that can't run yet (see SslFind::isReady()) has no Enable button while it's off
-        if ($active == '0' && !$can_enable) {
-            $toggle = '';
-        } elseif ($active == '0') {
-            $toggle = $layout->linkButton('update.php?a=e&id=' . $task_id . '&' . $token, _('Enable'), 'secondary', 'bi-toggle-off');
-        } else {
-            $toggle = $layout->linkButton('update.php?a=d&id=' . $task_id . '&' . $token, _('Disable'), 'secondary', 'bi-toggle-on');
-        }
-
-        // The same look as linkButton(), with htmx's attributes, which linkButton() doesn't take
+        // The small size, as in the other compact tables (such as the Import Queue's), with htmx's attributes
         $run_now = $layout->htmxTaskLink(htmlspecialchars('run.php?id=' . $task_id . '&' . $token, ENT_QUOTES, 'UTF-8'),
             '<i class="bi bi-play-fill me-1" aria-hidden="true"></i>' . htmlspecialchars(_('Run Now'), ENT_QUOTES, 'UTF-8'),
             '#domainmod-task-' . $task_id, 'outerHTML', 'domainmod-task-' . $task_id . '-working',
-            ' class="btn btn-outline-secondary domainmod-css-button" data-domainmod-refocus');
+            ' class="btn btn-sm btn-outline-secondary text-nowrap" data-domainmod-refocus');
         $spinner = $layout->htmxSpinner('domainmod-task-' . $task_id . '-working');
 
-        // btn-group-sm makes the buttons Bootstrap's small size
-        return '<div class="d-flex flex-wrap align-items-center gap-2 btn-group-sm">' . $toggle . $run_now . $spinner . '</div>';
+        return '<div class="d-flex align-items-center">' . $run_now . $spinner . '</div>';
     }
 
     /*
-     * A task's card on the Task Scheduler page, in its column of the page's grid: its name and status, the description,
-     * when it runs, its last and next run as facts, the run time form for an active daily task, and its buttons. Run Now
-     * (run.php) sends the whole card back after an htmx run, with the run's result messages in $messages, which take
-     * the keyboard focus so they're announced.
+     * A task's switch, for the last cell of its row: on while the task runs on its schedule. Turning it on or off sends
+     * the form, with the same request the Enable and Disable buttons sent (update.php, a=e or a=d, with the session's
+     * security token), through js/scheduler-switch.js, which hides the form's button. Without JavaScript, that button
+     * (Enable or Disable) sends it. The switch is named by the task's name ($name_id). A task that can't run yet (see
+     * SslFind::isReady()) has its switch turned off and greyed out while it's off, with nothing to send.
      */
-    public function taskCard($task, $messages = '')
+    public function taskSwitch($active, $task_id, $name_id, $can_enable = true)
+    {
+        $form = new Form();
+        $task_id = (int) $task_id;
+        $on = $active == '1';
+        $switch_id = 'domainmod-task-switch-' . $task_id;
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+
+        $switch = '<div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="'
+            . $switch_id . '" aria-labelledby="' . $esc($name_id) . '"' . ($on ? ' checked' : '')
+            . (!$on && !$can_enable ? ' disabled' : ' data-domainmod-task-switch') . '></div>';
+        if (!$on && !$can_enable) return $switch;
+
+        return '<form method="post" action="update.php" class="domainmod-task-switch mb-0">' . $form->showCsrfField()
+            . $form->showInputHidden('a', $on ? 'd' : 'e') . $form->showInputHidden('id', $task_id) . $switch
+            . '<button type="submit" class="btn btn-sm btn-outline-secondary mt-1" data-domainmod-switch-save>'
+            . $esc($on ? _('Disable') : _('Enable')) . '</button></form>';
+    }
+
+    /*
+     * A task's row in the Task Scheduler page's table (see index.php): its name with its description under it, how often
+     * it runs (with the run time menu for an active daily task), its last run and how long it took, its next run, Run
+     * Now, and last, its switch (Greg's choice, 2026-11-28). Each cell names its column (data-label), for the table's stacked layout on phones, where a
+     * cell's label and its one box of content sit side by side. Run Now (run.php) sends the whole row back after an htmx
+     * run, with the run's result messages in $messages, above the task's name, which take the keyboard focus so they're
+     * announced. $now (a Unix timestamp) is for testing.
+     */
+    public function taskRow($task, $messages = '', $now = null)
     {
         $layout = new Layout();
         $form = new Form();
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
         $task_id = (int) $task->id;
         $slug = $task->slug ?? '';
         $name = self::taskText($slug, 'name', $task->name);
+        $name_id = 'domainmod-task-' . $task_id . '-name';
         $find_reason = $slug === 'ssl-find' ? SslFind::notReadyReason() : '';
 
-        if ($task->active == '1') {
-            $badge = $layout->statusBadge(htmlspecialchars(_('Active'), ENT_QUOTES, 'UTF-8'), _('This task runs on its schedule.'), 'success');
-        } else {
-            $badge = $layout->statusBadge(htmlspecialchars(_('Inactive'), ENT_QUOTES, 'UTF-8'), _("This task doesn't run on its schedule, but Run Now still runs it."), 'secondary');
-        }
-
-        // A daily task's time is shown in its own time zone, which may not be the viewer's.
-        $daily_time = $this->getDailyTime($task->expression);
-        $facts = array(array('label' => _('Runs'), 'value' => self::intervalText($task->interval)));
-        if ($daily_time !== null) {
-            $facts[] = array('label' => _('Run Time'), 'value' => sprintf('%02d:%02d', $daily_time[0], $daily_time[1]) . ' (' . $this->getZone($task->timezone)->getName() . ')', 'ltr' => true);
-        }
-        $facts[] = array('label' => _('Last Run'), 'value' => $this->time->toUserTimezone($task->last_run, 'Y-m-d H:i:s', _('Never')), 'ltr' => !Time::isUnset($task->last_run));
-        if (!Time::isUnset($task->last_run)) {
-            $facts[] = array('label' => _('Duration'), 'value' => self::durationText($task->last_duration), 'ltr' => true);
-        }
-        $facts[] = array('label' => _('Next Run'), 'value' => $this->time->toUserTimezone($task->next_run, 'Y-m-d H:i:s', '-'), 'ltr' => true);
+        // The last run and how long it took, on one line ("Today 16:00 · 2s")
+        $last_run_html = $this->shortTime($task->last_run, _('Never'), $now);
+        $duration = Time::isUnset($task->last_run) ? '' : self::durationText($task->last_duration);
+        if ($duration !== '') $last_run_html .= ' <span class="text-body-secondary">· ' . $layout->ltr($duration) . '</span>';
 
         ob_start(); ?>
-        <div class="col-12 col-md-6 col-xxl-4" id="domainmod-task-<?php echo $task_id; ?>">
-            <div class="card card-outline card-danger h-100 mb-0">
-                <div class="card-header"><?php // The card header's clearfix would be a flex item, so the flex box is inside it ?>
-                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <h2 class="card-title m-0"><?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?></h2>
-                        <?php echo $badge; ?>
-                    </div>
-                </div>
-                <div class="card-body"><?php
+        <tr id="domainmod-task-<?php echo $task_id; ?>" role="row">
+            <th scope="row" role="rowheader" class="fw-normal" data-label="<?php echo $esc(_('Task')); ?>"><div><?php
 
-                    if ($messages != '') { ?>
-                        <div data-domainmod-focus><?php echo $messages; ?></div><?php
-                    } ?>
+                if ($messages != '') { ?>
+                    <div data-domainmod-focus><?php echo $messages; ?></div><?php
+                } ?>
 
-                    <p><?php echo htmlspecialchars(self::taskText($slug, 'description', $task->description), ENT_QUOTES, 'UTF-8'); ?></p><?php
-                    // Find Missing SSL Certificates says why it can't run, or that cron.php leaves it out for PHP's time
-                    // limit (see SslFind)
-                    if ($slug === 'ssl-find' && $find_reason !== '') { ?>
-                        <p class="text-body-secondary"><?php echo $find_reason; ?></p><?php
-                    } elseif ($slug === 'ssl-find' && SslFind::timeLimitNoted()) { ?>
-                        <p class="text-body-secondary"><?php echo htmlspecialchars(_("PHP's time limit is too short for this task to run reliably."), ENT_QUOTES, 'UTF-8'); ?></p><?php
-                    } ?>
-                    <?php echo $layout->factList($facts); ?><?php
+                <span class="fw-semibold" id="<?php echo $name_id; ?>"><?php echo $esc($name); ?></span>
+                <div class="small text-body-secondary"><?php echo $esc(self::taskText($slug, 'description', $task->description)); ?></div><?php
+                // Find Missing SSL Certificates says why it can't run, or that cron.php leaves it out for PHP's time
+                // limit (see SslFind)
+                if ($slug === 'ssl-find' && $find_reason !== '') { ?>
+                    <p class="text-body-secondary small mb-0"><?php echo $find_reason; ?></p><?php
+                } elseif ($slug === 'ssl-find' && SslFind::timeLimitNoted()) { ?>
+                    <p class="text-body-secondary small mb-0"><?php echo $esc(_("PHP's time limit is too short for this task to run reliably.")); ?></p><?php
+                } ?>
 
-                    if ($task->interval == 'Daily' && $task->active == '1') {
-                        // The menu shows the time in the zone update.php saves in (the user's), so an unchanged choice
-                        // saves the same time. A time that isn't on the hour there is shown as its own choice.
-                        $user_time = $this->getDailyTimeIn($task->expression, $task->timezone, $_SESSION['s_default_timezone'] ?? 'UTC');
-                        $hour = ($user_time !== null && $user_time[1] === 0) ? sprintf('%02d', $user_time[0]) : '';
-                        $other_time = ($user_time !== null && $user_time[1] !== 0) ? sprintf('%02d:%02d', $user_time[0], $user_time[1]) : '';
-                        $field_id = 'domainmod-task-hour-' . $task_id; ?>
-                        <form name="edit_task_form" method="post" action="update.php">
-                            <?php echo $form->showCsrfField(); ?>
-                            <label class="form-label" for="<?php echo $field_id; ?>"><?php echo _('Set Run Time'); ?></label>
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                                <select class="form-select w-auto" name="new_hour" id="<?php echo $field_id; ?>" aria-describedby="<?php echo $field_id; ?>-help">
-                                    <?php echo $this->hourSelect($hour, $other_time); ?>
-                                </select><?php
-                                echo $form->showInputHidden('a', 'u');
-                                echo $form->showInputHidden('id', $task_id);
-                                echo $form->showSubmitButton(_('Change Time'), '', ''); ?>
-                            </div>
-                            <div class="form-text" id="<?php echo $field_id; ?>-help"><?php echo _('The time is saved in your own time zone, which you can change in your User Profile.'); ?></div>
-                        </form><?php
-                    } ?>
+            </div></th>
+            <td role="cell" data-label="<?php echo $esc(_('Runs')); ?>"><div><?php
 
-                </div>
-                <div class="card-footer">
-                    <?php echo $this->createActive($task->active, $task_id, $find_reason === ''); ?>
-                </div>
-            </div>
-        </div><?php
+                // A daily task's time is shown in the viewer's time zone, as the line above the table says, and also in
+                // its own time zone when that's another one
+                $daily_time = $this->getDailyTime($task->expression);
+                $user_zone = $_SESSION['s_default_timezone'] ?? 'UTC';
+                $user_time = $this->getDailyTimeIn($task->expression, $task->timezone, $user_zone);
+                $own_zone = $daily_time !== null && $this->getZone($task->timezone)->getName() !== $this->getZone($user_zone)->getName();
+                // TRANSLATORS: How often a daily scheduled task runs, followed by its time (or the menu to choose it), such as "Daily at 07:00".
+                $daily_at = $esc(_('Daily at %s'));
+
+                if ($task->interval == 'Daily' && $task->active == '1') {
+                    // The menu shows the time in the zone update.php saves in (the user's), so an unchanged choice saves
+                    // the same time. A time that isn't on the hour there is shown as its own choice. It saves as soon as
+                    // it's changed (js/scheduler-run-time.js, which hides Change Time), or with Change Time without
+                    // JavaScript.
+                    $hour = ($user_time !== null && $user_time[1] === 0) ? sprintf('%02d', $user_time[0]) : '';
+                    $other_time = ($user_time !== null && $user_time[1] !== 0) ? sprintf('%02d:%02d', $user_time[0], $user_time[1]) : '';
+                    $field_id = 'domainmod-task-hour-' . $task_id;
+                    $menu = '<select class="form-select form-select-sm w-auto" name="new_hour" id="' . $field_id . '" aria-labelledby="'
+                        . $field_id . '-label ' . $name_id . '">' . $this->hourSelect($hour, $other_time) . '</select>'; ?>
+                    <form name="edit_task_form" method="post" action="update.php" class="domainmod-task-time">
+                        <?php echo $form->showCsrfField(); ?>
+                        <span class="visually-hidden" id="<?php echo $field_id; ?>-label"><?php echo $esc(_('Set Run Time')); ?></span>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <?php echo sprintf($daily_at, $menu);
+                            echo $form->showInputHidden('a', 'u');
+                            echo $form->showInputHidden('id', $task_id); ?>
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" data-domainmod-run-time-save><?php echo $esc(_('Change Time')); ?></button>
+                        </div>
+                    </form><?php
+                } elseif ($task->interval == 'Daily' && $user_time !== null) {
+                    echo sprintf($daily_at, $layout->ltr(sprintf('%02d:%02d', $user_time[0], $user_time[1])));
+                } else {
+                    echo $esc(self::intervalPhrase($task->interval));
+                }
+
+                if ($own_zone) { ?>
+                    <div class="text-body-secondary small"><?php echo $layout->ltr(sprintf('%02d:%02d', $daily_time[0], $daily_time[1]) . ' (' . $this->getZone($task->timezone)->getName() . ')'); ?></div><?php
+                } ?>
+
+            </div></td>
+            <td role="cell" data-label="<?php echo $esc(_('Last Run')); ?>"><div><?php echo $last_run_html; ?></div></td>
+            <td role="cell" data-label="<?php echo $esc(_('Next Run')); ?>"><div><?php echo $this->shortTime($task->next_run, '-', $now); ?></div></td>
+            <td role="cell" data-label="<?php echo $esc(_('Actions')); ?>"><?php echo $this->runNowButton($task_id); ?></td>
+            <td role="cell" data-label="<?php echo $esc(_('On')); ?>"><?php echo $this->taskSwitch($task->active, $task_id, $name_id, $find_reason === ''); ?></td>
+        </tr><?php
         return ob_get_clean();
     }
 

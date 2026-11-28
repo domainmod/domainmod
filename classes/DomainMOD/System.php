@@ -932,6 +932,34 @@ class System
             '<strong>' . _('Attention required:') . '</strong> ' . $this->trimMessage($result_message), '', $extra_attributes);
     }
 
+    /*
+     * A problem to fix, in the shape of the Dashboard's cards (Greg's choice, 2026-11-28): the full width of the page, a
+     * bold one-line headline, one short line on what it means, the links to act on it, and the rest behind a More
+     * toggle, as the Suggestions card's tips have. $headline, $summary, and $details are translated text, escaped here.
+     * $links are array(url, label, external) and $extra_attributes are added to the alert, already escaped (such as the
+     * Task Scheduler warning's dismissal details).
+     */
+    public function showProblem($headline, $summary, array $links = array(), $details = '', $extra_attributes = '')
+    {
+        $esc = function ($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
+        $html = '<strong class="d-block">' . $esc($headline) . '</strong>';
+        if ($summary !== '') $html .= '<span class="d-block">' . $esc($summary) . '</span>';
+        $actions = array();
+        foreach ($links as $link) {
+            list($url, $label, $external) = array_pad($link, 3, false);
+            $actions[] = '<a href="' . $esc($url) . '"' . ($external ? ' target="_blank" rel="noopener"' : '') . '>' . $esc($label) . '</a>';
+        }
+        if ($actions || $details !== '') {
+            $html .= '<div class="domainmod-problem-actions">' . implode('', $actions);
+            if ($details !== '') {
+                $html .= '<details class="domainmod-problem-more"><summary>' . $esc(_('More')) . '</summary><p class="mb-0">'
+                    . $esc($details) . '</p></details>';
+            }
+            $html .= '</div>';
+        }
+        return $this->slimMessage('warning', 'bi-exclamation-triangle-fill', $html, ' domainmod-problem', $extra_attributes);
+    }
+
     public function showDebugTable($result_message)
     {
         return $this->slimMessage('info', 'bi-bug-fill', $this->trimMessage($result_message));

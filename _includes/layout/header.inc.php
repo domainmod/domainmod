@@ -156,20 +156,21 @@ $search_for = $search_for ?? '';
 
         <div class="sidebar-wrapper">
 
-            <!-- Domain search, styled like the menu filter below it, with the search button inside the field -->
+            <!-- Domain search, a soft filled field with the search button inside it, at the start -->
             <form class="sidebar-search" role="search" aria-label="<?php echo _('Domain Search'); ?>" action="<?php echo $web_root; ?>/domains/index.php">
                 <label for="sidebar-domain-search-input" class="visually-hidden"><?php echo _('Domain Search'); ?></label>
-                <div class="domainmod-css-search-field">
-                    <input type="search" id="sidebar-domain-search-input" name="search_for" class="form-control form-control-sm" placeholder="<?php echo _('Domain Search'); ?>" autocomplete="off"<?php if ($search_for && $search_for != '') echo ' value="' . $search_for . '"'; ?>>
+                <div class="domainmod-css-search-field domainmod-css-search-filled">
+                    <input type="search" id="sidebar-domain-search-input" name="search_for" class="form-control form-control-sm" placeholder="<?php echo _('Search domains'); ?>" autocomplete="off"<?php if ($search_for && $search_for != '') echo ' value="' . $search_for . '"'; ?>>
                     <button class="domainmod-css-search-submit" type="submit" aria-label="<?php echo _('Search'); ?>"><i class="bi bi-search" aria-hidden="true"></i></button>
                 </div>
             </form>
 
-            <!-- Menu filter (AdminLTE's sidebar search, which narrows the menu below as you type) -->
+            <!-- Menu filter (AdminLTE's sidebar search, which narrows the menu below as you type), a smaller plain field that
+                 steps back from the domain search -->
             <div class="sidebar-search" role="search" aria-label="<?php echo _('Filter the Menu'); ?>">
                 <label for="sidebar-search-input" class="visually-hidden"><?php echo _('Filter the Menu'); ?></label>
-                <div class="domainmod-css-search-field">
-                    <input type="search" id="sidebar-search-input" class="form-control form-control-sm" placeholder="<?php echo _('Filter the Menu'); ?>" autocomplete="off" data-lte-toggle="sidebar-search" data-lte-target="#navigation">
+                <div class="domainmod-css-search-field domainmod-css-search-quiet">
+                    <input type="search" id="sidebar-search-input" class="form-control form-control-sm" placeholder="<?php echo _('Filter the menu'); ?>" autocomplete="off" data-lte-toggle="sidebar-search" data-lte-target="#navigation">
                     <span class="domainmod-css-search-icon" aria-hidden="true"><i class="bi bi-funnel"></i></span>
                 </div>
                 <p class="fs-7 text-secondary mt-2 mb-0" data-lte-search-empty role="status" hidden><?php echo _('No matching pages.'); ?></p>

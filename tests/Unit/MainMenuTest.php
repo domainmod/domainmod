@@ -38,6 +38,9 @@ class MainMenuTest extends TestCase
         foreach ($items as $item) $icons[$item[1]] = $item[2];
         $this->assertSame('bi-globe2', $icons['domains'] ?? '');
         $this->assertSame('bi-signpost-split-fill', $icons['subdomains'] ?? '');
+        // Administration has the building with a gear, so it no longer looks like Maintenance's tools (Greg's choice,
+        // 2026-11-28)
+        $this->assertSame('bi-building-gear', $icons['admin'] ?? '');
         // Each of the main items has its own icon
         $this->assertSame(count($icons), count(array_unique($icons)));
     }

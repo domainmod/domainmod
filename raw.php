@@ -39,25 +39,27 @@ $pdo = $deeb->cnxx;
 $_SESSION['s_raw_list_type'] = $_SESSION['s_raw_list_type'] ?? '';
 
 /*
- * The Domains, SSL Certificates, and Hosting Services lists' Raw List links name the list they were made for: its saved
- * query and bound values (dt_list, see ListQuery::savedListKey()), its type (dt_type), and its custom field filters'
- * key (dt_cfk, see CustomFieldFilter::filterKey()). With a search in the table, they also carry the search box
- * (dt_search) and the column layout (dt_layout), added by js/server-list.js, so the list matches the rows the table
- * shows. A link is only run on the saved list it was made for, with the same custom fields, never on one another tab
- * has saved since, and its page title and messages follow its own type. A request that doesn't name its list (an old
- * bookmark, with no dt_list) runs the saved list unchecked, as before, for the saved list's own type. A type that isn't
- * one of the three shows a message instead of a list, and nothing is read.
+ * The Domains, Subdomains, Hosting Services, and SSL Certificates lists' Raw List links name the list they were made
+ * for: its saved query and bound values (dt_list, see ListQuery::savedListKey()), its type (dt_type), and its custom
+ * field filters' key (dt_cfk, see CustomFieldFilter::filterKey(), empty for Subdomains, which have no custom fields).
+ * With a search in the table, they also carry the search box (dt_search) and the column layout (dt_layout), added by
+ * js/server-list.js, so the list matches the rows the table shows. A link is only run on the saved list it was made
+ * for, with the same custom fields, never on one another tab has saved since, and its page title and messages follow
+ * its own type. A request that doesn't name its list (an old bookmark, with no dt_list) runs the saved list unchecked,
+ * as before, for the saved list's own type. A type that isn't one of the four shows a message instead of a list, and
+ * nothing is read.
  */
 $raw_list_link = isset($_GET['dt_list']) && is_string($_GET['dt_list']);
 $raw_list_type = $_SESSION['s_raw_list_type'];
 if ($raw_list_link || array_key_exists('dt_type', $_GET)) {
     $raw_list_type = $_GET['dt_type'] ?? '';
 }
-$raw_list_known = in_array($raw_list_type, array('domains', 'ssl-certs', 'hosting'), true)
+$raw_list_known = in_array($raw_list_type, array('domains', 'ssl-certs', 'hosting', 'subdomains'), true)
     && ($raw_list_link || $_SESSION['s_raw_list_type'] === $raw_list_type);
 
-// Rates for every currency in use, or the saved list query below would leave out what uses a missing one
-if ($raw_list_known) {
+// Rates for every currency in use, or the saved list query below would leave out what uses a missing one (the
+// Subdomains list has no fees)
+if ($raw_list_known && $raw_list_type !== 'subdomains') {
     (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
 }
 
@@ -70,6 +72,11 @@ if ($raw_list_type === 'ssl-certs') {
 
     $page_title = _('Hosting Services (Raw List)');
     $software_section = "hosting";
+
+} elseif ($raw_list_type === 'subdomains') {
+
+    $page_title = _('Subdomains (Raw List)');
+    $software_section = "subdomains";
 
 } else {
 
@@ -110,6 +117,16 @@ if ($raw_list_type === 'ssl-certs') {
     $list_fields_table = 'hosting_service_fields';
     $list_alias = 'hsfd';
     $list_settings = DomainMOD\HostingListColumns::sessionCopy($_SESSION);
+
+} elseif ($raw_list_type === 'subdomains') {
+
+    $list_changed = _('The Subdomains list has changed since you searched it. Please reload the list and search again.');
+    $list_reopen = _('The Subdomains list has changed since you opened it. Please reload the list and open Raw List again.');
+    // Before the database update there are no subdomain tables to read
+    $list_class = DomainMOD\Subdomains::isAvailable($pdo) ? 'DomainMOD\SubdomainList' : null;
+    // No custom fields, so there are no custom field filters to check
+    $list_fields_table = null;
+    $list_settings = DomainMOD\SubdomainListColumns::sessionCopy($_SESSION);
 
 } else {
 
@@ -210,11 +227,12 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'hosting' 
 
 if (!$raw_list_known) {
 
-    echo htmlspecialchars(_('This Raw List link no longer works. Please open the Domains, SSL Certificates, or Hosting Services list and click Raw List again.'), ENT_QUOTES, 'UTF-8') . "<BR>";
+    echo htmlspecialchars(_('This Raw List link no longer works. Please open the Domains, Subdomains, Hosting Services, or SSL Certificates list and click Raw List again.'), ENT_QUOTES, 'UTF-8') . "<BR>";
 
 } elseif ($list_class === null) {
 
-    echo htmlspecialchars(DomainMOD\Hosting::unavailableMessage(), ENT_QUOTES, 'UTF-8') . "<BR>";
+    echo htmlspecialchars($raw_list_type === 'subdomains' ? DomainMOD\Subdomains::unavailableMessage()
+        : DomainMOD\Hosting::unavailableMessage(), ENT_QUOTES, 'UTF-8') . "<BR>";
 
 } elseif ($raw_list_message !== '') {
 
@@ -259,7 +277,15 @@ if (!$raw_list_known) {
          */
         $table_search = array('sql' => '', 'params' => array(), 'stale' => false);
         $list_ok = true;
-        if ($raw_list_link) {
+        if ($raw_list_link && $list_fields_table === null) {
+
+            // A list with no custom fields (Subdomains) only has its table search to check
+            if ($raw_list_search) {
+                $table_search = $list_query->tableSearchSql($_GET['dt_search'], $_GET['dt_layout'] ?? '', $list_settings);
+                if ($table_search['stale']) $list_ok = false;
+            }
+
+        } elseif ($raw_list_link) {
 
             $list_fields = DomainMOD\CustomField::readFilterFields($pdo, $list_fields_table);
             $list_query = new $list_class($pdo, $_SESSION['s_user_id'] ?? 0, $list_fields);
@@ -285,7 +311,9 @@ if (!$raw_list_known) {
 
                 foreach ($keys as $key) {
 
-                    echo $key['ks_name'] . "<BR>";
+                    // A subdomain is escaped, as the Subdomains list's cells escape it
+                    echo ($list_fields_table === null ? htmlspecialchars((string) $key['ks_name'], ENT_QUOTES, 'UTF-8')
+                        : $key['ks_name']) . "<BR>";
                     $printed = true;
 
                 }

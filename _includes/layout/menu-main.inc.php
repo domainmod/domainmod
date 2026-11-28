@@ -20,7 +20,7 @@
  */
 ?>
 
-<nav class="mt-3" aria-label="<?php echo _('Main Menu'); ?>">
+<nav class="mt-2" aria-label="<?php echo _('Main Menu'); ?>">
     <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" data-accordion="false" id="navigation">
         <li class="nav-item">
             <a href="<?php echo $web_root; ?>/" class="nav-link<?php if ($software_section == "dashboard") echo " active"; ?>" aria-label="<?php echo _('Dashboard'); ?>">
@@ -375,7 +375,7 @@
             $menu_admin_open = $software_section == "admin" || $software_section == "dw"; ?>
             <li class="nav-item domainmod-menu-parent<?php if ($menu_admin_open) echo " menu-open"; ?>">
                 <a href="<?php echo $web_root; ?>/admin/" class="nav-link<?php if ($menu_admin_open) echo " active"; ?>" aria-label="<?php echo _('Administration'); ?>">
-                    <i class="nav-icon bi bi-wrench"></i>
+                    <i class="nav-icon bi bi-building-gear"></i>
                     <p><?php echo _('Administration') ?></p>
                 </a>
                 <button type="button" class="domainmod-menu-toggle" aria-label="<?php echo _('Show or hide the Administration menu'); ?>" aria-expanded="<?php echo $menu_admin_open ? 'true' : 'false'; ?>" aria-controls="menu-admin">

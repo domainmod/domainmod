@@ -25,8 +25,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /*
- * The Domains, SSL Certificates, and Hosting Services lists each have a Raw List (Greg's choice, 2026-11-27, bringing
- * back the SSL Certificates list's and adding the Hosting Services list's). The list pages and raw.php aren't classes,
+ * The Domains, Subdomains, Hosting Services, and SSL Certificates lists each have a Raw List (Greg's choice, 2026-11-27,
+ * bringing back the SSL Certificates list's and adding the Hosting Services list's, then 2026-11-28, adding the
+ * Subdomains list's). The list pages and raw.php aren't classes,
  * so these tests read their source: each list saves its Raw List and links to it by type, and raw.php reads the list a
  * link names, with that list's own classes, custom fields, title, and messages.
  */
@@ -45,6 +46,7 @@ class RawListListsTest extends TestCase
             'domains' => array('domains/index.php', 'domains', 'domain-list-raw', 'DomainList'),
             'ssl certificates' => array('ssl/index.php', 'ssl-certs', 'ssl-list-raw', 'SslList'),
             'hosting services' => array('hosting/index.php', 'hosting', 'hosting-list-raw', 'HostingList'),
+            'subdomains' => array('subdomains/index.php', 'subdomains', 'subdomain-list-raw', 'SubdomainList'),
         );
     }
 
@@ -79,8 +81,10 @@ class RawListListsTest extends TestCase
             $this->assertStringContainsString($needed, $source, $needed);
         }
         $this->assertStringNotContainsString('new DomainMOD\\DomainList(', $source);
-        // The currency rates are only made sure of for a known list, after the type is known
-        $rates = strpos($source, "if (\$raw_list_known) {\n    (new DomainMOD\\Conversion())->ensureRates(");
+        // Every list's names are read with the table search the link carried, as well as the list's own filters
+        $this->assertStringContainsString("->exportKeyBatches(\$raw_list_from_sql . \$table_search['sql'],\n                \$raw_list_params + \$table_search['params'], null, false)", $source);
+        // The currency rates are only made sure of for a known list with fees, after the type is known
+        $rates = strpos($source, "if (\$raw_list_known && \$raw_list_type !== 'subdomains') {\n    (new DomainMOD\\Conversion())->ensureRates(");
         $this->assertNotFalse($rates);
         $this->assertSame(1, substr_count($source, '->ensureRates('));
         $this->assertGreaterThan(strpos($source, '$raw_list_known = '), $rates);
@@ -126,6 +130,8 @@ class RawListListsTest extends TestCase
             'a domains link' => array(array('dt_type' => 'domains') + $link, 'domains', true),
             'an ssl certificates link' => array(array('dt_type' => 'ssl-certs') + $link, 'ssl-certs', true),
             'a hosting services link' => array(array('dt_type' => 'hosting') + $link, 'hosting', true),
+            'a subdomains link' => array(array('dt_type' => 'subdomains', 'dt_list' => 'abc123abc123', 'dt_cfk' => ''), 'subdomains', true),
+            'a subdomains link after another tab saved another list' => array(array('dt_type' => 'subdomains') + $link, 'domains', true),
             'a domains link after another tab saved another list' => array(array('dt_type' => 'domains') + $link, 'ssl-certs', true),
             'an ssl certificates link with domains saved' => array(array('dt_type' => 'ssl-certs') + $link, 'domains', true),
             'a link with a search' => array(array('dt_type' => 'hosting', 'dt_search' => 'x', 'dt_layout' => 'l') + $link, 'hosting', true),
@@ -133,14 +139,16 @@ class RawListListsTest extends TestCase
             'an old domains bookmark' => array(array(), 'domains', true),
             'an old bookmark with ssl certificates saved' => array(array(), 'ssl-certs', true),
             'an old bookmark with hosting services saved' => array(array(), 'hosting', true),
+            'an old bookmark with subdomains saved' => array(array(), 'subdomains', true),
             'an old bookmark with nothing saved' => array(array(), '', false),
             'a type alone with the same list saved' => array(array('dt_type' => 'ssl-certs'), 'ssl-certs', true),
             'a type alone with another list saved' => array(array('dt_type' => 'ssl-certs'), 'domains', false),
             'a type with a list for a list' => array(array('dt_type' => 'domains', 'dt_list' => array('x')), 'hosting', false),
-            // A link without one of the three types
+            // A link without one of the four types
             'a link without a type' => array($link, 'domains', false),
             'a link with an empty type' => array(array('dt_type' => '') + $link, 'domains', false),
             'a link with an unknown type' => array(array('dt_type' => 'watch') + $link, 'watch', false),
+            'a link with a singular type' => array(array('dt_type' => 'subdomain') + $link, 'subdomains', false),
             'a link with a list for a type' => array(array('dt_type' => array('domains')) + $link, 'domains', false),
             'a type that is a list' => array(array('dt_type' => array('domains')), 'domains', false),
         );
