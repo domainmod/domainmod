@@ -22,13 +22,17 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Csv;
+use DomainMOD\Export;
+use DomainMOD\Sanitize;
 use DomainMOD\Tests\Support\Instance;
+use DomainMOD\Unsanitize;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /*
- * Csv::checkColumns(), the CSV Importer's check that every row has the template's columns. The files are written here
- * rather than kept as fixtures, so git's line ending rules can't change them.
+ * Csv::checkColumns(), the CSV Importer's check that every row has the template's columns, and Csv::storedText(), how
+ * it stores a domain's Function and Notes. The files are written here rather than kept as fixtures, so git's line ending
+ * rules can't change them.
  */
 class CsvTest extends TestCase
 {
@@ -149,6 +153,36 @@ class CsvTest extends TestCase
         $this->assertTrue($csv->checkColumns($this->csvFile(self::row() . "\n")));
         $this->assertSame(array(), $csv->invalid_rows);
         $this->assertSame(0, $csv->invalid_row_count);
+    }
+
+    /*
+     * The importer stored a domain's Function and Notes as they came, while the add and edit forms store them
+     * HTML-escaped, so a file's "R&amp;D" listed and exported as "R&D". They're escaped on import now, as the forms do.
+     */
+    public function testFunctionAndNotesAreStoredAsTheFormsStoreThem()
+    {
+        $csv = Instance::withoutConstructor(Csv::class);
+        $typed = 'R&amp;D <"Lab"> O\'Brien';
+        $this->assertSame((new Sanitize())->text($typed), $csv->storedText($typed));
+        $this->assertSame('R&amp;amp;D', $csv->storedText('R&amp;D'));
+        // A byte that isn't UTF-8 (Windows-1252's é) is replaced, not the whole field emptied
+        $this->assertSame("caf\u{FFFD} renewal", $csv->storedText("caf\xE9 renewal"));
+        $this->assertSame('', (new Sanitize())->text("caf\xE9 renewal"));
+
+        // Read back as the file had them: the list and the edit form decode them, and so do exports
+        $this->assertSame($typed, (new Unsanitize())->text($csv->storedText($typed)));
+        $file = fopen('php://memory', 'w+');
+        $export = new Export();
+        $export->decodesStoredText();
+        $export->writeRow($file, array($csv->storedText('R&amp;D')));
+        rewind($file);
+        $this->assertSame("R&amp;D\n", stream_get_contents($file));
+        fclose($file);
+
+        // parse() reads column 2 (Function) and column 12 (Notes) through it
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Csv.php');
+        $this->assertStringContainsString('$function = $this->storedText($row[2]);', $source);
+        $this->assertStringContainsString('$domain_notes = $this->storedText($row[12]);', $source);
     }
 
 } //@formatter:on

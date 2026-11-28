@@ -1,0 +1,19 @@
+{
+  "createdAt": "2019-04-02T17:21:43.000Z",
+  "domain": "example.com",
+  "domainId": 1000000,
+  "expirationProtected": false,
+  "expires": "2027-04-02T17:21:43.000Z",
+  "exposeWhois": false,
+  "holdRegistrar": false,
+  "locked": true,
+  "nameServers": null,
+  "privacy": true,
+  "registrarCreatedAt": "2019-04-02T10:21:44.893Z",
+  "renewAuto": true,
+  "renewDeadline": "2027-05-17T10:21:43.000Z",
+  "renewable": true,
+  "status": "ACTIVE",
+  "transferAwayEligibleAt": "2019-06-01T17:21:43.000Z",
+  "transferProtected": false
+}

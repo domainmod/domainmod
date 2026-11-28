@@ -95,7 +95,8 @@ try {
     /*
      * The change is one Change History action: every service's cost and fee currency is captured first (into a
      * temporary table, see DomainMOD\ChangeHistoryOperation::captureCosts()), and each fee_id cleared because its fee no
-     * longer exists is recorded on its own (see DomainMOD\FeeAssign::recordCleared())
+     * longer exists is recorded on its own, as a change from the deleted fee to the fee the service ends up with (see
+     * DomainMOD\FeeAssign::recordCleared())
      */
     $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'zero_out_hosting_fees');
     $history_costs = $history_op->captureCosts('hosting');
@@ -107,7 +108,7 @@ try {
      */
     $default_currency = $currency->getCurrencyId($user->getDefaultCurrency($_SESSION['s_user_id']));
     $repair = DomainMOD\FeeAssign::repairMissing($pdo, 'hosting', $default_currency, $time->stamp());
-    DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $repair['cleared']);
+    DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $repair['cleared'], $pdo);
     // Each fee of 0 it added gets its own create row, in the same action
     foreach ($repair['added_ids'] as $added_fee_id) $history_op->created('host_fee', $added_fee_id);
 

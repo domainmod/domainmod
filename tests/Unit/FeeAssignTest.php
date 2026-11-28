@@ -21,7 +21,11 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\ChangeHistory;
+use DomainMOD\ChangeHistoryListColumns;
+use DomainMOD\ChangeHistoryOperation;
 use DomainMOD\FeeAssign;
+use DomainMOD\Tests\Support\Instance;
 use PHPUnit\Framework\TestCase;
 
 /*
@@ -185,6 +189,110 @@ class FeeAssignTest extends TestCase
         $this->assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM fees WHERE registrar_id = 1 AND tld = 'com'")->fetchColumn());
         // and a later recalculation moves nothing
         $this->assertSame(0, FeeAssign::resolve($pdo, 'domain'));
+    }
+
+    /*
+     * "Set All Missing Fees to 0" records each dangling fee_id it clears as a change from the deleted fee to the fee the
+     * item ends up with, not to "No fee", and the Change History shows the replacement by its id. An item that gets no
+     * fee (a hosting service with a billing term no fee can use, say) still ends at "No fee".
+     */
+    public function testAZeroOutRecordsTheReplacementFeeForAClearedFeeId()
+    {
+        $pdo = $this->domains(array(
+            1 => array(42, 1, 'com', '0', 15),  // its fee is gone, and its group has a fee
+            2 => array(43, 1, 'net', '0', 9)),  // its fee is gone, and its group has none, so it gets a new 0 fee
+            array(array(10, 1, 'com', 20, 0)));
+        $repair = FeeAssign::repairMissing($pdo, 'domain', 1, '2026-11-27 10:00:00');
+        $this->assertSame(array(1 => 42, 2 => 43), $repair['cleared']);
+        $net_fee = (int) $pdo->query("SELECT id FROM fees WHERE tld = 'net'")->fetchColumn();
+
+        $recorded = array();
+        $op = $this->createMock(ChangeHistoryOperation::class);
+        $op->method('enabled')->willReturn(true);
+        // type, id, field, old, new, via, old display, new display (the detail is left at its default)
+        $op->method('record')->willReturnCallback(function () use (&$recorded) {
+            $recorded[] = array_slice(func_get_args(), 0, 8);
+        });
+        FeeAssign::recordCleared($op, 'domain', $repair['cleared'], $pdo);
+        $this->assertSame(array(
+            array('domain', 1, 'fee_id', '42', '10', '', '', '10'),
+            array('domain', 2, 'fee_id', '43', (string) $net_fee, '', '', (string) $net_fee)), $recorded);
+
+        // Without $pdo (a caller that gives no fee afterwards), or with an item still without a fee, it ends at "No fee"
+        $recorded = array();
+        FeeAssign::recordCleared($op, 'domain', array(1 => 42));
+        $pdo->exec("UPDATE domains SET fee_id = 0 WHERE id = 2");
+        FeeAssign::recordCleared($op, 'domain', array(2 => 43), $pdo);
+        $this->assertSame(array(array('domain', 1, 'fee_id', '42', '0', '', '', ''),
+            array('domain', 2, 'fee_id', '43', '0', '', '', '')), $recorded);
+
+        // How the Change History shows them
+        $columns = Instance::withoutConstructor(ChangeHistoryListColumns::class);
+        $this->assertSame('Deleted fee (#42)', $columns->valueText('domain', 'fee_id', '42', ''));
+        $this->assertSame('#10', $columns->valueText('domain', 'fee_id', '10', '10'));
+        $this->assertSame('No fee', $columns->valueText('domain', 'fee_id', '0', ''));
+    }
+
+    /*
+     * The fee pages' order (assets/add and assets/edit): a dangling fee_id cleared by Add Fee's new fee, "Use the
+     * Existing Fee", or Edit Fee is recorded after the fee is given out, so it ends at the fee the item has now, or at
+     * "No fee" for an item outside the fee's group
+     */
+    public function testTheFeePagesRecordTheFeeAClearedItemEndsUpWith()
+    {
+        $recorded = array();
+        $op = $this->createMock(ChangeHistoryOperation::class);
+        $op->method('enabled')->willReturn(true);
+        // type, id, field, old, new, via, old display, new display (the detail is left at its default)
+        $op->method('record')->willReturnCallback(function () use (&$recorded) {
+            $recorded[] = array_slice(func_get_args(), 0, 8);
+        });
+
+        // Add Fee's new .com fee: the .com domain gets it, and the .net one, outside its group, gets none
+        $pdo = $this->domains(array(1 => array(42, 1, 'com', '0', 15), 2 => array(43, 1, 'net', '0', 9)), array());
+        $cleared = FeeAssign::clearDangling($pdo, 'domain');
+        $group = array('registrar_id' => 1, 'tld' => 'com');
+        FeeAssign::captureMissing($pdo, 'domain', $group);
+        $pdo->exec("INSERT INTO fees (id, registrar_id, tld, renewal_fee, misc_fee, privacy_fee, currency_id) VALUES (50, 1, 'com', 30, 0, 0, 1)");
+        FeeAssign::assignCaptured($pdo, 'domain', 50, $group);
+        FeeAssign::releaseCaptured($pdo, 'domain');
+        FeeAssign::recordCleared($op, 'domain', $cleared, $pdo);
+        $this->assertSame(array(array('domain', 1, 'fee_id', '42', '50', '', '', '50'),
+            array('domain', 2, 'fee_id', '43', '0', '', '', '')), $recorded);
+
+        // "Use the Existing Fee" and Edit Fee
+        $recorded = array();
+        $pdo = $this->domains(array(1 => array(42, 1, 'com', '0', 15)), array(array(10, 1, 'com', 20, 0)));
+        FeeAssign::recordCleared($op, 'domain', FeeAssign::attach($pdo, 'domain', 10)['cleared'], $pdo);
+        $pdo = $this->domains(array(1 => array(42, 1, 'com', '0', 15)), array(array(10, 1, 'com', 20, 0)));
+        FeeAssign::recordCleared($op, 'domain', FeeAssign::feeSaved($pdo, 'domain', 10), $pdo);
+        $this->assertSame(array(array('domain', 1, 'fee_id', '42', '10', '', '', '10'),
+            array('domain', 1, 'fee_id', '42', '10', '', '', '10')), $recorded);
+    }
+
+    /*
+     * The fee pages capture costs with danglingScope() before they clear, so it has to pick exactly the items
+     * clearDangling() then clears, in the fee's group or not. Edit Fee's capture (ChangeHistory::feeScope()) includes it.
+     */
+    public function testTheDanglingScopeCapturesWhatClearDanglingClears()
+    {
+        $pdo = $this->domains(array(
+            1 => array(42, 1, 'com', '0', 12),  // its fee is gone, in the group a new .com fee would be added to
+            2 => array(43, 1, 'net', '0', 15),  // its fee is gone, in another group
+            3 => array(10, 1, 'com', '0', 20),  // priced
+            4 => array(0, 1, 'com', '0', 0)),   // no fee
+            array(array(10, 1, 'com', 20, 0)));
+        list($sql, $params) = FeeAssign::danglingScope('domain');
+        $stmt = $pdo->prepare("SELECT i.id, i.total_cost FROM domains AS i WHERE 1 = 1" . $sql . " ORDER BY i.id");
+        $stmt->execute($params);
+        // captured with their costs before the clear sets them to 0
+        $this->assertSame(array(1 => 12.0, 2 => 15.0), array_map('floatval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR)));
+        $this->assertSame(array(1 => 42, 2 => 43), FeeAssign::clearDangling($pdo, 'domain'));
+
+        foreach (array('domain' => ChangeHistory::feeScope('domain', 1, 'com', 10), 'ssl' => ChangeHistory::feeScope('ssl', 1, 2, 10),
+                     'hosting' => ChangeHistory::feeScope('hosting', 1, 2, 10, 12)) as $section => $branches) {
+            $this->assertContains(FeeAssign::danglingScope($section), $branches, $section);
+        }
     }
 
     // Add Fee's new fee goes only to the items in its group that had no fee before the insert, never to a dangling item

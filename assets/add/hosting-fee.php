@@ -149,13 +149,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
             // One Change History action, under the hosting lock (see the add below)
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
                 $_SESSION['s_user_id'], 'hosting_fee_attach', DomainMOD\ChangeHistory::feeNote($pdo, 'hosting', $hosting_id, $new_type_id, $new_billing_term), 'fee');
-            $history_costs = $history_op->captureCosts('hosting', " AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term",
-                array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term));
+            // The group's services, and every service whose fee no longer exists, which attach() clears first
+            $history_costs = $history_op->captureCosts('hosting', array(
+                array(" AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term",
+                    array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term)),
+                DomainMOD\FeeAssign::danglingScope('hosting')));
 
             // Picked again under the lock, then given to the group's services with no fee (see DomainMOD\FeeAssign::attach())
             $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'hosting', $attach_group);
             $attached = $attach_fee_id !== 0 ? DomainMOD\FeeAssign::attach($pdo, 'hosting', $attach_fee_id, $time->stamp()) : false;
-            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $attached['cleared']);
+            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $attached['cleared'], $pdo);
 
             $history_op->compareCosts($history_costs);
             $history_op->finish();
@@ -333,17 +336,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                     } else {
 
                         /*
-                         * A fee_id whose fee no longer exists is cleared first, and recorded, so the new fee can't take
-                         * its id and price a service it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()).
-                         * Then the services with this provider, service type, and billing term that have no fee are
-                         * fixed, and their costs captured, before the insert: they're the only ones the new fee is given
-                         * to.
+                         * The costs are captured first, before the clear below sets any to 0: the services with this
+                         * provider, service type, and billing term that have no fee, and every service whose fee no
+                         * longer exists (see DomainMOD\FeeAssign::danglingScope()). Then a fee_id whose fee no longer
+                         * exists is cleared (and recorded once the new fee is given out), so the new fee can't take its
+                         * id and price a service it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()). Then
+                         * the services with this provider, service type, and billing term that have no fee are fixed
+                         * before the insert: they're the only ones the new fee is given to.
                          */
-                        DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', DomainMOD\FeeAssign::clearDangling($pdo, 'hosting'));
                         $fee_group = array('hosting_id' => $hosting_id, 'type_id' => $new_type_id, 'billing_term' => $new_billing_term);
+                        $history_costs = $history_op->captureCosts('hosting', array(
+                            array(" AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term AND i.fee_id = '0'",
+                                array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term)),
+                            DomainMOD\FeeAssign::danglingScope('hosting')));
+                        $cleared_fees = DomainMOD\FeeAssign::clearDangling($pdo, 'hosting');
                         DomainMOD\FeeAssign::captureMissing($pdo, 'hosting', $fee_group);
-                        $history_costs = $history_op->captureCosts('hosting', " AND i.hosting_id = :history_hosting_id AND i.type_id = :history_type_id AND i.billing_term = :history_billing_term AND i.fee_id = '0'",
-                            array('history_hosting_id' => $hosting_id, 'history_type_id' => $new_type_id, 'history_billing_term' => $new_billing_term));
 
                         $stmt = $pdo->prepare("
                             INSERT INTO hosting_fees
@@ -369,6 +376,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                         // misc fee) worked out from it and their revision moved on
                         DomainMOD\FeeAssign::assignCaptured($pdo, 'hosting', $new_fee_id, $fee_group, $timestamp);
                         DomainMOD\FeeAssign::releaseCaptured($pdo, 'hosting');
+                        // Each fee_id cleared above, as a change from the deleted fee to the fee the item ends up
+                        // with (the new fee, or none for an item outside this group)
+                        DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', $cleared_fees, $pdo);
 
                         $history_op->compareCosts($history_costs);
                         $history_op->finish();

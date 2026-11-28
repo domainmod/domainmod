@@ -331,7 +331,7 @@ class FeeAssign
     {
         $config = self::section($section);
         $items = $config['items'];
-        $dangling = "fee_id <> '0' AND NOT EXISTS (SELECT 1 FROM " . $config['fees'] . " AS df WHERE df.id = " . $items . ".fee_id)";
+        $dangling = self::danglingSql($section, $items);
         $cleared = array();
         foreach ($pdo->query("
             SELECT id, fee_id
@@ -349,15 +349,56 @@ class FeeAssign
         return $cleared;
     }
 
+    // The condition, on the item table (or $alias), that an item's fee_id is a fee that no longer exists
+    protected static function danglingSql($section, $alias = null)
+    {
+        $config = self::section($section);
+        $item = $alias ?? $config['items'];
+        return $item . ".fee_id <> '0' AND NOT EXISTS (SELECT 1 FROM " . $config['fees'] . " AS df WHERE df.id = " . $item . ".fee_id)";
+    }
+
+    /*
+     * A ChangeHistoryOperation::captureCosts() branch for the items clearDangling() will clear, on the item alias i. A
+     * fee page that clears them captures it before the clear, beside its own branches, so each one's cost is recorded
+     * from what it was (an item in another group from its old cost to 0) in the same action. An item in two branches is
+     * captured once.
+     */
+    public static function danglingScope($section)
+    {
+        return array(' AND ' . self::danglingSql($section, 'i'), array());
+    }
+
     /*
      * Records each item clearDangling() cleared in the Change History, as an explicit change from the deleted fee to "No
-     * fee" (the usual comparison skips fee_id, and a cost that was already 0 wouldn't show a change)
+     * fee" (the usual comparison skips fee_id, and a cost that was already 0 wouldn't show a change). A caller that gives
+     * the items a fee afterwards (the "Set All Missing Fees to 0" pages, see repairMissing()) passes $pdo and calls it
+     * after that, so each change ends at the fee the item has now, its replacement fee, with that fee's id as the new
+     * display (see ChangeHistoryListColumns::valueText()), or at "No fee" when it got none.
      */
-    public static function recordCleared(ChangeHistoryOperation $op, $section, array $cleared)
+    public static function recordCleared(ChangeHistoryOperation $op, $section, array $cleared, ?\PDO $pdo = null)
     {
+        $current = ($pdo !== null && $cleared && $op->enabled()) ? self::currentFeeIds($pdo, $section, array_keys($cleared)) : array();
         foreach ($cleared as $id => $old_fee_id) {
-            $op->record($section, $id, 'fee_id', (string) $old_fee_id, '0');
+            $new_fee_id = $current[(int) $id] ?? 0;
+            $op->record($section, $id, 'fee_id', (string) $old_fee_id, (string) $new_fee_id, '', '',
+                $new_fee_id !== 0 ? (string) $new_fee_id : '');
         }
+    }
+
+    // The fee_id each of these items has now, by item id, read in batches of ID_BATCH
+    protected static function currentFeeIds(\PDO $pdo, $section, array $ids)
+    {
+        $config = self::section($section);
+        $fee_ids = array();
+        foreach (array_chunk(array_map('intval', $ids), self::ID_BATCH) as $chunk) {
+            foreach ($pdo->query("
+                SELECT id, fee_id
+                FROM " . $config['items'] . "
+                WHERE id IN (" . implode(',', $chunk) . ")")->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                $fee_ids[(int) $row['id']] = (int) $row['fee_id'];
+            }
+        }
+        return $fee_ids;
     }
 
     /*

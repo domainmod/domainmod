@@ -377,9 +377,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
                 /*
                  * The services using this fee get their cost worked out again from it (and their revision moved on), and
                  * the services with this provider, service type, and billing term that have no fee are given it (see
-                 * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and recorded.
+                 * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and
+                 * recorded as a change to the fee the service ends up with.
                  */
-                DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', DomainMOD\FeeAssign::feeSaved($pdo, 'hosting', $fee_id, $timestamp));
+                DomainMOD\FeeAssign::recordCleared($history_op, 'hosting', DomainMOD\FeeAssign::feeSaved($pdo, 'hosting', $fee_id, $timestamp), $pdo);
 
                 $history_op->compareCosts($history_costs);
                 $history_op->finish();

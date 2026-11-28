@@ -381,7 +381,101 @@ class OptionalFeesTest extends TestCase
             $this->assertLessThan($write, $flags);
             $this->assertStringNotContainsString('readOnlyCheck(', $source, $file);
             $this->assertStringNotContainsString("s_redirect']", $source, $file);
-            $this->assertStringContainsString("FeeAssign::recordCleared(\$history_op, '" . $section . "', \$repair['cleared'])", $source, $file);
+            $this->assertStringContainsString("FeeAssign::recordCleared(\$history_op, '" . $section . "', \$repair['cleared'], \$pdo)", $source, $file);
+        }
+    }
+
+    /*
+     * Add Fee (a new fee, and "Use the Existing Fee") and Edit Fee record each dangling fee_id they clear as a change
+     * from the deleted fee to the fee the item ends up with, as the zero-out pages do: recordCleared() is given $pdo and
+     * runs after the fee is given out. They recorded "No fee", then gave the item a fee that was never recorded.
+     */
+    public function testTheFeePagesRecordTheReplacementForAClearedFeeId()
+    {
+        foreach (array('registrar-fee' => 'domain', 'ssl-provider-fee' => 'ssl', 'hosting-fee' => 'hosting') as $page => $section) {
+            $add = self::source('assets/add/' . $page . '.php');
+            $this->assertStringContainsString("FeeAssign::recordCleared(\$history_op, '" . $section . "', \$attached['cleared'], \$pdo);", $add, $page);
+
+            // A new fee: cleared before the insert, recorded once the new fee is given out
+            $clear = strpos($add, "\$cleared_fees = DomainMOD\\FeeAssign::clearDangling(\$pdo, '" . $section . "');");
+            $assign = strpos($add, "DomainMOD\\FeeAssign::assignCaptured(\$pdo, '" . $section . "', \$new_fee_id, \$fee_group, \$timestamp);");
+            $record = strpos($add, "DomainMOD\\FeeAssign::recordCleared(\$history_op, '" . $section . "', \$cleared_fees, \$pdo);");
+            $this->assertNotFalse($clear, $page);
+            $this->assertNotFalse($assign, $page);
+            $this->assertNotFalse($record, $page);
+            $this->assertLessThan($assign, $clear, $page);
+            $this->assertLessThan($record, $assign, $page);
+            $this->assertStringNotContainsString("recordCleared(\$history_op, '" . $section . "', DomainMOD\\FeeAssign::clearDangling(", $add, $page);
+
+            $edit = self::source('assets/edit/' . $page . '.php');
+            $this->assertStringContainsString("FeeAssign::recordCleared(\$history_op, '" . $section . "', DomainMOD\\FeeAssign::feeSaved(\$pdo, '" . $section . "', \$fee_id, \$timestamp), \$pdo);", $edit, $page);
+        }
+    }
+
+    /*
+     * Add Fee's new fee cleared dangling fee_ids (setting their cost to 0) before it captured costs, so an item in the
+     * new fee's group was logged from 0, and neither it nor "Use the Existing Fee" captured a dangling item outside the
+     * group, which lost its cost with no row. Every Add Fee capture now includes the dangling items
+     * (FeeAssign::danglingScope()), and a new fee captures before it clears.
+     */
+    public function testAddFeeCapturesCostsBeforeItClearsDanglingFees()
+    {
+        foreach (array('registrar-fee' => 'domain', 'ssl-provider-fee' => 'ssl', 'hosting-fee' => 'hosting') as $page => $section) {
+            $add = self::source('assets/add/' . $page . '.php');
+            $scope = "DomainMOD\\FeeAssign::danglingScope('" . $section . "')";
+            $this->assertSame(2, substr_count($add, $scope), $page . ': "Use the Existing Fee" and a new fee');
+
+            // "Use the Existing Fee": captured before attach() clears
+            $this->assertLessThan(strpos($add, "DomainMOD\\FeeAssign::attach("), strpos($add, $scope), $page);
+
+            // A new fee: captured, then cleared, then the missing items fixed
+            $clear = strpos($add, "\$cleared_fees = DomainMOD\\FeeAssign::clearDangling(\$pdo, '" . $section . "');");
+            $capture = strrpos(substr($add, 0, $clear), "\$history_costs = \$history_op->captureCosts('" . $section . "', array(");
+            $this->assertNotFalse($clear, $page);
+            $this->assertNotFalse($capture, $page);
+            // the new fee's own capture, not "Use the Existing Fee"'s earlier one
+            $this->assertGreaterThan(strpos($add, "DomainMOD\\FeeAssign::attach("), $capture, $page);
+            $this->assertNotFalse(strpos(substr($add, $capture, $clear - $capture), $scope), $page);
+            $this->assertLessThan(strpos($add, "DomainMOD\\FeeAssign::captureMissing(\$pdo, '" . $section . "', \$fee_group);"), $clear, $page);
+        }
+    }
+
+    // A registrar fee's messages name its TLD with the dot (".com"), as "Use the Existing Fee" does
+    public function testTheRegistrarFeeMessagesShowTheTldWithItsDot()
+    {
+        $tld = "\$layout->ltr('.' . html_entity_decode(\$new_tld, ENT_QUOTES, 'UTF-8'))";
+        $this->assertStringContainsString("sprintf(_('The fee for %s has been added.'),\n                    " . $tld . ")", self::source('assets/add/registrar-fee.php'));
+        $this->assertStringContainsString("sprintf(_('The fee for %s has been updated.'),\n        " . $tld . ")", self::source('assets/edit/registrar-fee.php'));
+        $this->assertSame('<bdi dir="ltr">.co.uk &amp; more</bdi>', (new Layout())->ltr('.' . html_entity_decode('co.uk &amp; more', ENT_QUOTES, 'UTF-8')));
+    }
+
+    /*
+     * The 4.28.0 upgrade's fee reset captures each section's costs before it clears the deleted fees and compares them
+     * after, in its one Change History action, so a cleared item's old cost is recorded beside its fee_id row. It's
+     * checked in the draft update block when it's there, and in the update file once the 4.28.0 block is in it (the dev
+     * preview, and the version bump).
+     */
+    public function testTheUpgradesFeeResetRecordsTheOldCosts()
+    {
+        $step = "foreach (array('domain', 'ssl', 'hosting') as \$fee_section) {\n"
+            . "            \$fee_history_costs = \$fee_history_op->captureCosts(\$fee_section);\n"
+            . "            DomainMOD\\FeeAssign::recordCleared(\$fee_history_op, \$fee_section, DomainMOD\\FeeAssign::clearDangling(\$pdo, \$fee_section));\n"
+            . "            \$fee_history_op->compareCosts(\$fee_history_costs);\n"
+            . "        }\n"
+            . "        \$fee_history_op->finish();";
+        $sources = array();
+        $draft = self::root() . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        if (is_file($draft)) $sources['the draft block'] = self::source('.data/release/v4.28.0/v4.28.0-db/update-block.php');
+        $updates = self::source('_includes/updates/4.24.02-current.inc.php');
+        $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
+        if ($start !== false) $sources['the update file'] = substr($updates, $start);
+        if (!$sources) $this->markTestSkipped('Neither the draft block nor the 4.28.0 update block is here');
+        foreach ($sources as $name => $source) {
+            $this->assertStringContainsString("start(DomainMOD\\ChangeHistory::SOURCE_UPGRADE, 0, 'fee_reset');\n        " . $step, $source, $name);
+            // inside the upgrade's transaction, with no commit between its start and the step
+            $begin = strrpos(substr($source, 0, strpos($source, $step)), '$pdo->beginTransaction();');
+            $this->assertNotFalse($begin, $name);
+            $this->assertStringNotContainsString('commit()', substr($source, $begin, strpos($source, $step) - $begin), $name);
         }
     }
 

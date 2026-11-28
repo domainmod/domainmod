@@ -229,9 +229,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
         /*
          * The domains using this fee get their cost worked out again from it, and the domains with this registrar and
          * TLD that have no fee are given it, but a domain using another valid fee in the group keeps that fee (see
-         * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and recorded.
+         * DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and recorded as a
+         * change to the fee the domain ends up with.
          */
-        DomainMOD\FeeAssign::recordCleared($history_op, 'domain', DomainMOD\FeeAssign::feeSaved($pdo, 'domain', $fee_id, $timestamp));
+        DomainMOD\FeeAssign::recordCleared($history_op, 'domain', DomainMOD\FeeAssign::feeSaved($pdo, 'domain', $fee_id, $timestamp), $pdo);
 
         $conversion->updateRates($_SESSION['s_default_currency'], $_SESSION['s_user_id']);
 
@@ -263,7 +264,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
     $sql = $queryB->missingFees('domains');
     $_SESSION['s_missing_domain_fees'] = $system->checkForRows($sql);
 
-    $_SESSION['s_message_success'] .= sprintf(_('The fee for %s has been updated.'), $new_tld) . '<BR>';
+    $_SESSION['s_message_success'] .= sprintf(_('The fee for %s has been updated.'),
+        $layout->ltr('.' . html_entity_decode($new_tld, ENT_QUOTES, 'UTF-8'))) . '<BR>';
 
     header("Location: ../registrar-fees.php?rid=" . $rid);
     exit;

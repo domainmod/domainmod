@@ -223,9 +223,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$has_errors) {
          * The certificates using this fee get their cost worked out again from it, and the certificates with this
          * provider and type that have no fee are given it, but a certificate using another valid fee in the group keeps
          * that fee (see DomainMOD\FeeAssign::feeSaved()). A fee_id whose fee no longer exists is cleared first, and
-         * recorded.
+         * recorded as a change to the fee the certificate ends up with.
          */
-        DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', DomainMOD\FeeAssign::feeSaved($pdo, 'ssl', $fee_id, $timestamp));
+        DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', DomainMOD\FeeAssign::feeSaved($pdo, 'ssl', $fee_id, $timestamp), $pdo);
 
         $conversion->updateRates($_SESSION['s_default_currency'], $_SESSION['s_user_id']);
 

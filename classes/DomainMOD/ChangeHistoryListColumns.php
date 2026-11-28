@@ -571,8 +571,12 @@ class ChangeHistoryListColumns extends ListColumns
             return $display !== '' ? $this->plain($display) : $this->plain($value);
         }
         if ($field === 'active') return self::statusName($type, (int) $value);
-        // A fee that was deleted, cleared to "No fee" (see FeeAssign::recordCleared()), so the old id can't be looked up
-        if ($field === 'fee_id') return (int) $value === 0 ? _('No fee') : sprintf(_('Deleted fee (#%s)'), (int) $value);
+        // A fee that was deleted, cleared to "No fee" or to the fee that replaced it (see FeeAssign::recordCleared()), so
+        // the old id can't be looked up. A replacement fee is recorded with its id as the display, and reads as its id.
+        if ($field === 'fee_id') {
+            if ((int) $value === 0) return _('No fee');
+            return $display !== '' ? '#' . (int) $display : sprintf(_('Deleted fee (#%s)'), (int) $value);
+        }
         // The lock and registry problems by the names the Domains list and the edit page use (DomainMOD\DomainStatus)
         if ($field === 'transfer_lock') {
             return DomainStatus::stateLabel((int) $value === DomainStatus::LOCK_ON ? 'locked'

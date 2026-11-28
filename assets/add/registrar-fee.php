@@ -130,13 +130,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
                 $_SESSION['s_user_id'], 'registrar_fee_attach', DomainMOD\ChangeHistory::feeNote($pdo, 'domain', $rid, $lookup_tld), 'fee');
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
-            $history_costs = $history_op->captureCosts('domain', " AND i.registrar_id = :history_rid AND i.tld = :history_tld",
-                array('history_rid' => $rid, 'history_tld' => $lookup_tld));
+            // The group's domains, and every domain whose fee no longer exists, which attach() clears first
+            $history_costs = $history_op->captureCosts('domain', array(
+                array(" AND i.registrar_id = :history_rid AND i.tld = :history_tld", array('history_rid' => $rid, 'history_tld' => $lookup_tld)),
+                DomainMOD\FeeAssign::danglingScope('domain')));
 
             // Picked again under the lock, then given to the group's domains with no fee (see DomainMOD\FeeAssign::attach())
             $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'domain', array('registrar_id' => $rid, 'tld' => $lookup_tld));
             $attached = $attach_fee_id !== 0 ? DomainMOD\FeeAssign::attach($pdo, 'domain', $attach_fee_id, $time->stamp()) : false;
-            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'domain', $attached['cleared']);
+            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'domain', $attached['cleared'], $pdo);
 
             $_SESSION['s_missing_domain_fees'] = $system->checkForRows((new DomainMOD\QueryBuild())->missingFees('domains'));
 
@@ -285,16 +287,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 if ($existing_fee_id) throw new DomainException((string) $existing_fee_id);
 
                 /*
-                 * A fee_id whose fee no longer exists is cleared first, and recorded, so the new fee can't take its id
-                 * and price an item it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()). Then the domains
-                 * with this registrar and TLD that have no fee are fixed, and their costs captured, before the insert:
-                 * they're the only ones the new fee is given to.
+                 * The costs are captured first, before the clear below sets any to 0: the domains with this registrar
+                 * and TLD that have no fee, and every domain whose fee no longer exists (see
+                 * DomainMOD\FeeAssign::danglingScope()). Then a fee_id whose fee no longer exists is cleared (and
+                 * recorded once the new fee is given out), so the new fee can't take its id and price an item it wasn't
+                 * meant for (see DomainMOD\FeeAssign::clearDangling()). Then the domains with this registrar and TLD
+                 * that have no fee are fixed before the insert: they're the only ones the new fee is given to.
                  */
-                DomainMOD\FeeAssign::recordCleared($history_op, 'domain', DomainMOD\FeeAssign::clearDangling($pdo, 'domain'));
                 $fee_group = array('registrar_id' => $rid, 'tld' => $new_tld);
+                $history_costs = $history_op->captureCosts('domain', array(
+                    array(" AND i.registrar_id = :history_rid AND i.tld = :history_tld AND i.fee_id = '0'", array('history_rid' => $rid, 'history_tld' => $new_tld)),
+                    DomainMOD\FeeAssign::danglingScope('domain')));
+                $cleared_fees = DomainMOD\FeeAssign::clearDangling($pdo, 'domain');
                 DomainMOD\FeeAssign::captureMissing($pdo, 'domain', $fee_group);
-                $history_costs = $history_op->captureCosts('domain', " AND i.registrar_id = :history_rid AND i.tld = :history_tld AND i.fee_id = '0'",
-                    array('history_rid' => $rid, 'history_tld' => $new_tld));
 
                 $currency = new DomainMOD\Currency();
                 $currency_id = $currency->getCurrencyId($new_currency);
@@ -322,6 +327,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 // The new fee goes to the domains fixed above, with their cost worked out from it
                 DomainMOD\FeeAssign::assignCaptured($pdo, 'domain', $new_fee_id, $fee_group, $timestamp);
                 DomainMOD\FeeAssign::releaseCaptured($pdo, 'domain');
+                // Each fee_id cleared above, as a change from the deleted fee to the fee the item ends up
+                // with (the new fee, or none for an item outside this group)
+                DomainMOD\FeeAssign::recordCleared($history_op, 'domain', $cleared_fees, $pdo);
 
                 $queryB = new DomainMOD\QueryBuild();
 
@@ -336,7 +344,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
 
                 if ($pdo->InTransaction()) $pdo->commit();
 
-                $_SESSION['s_message_success'] .= sprintf(_('The fee for %s has been added.'), $new_tld) . '<BR>';
+                $_SESSION['s_message_success'] .= sprintf(_('The fee for %s has been added.'),
+                    $layout->ltr('.' . html_entity_decode($new_tld, ENT_QUOTES, 'UTF-8'))) . '<BR>';
 
                 if ($return === 'missing') {
                     // Back to the missing fees while any are left, otherwise to the top of the report

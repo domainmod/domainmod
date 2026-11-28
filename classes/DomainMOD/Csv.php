@@ -123,7 +123,8 @@ class Csv
 
                 $domain = $row[0];
                 $expiry = $row[1];
-                $function = $row[2];
+                // Function and Notes are stored HTML-escaped, as the add and edit forms store them (see storedText())
+                $function = $this->storedText($row[2]);
                 $auto_renewal = $row[3];
                 $privacy = $row[4];
                 $status = $row[5];
@@ -133,7 +134,7 @@ class Csv
                 $privacy_fee = $row[9];
                 $misc_fee = $row[10];
                 $fee_currency = $row[11];
-                $domain_notes = $row[12];
+                $domain_notes = $this->storedText($row[12]);
                 $category = $row[13];
                 $stakeholder = $row[14];
                 $category_notes = $row[15];
@@ -250,6 +251,17 @@ class Csv
         if ($subdomains_on) Subdomains::unlockHostnames($this->deeb->cnxx);
 
         return true;
+    }
+
+    /*
+     * A domain's Function or Notes from the file, HTML-escaped as the add and edit forms store them (see
+     * Sanitize::text()), so the list, the edit form, and exports, which all decode them, show what the file had. Stored
+     * as it came, a file's "R&amp;D" read back as "R&D". A byte that isn't UTF-8 (in a file saved as Windows-1252, say)
+     * becomes U+FFFD, as DwDisplay::escape() does, rather than emptying the whole field, as Sanitize::text() would.
+     */
+    public function storedText($value)
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /*

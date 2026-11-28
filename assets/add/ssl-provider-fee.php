@@ -128,13 +128,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
                 $_SESSION['s_user_id'], 'ssl_fee_attach', DomainMOD\ChangeHistory::feeNote($pdo, 'ssl', $sslpid, $new_type_id), 'fee');
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
-            $history_costs = $history_op->captureCosts('ssl', " AND i.ssl_provider_id = :history_sslpid AND i.type_id = :history_type_id",
-                array('history_sslpid' => $sslpid, 'history_type_id' => $new_type_id));
+            // The group's certificates, and every certificate whose fee no longer exists, which attach() clears first
+            $history_costs = $history_op->captureCosts('ssl', array(
+                array(" AND i.ssl_provider_id = :history_sslpid AND i.type_id = :history_type_id", array('history_sslpid' => $sslpid, 'history_type_id' => $new_type_id)),
+                DomainMOD\FeeAssign::danglingScope('ssl')));
 
             // Picked again under the lock, then given to the group's certificates with no fee (see DomainMOD\FeeAssign::attach())
             $attach_fee_id = DomainMOD\FeeAssign::pickId($pdo, 'ssl', array('ssl_provider_id' => $sslpid, 'type_id' => $new_type_id));
             $attached = $attach_fee_id !== 0 ? DomainMOD\FeeAssign::attach($pdo, 'ssl', $attach_fee_id, $time->stamp()) : false;
-            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', $attached['cleared']);
+            if ($attached !== false) DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', $attached['cleared'], $pdo);
 
             $_SESSION['s_missing_ssl_fees'] = $system->checkForRows((new DomainMOD\QueryBuild())->missingFees('ssl_certs'));
 
@@ -287,16 +289,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 if ($existing_fee_id) throw new DomainException((string) $existing_fee_id);
 
                 /*
-                 * A fee_id whose fee no longer exists is cleared first, and recorded, so the new fee can't take its id
-                 * and price an item it wasn't meant for (see DomainMOD\FeeAssign::clearDangling()). Then the
-                 * certificates with this provider and type that have no fee are fixed, and their costs captured, before
-                 * the insert: they're the only ones the new fee is given to.
+                 * The costs are captured first, before the clear below sets any to 0: the certificates with this
+                 * provider and type that have no fee, and every certificate whose fee no longer exists (see
+                 * DomainMOD\FeeAssign::danglingScope()). Then a fee_id whose fee no longer exists is cleared (and
+                 * recorded once the new fee is given out), so the new fee can't take its id and price an item it wasn't
+                 * meant for (see DomainMOD\FeeAssign::clearDangling()). Then the certificates with this provider and
+                 * type that have no fee are fixed before the insert: they're the only ones the new fee is given to.
                  */
-                DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', DomainMOD\FeeAssign::clearDangling($pdo, 'ssl'));
                 $fee_group = array('ssl_provider_id' => $sslpid, 'type_id' => $new_type_id);
+                $history_costs = $history_op->captureCosts('ssl', array(
+                    array(" AND i.ssl_provider_id = :history_sslpid AND i.type_id = :history_type_id AND i.fee_id = '0'", array('history_sslpid' => $sslpid, 'history_type_id' => $new_type_id)),
+                    DomainMOD\FeeAssign::danglingScope('ssl')));
+                $cleared_fees = DomainMOD\FeeAssign::clearDangling($pdo, 'ssl');
                 DomainMOD\FeeAssign::captureMissing($pdo, 'ssl', $fee_group);
-                $history_costs = $history_op->captureCosts('ssl', " AND i.ssl_provider_id = :history_sslpid AND i.type_id = :history_type_id AND i.fee_id = '0'",
-                    array('history_sslpid' => $sslpid, 'history_type_id' => $new_type_id));
 
                 $currency = new DomainMOD\Currency();
                 $currency_id = $currency->getCurrencyId($new_currency);
@@ -322,6 +327,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 // The new fee goes to the certificates fixed above, with their cost worked out from it
                 DomainMOD\FeeAssign::assignCaptured($pdo, 'ssl', $new_fee_id, $fee_group, $timestamp);
                 DomainMOD\FeeAssign::releaseCaptured($pdo, 'ssl');
+                // Each fee_id cleared above, as a change from the deleted fee to the fee the item ends up
+                // with (the new fee, or none for an item outside this group)
+                DomainMOD\FeeAssign::recordCleared($history_op, 'ssl', $cleared_fees, $pdo);
 
                 $temp_type = $assets->getSslType($new_type_id);
 

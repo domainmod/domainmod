@@ -1211,7 +1211,8 @@ class ChangeHistory
      * A fee page's capture branches for ChangeHistoryOperation::captureCosts(): the items its reassignment reaches (the
      * registrar and TLD, the SSL provider and type, or the hosting provider, service type, and billing term in $key_c) and
      * every item on the fee row it edits or adds, whose currency follows that row, as two branches, each read through its
-     * own index, rather than one OR, so neither scans the table
+     * own index, rather than one OR, so neither scans the table. A third branch takes the items whose fee no longer
+     * exists (FeeAssign::danglingScope()), since saving the fee clears them first (FeeAssign::feeSaved()).
      */
     public static function feeScope($type, $key_a, $key_b, $fee_id, $key_c = null)
     {
@@ -1219,13 +1220,15 @@ class ChangeHistory
             return array(
                 array(" AND i.hosting_id = :fee_scope_a AND i.type_id = :fee_scope_b AND i.billing_term = :fee_scope_c",
                     array('fee_scope_a' => (int) $key_a, 'fee_scope_b' => (int) $key_b, 'fee_scope_c' => (int) $key_c)),
-                array(" AND i.fee_id = :fee_scope_fee", array('fee_scope_fee' => (int) $fee_id)));
+                array(" AND i.fee_id = :fee_scope_fee", array('fee_scope_fee' => (int) $fee_id)),
+                FeeAssign::danglingScope($type));
         }
         $columns = $type === 'ssl' ? array('ssl_provider_id', 'type_id') : array('registrar_id', 'tld');
         return array(
             array(" AND i." . $columns[0] . " = :fee_scope_a AND i." . $columns[1] . " = :fee_scope_b",
                 array('fee_scope_a' => $key_a, 'fee_scope_b' => $key_b)),
-            array(" AND i.fee_id = :fee_scope_fee", array('fee_scope_fee' => (int) $fee_id)));
+            array(" AND i.fee_id = :fee_scope_fee", array('fee_scope_fee' => (int) $fee_id)),
+            FeeAssign::danglingScope($type));
     }
 
     /*
