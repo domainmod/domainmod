@@ -65,7 +65,7 @@ If you used Git to retrieve the source code in the previous step, just change to
 
 1. Create a MySQL database that will be used to store DomainMOD's data.
 
-2. In the '_includes' folder, copy config.SAMPLE.inc.php to config.inc.php and then update config.inc.php to reflect your web server's settings (including the recommended `$secret_key` for MFA).
+2. In the '_includes' folder, copy config.SAMPLE.inc.php to config.inc.php and then update config.inc.php to reflect your web server's settings (including the recommended `$secret_key`, which encrypts MFA secrets and saved credentials).
 
 3. Make sure the web server can write to the 'temp' folder and the files in it, or restores are turned off. If your cron job runs as a different user, give both users write access to the folder.
 
@@ -99,7 +99,7 @@ Although we've done our best to secure DomainMOD, unfortunately there are many f
 
 3. Do not use easy-to-guess passwords. **Ever**.
 
-4. Turn on MFA (multi-factor authentication) in **Settings** -> **Security**, and set `$secret_key` in config.inc.php (or `DOMAINMOD_SECRET_KEY` for Docker), ideally when you install, so DomainMOD encrypts each user's MFA secret. See config.SAMPLE.inc.php for details.
+4. Turn on MFA (multi-factor authentication) in **Settings** -> **Security**, and set `$secret_key` in config.inc.php (or `DOMAINMOD_SECRET_KEY` for Docker), ideally when you install, so DomainMOD encrypts each user's MFA secret and every saved credential. See config.SAMPLE.inc.php for details. If people sign in with single sign-on, require MFA at your identity provider too, since those sign-ins skip DomainMOD's own MFA.
 
 5. Although DomainMOD has its own authentication system, we recommend that you also use HTTP authentication on your installation directory to add an extra layer of security.
 
