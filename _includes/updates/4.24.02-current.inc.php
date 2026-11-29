@@ -1931,11 +1931,6 @@ if ($current_db_version === '4.26.0') {
         DomainMOD\ChangeHistory::writeStartMarker($pdo);
         // ===== END: Change History, start marker =====
 
-        /*
-         * This needs to be MOVED from the last version to the newest version with every release
-         */
-        $goal->upgrade($previous_version);
-
         $upgrade->database($new_version);
 
         if ($pdo->InTransaction()) $pdo->commit();
@@ -1951,6 +1946,398 @@ if ($current_db_version === '4.26.0') {
             $_SESSION['s_two_factor_verified'] = 0;
 
         }
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $upgrade->logFailedUpgrade($old_version, $new_version, $e);
+        throw $e;
+
+    }
+
+}
+
+// upgrade database from 4.27.0 to 5.0.0
+if ($current_db_version === '4.27.0') {
+
+    $old_version = '4.27.0';
+    $new_version = '5.0.0';
+
+    try {
+
+        // ===== BEGIN: Hosting links, schema (MULTI-HOSTING-LINKS-PLAN.local.md, multi-hosting-links build) =====
+        /*
+         * ALTER TABLE and CREATE TABLE commit straight away, so the schema step comes first, outside the transaction, and
+         * is safe to run again. This block only runs on a 4.27.0 database, which never has real link rows, so a
+         * domain_hosting_services table already there is a leftover (a stopped upgrade, a test build, or a newer
+         * database's table that a restored older dump didn't drop). It's dropped and created empty, so those rows can't
+         * come back pointing at the restored domains.
+         */
+        $pdo->query("DROP TABLE IF EXISTS `domain_hosting_services`");
+        $pdo->query("
+            CREATE TABLE IF NOT EXISTS `domain_hosting_services` (
+                `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+                `domain_id` INT(10) UNSIGNED NOT NULL,
+                `service_id` INT(10) UNSIGNED NOT NULL,
+                `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                PRIMARY KEY  (`id`),
+                UNIQUE KEY `domain_service` (`domain_id`, `service_id`),
+                KEY `service_domain` (`service_id`, `domain_id`)
+            ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+        // ===== END: Hosting links, schema =====
+
+        // ===== BEGIN: SSL refresh, schema (SSL-REFRESH-TASK-PLAN.local.md, ssl-refresh build) =====
+        // The Refresh SSL Certificates task's schedule, one row per certificate. This block only runs on a 4.27.0
+        // database, so a table already there can only be a leftover, and it's dropped and created empty.
+        $pdo->query("DROP TABLE IF EXISTS `ssl_refresh_status`");
+        $pdo->query("
+            CREATE TABLE IF NOT EXISTS `ssl_refresh_status` (
+                `ssl_id` INT(10) UNSIGNED NOT NULL,
+                `last_attempt` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `last_turn` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `last_success` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `failures` SMALLINT(5) UNSIGNED NOT NULL DEFAULT '0',
+                `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+                `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+                PRIMARY KEY  (`ssl_id`),
+                KEY `next_due` (`next_due`)
+            ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
+        // ===== END: SSL refresh, schema =====
+
+        // ===== BEGIN: SSL find, schema (SSL-REFRESH-TASK-PLAN.local.md Part 5, ssl-find build) =====
+        // What Find Missing SSL Certificates last found for each domain, a leftover table dropped and created empty as
+        // ssl_refresh_status is. The queue's bound_domain_id columns are each added only when they aren't there yet,
+        // since ALTER TABLE commits by itself and a retried upgrade mustn't fail on a column a stopped one added. Their
+        // default of 0 makes every existing row an ordinary one.
+        $pdo->query("DROP TABLE IF EXISTS `ssl_find_status`");
+        $pdo->query("
+            CREATE TABLE IF NOT EXISTS `ssl_find_status` (
+                `domain_id` INT(10) UNSIGNED NOT NULL,
+                `last_check` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+                `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+                PRIMARY KEY  (`domain_id`),
+                KEY `next_due` (`next_due`)
+            ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
+        foreach (array('ssl_queue', 'ssl_queue_history') as $ssl_find_table) {
+            $ssl_find_has_column = (int) $pdo->query("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = '" . $ssl_find_table . "'
+                  AND COLUMN_NAME = 'bound_domain_id'")->fetchColumn() > 0;
+            if (!$ssl_find_has_column) {
+                $pdo->query("ALTER TABLE `" . $ssl_find_table . "` ADD `bound_domain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0'");
+            }
+        }
+        // ===== END: SSL find, schema =====
+
+        // ===== BEGIN: Refresh Domains default, schema (refresh-domains-default build) =====
+        // settings.refresh_suggestion, for the Dashboard's one-time suggestion to turn on Refresh Domains (see
+        // DomainMOD\RefreshSuggestion), added only when it isn't there yet, since ALTER TABLE commits by itself
+        $refresh_suggestion_column = (int) $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'settings'
+              AND COLUMN_NAME = 'refresh_suggestion'")->fetchColumn() > 0;
+        if (!$refresh_suggestion_column) {
+            $pdo->query("ALTER TABLE `settings` ADD `refresh_suggestion` TINYINT(1) NOT NULL DEFAULT '0' AFTER `use_watch_list`");
+        }
+        // ===== END: Refresh Domains default, schema =====
+
+        // ===== BEGIN: SSL find suggestion, schema (small fixes batch 3, item 9) =====
+        // settings.ssl_find_suggestion, for the one-time suggestion to turn on Find Missing SSL Certificates (see
+        // DomainMOD\SslFindSuggestion), added only when it isn't there yet, after refresh_suggestion (added above)
+        $ssl_find_suggestion_column = (int) $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'settings'
+              AND COLUMN_NAME = 'ssl_find_suggestion'")->fetchColumn() > 0;
+        if (!$ssl_find_suggestion_column) {
+            $pdo->query("ALTER TABLE `settings` ADD `ssl_find_suggestion` TINYINT(1) NOT NULL DEFAULT '0' AFTER `refresh_suggestion`");
+        }
+        // ===== END: SSL find suggestion, schema =====
+
+        // ===== BEGIN: MFA key suggestion, schema (MFA-SECRET-KEY-PLAN.local.md, mfa-secret-key build) =====
+        // settings.mfa_key_suggestion, for the Dashboard's "No key yet" notice (see DomainMOD\MfaKeySuggestion), on until
+        // an administrator hides it, added only when it isn't there yet, after ssl_find_suggestion (added above)
+        $mfa_key_suggestion_column = (int) $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'settings'
+              AND COLUMN_NAME = 'mfa_key_suggestion'")->fetchColumn() > 0;
+        if (!$mfa_key_suggestion_column) {
+            $pdo->query("ALTER TABLE `settings` ADD `mfa_key_suggestion` TINYINT(1) NOT NULL DEFAULT '1' AFTER `ssl_find_suggestion`");
+        }
+        // ===== END: MFA key suggestion, schema =====
+
+        // ===== BEGIN: Dynadot API Secret suggestion, schema (small fixes batch 5, item 2) =====
+        // settings.dynadot_secret_suggestion, for the Dashboard's suggestion to add the API Secret to the Dynadot accounts
+        // that still use Dynadot's legacy API (see DomainMOD\DynadotSecretSuggestion), added only when it isn't there
+        // yet, after mfa_key_suggestion (added above). It starts at 1, so the suggestion shows wherever an account needs
+        // it, until an administrator hides it.
+        $dynadot_secret_suggestion_column = (int) $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'settings'
+              AND COLUMN_NAME = 'dynadot_secret_suggestion'")->fetchColumn() > 0;
+        if (!$dynadot_secret_suggestion_column) {
+            $pdo->query("ALTER TABLE `settings` ADD `dynadot_secret_suggestion` TINYINT(1) NOT NULL DEFAULT '1' AFTER `mfa_key_suggestion`");
+        }
+        // ===== END: Dynadot API Secret suggestion, schema =====
+
+        // ===== BEGIN: Credential encryption, schema (CREDENTIAL-ENCRYPTION-PLAN.local.md, credential-encryption build) =====
+        // The credential columns widened to hold sealed values, and settings.current_key_fingerprint and key_history added
+        // at the end of the table, each only when it isn't done yet, since ALTER TABLE commits by itself and a retried
+        // upgrade mustn't fail on a change a stopped one made. Shared with the restore's recovery and Encrypt Saved
+        // Credentials.
+        DomainMOD\KeyState::upgradeSchema($pdo);
+        // ===== END: Credential encryption, schema =====
+
+        // ===== BEGIN: Single sign-on, schema (SSO-PLAN.local.md, sso build) =====
+        // The two tables, dropped and created empty (a 4.27.0 database can't have valid ones, so any it has were left by
+        // an earlier run that stopped, or a restore of an older backup), and the new users and settings columns, each
+        // added only when missing, so a stopped run can be run again (shared with the restore's recovery)
+        DomainMOD\Sso::upgradeSchema($pdo);
+        // ===== END: Single sign-on, schema =====
+
+        // ===== BEGIN: Subdomains, schema (SUBDOMAINS-PLAN.local.md, subdomains build) =====
+        // The three tables, dropped and created empty (a 4.27.0 database can't have valid ones, so any it has were left
+        // by a restore of an older backup), and the five columns, each added only when it isn't there yet, since ALTER
+        // TABLE commits by itself and a retried upgrade mustn't fail on a column a stopped one added. Certificate links to
+        // subdomains left by such a restore are cleared, and any subdomain job still waiting in the SSL Queue is
+        // cancelled. Otherwise, no data moves: names stored as domains stay domains.
+        DomainMOD\Subdomains::upgradeSchema($pdo);
+        // ===== END: Subdomains, schema =====
+
+        // ===== BEGIN: Optional fees, schema (OPTIONAL-FEES-PLAN.local.md, optional-fees build) =====
+        // The SSL list's Fee column is on by default for new users, as the Domains and Hosting lists' are. CHANGE only
+        // sets the default, so every saved setting stays as it is, and running it again changes nothing.
+        $pdo->exec("
+            ALTER TABLE `user_settings`
+            CHANGE `display_ssl_fee` `display_ssl_fee` TINYINT(1) NOT NULL DEFAULT '1'");
+        // ===== END: Optional fees, schema =====
+
+        $pdo->beginTransaction();
+
+        // ===== BEGIN: Hosting links, data (MULTI-HOSTING-LINKS-PLAN.local.md, multi-hosting-links build) =====
+        /*
+         * Every domain's hosting service becomes a link row. A link to a service that no longer exists isn't copied,
+         * which matches what the pages show today (no service). It isn't recorded in the Change History, as 4.27.0's
+         * data repairs weren't. A domains table without service_id (a column an earlier, stopped run of this block
+         * already dropped, which can't happen, since the drop comes after the version is written) copies nothing.
+         */
+        $has_service_column = (int) $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'domains'
+              AND COLUMN_NAME = 'service_id'")->fetchColumn() > 0;
+        if ($has_service_column) {
+            $stmt = $pdo->prepare("
+                INSERT INTO domain_hosting_services
+                (domain_id, service_id, insert_time)
+                SELECT d.id, d.service_id, :insert_time
+                FROM domains AS d
+                JOIN hosting_services AS hs ON hs.id = d.service_id
+                WHERE d.service_id <> 0
+                ORDER BY d.id");
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+        }
+        // ===== END: Hosting links, data =====
+
+        // ===== BEGIN: SSL refresh, task (SSL-REFRESH-TASK-PLAN.local.md, ssl-refresh build) =====
+        // The Refresh SSL Certificates task, on (it only reads the certificates' own sites, as the SSL Queue does). A row
+        // with its slug that's already there can only have come from a restore of an older backup over a newer install,
+        // so it's set back to the task's default schedule and turned on.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM scheduler
+            WHERE slug = 'ssl-refresh'");
+        $stmt->execute();
+        $ssl_refresh_task_exists = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        $schedule = new DomainMOD\Scheduler();
+
+        if ($ssl_refresh_task_exists === 0) {
+
+            $stmt = $pdo->prepare("
+                INSERT INTO scheduler
+                (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                 insert_time)
+                 VALUES
+                ('Refresh SSL Certificates', :description, 'Every 10 Minutes', '*/10 * * * *', 'ssl-refresh', '125', '0',
+                 '1', 'UTC', :next_run, :insert_time)");
+            $stmt->bindValue('description', DomainMOD\SslRefresh::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+
+        } else {
+
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET `interval` = 'Every 10 Minutes',
+                    expression = '*/10 * * * *',
+                    `timezone` = 'UTC',
+                    sort_order = '125',
+                    active = '1',
+                    next_run = :next_run
+                WHERE slug = 'ssl-refresh'");
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->execute();
+
+        }
+        // ===== END: SSL refresh, task =====
+
+        // ===== BEGIN: SSL find, task (SSL-REFRESH-TASK-PLAN.local.md Part 5, ssl-find build) =====
+        // The Find Missing SSL Certificates task, off (an administrator turns it on). A row with its slug that's already
+        // there can only have come from a restore of an older backup over a newer install, so it's turned off too, as
+        // 4.27.0 did for Refresh Domains.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM scheduler
+            WHERE slug = 'ssl-find'");
+        $stmt->execute();
+        $ssl_find_task_exists = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        if ($ssl_find_task_exists === 0) {
+
+            $stmt = $pdo->prepare("
+                INSERT INTO scheduler
+                (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                 insert_time)
+                 VALUES
+                ('Find Missing SSL Certificates', :description, 'Every 10 Minutes', '*/10 * * * *', 'ssl-find', '128', '0',
+                 '0', 'UTC', :next_run, :insert_time)");
+            $stmt->bindValue('description', DomainMOD\SslFind::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+
+        } else {
+
+            $pdo->query("UPDATE scheduler SET active = '0' WHERE slug = 'ssl-find'");
+
+        }
+        // ===== END: SSL find, task =====
+
+        // ===== BEGIN: Refresh Domains default, suggestion (refresh-domains-default build) =====
+        // New installs have Refresh Domains on from 5.0.0, but an upgraded install keeps the setting it had. One whose
+        // task is off gets the Dashboard's one-time suggestion to turn it on. Only settings is written here.
+        DomainMOD\RefreshSuggestion::flagOnUpgrade($pdo);
+        // ===== END: Refresh Domains default, suggestion =====
+
+        // ===== BEGIN: SSL find suggestion, flag (small fixes batch 3, item 9) =====
+        // Find Missing SSL Certificates is new and off, so every upgraded install is asked once to turn it on (its
+        // scheduler row is added above, in SSL find, task). Only settings is written here.
+        DomainMOD\SslFindSuggestion::flagOnUpgrade($pdo);
+        // ===== END: SSL find suggestion, flag =====
+
+        // ===== BEGIN: Dynadot API Secret suggestion, notes (small fixes batch 5, item 2) =====
+        // The Dynadot row's API notes, set by the 4.27.0 block, give the menu path as "Tools > API". It becomes
+        // "Tools -> API", the way DomainMOD writes menu paths.
+        $stmt = $pdo->prepare("
+            UPDATE api_registrars
+            SET notes = REPLACE(notes, 'Tools > API', 'Tools -> API'),
+                update_time = :update_time
+            WHERE `name` = 'Dynadot'
+              AND notes LIKE '%Tools > API%'");
+        $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+        $stmt->execute();
+        // ===== END: Dynadot API Secret suggestion, notes =====
+
+        // ===== BEGIN: Optional fees, deleted fees (OPTIONAL-FEES-PLAN.local.md, optional-fees build) =====
+        /*
+         * Every fee_id whose fee no longer exists is cleared to 0 (with its cost), so a fee added later that takes the
+         * deleted fee's id can't price the item, and each is recorded in the Change History as one upgrade action, since
+         * the usual comparison skips fee_id and a cost that was already 0 wouldn't show a change. Each section's items
+         * with a deleted fee (DomainMOD\FeeAssign::danglingScope(), the only ones the clear changes) are captured before
+         * its clear and compared after it, so a cleared item's old cost is recorded in the same action
+         * (DomainMOD\ChangeHistoryOperation::captureCosts(), whose temporary table doesn't end the transaction).
+         */
+        $fee_history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_UPGRADE, 0, 'fee_reset');
+        foreach (array('domain', 'ssl', 'hosting') as $fee_section) {
+            $fee_history_costs = $fee_history_op->captureCosts($fee_section, array(DomainMOD\FeeAssign::danglingScope($fee_section)));
+            DomainMOD\FeeAssign::recordCleared($fee_history_op, $fee_section, DomainMOD\FeeAssign::clearDangling($pdo, $fee_section));
+            $fee_history_op->compareCosts($fee_history_costs);
+        }
+        $fee_history_op->finish();
+        $fee_history_op = null;
+        // ===== END: Optional fees, deleted fees =====
+
+        // ===== BEGIN: Install and upgrade notices, older rows (ANONYMOUS-NOTICES-PLAN.local.md choice 4) =====
+        // From 5.0.0 a notice's row is deleted once it's sent, so the rows older releases kept after sending (with the
+        // IP address, user agent, and language recorded in them) are deleted too. Unsent rows stay, to be sent and
+        // deleted, but without those three, which 5.0.0 neither records nor sends.
+        $pdo->query("DELETE FROM goal_activity WHERE new_activity = '0'");
+        $pdo->query("
+            UPDATE goal_activity
+            SET ip = 'unknown',
+                agent = 'unknown',
+                `language` = 'unknown'
+            WHERE new_activity = '1'");
+        // ===== END: Install and upgrade notices, older rows =====
+
+        // ===== BEGIN: Credential encryption, sealing (CREDENTIAL-ENCRYPTION-PLAN.local.md, credential-encryption build) =====
+        // The key history's first entry, then every plain credential sealed with the key set now (none without a key). A
+        // value that can't be sealed throws, so the whole update rolls back and the next run starts again.
+        DomainMOD\CredentialCleanup::upgrade($pdo);
+        // ===== END: Credential encryption, sealing =====
+
+        // ===== BEGIN: Single sign-on, provider row (SSO-PLAN.local.md, sso build) =====
+        // The provider's only row, turned off, seeded only when the table is empty
+        DomainMOD\Sso::seedProvider($pdo, $time->stamp());
+        // ===== END: Single sign-on, provider row =====
+
+        /*
+         * This needs to be MOVED from the last version to the newest version with every release
+         */
+        $goal->upgrade($previous_version);
+
+        $upgrade->database($new_version);
+
+        if ($pdo->InTransaction()) $pdo->commit();
+        $current_db_version = $new_version;
+
+        // ===== BEGIN: Hosting links, column drop (MULTI-HOSTING-LINKS-PLAN.local.md, multi-hosting-links build) =====
+        // The domains' old hosting service column, now that its links are rows in domain_hosting_services. A failure
+        // here is ignored, since the upgrade has finished, and the column left behind is never read again.
+        DomainMOD\DomainHostingLinks::dropLegacyColumn($pdo);
+        DomainMOD\DomainHostingLinks::forgetAvailability();
+        // ===== END: Hosting links, column drop =====
+
+        // ===== BEGIN: SSL refresh, availability (SSL-REFRESH-TASK-PLAN.local.md, ssl-refresh build) =====
+        DomainMOD\SslRefresh::resetScheduleAvailable();
+        DomainMOD\SslFilters::resetAvailable();
+        // ===== END: SSL refresh, availability =====
+
+        // ===== BEGIN: SSL find, availability (SSL-REFRESH-TASK-PLAN.local.md Part 5, ssl-find build) =====
+        DomainMOD\SslFind::resetReady();
+        DomainMOD\SslQueue::resetBoundColumns();
+        // ===== END: SSL find, availability =====
+
+        // ===== BEGIN: Subdomains, availability and generation (SUBDOMAINS-PLAN.local.md, subdomains build) =====
+        // A stable restore generation from the start (see DomainMOD\RestoreGeneration). Without a writable temp folder
+        // the upgrade still finishes, and saving a subdomain asks for the folder to be made writable.
+        DomainMOD\Subdomains::forgetAvailability();
+        DomainMOD\RestoreGeneration::write();
+        // ===== END: Subdomains, availability and generation =====
+
+        // ===== BEGIN: Single sign-on, availability (SSO-PLAN.local.md, sso build) =====
+        DomainMOD\Sso::forgetAvailability();
+        // ===== END: Single sign-on, availability =====
 
     } catch (Exception $e) {
 

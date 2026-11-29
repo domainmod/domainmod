@@ -450,15 +450,15 @@ class OptionalFeesTest extends TestCase
     }
 
     /*
-     * The 5.0.0 upgrade's fee reset captures each section's costs before it clears the deleted fees and compares them
-     * after, in its one Change History action, so a cleared item's old cost is recorded beside its fee_id row. It's
-     * checked in the draft update block when it's there, and in the update file once the 5.0.0 block is in it (the dev
-     * preview, and the version bump).
+     * The 5.0.0 upgrade's fee reset captures the costs of each section's items with a deleted fee before it clears them
+     * and compares them after, in its one Change History action, so a cleared item's old cost is recorded beside its
+     * fee_id row. It's checked in the draft update block when it's there, and in the update file once the 5.0.0 block
+     * is in it (the dev preview, and the version bump).
      */
     public function testTheUpgradesFeeResetRecordsTheOldCosts()
     {
         $step = "foreach (array('domain', 'ssl', 'hosting') as \$fee_section) {\n"
-            . "            \$fee_history_costs = \$fee_history_op->captureCosts(\$fee_section);\n"
+            . "            \$fee_history_costs = \$fee_history_op->captureCosts(\$fee_section, array(DomainMOD\\FeeAssign::danglingScope(\$fee_section)));\n"
             . "            DomainMOD\\FeeAssign::recordCleared(\$fee_history_op, \$fee_section, DomainMOD\\FeeAssign::clearDangling(\$pdo, \$fee_section));\n"
             . "            \$fee_history_op->compareCosts(\$fee_history_costs);\n"
             . "        }\n"

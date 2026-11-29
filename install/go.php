@@ -96,6 +96,8 @@ $temp_task_scheduler_six = _('Data Warehouse Build');
 $temp_task_scheduler_seven = _('SSL Queue Processing');
 $temp_task_scheduler_eight = _('Check Watch List');
 $temp_task_scheduler_ten = _('Refresh Domains');
+$temp_task_scheduler_eleven = _('Refresh SSL Certificates');
+$temp_task_scheduler_twelve = _('Find Missing SSL Certificates');
 
 // System Settings
 $installation_language = DEFAULT_LANGUAGE ?? '';
@@ -174,16 +176,28 @@ try {
             `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `password_sign_in` TINYINT(1) NOT NULL DEFAULT '1',
+            `sso_allowed` TINYINT(1) NOT NULL DEFAULT '1',
+            `password_proven` TINYINT(1) NOT NULL DEFAULT '0',
+            `sso_ever_linked` TINYINT(1) NOT NULL DEFAULT '0',
+            `ever_signed_in` TINYINT(1) NOT NULL DEFAULT '0',
+            `sso_link_code_hash` CHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `sso_link_code_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `identity_key` CHAR(32) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
     $stmt = $pdo->prepare("
         INSERT INTO `users`
         (`first_name`, `last_name`, `username`, `email_address`, `password`, `new_password`, `admin`, `read_only`,
-         `two_factor_stamp`, `creation_type_id`, `insert_time`)
+         `two_factor_stamp`, `creation_type_id`, `password_sign_in`, `ever_signed_in`, `password_proven`, `identity_key`,
+         `insert_time`)
         VALUES
         (:new_first_name, :new_last_name, :new_username, :new_admin_email, :admin_password,
-         '0', '1', '0', :two_factor_stamp, :creation_type_id_installation, :timestamp)");
+         '0', '1', '0', :two_factor_stamp, :creation_type_id_installation, '1', '0', '0', :identity_key, :timestamp)");
+    // Single sign-on's columns written explicitly: this administrator's first password sign-in sets ever_signed_in and
+    // password_proven, so from then on they're the break-glass administrator LastAdministrator::keepsOne() counts
+    $stmt->bindValue('identity_key', DomainMOD\Sso::newIdentityKey(), PDO::PARAM_STR);
     // The administrator account from the Administrator Account step, with the password already hashed there, so
     // there's no default password and no forced change at first sign-in (new_password is 0)
     $stmt->bindValue('new_first_name', $_SESSION['s_installation_admin_first_name'], PDO::PARAM_STR);
@@ -275,7 +289,7 @@ try {
             `display_ssl_expiry_date` TINYINT(1) NOT NULL DEFAULT '1',
             `display_ssl_ip` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_category` TINYINT(1) NOT NULL DEFAULT '0',
-            `display_ssl_fee` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_ssl_fee` TINYINT(1) NOT NULL DEFAULT '1',
             `display_hosting_owner` TINYINT(1) NOT NULL DEFAULT '1',
             `display_hosting_provider` TINYINT(1) NOT NULL DEFAULT '0',
             `display_hosting_account` TINYINT(1) NOT NULL DEFAULT '1',
@@ -645,7 +659,6 @@ try {
             `total_cost` DECIMAL(10,2) NOT NULL,
             `dns_id` INT(10) UNSIGNED NOT NULL DEFAULT '1',
             `ip_id` INT(10) UNSIGNED NOT NULL DEFAULT '1',
-            `service_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `function` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `autorenew` TINYINT(1) NOT NULL DEFAULT '0',
@@ -665,9 +678,105 @@ try {
             KEY `expiry_date` (`expiry_date`, `domain`),
             KEY `registrar_id` (`registrar_id`, `tld`),
             KEY `fee_id` (`fee_id`),
-            KEY `account_id` (`account_id`),
-            KEY `service_id` (`service_id`)
+            KEY `account_id` (`account_id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `domain_hosting_services` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `domain_id` INT(10) UNSIGNED NOT NULL,
+            `service_id` INT(10) UNSIGNED NOT NULL,
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`),
+            UNIQUE KEY `domain_service` (`domain_id`, `service_id`),
+            KEY `service_domain` (`service_id`, `domain_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    // Subdomains, kept under their parent domain, and their hosting services (the same tables the update creates with
+    // DomainMOD\Subdomains::tableSql() and DomainMOD\SubdomainHostingLinks::tableSql())
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `subdomains` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `domain_id` INT(10) UNSIGNED NOT NULL,
+            `subdomain` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL,
+            `ip_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `active` TINYINT(1) NOT NULL DEFAULT '1',
+            `creation_type_id` TINYINT(2) NOT NULL DEFAULT '0',
+            `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`),
+            UNIQUE KEY `subdomain` (`subdomain`),
+            KEY `domain_id` (`domain_id`, `subdomain`),
+            KEY `ip_id` (`ip_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `subdomain_hosting_services` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `subdomain_id` INT(10) UNSIGNED NOT NULL,
+            `service_id` INT(10) UNSIGNED NOT NULL,
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`),
+            UNIQUE KEY `subdomain_service` (`subdomain_id`, `service_id`),
+            KEY `service_subdomain` (`service_id`, `subdomain_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    // Single sign-on's provider (one row, DomainMOD only ever uses row 1) and each user's linked identities
+    // (DomainMOD\Sso::tableSql(), which a unit test compares with these)
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `sso_providers` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `active` TINYINT(1) NOT NULL DEFAULT '0',
+            `name` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `issuer` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `client_id` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `client_secret` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `client_auth` VARCHAR(10) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT 'basic',
+            `scopes` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `link_by_email` TINYINT(1) NOT NULL DEFAULT '0',
+            `create_users` TINYINT(1) NOT NULL DEFAULT '0',
+            `allowed_domains` TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `group_roles` TINYINT(1) NOT NULL DEFAULT '0',
+            `groups_claim` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `admin_group` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `readwrite_group` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `readonly_group` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `require_mfa` TINYINT(1) NOT NULL DEFAULT '0',
+            `provider_logout` TINYINT(1) NOT NULL DEFAULT '0',
+            `session_hours` TINYINT(3) UNSIGNED NOT NULL DEFAULT '12',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '1',
+            `discovery` MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `jwks` MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `cache_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `cache_attempt_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `cache_version` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `registration` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `user_identities` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `user_id` INT(10) UNSIGNED NOT NULL,
+            `user_key` CHAR(32) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `issuer` VARBINARY(255) NOT NULL,
+            `subject` VARBINARY(255) NOT NULL,
+            `linked_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_used_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `registration` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`id`),
+            UNIQUE KEY `issuer_subject` (`issuer`, `subject`),
+            UNIQUE KEY `issuer_user` (`issuer`, `user_id`),
+            KEY `user_id` (`user_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    // Single sign-on's provider row, turned off, before the settings table exists (an installation counts as done once
+    // it does, and each CREATE TABLE commits, so a stop after the settings row never leaves a database without this row)
+    DomainMOD\Sso::seedProvider($pdo, $timestamp);
 
     $pdo->query("
         CREATE TABLE IF NOT EXISTS `domain_queue` (
@@ -808,6 +917,9 @@ try {
             `copied_to_history` TINYINT(1) NOT NULL DEFAULT '0',
             `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `bound_domain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `bound_subdomain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `bound_generation` VARCHAR(32) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             PRIMARY KEY  (`id`),
             KEY `host` (`host`),
             KEY `finished` (`finished`, `processing`, `last_attempt`)
@@ -842,6 +954,9 @@ try {
             `new_ssl_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `bound_domain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `bound_subdomain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `bound_generation` VARCHAR(32) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
@@ -897,6 +1012,7 @@ try {
             `ssl_provider_id` INT(10) UNSIGNED NOT NULL,
             `account_id` INT(10) UNSIGNED NOT NULL,
             `domain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `subdomain_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `type_id` INT(10) UNSIGNED NOT NULL,
             `ip_id` INT(10) UNSIGNED NOT NULL,
             `cat_id` INT(10) UNSIGNED NOT NULL,
@@ -917,7 +1033,8 @@ try {
             KEY `ssl_provider_id` (`ssl_provider_id`, `type_id`),
             KEY `type_id` (`type_id`),
             KEY `fee_id` (`fee_id`),
-            KEY `account_id` (`account_id`)
+            KEY `account_id` (`account_id`),
+            KEY `subdomain_id` (`subdomain_id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
     $pdo->query("
@@ -1198,13 +1315,13 @@ try {
             `registrar_id` INT(10) UNSIGNED NOT NULL,
             `email_address` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `username` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `password` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `account_id` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `password` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `account_id` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `reseller` TINYINT(1) NOT NULL DEFAULT '0',
             `reseller_id` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `api_app_name` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `api_key` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `api_secret` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `api_key` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `api_secret` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `api_ip_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `creation_type_id` TINYINT(2) NOT NULL DEFAULT '" . $creation_type_id_manual . "',
@@ -1235,7 +1352,7 @@ try {
             `ssl_provider_id` INT(10) UNSIGNED NOT NULL,
             `email_address` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `username` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `password` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `password` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `reseller` TINYINT(1) NOT NULL DEFAULT '0',
             `reseller_id` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
@@ -1323,8 +1440,8 @@ try {
             `protocol` VARCHAR(5) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `port` INT(5) NOT NULL,
             `username` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `api_token` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `hash` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `api_token` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+            `hash` LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `verify_ssl` TINYINT(1) NOT NULL DEFAULT '1',
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `dw_accounts` INT(10) UNSIGNED NOT NULL,
@@ -1450,6 +1567,51 @@ try {
             KEY `next_due` (`next_due`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
 
+    // The Refresh SSL Certificates task's schedule, one row per certificate (DomainMOD\SslRefresh::tableSql(), which a
+    // unit test compares with this)
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `ssl_refresh_status` (
+            `ssl_id` INT(10) UNSIGNED NOT NULL,
+            `last_attempt` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_turn` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_success` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `failures` SMALLINT(5) UNSIGNED NOT NULL DEFAULT '0',
+            `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`ssl_id`),
+            KEY `next_due` (`next_due`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
+
+    // What Find Missing SSL Certificates last found for each domain (DomainMOD\SslFind::tableSql(), which a unit test
+    // compares with this)
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `ssl_find_status` (
+            `domain_id` INT(10) UNSIGNED NOT NULL,
+            `last_check` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`domain_id`),
+            KEY `next_due` (`next_due`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
+
+    // What Find Missing SSL Certificates last found for each subdomain (the same table the update creates with
+    // DomainMOD\SslFind::subdomainTableSql())
+    $pdo->query("
+        CREATE TABLE IF NOT EXISTS `ssl_find_subdomain_status` (
+            `subdomain_id` INT(10) UNSIGNED NOT NULL,
+            `last_check` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `next_due` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `hold_until` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `last_result` VARCHAR(30) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            PRIMARY KEY  (`subdomain_id`),
+            KEY `next_due` (`next_due`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
+
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
     $pdo->query("
@@ -1543,7 +1705,7 @@ try {
         ('Above.com', '0', '0', '0', '0', '0', '1', '0', '0', '1', '1', '1', '1', '1', '', '" . $timestamp . "'),
         ('DNSimple', '0', '0', '0', '0', '0', '1', '0', '0', '1', '1', '1', '1', '1', '', '" . $timestamp . "'),
         ('DreamHost', '0', '0', '0', '0', '0', '1', '0', '0', '1', '1', '1', '0', '1', 'DreamHost does not currently allow the WHOIS privacy status of a domain to be retrieved via their API, so all domains added to the Domain Queue from a DreamHost account will have their WHOIS privacy status set to No by default.', '" . $timestamp . "'),
-        ('Dynadot', '0', '0', '0', '0', '0', '1', '0', '1', '1', '1', '1', '1', '1', 'API Key and API Secret: both are under Tools > API in your Dynadot account. The same API Key works for both of Dynadot\'s APIs, so keep a saved API Key as it is and add the API Secret to this registrar account. With an API Secret saved, DomainMOD tries Dynadot\'s current API first. Without one, it uses Dynadot\'s legacy API, which Dynadot plans to retire, so add the secret soon. If you restrict API access by IP address at Dynadot, add this server\'s IP address to the allowed list. If a large list of domains doesn\'t finish importing, set up your cron job to run cron.php with PHP\'s command-line version, or paste your domains into the <strong>Domains to add</strong> field.', '" . $timestamp . "'),
+        ('Dynadot', '0', '0', '0', '0', '0', '1', '0', '1', '1', '1', '1', '1', '1', 'API Key and API Secret: both are under Tools -> API in your Dynadot account. The same API Key works for both of Dynadot\'s APIs, so keep a saved API Key as it is and add the API Secret to this registrar account. With an API Secret saved, DomainMOD tries Dynadot\'s current API first. Without one, it uses Dynadot\'s legacy API, which Dynadot plans to retire, so add the secret soon. If you restrict API access by IP address at Dynadot, add this server\'s IP address to the allowed list. If a large list of domains doesn\'t finish importing, set up your cron job to run cron.php with PHP\'s command-line version, or paste your domains into the <strong>Domains to add</strong> field.', '" . $timestamp . "'),
         ('eNom', '1', '1', '0', '0', '0', '0', '0', '0', '1', '1', '1', '1', '1', '', '" . $timestamp . "'),
         ('Fabulous', '1', '1', '0', '0', '0', '0', '0', '0', '1', '1', '1', '1', '1', '', '" . $timestamp . "'),
         ('Freenom', '1', '1', '0', '0', '0', '0', '0', '0', '1', '1', '1', '1', '1', 'Freenom currently only gives API access to reseller accounts.', '" . $timestamp . "'),
@@ -1708,16 +1870,37 @@ try {
             KEY `next_due` (`next_due`),
             KEY `archived_stage` (`archived`, `stage`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
-    // Refresh Domains is off until an administrator turns it on, since it sends every domain name to registries and
-    // registrars on a schedule
+    // Refresh Domains is on from 5.0.0, so a new install keeps its domains' details current without anyone having to find
+    // the task first (Greg's choice, 2026-11-26). It sends each live domain name to its registrar's API or to the public
+    // RDAP and WHOIS servers on a schedule, and an administrator can turn it off in the Task Scheduler.
     $stmt = $pdo->prepare("
         INSERT INTO scheduler
         (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
          VALUES
-        (:temp_task_scheduler_ten, :temp_task_description_ten, 'Every 10 Minutes', '*/10 * * * *', 'domain-refresh', '120', '0', '0', :next_run, '" . $timestamp . "')");
+        (:temp_task_scheduler_ten, :temp_task_description_ten, 'Every 10 Minutes', '*/10 * * * *', 'domain-refresh', '120', '0', '1', :next_run, '" . $timestamp . "')");
     $stmt->bindValue('temp_task_scheduler_ten', $temp_task_scheduler_ten, PDO::PARAM_STR);
     $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
     $stmt->bindValue('temp_task_description_ten', DomainMOD\DomainRefresh::TASK_DESCRIPTION, PDO::PARAM_STR);
+    $stmt->execute();
+    // Refresh SSL Certificates is on, since it only reads the certificates' own sites, as the SSL Queue does
+    $stmt = $pdo->prepare("
+        INSERT INTO scheduler
+        (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
+         VALUES
+        (:temp_task_scheduler_eleven, :temp_task_description_eleven, 'Every 10 Minutes', '*/10 * * * *', 'ssl-refresh', '125', '0', '1', :next_run, '" . $timestamp . "')");
+    $stmt->bindValue('temp_task_scheduler_eleven', $temp_task_scheduler_eleven, PDO::PARAM_STR);
+    $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+    $stmt->bindValue('temp_task_description_eleven', DomainMOD\SslRefresh::TASK_DESCRIPTION, PDO::PARAM_STR);
+    $stmt->execute();
+    // Find Missing SSL Certificates is off until an administrator turns it on, since it looks up every live domain's site
+    $stmt = $pdo->prepare("
+        INSERT INTO scheduler
+        (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
+         VALUES
+        (:temp_task_scheduler_twelve, :temp_task_description_twelve, 'Every 10 Minutes', '*/10 * * * *', 'ssl-find', '128', '0', '0', :next_run, '" . $timestamp . "')");
+    $stmt->bindValue('temp_task_scheduler_twelve', $temp_task_scheduler_twelve, PDO::PARAM_STR);
+    $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+    $stmt->bindValue('temp_task_description_twelve', DomainMOD\SslFind::TASK_DESCRIPTION, PDO::PARAM_STR);
     $stmt->execute();
 
 
@@ -1758,14 +1941,21 @@ try {
             `smtp_port` VARCHAR(5) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '587',
             `smtp_email_address` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `smtp_username` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
-            `smtp_password` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `smtp_password` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
             `debug_mode` TINYINT(1) NOT NULL DEFAULT '0',
             `local_php_log` TINYINT(1) NOT NULL DEFAULT '0',
             `two_factor_required` TINYINT(1) NOT NULL DEFAULT '0',
             `history_retention_months` INT(10) UNSIGNED NOT NULL DEFAULT '36',
             `use_watch_list` TINYINT(1) NOT NULL DEFAULT '1',
+            `refresh_suggestion` TINYINT(1) NOT NULL DEFAULT '0',
+            `ssl_find_suggestion` TINYINT(1) NOT NULL DEFAULT '0',
+            `mfa_key_suggestion` TINYINT(1) NOT NULL DEFAULT '1',
+            `dynadot_secret_suggestion` TINYINT(1) NOT NULL DEFAULT '1',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `current_key_fingerprint` VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `key_history` TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `password_sign_in_admins_only` TINYINT(1) NOT NULL DEFAULT '0',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
@@ -1793,11 +1983,24 @@ try {
     // installation done, so an installed database always has it
     DomainMOD\ChangeHistory::writeStartMarker($pdo);
 
+    /*
+     * The key in use (see DomainMOD\KeyState): with a key set, its fingerprint and the history's first entry (and the
+     * previous key's, as used), so the new install seals credentials with it from the first save. Without one, nothing is
+     * recorded yet.
+     */
+    $key_state = array('current' => '', 'history' => DomainMOD\KeyState::emptyHistory());
+    if (DomainMOD\SecretKey::isSet()) {
+        $key_state['id'] = 0;
+        DomainMOD\KeyState::recordCurrentIn($key_state, DomainMOD\SecretKey::fingerprintOf(DomainMOD\SecretKey::configured()));
+    }
+
     $stmt = $pdo->prepare("
         INSERT INTO `settings`
-        (`full_url`, `db_version`, `email_address`, `insert_time`)
+        (`full_url`, `db_version`, `email_address`, `current_key_fingerprint`, `key_history`, `insert_time`)
         VALUES
-        (:full_url, :software_version, :new_system_email, :timestamp)");
+        (:full_url, :software_version, :new_system_email, :current_key_fingerprint, :key_history, :timestamp)");
+    $stmt->bindValue('current_key_fingerprint', $key_state['current'], PDO::PARAM_STR);
+    $stmt->bindValue('key_history', DomainMOD\KeyState::encodeHistory($key_state['history']), PDO::PARAM_STR);
     $stmt->bindValue('full_url', $full_url, PDO::PARAM_STR);
     $software_version = SOFTWARE_VERSION;
     $stmt->bindValue('software_version', $software_version, PDO::PARAM_STR);
@@ -1820,6 +2023,10 @@ try {
     $goal->installation();
 
     if ($pdo->InTransaction()) $pdo->commit();
+
+    // A stable restore generation from the start (see DomainMOD\RestoreGeneration). Without a writable temp folder the
+    // installation still finishes, and saving a subdomain asks for the folder to be made writable.
+    DomainMOD\RestoreGeneration::write();
 
     $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
     $_SESSION['s_message_success'] .= sprintf(_('%s has been installed. Sign in with the administrator account you created.'), SOFTWARE_TITLE) . "<BR>";
