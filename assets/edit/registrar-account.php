@@ -387,7 +387,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 } else {
 
-    $start_draw_snapshot();
+    // Not for a delete, which starts its own transaction below (as above)
+    if ($del !== 1) $start_draw_snapshot();
     // The account's registrar's API is read in the same query as its Account ID, so the two always match, even while
     // the account moves or its registrar's API is switched
     $stmt = $pdo->prepare("

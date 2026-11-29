@@ -80,16 +80,16 @@ $with_figures = function ($links, $types, $figure) {
     return $links;
 };
 
-// What's at risk: the count in red (with how many are due within 3 days, when any are, as "3 at risk, 1 within 3
-// days"), or a muted "None"
+// What's at risk: the count in red, as "3 at risk" (with how many are due within 3 days, when any are, as "3 at risk,
+// 1 within 3 days"), or a muted "None"
 $at_risk_figure = function ($type) use ($at_risk, $at_risk_reasons) {
     if (!isset($at_risk[$type])) return null;
     $count = $at_risk[$type];
     if ($count === 0) return array('text' => _('None'), 'spoken' => _('nothing at risk'), 'tone' => 'none');
     $soon = DomainMOD\AtRiskSummary::cardSoon($count, $at_risk_reasons[$type] ?? array());
     if ($soon !== null) return array('text' => $soon, 'spoken' => $soon, 'tone' => 'alert');
-    return array('text' => number_format($count),
-        'spoken' => sprintf(ngettext('%s at risk', '%s at risk', $count), number_format($count)), 'tone' => 'alert');
+    $text = sprintf(ngettext('%s at risk', '%s at risk', $count), number_format($count));
+    return array('text' => $text, 'spoken' => $text, 'tone' => 'alert');
 };
 
 // The missing fees, as the fees report's Missing Fees section lists them: the count in red, or a muted "None missing"

@@ -142,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     } catch (Exception $e) {
 
-        $log_message = 'Unable to imports CSV file';
+        $log_message = 'Unable to import CSV file';
         $log_extra = array('Error' => $e);
         $log->critical($log_message, $log_extra);
 

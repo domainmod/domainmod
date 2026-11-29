@@ -858,11 +858,46 @@ class System
     public function readOnlyCheck($redirect_url)
     {
         if ($this->liveAuthFlags()['read_only'] !== 0) {
+            $message = _('You are not authorized to perform that action.') . '<BR>';
             $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
-            $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
-            header('Location: ' . $this->sanitize->text($redirect_url));
+            // Once only, since a refused save can be sent back to a page that checks again (see readOnlyTarget())
+            if (strpos($_SESSION['s_message_danger'], $message) === false) $_SESSION['s_message_danger'] .= $message;
+            header('Location: ' . $this->readOnlyTarget($redirect_url));
             exit;
         }
+    }
+
+    /*
+     * Where readOnlyCheck() sends a refused user, for its Location header: $redirect_url (usually the Referer) as a path
+     * in this installation (under WEB_ROOT) with its query, whatever host it names, so it never leads off the site or out
+     * of DomainMOD. It's the Dashboard instead
+     * when the address is empty or can't be read (as in Csrf::safeRedirect()), or when it's the page being opened now,
+     * which would run the same check again and loop (for example, a form opened before the user was made read-only,
+     * whose save goes back to the form). A save is redirected to a GET, so it can go back to its own page, whose GET is
+     * checked in its turn.
+     */
+    public function readOnlyTarget($redirect_url)
+    {
+        $dashboard = WEB_ROOT . '/dashboard/';
+        $redirect_url = (string) $redirect_url;
+        $target = parse_url($redirect_url);
+        if ($redirect_url === '' || $target === false || strpos($redirect_url, '\\') !== false
+            || preg_match('/[\x00-\x1F\x7F]/', $redirect_url) === 1) {
+            return $dashboard;
+        }
+        $path = (string) ($target['path'] ?? '');
+        $web_root = rtrim((string) WEB_ROOT, '/');
+        if (strpos($path, '/') !== 0 || strpos($path, '//') === 0) return $dashboard;
+        // A . or .. segment (encoded or not) would let the browser resolve the path somewhere else
+        if (preg_match('#(^|/)\.{1,2}(/|$)#', rawurldecode($path)) === 1) return $dashboard;
+        if ($web_root !== '' && $path !== $web_root && strpos($path, $web_root . '/') !== 0) return $dashboard;
+        $local = $path . (isset($target['query']) ? '?' . $target['query'] : '');
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') return $local;
+        $current = parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''));
+        if ($current === false) return $dashboard;
+        if ($path === ($current['path'] ?? '') && ($target['query'] ?? '') === ($current['query'] ?? '')) return $dashboard;
+        return $local;
     }
 
     public function loginCheck()

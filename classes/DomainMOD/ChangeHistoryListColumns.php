@@ -613,8 +613,8 @@ class ChangeHistoryListColumns extends ListColumns
 
     /*
      * The audit trail's values (from 5.0.0), or null for an item type's field: a fee's amount with its currency, flags
-     * as Yes or No or On or Off, fixed choices by their menu's text, a task's status, interval, and time zone, and a
-     * segment's Domains as its count
+     * (single sign-on's switches too) as Yes or No or On or Off, fixed choices by their menu's text, a task's status,
+     * interval, and time zone, and a segment's Domains as its count
      */
     protected function auditValueText($type, $field, $value, $display)
     {
@@ -631,7 +631,11 @@ class ChangeHistoryListColumns extends ListColumns
         $yes_no = array('reseller', 'admin', 'read_only', 'expiration_emails', 'use_smtp', 'use_watch_list', 'local_php_log',
             'debug_mode', 'two_factor_required');
         if (in_array($field, $yes_no, true) || strpos($field, 'display_') === 0) return (int) $value === 1 ? _('Yes') : _('No');
-        if ($type === 'user' && $field === 'active') return (int) $value === 1 ? _('Yes') : _('No');
+        if ($type === 'user' && in_array($field, array('active', 'password_sign_in', 'sso_allowed'), true)) return (int) $value === 1 ? _('Yes') : _('No');
+        if ($type === 'sso' && in_array($field, array('active', 'link_by_email', 'create_users', 'group_roles', 'require_mfa', 'provider_logout'), true)) {
+            return (int) $value === 1 ? _('Yes') : _('No');
+        }
+        if ($type === 'setting' && $field === 'password_sign_in_admins_only') return (int) $value === 1 ? _('Administrators Only') : _('Everyone');
         if ($type === 'task') {
             if ($field === 'active') return (int) $value === 1 ? _('Active') : _('Inactive');
             if ($field === 'interval') return Scheduler::intervalText($value);

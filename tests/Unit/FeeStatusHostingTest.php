@@ -90,6 +90,30 @@ class FeeStatusHostingTest extends TestCase
         $this->assertStringContainsString('href="/dm/assets/add/hosting-fee.php?hosting_id=5&amp;type_id=9&amp;billing_term=12"', $html);
     }
 
+    // Cancelled services have no future costs, so adding or saving one skips the missing-fee warning. Other statuses
+    // still warn.
+    public function testACancelledServiceIsntWarnedAboutAMissingFee()
+    {
+        $status = $this->feeStatus();
+        $row = $this->hostingRow(false);
+        foreach (array('1' => true, '3' => true, '4' => true, '5' => true, '0' => false) as $active => $warns) {
+            $row->active = (string) $active;
+            $this->assertSame($warns, $status->hostingWarns($row), 'active ' . $active);
+        }
+        $with_fee = $this->hostingRow(true);
+        $with_fee->active = '1';
+        $this->assertFalse($status->hostingWarns($with_fee));
+        $this->assertFalse($status->hostingWarns(false));
+        // hostingFee() reads the status the check needs
+        $class = file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/FeeStatus.php');
+        $query = substr($class, strpos($class, 'public function hostingFee('), 600);
+        $this->assertStringContainsString('SELECT hs.name, hs.fee_id, hs.billing_term, hs.active,', $query);
+        foreach (array('hosting/add.php', 'hosting/edit.php') as $page) {
+            $this->assertStringContainsString('if ($fee_status->hostingWarns($fee_row)) $_SESSION[\'s_message_warning\'] .= $fee_status->hostingWarning(',
+                file_get_contents(dirname(__DIR__, 2) . '/' . $page), $page);
+        }
+    }
+
     public function testTheHostingWarningEscapesNamesOnceAndLinksToAddFee()
     {
         $html = $this->feeStatus()->hostingWarning($this->hostingRow(false, '3'), true);

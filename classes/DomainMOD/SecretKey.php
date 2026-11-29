@@ -155,8 +155,8 @@ class SecretKey
                 $html .= $guide->commandBlock(array($key));
             } else {
                 $html .= '<p>' . $esc($install
-                    ? _("Before you install, add this line to config.inc.php, so DomainMOD can encrypt each user's MFA secret.")
-                    : _("Add this line to config.inc.php, so DomainMOD can encrypt each user's MFA secret.")) . '</p>';
+                    ? _("Before you install, add this line to config.inc.php, so DomainMOD can encrypt each user's MFA secret and every saved credential.")
+                    : _("Add this line to config.inc.php, so DomainMOD can encrypt each user's MFA secret and every saved credential.")) . '</p>';
                 $html .= $guide->commandBlock(array("\$secret_key = '" . $key . "';"));
             }
         } else {
@@ -167,7 +167,7 @@ class SecretKey
                     ? _("Then set DOMAINMOD_SECRET_KEY to it in your container's settings (in .env, if you use the Compose file), and recreate the container after the installation finishes, before anyone turns on MFA. Recreating it now would start the installer again.")
                     : _("Then set DOMAINMOD_SECRET_KEY to it in your container's settings (in .env, if you use the Compose file), and recreate the container.")) . '</p>';
             } else {
-                $html .= '<p>' . $esc(_("Then add it to config.inc.php in this line, in place of YOUR-KEY, so DomainMOD can encrypt each user's MFA secret.")) . '</p>';
+                $html .= '<p>' . $esc(_("Then add it to config.inc.php in this line, in place of YOUR-KEY, so DomainMOD can encrypt each user's MFA secret and every saved credential.")) . '</p>';
                 $html .= $guide->commandBlock(array("\$secret_key = 'YOUR-KEY';"));
             }
         }

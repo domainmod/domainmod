@@ -237,7 +237,7 @@ if ($hosting_available && $_SERVER['REQUEST_METHOD'] == 'POST') {
                     // (DomainMOD\FeeStatus)
                     $fee_status = new DomainMOD\FeeStatus();
                     $fee_row = $fee_status->hostingFee($temp_service_id);
-                    if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->hostingWarning($fee_row, ($_SESSION['s_read_only'] ?? '') != '1') . '<BR>';
+                    if ($fee_status->hostingWarns($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->hostingWarning($fee_row, ($_SESSION['s_read_only'] ?? '') != '1') . '<BR>';
 
                 }
 

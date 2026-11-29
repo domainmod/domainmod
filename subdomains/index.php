@@ -340,7 +340,17 @@ if (!$subdomains_available) {
 
     } else {
 
-        echo $layout->emptyState('bi-search', _('No subdomains match these filters.'), _('Try changing or clearing the filters.'), '', '', '/subdomains/', _('Clear filters'));
+        // With no filter set, the default view shows only live subdomains, so an empty one means they're all inactive,
+        // and it says so the way the Domains, SSL Certificates, and Hosting Services lists do
+        $subdomain_filters_active = false;
+        foreach ($filter_keys as $key) {
+            if ($state[$key] !== '' && $state[$key] !== 0 && !($key === 'is_active' && $state[$key] === 'LIVE')) $subdomain_filters_active = true;
+        }
+        if (!$subdomain_filters_active) {
+            echo $layout->emptyState('bi-archive', _('No live subdomains'), _('Your subdomains are all inactive.'), '', '', '/subdomains/?is_active=ALL', _('Show all subdomains'));
+        } else {
+            echo $layout->emptyState('bi-search', _('No subdomains match your filters'), _('Try changing or clearing the filters.'), '', '', '/subdomains/', _('Clear filters'));
+        }
 
     }
 

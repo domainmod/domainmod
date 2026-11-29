@@ -29,6 +29,7 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
 $layout = new DomainMOD\Layout();
+$time = new DomainMOD\Time();
 
 require_once DIR_INC . '/head.inc.php';
 require_once DIR_INC . '/config-demo.inc.php';
@@ -64,6 +65,13 @@ $mfa_key_advice = array();
  */
 $keys_lines = array();
 $keys_history = array();
+$keys_time = function ($stored) use ($time) {
+    try {
+        return $time->toUserTimezone($stored, 'Y-m-d H:i');
+    } catch (Exception $e) {
+        return (string) $stored;
+    }
+};
 $keys_status = 'none';
 try {
     if (DEMO_INSTALLATION == false && $auth_flags['read_only'] === 0) DomainMOD\KeyState::settle($pdo);
@@ -87,13 +95,14 @@ try {
                 + $keys_counts['credentials']['damaged'] + $keys_counts['mfa']['damaged'];
             $keys_lines[] = $keys_left === 0
                 ? _("No stored value needs the previous key now, and none is unreadable or damaged, so after taking a new backup, the previous key can come out of the configuration. Keep a copy of it, labelled with its key ID, for as long as you keep backups taken before this point.")
-                : _("Keep the previous key in the configuration for now: some stored values still need it, or can't be read or are damaged. Run Encrypt Saved Credentials on Administration -> Cleanup once every process uses the new key, then check this page again.");
+                : _("Keep the previous key in the configuration for now: some stored values still need it, can't be read, or are damaged. Run Encrypt Saved Credentials on Administration -> Cleanup once every process uses the new key, then check this page again.");
         }
         $keys_state = DomainMOD\KeyState::peek($pdo);
         foreach ($keys_state['history']['keys'] as $keys_entry) {
             $keys_role = hash_equals($keys_state['current'], $keys_entry['fp']) ? _('in use')
                 : ($keys_entry['stopped'] ? _('encryption stopped with it') : ($keys_entry['imported'] ? _('from a restored backup') : _('used before')));
-            $keys_history[] = array($keys_entry['id'], $keys_role, $keys_entry['from'], $keys_entry['to']);
+            // Stored in UTC, and shown in the user's time zone (a time that can't be read is shown as stored)
+            $keys_history[] = array($keys_entry['id'], $keys_role, $keys_time($keys_entry['from']), $keys_time($keys_entry['to']));
         }
     }
 } catch (Throwable $e) {
@@ -200,7 +209,7 @@ if ($mfa_key_failed) {
     <h2 class="h5 mt-4"><?php echo _('Keys Used'); ?></h2>
     <div class="table-responsive"><table class="table table-sm"><thead><tr><th><?php echo _('Key ID'); ?></th><th><?php echo _('Status'); ?></th><th><?php echo _('From'); ?></th><th><?php echo _('Until'); ?></th></tr></thead><tbody><?php
         foreach ($keys_history as list($keys_id, $keys_role, $keys_from, $keys_to)) { ?>
-    <tr><td><?php echo $layout->ltr($keys_id); ?></td><td><?php echo htmlspecialchars($keys_role, ENT_QUOTES, 'UTF-8'); ?></td><td><?php echo htmlspecialchars($keys_from, ENT_QUOTES, 'UTF-8'); ?></td><td><?php echo htmlspecialchars($keys_to, ENT_QUOTES, 'UTF-8'); ?></td></tr><?php
+    <tr><td><?php echo $layout->ltr($keys_id); ?></td><td><?php echo htmlspecialchars($keys_role, ENT_QUOTES, 'UTF-8'); ?></td><td><?php echo $keys_from === '' ? '' : $layout->ltr($keys_from); ?></td><td><?php echo $keys_to === '' ? '' : $layout->ltr($keys_to); ?></td></tr><?php
         } ?>
     </tbody></table></div><?php
     } ?>

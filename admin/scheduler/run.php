@@ -311,14 +311,17 @@ if (DEMO_INSTALLATION == false) {
                 $log->notice($log_message, $log_extra);
 
                 // With only subdomains due, a subdomain's shorter lookups are what has to fit (see SslFind::fitsDueWork())
-                if (!DomainMOD\SslFind::fitsDueWork($pdo)) {
-                    $_SESSION['s_message_warning'] .= _("PHP's time limit is too short for this task to run reliably.") . '<BR>';
-                }
+                $ssl_find_fits = DomainMOD\SslFind::fitsDueWork($pdo);
 
                 $ssl_find = new DomainMOD\SslFind();
                 $schedule->isRunning($id);
                 $ssl_find_summary = $ssl_find->run(true);
                 $schedule->finishTask($id, $started);
+
+                // Not when the run checked nothing for lack of time, whose own message below says so
+                if (!$ssl_find_fits && !$ssl_find->tooShort()) {
+                    $_SESSION['s_message_warning'] .= _("PHP's time limit is too short for this task to run reliably.") . '<BR>';
+                }
 
                 $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
                 $log->notice($log_message, $ssl_find_summary);
@@ -335,9 +338,7 @@ if (DEMO_INSTALLATION == false) {
                     $_SESSION['s_message_success'] .= DomainMOD\SslFind::nothingDueMessage($ssl_find_next_due, $ssl_find_task, $schedule, $pdo);
                 } else {
                     $_SESSION['s_message_success'] .= _('Missing SSL Certificates Looked Up') . '<BR>'
-                        . (DomainMOD\Subdomains::isAvailable($pdo)
-                            ? sprintf(ngettext('%s domain or subdomain checked.', '%s domains and subdomains checked.', $ssl_find_summary['checked']), number_format($ssl_find_summary['checked']))
-                            : sprintf(ngettext('%s domain checked.', '%s domains checked.', $ssl_find_summary['checked']), number_format($ssl_find_summary['checked']))) . '<BR>'
+                        . $ssl_find->checkedMessage($ssl_find_summary['checked'], DomainMOD\Subdomains::isAvailable($pdo)) . '<BR>'
                         . sprintf(ngettext('%s certificate added to the SSL Queue.', '%s certificates added to the SSL Queue.', $ssl_find_summary['found']), number_format($ssl_find_summary['found'])) . '<BR>';
                 }
 

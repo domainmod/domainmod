@@ -145,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $row) {
                     'auto_parent' => $move_to && $new_domain_id > 0));
 
             if ($saved['status'] === 'saved') {
-                $_SESSION['s_message_success'] .= _('Subdomain saved.') . '<BR>';
+                $_SESSION['s_message_success'] .= _('Subdomain saved') . '<BR>';
                 header('Location: ' . $edit_url);
                 exit;
             } elseif ($saved['status'] === 'errors') {

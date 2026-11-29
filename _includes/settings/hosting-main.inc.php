@@ -26,7 +26,7 @@ $software_section = "hosting";
 $slug = "hosting-main";
 
 // No dt-responsive: the list keeps every column and scrolls sideways in its own box (see js/server-list.js)
-$datatable_class = 'table table-striped cell-border compact';
+$datatable_class = 'table table-striped cell-border compact domainmod-table-start';
 
 // The list uses server-side processing: hosting/index.php prints the first page, with the table's settings in its
 // data-domainmod-list attribute, and js/server-list.js starts DataTables from them.

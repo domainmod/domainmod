@@ -524,6 +524,26 @@ class Sso
         return _("Single sign-on isn't working right now. Sign in with a password.");
     }
 
+    /*
+     * Why a link code can't be made for anyone now, or '': 'provider' when no provider with an issuer is saved, and
+     * 'https' when the Full DomainMOD URL or the server's setup doesn't allow single sign-on (see httpsProblem()), since
+     * the code's address could then never be shown or used. The provider doesn't have to be on yet, so codes can be
+     * handed out before it's turned on.
+     */
+    public static function linkCodeProblem($settings, $provider)
+    {
+        if (!is_array($provider) || trim((string) ($provider['issuer'] ?? '')) === '') return 'provider';
+        if (!is_array($settings) || self::httpsProblem($settings['full_url'] ?? '') !== '') return 'https';
+        return '';
+    }
+
+    // Edit User's message for each of linkCodeProblem()'s problems
+    public static function linkCodeProblemMessage($problem)
+    {
+        if ($problem === 'provider') return _("A link code can't be made until a provider is saved in Administration -> Single Sign-On.");
+        return _("A link code can't be made yet.") . ' ' . _('Single sign-on only works while the Full DomainMOD URL is an https:// address for this installation and HTTPS is forced (see the User Guide).');
+    }
+
     // Whether Administrators Only applies: it's set, and single sign-on is usable by the local checks
     public static function adminsOnlyApplies($pdo, $settings, $provider)
     {

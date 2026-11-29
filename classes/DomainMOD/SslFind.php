@@ -37,6 +37,8 @@ class SslFind
     public $queue;
     // Whether the last run() had less time than one domain's lookups need, so it checked nothing (see tooShort())
     protected $too_short = false;
+    // How many of the last run()'s checked items were subdomains (see checkedSubdomains())
+    protected $checked_subdomains = 0;
 
     const AVAILABLE_FROM = '5.0.0';
     const FIND_BATCH = 25;          // domains a run looks up at most (each can take two lookups)
@@ -435,6 +437,7 @@ class SslFind
     {
         $summary = array('checked' => 0, 'found' => 0, 'held' => 0);
         $this->too_short = false;
+        $this->checked_subdomains = 0;
         $pdo = $this->deeb->cnxx;
         // Checked afresh rather than through isReady()'s cached answer, since SSL Queue Processing may have been
         // turned off since this request first asked (such as while cron ran an earlier task)
@@ -512,6 +515,7 @@ class SslFind
         if ($host === '' || mb_strlen($host) > SslQueue::MAX_NAME_LENGTH) {
             $this->writeSubdomainStatus($subdomain, $revision, $this->checked('name_too_long', self::FIND_RECHECK_DAYS), true);
             $summary['checked']++;
+            $this->checked_subdomains++;
             return $summary;
         }
 
@@ -523,6 +527,7 @@ class SslFind
         }
 
         $summary['checked']++;
+        $this->checked_subdomains++;
         list($code) = $this->lookup->fetch($host, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
 
         if ($code === 'deferred') {
@@ -648,6 +653,30 @@ class SslFind
     public function tooShort()
     {
         return $this->too_short;
+    }
+
+    // How many of the last run()'s checked items were subdomains, so Run Now names only what it checked
+    public function checkedSubdomains()
+    {
+        return $this->checked_subdomains;
+    }
+
+    /*
+     * Run Now's line for what the last run() checked, out of $checked items: domains, subdomains, or both. A run that
+     * checked nothing (such as one that only put a subdomain off) names both while subdomains are in use
+     * ($subdomains_available).
+     */
+    public function checkedMessage($checked, $subdomains_available = false)
+    {
+        $checked = (int) $checked;
+        $subdomains = min($this->checked_subdomains, $checked);
+        $number = number_format($checked);
+        if ($checked === 0 && $subdomains_available) {
+            return sprintf(ngettext('%s domains and subdomains checked.', '%s domains and subdomains checked.', $checked), $number);
+        }
+        if ($subdomains === 0) return sprintf(ngettext('%s domain checked.', '%s domains checked.', $checked), $number);
+        if ($subdomains === $checked) return sprintf(ngettext('%s subdomain checked.', '%s subdomains checked.', $checked), $number);
+        return sprintf(ngettext('%s domains and subdomains checked.', '%s domains and subdomains checked.', $checked), $number);
     }
 
     // run()'s work over the candidates read at its start, until the batch cap or the deadline

@@ -121,8 +121,8 @@ class ChangeHistoryFieldNames
                     'active' => _('Active Account'), 'password_changed' => _('Password Changed'), 'two_factor' => _('MFA'),
                     'authenticator_replaced' => _('Authenticator Replaced'),
                     'recovery_codes' => _('Recovery Codes Regenerated'),
-                    'devices_forgotten' => _('Remembered Devices Forgotten'), 'password_sign_in' => _('Password Sign-In'),
-                    'sso_allowed' => _('Single Sign-On'), 'sso_linked' => _('Single Sign-On Account'),
+                    'devices_forgotten' => _('Remembered Devices Forgotten'), 'password_sign_in' => _('Password Sign-In') . '?',
+                    'sso_allowed' => _('Single Sign-On Allowed') . '?', 'sso_linked' => _('Single Sign-On Account'),
                     'sso_unlinked' => _('Single Sign-On Account'), 'sso_link_code' => _('Single Sign-On Link Code'));
             case 'sso':
                 return array('active' => _('Single Sign-On'), 'name' => _('Provider Name'), 'issuer' => _('Issuer URL'),

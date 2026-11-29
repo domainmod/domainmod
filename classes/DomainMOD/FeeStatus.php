@@ -91,7 +91,7 @@ class FeeStatus
         if (!Hosting::isAvailable($this->deeb->cnxx)) return false;
 
         $stmt = $this->deeb->cnxx->prepare("
-            SELECT hs.name, hs.fee_id, hs.billing_term, h.id AS provider_id, h.name AS provider, t.id AS type_id, t.type,
+            SELECT hs.name, hs.fee_id, hs.billing_term, hs.active, h.id AS provider_id, h.name AS provider, t.id AS type_id, t.type,
                 f.id AS fee_row_id, f.initial_fee, f.renewal_fee, f.misc_fee, c.currency, c.symbol, c.symbol_order,
                 c.symbol_space
             FROM hosting_services AS hs
@@ -111,6 +111,12 @@ class FeeStatus
     public function hasFee($row)
     {
         return $row && (int) $row->fee_id !== 0 && $row->fee_row_id !== null;
+    }
+
+    // Whether a hosting service's add or save warns that it has no fee: not when it's Cancelled, which has no costs to come
+    public function hostingWarns($row)
+    {
+        return $row && !$this->hasFee($row) && (int) ($row->active ?? -1) !== Hosting::CANCELLED;
     }
 
     // The Fee section's contents on Edit Domain: the fee's amounts in its own currency, or what's missing

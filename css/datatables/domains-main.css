@@ -130,13 +130,8 @@
 #domains-main > tbody > tr > td.domainmod-list-domain {
     font-weight: 600;
 }
-/* The expiry date and fee are centred in their columns, overriding DataTables' right alignment for number and date
-   columns */
+/* The dates and amounts start at the start edge like every other column (domainmod-table-start in base.css), and
+   keep their digits the same width so they line up */
 #domains-main > :is(thead, tbody) > tr > :is(.domainmod-list-expiry, .domainmod-list-fee) {
-    text-align: center;
     font-variant-numeric: tabular-nums;
-}
-#domains-main > thead > tr > :is(.domainmod-list-expiry, .domainmod-list-fee) div.dt-column-header {
-    flex-direction: row;
-    justify-content: center;
 }

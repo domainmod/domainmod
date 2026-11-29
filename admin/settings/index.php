@@ -489,7 +489,7 @@ if ($two_factor_available && DEMO_INSTALLATION == false) {
         echo '<div class="domainmod-span-all"><dl class="domainmod-facts"><dt>' . _('MFA Key') . '</dt><dd>' . $mfa_key_status . '</dd></dl></div>';
         echo '<p class="domainmod-span-all">' . sprintf(_('%sAdministration -> MFA Key%s shows the MFA key\'s details.'), '<a href="' . WEB_ROOT . '/admin/mfa-key/">', '</a>') . '</p>';
     }
-    echo '<p class="domainmod-span-all">' . _('Without an MFA key, MFA secrets are stored without encryption, so a database backup includes them. Secrets saved before a key was set are encrypted the next time each user enters a correct code from their authenticator app.') . '</p>';
+    echo '<p class="domainmod-span-all">' . _('The MFA key encrypts MFA secrets and saved credentials. Until a value is encrypted, a database backup includes it as it is. While a key is in use, Encrypt Saved Credentials on Administration -> Cleanup (or the daily System Cleanup) encrypts both kinds of value saved without it, and each MFA secret is also encrypted the next time its user enters a correct code from their authenticator app.') . '</p>';
     echo $form->showInputHidden('two_factor_form', '1');
     echo $form->showSwitch(_('Require MFA for All Users'), _('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first. It applies to password sign-ins only, since a single sign-on provider handles its own MFA.'), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
     // Its own form, set apart from System Settings above, with its button under its card like that form's

@@ -25,13 +25,14 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * Every DataTables list starts each column at the start edge, amounts, counts, and dates included (Greg's choice,
- * 2026-11-26), through the domainmod-table-start class and its rule in css/base.css. The Domains, SSL Certificates,
- * Hosting, Watch List, and Change History lists keep their own column alignment (the Domains and SSL lists centre
- * Expiry and Fee), so they don't take the class.
+ * 2026-11-26), through the domainmod-table-start class and its rule in css/base.css. Only the Change History keeps its
+ * own column alignment, so it doesn't take the class. The Domains, SSL Certificates, and Hosting Services lists centred
+ * their dates and amounts, and the Watch List right-aligned Expiry and Registered, until they took it too (Greg's choice,
+ * 2026-11-29).
  */
 class TableStartAlignmentTest extends TestCase
 {
-    const OWN_ALIGNMENT = array('domains-main', 'ssl-main', 'hosting-main', 'watch-main', 'history-main');
+    const OWN_ALIGNMENT = array('history-main');
 
     public function testEveryOtherListTakesTheSharedClass()
     {
@@ -51,6 +52,17 @@ class TableStartAlignmentTest extends TestCase
             }
         }
         $this->assertGreaterThan(40, $checked);
+    }
+
+    // The lists that centred their dates and amounts no longer do
+    public function testTheMainListsNoLongerCentreTheirColumns()
+    {
+        $root = dirname(__DIR__, 2);
+        foreach (array('domains-main', 'ssl-main', 'hosting-main') as $slug) {
+            $css = file_get_contents($root . '/css/datatables/' . $slug . '.css');
+            $this->assertStringNotContainsString('justify-content: center', $css, $slug);
+            $this->assertStringNotContainsString('text-align: center', $css, $slug);
+        }
     }
 
     public function testTheSharedRuleOverridesDataTablesNumberAndDateAlignment()

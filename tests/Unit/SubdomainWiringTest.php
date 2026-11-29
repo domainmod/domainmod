@@ -333,8 +333,11 @@ class SubdomainWiringTest extends TestCase
         $this->assertStringContainsString("\$this->markInvalidDomain(\$row->id, 'is_subdomain');", substr($row, 0, strpos($row, '$this->fetchRegistrarInfo(')));
 
         $run = $this->source('admin/scheduler/run.php');
-        $this->assertStringContainsString('if (!DomainMOD\\SslFind::fitsDueWork($pdo)) {', $run);
-        $this->assertStringContainsString("ngettext('%s domain or subdomain checked.', '%s domains and subdomains checked.'", $run);
+        $this->assertStringContainsString('$ssl_find_fits = DomainMOD\\SslFind::fitsDueWork($pdo);', $run);
+        // The "run reliably" warning isn't shown beside the message for a run that checked nothing for lack of time
+        $this->assertStringContainsString('if (!$ssl_find_fits && !$ssl_find->tooShort()) {', $run);
+        $this->assertLessThan(strpos($run, 'if (!$ssl_find_fits && !$ssl_find->tooShort()) {'), strpos($run, '$ssl_find_summary = $ssl_find->run(true);'));
+        $this->assertStringContainsString("\$ssl_find->checkedMessage(\$ssl_find_summary['checked'], DomainMOD\\Subdomains::isAvailable(\$pdo))", $run);
     }
 
 

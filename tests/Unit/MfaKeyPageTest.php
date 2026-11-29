@@ -144,4 +144,25 @@ class MfaKeyPageTest extends TestCase
         // During a sign-in step, the page can't be opened yet, so it's named without a link
         $this->assertStringContainsString("_(\"Once you've finished this step, Administration -> MFA Key shows how to set one.\")", $security);
     }
+
+    // Keys Used's From and Until are stored in UTC and shown in the user's time zone, marked left-to-right (5.0.0's first
+    // build showed them as stored)
+    public function testKeysUsedTimesAreInTheUsersTimeZone()
+    {
+        $page = $this->source('admin/mfa-key/index.php');
+        $this->assertStringContainsString("return \$time->toUserTimezone(\$stored, 'Y-m-d H:i');", $page);
+        $this->assertStringContainsString("array(\$keys_entry['id'], \$keys_role, \$keys_time(\$keys_entry['from']), \$keys_time(\$keys_entry['to']));", $page);
+        $this->assertStringContainsString("<td><?php echo \$keys_from === '' ? '' : \$layout->ltr(\$keys_from); ?></td><td><?php echo \$keys_to === '' ? '' : \$layout->ltr(\$keys_to); ?></td>", $page);
+
+        $session = $_SESSION ?? null;
+        $_SESSION = array('s_default_timezone' => 'Asia/Tokyo');
+        try {
+            $time = new \DomainMOD\Time();
+            $this->assertSame('2026-11-30 05:00', $time->toUserTimezone('2026-11-29 20:00:00', 'Y-m-d H:i'));
+            // The key in use has no Until, which stays empty
+            $this->assertSame('', $time->toUserTimezone('', 'Y-m-d H:i'));
+        } finally {
+            $_SESSION = $session;
+        }
+    }
 } //@formatter:on

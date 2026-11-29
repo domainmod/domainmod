@@ -188,6 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && in_array($sso_action, array('unlink'
 
         } else {
 
+            // Never while the code's address couldn't be shown or used (no provider saved, or no https:// Full URL)
+            $link_code_problem = DomainMOD\Sso::linkCodeProblem($sso_settings, $sso_provider);
+            if ($link_code_problem !== '') throw new DomainMOD\LastAdministratorException(DomainMOD\Sso::linkCodeProblemMessage($link_code_problem));
             // Only for a user set to Allowed with no live link, and never while the restore generation can't be read
             $generation = DomainMOD\RestoreGeneration::current();
             if ((string) $target['active'] !== '1' || (int) $target['sso_allowed'] !== 1 || $sso_identity->linkFor($uid, $sso_provider['issuer'], true)
@@ -919,6 +922,24 @@ if ($sso_available && DEMO_INSTALLATION == false) {
             : htmlspecialchars(_('Give this address to the user yourself, such as by email or chat. It works once, for 24 hours, and links the provider account they sign in with. It won\'t be shown again.'), ENT_QUOTES, 'UTF-8')) . '</p>'
             . '<p><code class="domainmod-copy-text" dir="ltr">' . htmlspecialchars($link_code_address, ENT_QUOTES, 'UTF-8') . '</code></p></div>';
     }
+    // Make Link Code is offered (for an active user) only while a code's address could be shown and used, otherwise the
+    // reason instead
+    // By the saved account, as Make Link Code's POST checks it, not a form shown again with unsaved changes
+    $stmt = $pdo->prepare("
+        SELECT active, sso_allowed
+        FROM users
+        WHERE id = :user_id");
+    $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+    $stmt->execute();
+    $link_code_user = $stmt->fetch();
+    $stmt->closeCursor();
+    $link_code_offered = !$sso_link && $link_code_user && (int) $link_code_user->active === 1 && (int) $link_code_user->sso_allowed === 1
+        && $link_code_address === '';
+    $link_code_problem = $link_code_offered
+        ? DomainMOD\Sso::linkCodeProblem(DomainMOD\Sso::settings($pdo), $sso_provider_row) : '';
+    if ($link_code_problem !== '') {
+        echo '<div class="domainmod-span-all"><p>' . htmlspecialchars(DomainMOD\Sso::linkCodeProblemMessage($link_code_problem), ENT_QUOTES, 'UTF-8') . '</p></div>';
+    }
     $sso_card = $layout->formSection(_('Single Sign-On'), 'single-sign-on', ob_get_clean());
     echo '<div class="domainmod-form">' . $sso_card . '</div>';
 
@@ -926,7 +947,7 @@ if ($sso_available && DEMO_INSTALLATION == false) {
         echo '<form method="post" action="edit.php?uid=' . (int) $uid . '" class="domainmod-form mb-5">' . $form->showCsrfField()
             . $form->showInputHidden('sso_action', 'unlink') . $form->showInputHidden('link_id', (string) (int) $sso_link['link_id'])
             . $form->showSubmitButton(_('Unlink'), '', '') . '</form>';
-    } elseif ((int) $new_sso_allowed === 1 && $link_code_address === '') {
+    } elseif ($link_code_offered && $link_code_problem === '') {
         echo '<form method="post" action="edit.php?uid=' . (int) $uid . '" class="domainmod-form mb-5">' . $form->showCsrfField()
             . $form->showInputHidden('sso_action', 'link_code') . $form->showSubmitButton(_('Make Link Code'), '', '') . '</form>';
     }

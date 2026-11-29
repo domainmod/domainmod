@@ -2258,6 +2258,22 @@ if ($current_db_version === '4.27.0') {
         $stmt->execute();
         // ===== END: Dynadot API Secret suggestion, notes =====
 
+        // ===== BEGIN: GoDaddy paging, notes ([K] fix round 1) =====
+        // GoDaddy's domain list is now read page by page, so the GoDaddy row's API notes (set by the 4.25.0 block) no
+        // longer say the list stops at 1,000 domains
+        $stmt = $pdo->prepare("
+            UPDATE api_registrars
+            SET notes = REPLACE(notes, :old_limit, ''),
+                update_time = :update_time
+            WHERE `name` = 'GoDaddy'
+              AND INSTR(notes, :old_limit_again) > 0");
+        $godaddy_old_limit = ' When retrieving your list of domains from GoDaddy, the current limit is 1,000 domains. If you have more than this you should export the full list of domains from GoDaddy and paste it into the <strong>Domains to add</strong> field when adding domains via the Domain Queue.';
+        $stmt->bindValue('old_limit', $godaddy_old_limit, PDO::PARAM_STR);
+        $stmt->bindValue('old_limit_again', $godaddy_old_limit, PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+        $stmt->execute();
+        // ===== END: GoDaddy paging, notes =====
+
         // ===== BEGIN: Optional fees, deleted fees (OPTIONAL-FEES-PLAN.local.md, optional-fees build) =====
         /*
          * Every fee_id whose fee no longer exists is cleared to 0 (with its cost), so a fee added later that takes the

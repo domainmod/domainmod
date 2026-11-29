@@ -147,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $available) {
 
             if ($saved['status'] === 'saved') {
                 $added = $subdomains->get($saved['id']);
-                $_SESSION['s_message_success'] .= sprintf(_('Subdomain %s added.'), $layout->ltr((string) $added->subdomain)) . '<BR>';
+                $_SESSION['s_message_success'] .= sprintf(_('Subdomain %s added'), $layout->ltr((string) $added->subdomain)) . '<BR>';
                 header('Location: ' . WEB_ROOT . '/subdomains/');
                 exit;
             } elseif ($saved['status'] === 'errors') {

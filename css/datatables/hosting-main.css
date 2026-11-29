@@ -150,13 +150,8 @@
 #hosting-main > tbody > tr > td.domainmod-list-name {
     font-weight: 600;
 }
-/* The renewal date, billing term, and costs are centred in their columns, overriding DataTables' right alignment for number and date
-   columns */
+/* The dates and amounts start at the start edge like every other column (domainmod-table-start in base.css), and
+   keep their digits the same width so they line up */
 #hosting-main > :is(thead, tbody) > tr > :is(.domainmod-list-expiry, .domainmod-list-term, .domainmod-list-fee, .domainmod-list-yearly) {
-    text-align: center;
     font-variant-numeric: tabular-nums;
-}
-#hosting-main > thead > tr > :is(.domainmod-list-expiry, .domainmod-list-term, .domainmod-list-fee, .domainmod-list-yearly) div.dt-column-header {
-    flex-direction: row;
-    justify-content: center;
 }
