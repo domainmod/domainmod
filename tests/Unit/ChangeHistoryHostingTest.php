@@ -128,7 +128,7 @@ class ChangeHistoryHostingTest extends TestCase
 
     /*
      * A domain recorded its hosting service (13a) in place of the old provider, which domains no longer name. From the
-     * 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services' by the code
+     * 5.0.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services' by the code
      * that writes them, and a new install's domains table has neither column.
      */
     public function testADomainRecordsItsHostingService()

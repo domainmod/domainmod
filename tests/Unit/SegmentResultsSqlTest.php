@@ -76,11 +76,11 @@ class SegmentResultsSqlTest extends TestCase
         }
     }
 
-    // The results join no hosting table, before or after the 4.28.0 update: a domain's hosting services are link rows
+    // The results join no hosting table, before or after the 5.0.0 update: a domain's hosting services are link rows
     // (DomainHostingLinks), added to each chunk's rows for the Hosting Services column (see Segment::resultsRows())
     public function testTheResultsJoinNoHostingTable()
     {
-        foreach (array('4.26.0', '4.27.0', '4.28.0', new \PDOException('no settings table')) as $answer) {
+        foreach (array('4.26.0', '4.27.0', '5.0.0', new \PDOException('no settings table')) as $answer) {
             Hosting::forgetAvailability();
             \DomainMOD\DomainHostingLinks::forgetAvailability();
             $sql = Segment::resultsSql('inactive', new FakeDatabase(array('SELECT db_version' => $answer)));

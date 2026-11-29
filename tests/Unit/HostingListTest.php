@@ -170,7 +170,7 @@ class HostingListTest extends TestCase
     public function testTheListIndexesNeedTheHostingVersion()
     {
         $this->assertTrue(HostingList::hasListIndexes('4.27.0'));
-        $this->assertTrue(HostingList::hasListIndexes('4.28.0'));
+        $this->assertTrue(HostingList::hasListIndexes('5.0.0'));
         $this->assertFalse(HostingList::hasListIndexes('4.26.0'));
         $this->assertFalse(HostingList::hasListIndexes(''));
         $this->assertTrue(ListQuery::hasListIndexes('4.26.0'));

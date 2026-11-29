@@ -26,7 +26,7 @@ namespace DomainMOD;
  * Everything or Everything before a date, through the same removal loop pruning uses (ChangeHistory::removePrefix()).
  * The clear is recorded first, in rows no later clear or pruning ever removes: a start record before any row goes, and
  * a completion record in the same transaction as the last deletion. The counts, the records, and the result message
- * each live here once, so 4.29.0's Acknowledge (ACKNOWLEDGE-CHANGES-PLAN.local.md) can extend them in one place.
+ * each live here once, so 5.01.0's Acknowledge (ACKNOWLEDGE-CHANGES-PLAN.local.md) can extend them in one place.
  */
 class ChangeHistoryClear
 {

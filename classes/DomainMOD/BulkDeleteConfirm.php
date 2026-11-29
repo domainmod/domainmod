@@ -56,7 +56,7 @@ class BulkDeleteConfirm
     }
 
     /*
-     * How many subdomains the domains have (none before the 4.28.0 update), and how many SSL certificates are linked to
+     * How many subdomains the domains have (none before the 5.0.0 update), and how many SSL certificates are linked to
      * them, as the delete counts them: array('subdomains' => ..., 'ssl_certs' => ...). Read before any transaction, as
      * the page reads the domains' ids.
      */

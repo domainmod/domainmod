@@ -25,7 +25,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /*
- * Since 4.28.0 the Domains and SSL Certificates lists show every item, with or without a fee or a conversion rate (Greg's
+ * Since 5.0.0 the Domains and SSL Certificates lists show every item, with or without a fee or a conversion rate (Greg's
  * choices, 2026-11-27), so the empty states that said items were hidden until they had a fee or a rate are gone. A
  * list that shows nothing while items match gets a plain fallback instead, and the rate's recovery link is in the line
  * under the totals (see DomainMOD\FeeNotes and FeeNotesTest).

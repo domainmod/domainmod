@@ -210,7 +210,7 @@ class SubdomainsTest extends TestCase
 
     /*
      * The tables as the update and a restore's clean-up create them (install/go.php gets the same at the version bump,
-     * from .data/release/v4.28.0/held/subdomains-install-go.patch, checked against these when it was made), with the
+     * from .data/release/v5.0.0/held/subdomains-install-go.patch, checked against these when it was made), with the
      * columns the restore checks
      */
     public function testTheTablesHaveTheColumnsTheRestoreChecks()
@@ -229,7 +229,7 @@ class SubdomainsTest extends TestCase
         $this->assertSame(array('subdomain' => 'text', 'domain_id' => 'id', 'ip_id' => 'id', 'active' => 'int', 'notes' => 'long'),
             ChangeHistory::FIELDS['subdomain']);
         $this->assertSame('id', ChangeHistory::FIELDS['ssl']['subdomain_id']);
-        $this->assertContains('subdomains', ChangeHistory::backupTables('4.28.0'));
+        $this->assertContains('subdomains', ChangeHistory::backupTables('5.0.0'));
         $operation = file_get_contents(DIR_ROOT . '/classes/DomainMOD/ChangeHistoryOperation.php');
         $this->assertStringContainsString("public function recordServicesMany(array \$sets, \$detail = '', \$type = 'domain')", $operation);
         $this->assertStringContainsString("'subdomain_id' => \"SELECT id, subdomain FROM subdomains WHERE id IN (%s)\"", $operation);

@@ -46,7 +46,7 @@ $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 $pdo = $deeb->cnxx;
 
 $new_domain_id = (int) ($_POST['new_domain_id'] ?? 0);
-// The subdomain it covers (from the 4.28.0 update's subdomains, see DomainMOD\Subdomains), 0 for none
+// The subdomain it covers (from the 5.0.0 update's subdomains, see DomainMOD\Subdomains), 0 for none
 $subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
 $new_subdomain_id = DomainMOD\Hosting::postedInt(is_string($_POST['new_subdomain_id'] ?? null) ? $_POST['new_subdomain_id'] : '0', -1);
 $new_name = is_string($_POST['new_name'] ?? null) ? $sanitize->text(trim($_POST['new_name'])) : '';

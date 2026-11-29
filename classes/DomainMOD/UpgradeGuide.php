@@ -229,7 +229,7 @@ class UpgradeGuide
 
             $parts = explode('.', $version);
             $tags = array('latest', $parts[0], $parts[0] . '.' . $parts[1], $version);
-            // TRANSLATORS: %s is a list of image tags (such as latest, 4, 4.27, 4.27.0). Don't translate them.
+            // TRANSLATORS: %s is a list of image tags (such as latest, 5, 5.0, 5.0.0). Don't translate them.
             $notes .= ' ' . sprintf(_('The newest image has these tags: %s.'),
                     implode(', ', array_map(array($this, 'code'), $tags)));
 

@@ -74,7 +74,7 @@ class DomainHostingServiceTest extends TestCase
     }
 
     /*
-     * From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), and domains.service_id is
+     * From the 5.0.0 update, a domain's hosting services are link rows (DomainHostingLinks), and domains.service_id is
      * dropped: no page writes or reads the old column any more. Every link write goes through DomainHostingLinks.
      */
     public function testNoPageWritesTheOldServiceColumn()

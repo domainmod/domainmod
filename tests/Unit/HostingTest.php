@@ -303,7 +303,7 @@ class HostingTest extends TestCase
         $this->assertSame(array('cancelled' => Hosting::CANCELLED), $pdo->log[0]['params']);
     }
 
-    // From the 4.28.0 update, a domain's services are kept even when they're cancelled (a list of ids, whole numbers
+    // From the 5.0.0 update, a domain's services are kept even when they're cancelled (a list of ids, whole numbers
     // only), none with nothing to keep, and every service with $all (Remove a Hosting Service)
     public function testTheServiceMenuKeepsSeveralServicesOrEveryOne()
     {

@@ -23,7 +23,7 @@ namespace DomainMOD;
 
 /*
  * The restore generation: a random 32-character id kept in temp/restore.generation, replaced by every restore (with the
- * restore's own id, before its flag is written) and by the installer and the 4.28.0 update. Work that spans two
+ * restore's own id, before its flag is written) and by the installer and the 5.0.0 update. Work that spans two
  * requests (a subdomain form, a certificate form that sets a subdomain, a prefilled Add Subdomain link, and a subdomain
  * job Find Missing SSL Certificates queues) carries the generation it was drawn or queued under, and is refused under
  * another, so nothing opened before a restore can be saved against a different subdomain or domain with the same id.

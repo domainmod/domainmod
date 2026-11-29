@@ -40,13 +40,13 @@ class SslFindSuggestionTest extends TestCase
         define('WEB_ROOT', '/dm');
     }
 
-    // A 4.28.0 database with both flags and both tasks' rows
+    // A 5.0.0 database with both flags and both tasks' rows
     protected function database($ssl_flag, $ssl_active, $refresh_flag = 0, $refresh_active = '0')
     {
         $pdo = new \PDO('sqlite::memory:');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         $pdo->exec("CREATE TABLE settings (db_version TEXT NOT NULL, refresh_suggestion INTEGER NOT NULL DEFAULT 0, ssl_find_suggestion INTEGER NOT NULL DEFAULT 0)");
-        $pdo->exec("INSERT INTO settings (db_version, refresh_suggestion, ssl_find_suggestion) VALUES ('4.28.0', " . (int) $refresh_flag . ", " . (int) $ssl_flag . ")");
+        $pdo->exec("INSERT INTO settings (db_version, refresh_suggestion, ssl_find_suggestion) VALUES ('5.0.0', " . (int) $refresh_flag . ", " . (int) $ssl_flag . ")");
         $pdo->exec("CREATE TABLE scheduler (slug TEXT NOT NULL, active TEXT NOT NULL)");
         $pdo->exec("INSERT INTO scheduler (slug, active) VALUES ('domain-refresh', '" . $refresh_active . "')");
         if ($ssl_active !== null) $pdo->exec("INSERT INTO scheduler (slug, active) VALUES ('ssl-find', '" . $ssl_active . "')");
@@ -120,15 +120,27 @@ class SslFindSuggestionTest extends TestCase
         $update = file_get_contents(DIR_ROOT . '/admin/scheduler/update.php');
         $this->assertStringContainsString('DomainMOD\\SslFindSuggestion::clearIfOn($pdo);', $update);
         $this->assertStringContainsString("if ((\$task->slug ?? '') === DomainMOD\\SslFindSuggestion::TASK_SLUG) DomainMOD\\SslFindSuggestion::clear(\$pdo);", $update);
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
-        $block = is_file($draft) ? (string) file_get_contents($draft) : '';
-        if (strpos($block, 'ssl_find_suggestion') !== false) {
+        // The update block, in the draft until the version bump and in the update file's 4.27.0 block once it's there
+        // (the dev preview, and the version bump), adds the column before the transaction and sets the flag after the
+        // task row, inside it
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
+        $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
+        $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
+        $sources = array();
+        if (is_file($draft)) $sources['the draft block'] = (string) file_get_contents($draft);
+        if ($start !== false) $sources['the update file'] = substr($updates, $start);
+        foreach ($sources as $name => $block) {
             $flat = preg_replace('/\s+/', ' ', $block);
             $transaction = strpos($flat, '$pdo->beginTransaction();');
-            $this->assertLessThan($transaction, strpos($flat, "ADD `ssl_find_suggestion` TINYINT(1) NOT NULL DEFAULT '0' AFTER `refresh_suggestion`"));
+            $column = strpos($flat, "ADD `ssl_find_suggestion` TINYINT(1) NOT NULL DEFAULT '0' AFTER `refresh_suggestion`");
+            $this->assertNotFalse($column, $name);
+            $this->assertLessThan($transaction, $column, $name);
+            $task = strpos($flat, "'ssl-find', '128', '0',");
+            $this->assertNotFalse($task, $name);
             $flag = strpos($flat, 'DomainMOD\\SslFindSuggestion::flagOnUpgrade($pdo);');
-            $this->assertGreaterThan(strpos($flat, "'ssl-find', '128', '0',"), $flag);
-            $this->assertLessThan(strpos($flat, '$upgrade->database($new_version);'), $flag);
+            $this->assertNotFalse($flag, $name);
+            $this->assertGreaterThan($task, $flag, $name);
+            $this->assertLessThan(strpos($flat, '$upgrade->database($new_version);'), $flag, $name);
         }
     }
 } //@formatter:on

@@ -30,7 +30,7 @@ namespace DomainMOD;
  *     $op->created('domain', $new_id);          // after an insert (its snapshot is taken at finish())
  *     $op->deleting('ssl', $ssl_ids);           // before a delete: one delete row per item, with a snapshot
  *     $op->record('domain', $id, 'dns_servers', $old, $new, 'rdap');   // an explicit change
- *     $op->event('user', $id, 'recovery_codes', 'regenerated');      // an event, with no old value (from 4.28.0)
+ *     $op->event('user', $id, 'recovery_codes', 'regenerated');      // an event, with no old value (from 5.0.0)
  *     $op->finish();                            // just before the commit
  *
  * Its change_operations row is written with its first change row, so an action that changed nothing leaves nothing
@@ -410,7 +410,7 @@ class ChangeHistoryOperation
     }
 
     /*
-     * Records an event, a change with no old and new value to compare (from 4.28.0, see ChangeHistory::EVENT_FIELDS),
+     * Records an event, a change with no old and new value to compare (from 5.0.0, see ChangeHistory::EVENT_FIELDS),
      * such as a user's Recovery Codes Regenerated: one row whose new value is the event's code ($value), with 'event' in
      * its detail, so writeChanges() never merges or removes it. $old is a value the event keeps beside it (Clear Change
      * History's scope), '' for most. The unique key allows one row per action, item, field, and change type, so an action
@@ -429,7 +429,7 @@ class ChangeHistoryOperation
     }
 
     /*
-     * Records a segment's domain list (from 4.28.0) as one Domains row when it changes: the counts removed and added in
+     * Records a segment's domain list (from 5.0.0) as one Domains row when it changes: the counts removed and added in
      * the display columns, and the first SEGMENT_SAMPLE domains removed and added, in alphabetical order, as the values,
      * so a large segment never fills a value or repeats its whole list. $old and $new are lists of bare domain names.
      */
@@ -446,7 +446,7 @@ class ChangeHistoryOperation
     }
 
     /*
-     * Records a change to a domain's hosting services (DomainHostingLinks), from the 4.28.0 update: one 'services' row
+     * Records a change to a domain's hosting services (DomainHostingLinks), from the 5.0.0 update: one 'services' row
      * when the set changes, with the sorted ids as the values and the services' names at the time as the display text
      * (see DomainHostingLinks::historyValue()). The caller has both sets under its locks. $detail is added to the row's
      * codes (such as 'side_effect'). A domain created in this action is skipped, since its create row's snapshot holds
@@ -1119,7 +1119,7 @@ class ChangeHistoryOperation
             $stmt->closeCursor();
         }
 
-        // A domain's hosting services (from the 4.28.0 update), read with the link rows locked after the domains, as every
+        // A domain's hosting services (from the 5.0.0 update), read with the link rows locked after the domains, as every
         // writer locks them
         $services = array();
         if (($type === 'domain' && DomainHostingLinks::isAvailable($this->pdo)) || ($type === 'subdomain' && Subdomains::isAvailable($this->pdo))) {
@@ -1134,7 +1134,7 @@ class ChangeHistoryOperation
             }
         }
 
-        // A segment's domain list, as its count and its first SEGMENT_SAMPLE domains in alphabetical order (from 4.28.0)
+        // A segment's domain list, as its count and its first SEGMENT_SAMPLE domains in alphabetical order (from 5.0.0)
         $segment_lists = array();
         if ($type === 'segment') {
             $stmt = $this->pdo->query("

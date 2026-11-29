@@ -78,7 +78,7 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
-// The domain's hosting services, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks).
+// The domain's hosting services, once the 5.0.0 update has added hosting links (see DomainMOD\DomainHostingLinks).
 // Only a post with the form's last field, the marker, changes them (a form opened before the update, or one PHP cut
 // short, leaves them as they are): a sorted list of ids, or null when it isn't a list of whole numbers (refused below).
 // The form also carries the services it was drawn with, so a Save never undoes a change made since it was opened.
@@ -904,7 +904,7 @@ if ($result) {
     echo $form->showDropdownBottom('', 'new_ip_id');
 }
 
-// The optional hosting services, once the 4.28.0 update has added hosting links. The domain's current services are
+// The optional hosting services, once the 5.0.0 update has added hosting links. The domain's current services are
 // listed even when they're cancelled, so a Save that keeps them still works, and so are the ones chosen in a refused
 // Save, so they stay chosen until they're taken out. A form shown again keeps the services it was first drawn with.
 if ($links_available) {

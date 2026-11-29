@@ -50,7 +50,7 @@ $del = (int) ($_GET['del'] ?? 0);
 
 $sslcid = (int) ($_REQUEST['sslcid'] ?? 0);
 $new_domain_id = (int) ($_POST['new_domain_id'] ?? 0);
-// The subdomain it covers (from the 4.28.0 update's subdomains, see DomainMOD\Subdomains), 0 for none, and the choice the
+// The subdomain it covers (from the 5.0.0 update's subdomains, see DomainMOD\Subdomains), 0 for none, and the choice the
 // form was drawn with
 $subdomains_on = DomainMOD\Subdomains::isAvailable($pdo);
 $new_subdomain_id = DomainMOD\Hosting::postedInt(is_string($_POST['new_subdomain_id'] ?? null) ? $_POST['new_subdomain_id'] : '0', -1);

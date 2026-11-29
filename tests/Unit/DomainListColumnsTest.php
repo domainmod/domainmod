@@ -127,7 +127,7 @@ class DomainListColumnsTest extends TestCase
     }
 
     /*
-     * The Hosting Services column (still switched by the shipped s_display_domain_host setting) comes with the 4.28.0
+     * The Hosting Services column (still switched by the shipped s_display_domain_host setting) comes with the 5.0.0
      * database update, which adds a domain's hosting links, whatever the session says. Without an answer given, it asks
      * DomainHostingLinks::isAvailable(), which an unconnected database answers no. It sorts by the first service name a
      * cell shows, then by how many services the domain has.

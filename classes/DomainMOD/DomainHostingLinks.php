@@ -22,7 +22,7 @@
 namespace DomainMOD;
 
 /*
- * A domain's hosting services (the domain_hosting_services table, added by the 4.28.0 database update): one row per
+ * A domain's hosting services (the domain_hosting_services table, added by the 5.0.0 database update): one row per
  * domain and service. Every page reads and writes the links through this class. Writers hold the hosting lock
  * (Hosting::lock()) before their transaction, then lock the domains in id order (lockDomains()), then the link rows
  * (lockedForDomains()), so two requests always take their locks in the same order.
@@ -30,7 +30,7 @@ namespace DomainMOD;
 class DomainHostingLinks
 {
     // The first database version with the link table
-    const AVAILABLE_FROM = '4.28.0';
+    const AVAILABLE_FROM = '5.0.0';
 
     // The link table, the item table it links, and the link table's item id column (SubdomainHostingLinks links
     // subdomains the same way)
@@ -62,7 +62,7 @@ class DomainHostingLinks
     }
 
     /*
-     * Whether the database has been updated to 4.28.0, so the link table exists and domains.service_id is gone. Until
+     * Whether the database has been updated to 5.0.0, so the link table exists and domains.service_id is gone. Until
      * it has, nothing reads or writes hosting links: the pages show no Hosting Services menu, column, filter, or action.
      */
     public static function isAvailable($pdo = null)
@@ -92,7 +92,7 @@ class DomainHostingLinks
     // The link table's columns, for the restore's check of its shape
     const TABLE_COLUMNS = array('id', 'domain_id', 'service_id', 'insert_time');
 
-    // The link table, as install/go.php and the 4.28.0 update create it
+    // The link table, as install/go.php and the 5.0.0 update create it
     public static function tableSql()
     {
         return "
@@ -121,7 +121,7 @@ class DomainHostingLinks
 
     /*
      * Whether a post chose a hosting service on a form opened before this code was deployed (it sends the old
-     * new_service_id) while the database is still waiting for the 4.28.0 update. Before the update nothing writes links,
+     * new_service_id) while the database is still waiting for the 5.0.0 update. Before the update nothing writes links,
      * so such a post is refused rather than saved without its service (see legacyChoiceMessage()).
      */
     public static function legacyChoiceRefused($links_available, array $post)
@@ -135,7 +135,7 @@ class DomainHostingLinks
         return _('This form chose a hosting service, which can only be saved once Upgrade Database has run. Run it, then try again.');
     }
 
-    // The message for a hosting service action used before the 4.28.0 update has added the links
+    // The message for a hosting service action used before the 5.0.0 update has added the links
     public static function unavailableMessage()
     {
         return _("Domains can be linked to hosting services after the next database update.");
@@ -148,7 +148,7 @@ class DomainHostingLinks
             self::MAX_SERVICES), number_format(self::MAX_SERVICES));
     }
 
-    // The message for a create form posted without its marker, from a form opened before the 4.28.0 update
+    // The message for a create form posted without its marker, from a form opened before the 5.0.0 update
     public static function checkServicesMessage()
     {
         return _('Please check the hosting services, then save again.');
@@ -461,7 +461,7 @@ class DomainHostingLinks
     }
 
     /*
-     * Drops domains.service_id, after the 4.28.0 update block has committed, with every index whose only column is
+     * Drops domains.service_id, after the 5.0.0 update block has committed, with every index whose only column is
      * service_id (whatever its name, since 4.27.0 may have reused one or named its own differently) in the same ALTER.
      * Any error is ignored, so a finished upgrade is never reported as failed: the column left behind is never read
      * again.

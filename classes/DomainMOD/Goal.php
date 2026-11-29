@@ -88,7 +88,7 @@ class Goal
         $pdo = $this->deeb->cnxx;
         $has_install_details = $this->hasInstallColumns();
 
-        // Only what counting installs and upgrades needs is read and sent (as of 4.28.0): the event, the version (or both
+        // Only what counting installs and upgrades needs is read and sent (as of 5.0.0): the event, the version (or both
         // versions), and the install type. No IP address, user agent, language, times, or file permissions are sent.
         $result = $pdo->query("
             SELECT id, type, old_version, new_version" .
@@ -99,7 +99,7 @@ class Goal
 
         if ($result) {
 
-            // Each row is deleted just before its notice is sent (as of 4.28.0), so nothing is kept once it's sent. A
+            // Each row is deleted just before its notice is sent (as of 5.0.0), so nothing is kept once it's sent. A
             // notice is sent only when this request's delete removed the row, so two sign-ins at once never send the same
             // one. A failed send isn't retried, so an install that can't reach domainmod.org doesn't wait at every sign-in.
             $stmt = $pdo->prepare("
@@ -150,7 +150,7 @@ class Goal
     {
         if ($install_columns === '') return;
 
-        // Whether the files are writable isn't collected any more (as of 4.28.0), so its column gets 'unknown'
+        // Whether the files are writable isn't collected any more (as of 5.0.0), so its column gets 'unknown'
         list($act_install_type) = $this->getInstallDetails();
         $stmt->bindValue('act_install_type', $act_install_type, \PDO::PARAM_STR);
         $stmt->bindValue('act_files_writable', 'unknown', \PDO::PARAM_STR);
@@ -196,7 +196,7 @@ class Goal
     }
 
     /*
-     * The IP address, user agent, and language aren't collected any more (as of 4.28.0), so nothing that identifies the
+     * The IP address, user agent, and language aren't collected any more (as of 5.0.0), so nothing that identifies the
      * server or the person signing in is recorded or sent. Their goal_activity columns get 'unknown', as ip and language
      * do by default, so the table and older code that reads it keep working.
      */

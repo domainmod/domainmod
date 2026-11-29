@@ -39,7 +39,7 @@ class ListJoinOrderTest extends TestCase
 {
     /*
      * The lists' FROM and WHERE before the fixed join order, which they must still give when the check doesn't pass. The
-     * SSL list's domain is a LEFT JOIN, since a certificate doesn't need a domain, and since 4.28.0 both lists' fee, its
+     * SSL list's domain is a LEFT JOIN, since a certificate doesn't need a domain, and since 5.0.0 both lists' fee, its
      * currency, and the user's conversion rate are LEFT JOINs too (OPTIONAL-FEES-PLAN.local.md), so an item with no fee
      * or rate is listed, with no WHERE condition on any of them. The Domains list joins no hosting table (see
      * testTheListJoinsNoHostingTable()).
@@ -257,13 +257,13 @@ class ListJoinOrderTest extends TestCase
     }
 
     /*
-     * The Domains list joins no hosting table in either form, before or after the 4.27.0 and 4.28.0 updates: a domain's
+     * The Domains list joins no hosting table in either form, before or after the 4.27.0 and 5.0.0 updates: a domain's
      * hosting services are link rows (DomainHostingLinks), read for each page's rows rather than joined, so the list
      * keeps one row per domain. Nothing names domains.service_id, the old domains.hosting_id, or the hosting providers.
      */
     public function testTheListJoinsNoHostingTable()
     {
-        foreach (array('4.26.0', '4.27.0', '4.28.0') as $version) {
+        foreach (array('4.26.0', '4.27.0', '5.0.0') as $version) {
             $this->setUp();
             list($fixed) = $this->onDatabase(DomainList::class, $version, 1);
             $this->assertTrue($fixed->fixedJoinOrder(), $version);

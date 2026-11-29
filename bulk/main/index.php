@@ -57,7 +57,7 @@ $new_pcid = (int) ($_POST['new_pcid'] ?? 0);
 $new_dnsid = (int) ($_POST['new_dnsid'] ?? 0);
 $new_ipid = (int) ($_POST['new_ipid'] ?? 0);
 // The hosting services for Add Domains and Change Hosting Services, or the one service for Add a Hosting Service and
-// Remove a Hosting Service, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a sorted
+// Remove a Hosting Service, once the 5.0.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a sorted
 // list of ids, or null when the post isn't a list of whole numbers (refused before any lock or write). Before the update
 // Add Domains has no hosting menu, and nothing posted is written.
 $links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
@@ -208,7 +208,7 @@ $is_submitted = (int) ($_POST['is_submitted'] ?? 0);
 // DomainMOD\BulkDeleteConfirm)
 if ($action == 'DD' && isset($_POST[DomainMOD\BulkDeleteConfirm::CANCEL])) $is_submitted = 0;
 
-// The hosting service actions need the hosting links, so before the 4.28.0 database update they're refused, whatever
+// The hosting service actions need the hosting links, so before the 5.0.0 database update they're refused, whatever
 // is posted, and the page starts again at the action menu, which doesn't offer them
 $bulk_service_actions = array('CWH', 'AWH', 'RWH');
 if (in_array($action, $bulk_service_actions, true) && !$links_available) {
@@ -419,7 +419,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $_SESSION['s_message_danger'] .= DomainMOD\DomainHostingLinks::legacyChoiceMessage() . '<BR>';
                     }
                     /*
-                     * Subdomains (from the 4.28.0 update, see DomainMOD\Subdomains): the batch holds the hostname lock
+                     * Subdomains (from the 5.0.0 update, see DomainMOD\Subdomains): the batch holds the hostname lock
                      * from its check until after its commit, so a subdomain with one of the names can't be saved in
                      * between, and a name stored as a subdomain is refused. Names that only look like subdomains of a
                      * stored domain are added, and listed afterwards with a link to add them as subdomains instead.
@@ -2658,7 +2658,7 @@ if ($bulk_confirm !== null) {
             $before_list .= '<div class="alert alert-danger d-flex align-items-start gap-2 py-2">'
                 . '<i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>'
                 . '<div class="domainmod-message-text">' . _('Deleting these domains also deletes their custom field data. Any linked SSL certificates are kept without a domain.')
-                // From the 4.28.0 update, their subdomains go with them too
+                // From the 5.0.0 update, their subdomains go with them too
                 . (DomainMOD\Subdomains::isAvailable($pdo) ? ' ' . _('Their subdomains are deleted too, with their links to hosting services.') : '')
                 . ' ' . _("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead.") . '</div></div>';
 
@@ -2765,7 +2765,7 @@ if ($bulk_confirm !== null) {
         }
         echo $form->showDropdownBottom('', 'new_ipid');
 
-        // Hosting Services (optional), once the 4.28.0 update has added hosting links. Refused choices show again as
+        // Hosting Services (optional), once the 5.0.0 update has added hosting links. Refused choices show again as
         // they were posted, so they stay chosen until they're taken out.
         if ($links_available) {
             $chosen_services = $_SERVER['REQUEST_METHOD'] == 'POST' ? (array) $new_service_ids : array();

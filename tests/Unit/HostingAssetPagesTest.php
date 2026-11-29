@@ -83,7 +83,7 @@ class HostingAssetPagesTest extends TestCase
     }
 
     /*
-     * Since 4.28.0 they match it through the shared fee rules (DomainMOD\FeeAssign, OPTIONAL-FEES-PLAN.local.md), whose
+     * Since 5.0.0 they match it through the shared fee rules (DomainMOD\FeeAssign, OPTIONAL-FEES-PLAN.local.md), whose
      * hosting group is the provider, service type, and billing term
      */
     #[DataProvider('feeMatchers')]

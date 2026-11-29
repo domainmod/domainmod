@@ -40,11 +40,11 @@ class LatestVersionTest extends TestCase
         $bound = array();
         // Every value that's bound is set in the SQL, or PDO refuses the statement
         $pdo = $this->pdoExpectingUpdate(array('upgrade_available = :upgrade_available', 'latest_version = :latest_version', 'latest_version_checked = :latest_version_checked'), $bound);
-        $system = $this->system($pdo, "4.28.0\n", '4.27.0');
+        $system = $this->system($pdo, "5.0.0\n", '4.27.0');
 
         $this->assertSame('available', $system->checkLatestVersion('4.27.0'));
         $this->assertSame(1, $bound['upgrade_available']);
-        $this->assertSame('4.28.0', $bound['latest_version']);
+        $this->assertSame('5.0.0', $bound['latest_version']);
         $this->assertMatchesRegularExpression('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $bound['latest_version_checked']);
         $this->assertSame('1', $_SESSION['s_system_upgrade_available']);
     }
@@ -71,6 +71,38 @@ class LatestVersionTest extends TestCase
         $this->assertSame(0, $bound['upgrade_available']);
     }
 
+    // From 5.0.0, a zero minor or patch is 0 and any other is two digits (5.0.0, 5.0.01, 5.01.0)
+    public static function majorFiveCases()
+    {
+        return array(
+            '4.27.0 installed, 5.0.0 on GitHub' => array('4.27.0', '5.0.0', 'available', 1),
+            '5.0.0 installed, 4.27.0 on GitHub' => array('5.0.0', '4.27.0', 'current', 0),
+            '5.0.0 installed and on GitHub' => array('5.0.0', '5.0.0', 'current', 0),
+            '5.0.0 installed, 5.0.01 on GitHub' => array('5.0.0', '5.0.01', 'available', 1),
+            '5.0.01 installed, 5.01.0 on GitHub' => array('5.0.01', '5.01.0', 'available', 1),
+            '5.01.0 installed, 5.0.01 on GitHub' => array('5.01.0', '5.0.01', 'current', 0),
+        );
+    }
+
+    #[DataProvider('majorFiveCases')]
+    public function testMajorFiveVersionsCompareByNumber($installed, $live, $expected, $upgrade_available)
+    {
+        define('SOFTWARE_VERSION', $installed);
+        $bound = array();
+        $system = $this->system($this->pdoExpectingUpdate('latest_version = :latest_version', $bound), $live . "\n", $installed);
+
+        $this->assertSame($expected, $system->checkLatestVersion($installed));
+        $this->assertSame($upgrade_available, $bound['upgrade_available']);
+        $this->assertSame($live, $bound['latest_version']);
+    }
+
+    public function testMajorFiveVersionsAreReleaseVersions()
+    {
+        foreach (array('5.0.0', '5.0.01', '5.01.0', '5.01.01') as $version) {
+            $this->assertTrue(System::isReleaseVersion($version), $version);
+        }
+    }
+
     public static function failedAnswers()
     {
         return array(
@@ -78,9 +110,9 @@ class LatestVersionTest extends TestCase
             'empty' => array(''),
             'an error page' => array('<html>404: Not Found</html>'),
             'two parts' => array('4.27'),
-            'a suffix' => array('4.28.0-beta'),
-            'text before it' => array('v4.28.0'),
-            'two versions' => array("4.28.0\n4.29.0"),
+            'a suffix' => array('5.0.0-beta'),
+            'text before it' => array('v5.0.0'),
+            'two versions' => array("5.0.0\n5.01.0"),
         );
     }
 
@@ -105,7 +137,7 @@ class LatestVersionTest extends TestCase
         $_SESSION['s_system_upgrade_available'] = '0';
         $pdo = $this->createMock(\PDO::class);
         $pdo->method('prepare')->willThrowException(new \PDOException('gone away'));
-        $system = $this->system($pdo, '4.28.0', '4.27.0');
+        $system = $this->system($pdo, '5.0.0', '4.27.0');
 
         $this->assertSame('failed', $system->checkLatestVersion('4.27.0'));
         $this->assertSame(array('The latest version could not be saved'), $system->logged);
@@ -117,7 +149,7 @@ class LatestVersionTest extends TestCase
         define('SOFTWARE_VERSION', '4.27.0');
         $bound = array();
         $pdo = $this->pdoExpectingUpdate('SET upgrade_available = :upgrade_available', $bound);
-        $system = $this->system($pdo, '4.28.0', '4.26.0');
+        $system = $this->system($pdo, '5.0.0', '4.26.0');
 
         $this->assertSame('available', $system->checkLatestVersion('4.27.0'));
         $this->assertSame(array('upgrade_available' => 1), $bound);
@@ -141,7 +173,7 @@ class LatestVersionTest extends TestCase
         define('SOFTWARE_VERSION', '4.27.0');
         $bound = array();
         $pdo = $this->pdoExpectingUpdate('SET upgrade_available = :upgrade_available', $bound);
-        $system = $this->system($pdo, '4.28.0', new \PDOException('gone'));
+        $system = $this->system($pdo, '5.0.0', new \PDOException('gone'));
 
         $this->assertSame('available', $system->checkLatestVersion('4.27.0'));
         $this->assertSame(array('upgrade_available' => 1), $bound);
@@ -155,7 +187,7 @@ class LatestVersionTest extends TestCase
         define('WEB_ROOT', '/dm');
         $bound = array();
 
-        $message = $this->system($this->pdoExpectingUpdate('latest_version', $bound), '4.28.0', '4.27.0')->checkVersion('4.27.0');
+        $message = $this->system($this->pdoExpectingUpdate('latest_version', $bound), '5.0.0', '4.27.0')->checkVersion('4.27.0');
         $this->assertStringContainsString('<a href="/dm/admin/upgrade/">', $message);
         $this->assertStringNotContainsString('target=', $message);
         $this->assertStringNotContainsString('domainmod.org', $message);
@@ -188,9 +220,9 @@ class LatestVersionTest extends TestCase
     public function testReadsTheSavedVersionOnceTheDatabaseIsUpgraded()
     {
         define('SOFTWARE_VERSION', '4.27.0');
-        $system = $this->system($this->pdoReturningRow(array('latest_version' => '4.28.0', 'latest_version_checked' => '2026-11-19 10:00:00')), '', '4.27.0');
+        $system = $this->system($this->pdoReturningRow(array('latest_version' => '5.0.0', 'latest_version_checked' => '2026-11-19 10:00:00')), '', '4.27.0');
 
-        $this->assertSame(array('version' => '4.28.0', 'checked' => '2026-11-19 10:00:00'), $system->getLatestVersion());
+        $this->assertSame(array('version' => '5.0.0', 'checked' => '2026-11-19 10:00:00'), $system->getLatestVersion());
     }
 
     public function testDoesNotReadTheColumnsWhileTheUpgradeIsWaiting()

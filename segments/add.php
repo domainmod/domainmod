@@ -96,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $pdo->beginTransaction();
 
-                // One segment action (from 4.28.0): the new segment's create row holds its first list, with its count
+                // One segment action (from 5.0.0): the new segment's create row holds its first list, with its count
                 $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
 
                 $number_of_domains = count($domain_array);

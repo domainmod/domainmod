@@ -22,7 +22,7 @@
 namespace DomainMOD;
 
 /*
- * Subdomains (the subdomains table, added by the 4.28.0 database update): hostnames kept under their parent domain,
+ * Subdomains (the subdomains table, added by the 5.0.0 database update): hostnames kept under their parent domain,
  * such as blog.example.com under example.com, each with its own status, IP address, hosting services
  * (SubdomainHostingLinks), and notes. Category and owner are the parent's. Every page reads and writes subdomains
  * through this class.
@@ -40,7 +40,7 @@ namespace DomainMOD;
 class Subdomains
 {
     // The first database version with subdomains
-    const AVAILABLE_FROM = '4.28.0';
+    const AVAILABLE_FROM = '5.0.0';
 
     // The longest hostname a subdomain can have once stored
     const MAX_LENGTH = 255;
@@ -70,7 +70,7 @@ class Subdomains
     }
 
     /*
-     * Whether the database has subdomains: it's at 4.28.0 or later, and the three tables and the five columns are there
+     * Whether the database has subdomains: it's at 5.0.0 or later, and the three tables and the five columns are there
      * (a partial restore can leave a newer version without them). Until then nothing shows or saves a subdomain.
      */
     public static function isAvailable($pdo = null)
@@ -125,7 +125,7 @@ class Subdomains
         return _('This form chose a subdomain, which can only be saved once Upgrade Database has run. Run it, then try again.');
     }
 
-    // The subdomains table, as install/go.php and the 4.28.0 update create it
+    // The subdomains table, as install/go.php and the 5.0.0 update create it
     public static function tableSql()
     {
         return "
@@ -148,8 +148,8 @@ class Subdomains
     }
 
     /*
-     * The 4.28.0 schema for subdomains, run outside the update's transaction (ALTER and CREATE commit by themselves):
-     * leftover tables dropped and created empty (a database below 4.28.0 can't have valid ones), and the five columns
+     * The 5.0.0 schema for subdomains, run outside the update's transaction (ALTER and CREATE commit by themselves):
+     * leftover tables dropped and created empty (a database below 5.0.0 can't have valid ones), and the five columns
      * added only when they're missing, so a second Upgrade Database after a failure finishes the job
      */
     public static function upgradeSchema(\PDO $pdo)
@@ -161,7 +161,7 @@ class Subdomains
         $pdo->query(SubdomainHostingLinks::tableSql());
         $pdo->query(SslFind::subdomainTableSql());
         self::addColumns($pdo);
-        // A database below 4.28.0 can't have valid links to subdomains either (columns left by a partial restore over a
+        // A database below 5.0.0 can't have valid links to subdomains either (columns left by a partial restore over a
         // newer install), so they're cleared, and any subdomain job still waiting is cancelled
         $pdo->query("UPDATE ssl_certs SET subdomain_id = 0 WHERE subdomain_id <> 0");
         $pdo->query("
@@ -920,7 +920,7 @@ class Subdomains
     /*
      * The daily cleanup (Maintenance): subdomains whose domain is gone, links whose subdomain or hosting service is gone,
      * and certificates whose subdomain is gone (set back to 0), in two maintenance actions, each in its own transaction
-     * (from 4.28.0). In the first, each orphaned subdomain gets a delete row with its snapshot and its certificates a
+     * (from 5.0.0). In the first, each orphaned subdomain gets a delete row with its snapshot and its certificates a
      * subdomain_id change (see deleteLocked()), and the link rows go with their subdomain (a link to a hosting service
      * that's gone is a repair, not recorded). In the second, each certificate that pointed at a subdomain already gone
      * gets a subdomain_id change. Two transactions, so the certificates are never locked out of id order: the first

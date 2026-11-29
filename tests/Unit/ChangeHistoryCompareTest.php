@@ -221,13 +221,13 @@ class ChangeHistoryCompareTest extends TestCase
         $this->assertNull(ChangeHistory::backupTables('4.26.0'));
         $this->assertContains('change_history', ChangeHistory::backupTables('4.27.0'));
         $this->assertSame(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.27.5'));
-        // 4.28.0 adds domain_hosting_services, ssl_find_status, ssl_refresh_status, and the subdomains' three tables,
+        // 5.0.0 adds domain_hosting_services, ssl_find_status, ssl_refresh_status, and the subdomains' three tables,
         // and keeps every 4.27.0 table
         $this->assertSame(array('domain_hosting_services', 'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_refresh_status',
-            'subdomain_hosting_services', 'subdomains'), array_values(array_diff(ChangeHistory::backupTables('4.28.0'),
+            'subdomain_hosting_services', 'subdomains'), array_values(array_diff(ChangeHistory::backupTables('5.0.0'),
             ChangeHistory::backupTables('4.27.0'))));
-        $this->assertSame(array(), array_diff(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.28.0')));
-        $this->assertSame(ChangeHistory::backupTables('4.28.0'), ChangeHistory::backupTables('4.28.1'));
+        $this->assertSame(array(), array_diff(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('5.0.0')));
+        $this->assertSame(ChangeHistory::backupTables('5.0.0'), ChangeHistory::backupTables('5.0.01'));
     }
 
     // Every table install/go.php creates is in the newest full-backup list, and, once install/go.php creates the

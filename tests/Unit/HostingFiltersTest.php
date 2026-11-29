@@ -37,11 +37,11 @@ use PHPUnit\Framework\TestCase;
  */
 class HostingFiltersTest extends TestCase
 {
-    // Linked Domains reads a domain's hosting links, which come with the 4.28.0 update, so the shared database is one at
+    // Linked Domains reads a domain's hosting links, which come with the 5.0.0 update, so the shared database is one at
     // that version unless a test says otherwise
     protected function setUp(): void
     {
-        self::sharedDatabaseAt('4.28.0');
+        self::sharedDatabaseAt('5.0.0');
     }
 
     protected function tearDown(): void
@@ -57,7 +57,7 @@ class HostingFiltersTest extends TestCase
             array('cnxx' => new FakeDatabase(array('SELECT db_version' => $version)))));
     }
 
-    // Before the 4.28.0 update, Linked Domains isn't available, so a bookmarked value is no filter
+    // Before the 5.0.0 update, Linked Domains isn't available, so a bookmarked value is no filter
     public function testLinkedDomainsNeedsTheUpdate()
     {
         self::sharedDatabaseAt('4.27.0');

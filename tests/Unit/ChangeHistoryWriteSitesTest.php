@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * A safety net for the Change History: every PHP file that writes the item tables (domains, ssl_certs, hosting_services,
- * their custom field data, and watch_domains), and from 4.28.0 the audit trail's tables (the assets, segments, custom
+ * their custom field data, and watch_domains), and from 5.0.0 the audit trail's tables (the assets, segments, custom
  * field definitions, settings, users, user settings, the Task Scheduler, and subdomains), or writes a table named by a
  * variable, must be a site that records its changes or an exempt one, so a new write can't skip the history. Files that
  * mix recorded writes with bookkeeping or past database updates' steps are checked by method (METHODS), and a shared
@@ -58,12 +58,12 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'admin/hosting-fields/add.php', 'admin/hosting-fields/edit.php',
         // A hosting service delete's unlink of its domains (each domain's Hosting Services change is recorded)
         'classes/DomainMOD/HostingServiceDelete.php',
-        // Subdomains (4.28.0): a move takes its certificates' domain with it, and a delete keeps them with no subdomain
+        // Subdomains (5.0.0): a move takes its certificates' domain with it, and a delete keeps them with no subdomain
         'classes/DomainMOD/Subdomains.php',
-        // The shared fee rules (4.28.0, OPTIONAL-FEES-PLAN.local.md): its callers capture and compare the costs, and its
+        // The shared fee rules (5.0.0, OPTIONAL-FEES-PLAN.local.md): its callers capture and compare the costs, and its
         // fee_id resets are recorded through recordCleared() (see FeeAssignCallersTest)
         'classes/DomainMOD/FeeAssign.php',
-        // The audit trail (4.28.0, AUDIT-TRAIL-PLAN.local.md): the asset pages, the zero-out pages, and the registrar's API
+        // The audit trail (5.0.0, AUDIT-TRAIL-PLAN.local.md): the asset pages, the zero-out pages, and the registrar's API
         // switch (Api::clearSecretAccountIds(), captured by its page)
         'assets/add/account-owner.php', 'assets/add/category.php', 'assets/add/dns.php', 'assets/add/host.php',
         'assets/add/hosting-provider-account.php', 'assets/add/hosting-type.php', 'assets/add/ip-address.php',
@@ -91,11 +91,11 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/DwClean.php' => 'the Data Warehouse tables',
         'classes/DomainMOD/HostingLinkImport.php' => "the 4.27.0 database update's import of the old hosting links, before the history starts",
         'classes/DomainMOD/Segment.php' => 'the segment tables',
-        // From 4.28.0, the audit trail's bookkeeping in files with no recorded writes (their UPDATE statements are checked
+        // From 5.0.0, the audit trail's bookkeeping in files with no recorded writes (their UPDATE statements are checked
         // against NEVER in testBookkeepingWritesOnlyNeverColumns())
         'index.php' => "the password rehash at sign-in (users.password, in NEVER)",
         '_includes/update.inc.php' => "the upgrade's upgrade_available flag (in NEVER)",
-        'classes/DomainMOD/DomainHostingLinks.php' => "the 4.28.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it",
+        'classes/DomainMOD/DomainHostingLinks.php' => "the 5.0.0 database update's drop of domains.service_id (an ALTER, not a change to any item); its link writes are recorded by the pages that call it",
         // The credential encryption (CREDENTIAL-ENCRYPTION-PLAN.local.md): storage-only rewrites of the same values,
         // which aren't changes, and the key state (settings.current_key_fingerprint and key_history, in NEVER)
         'classes/DomainMOD/KeyState.php' => "the key state (in NEVER) and the database update's column changes",
@@ -109,7 +109,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
     // as "Update domains" doesn't match)
     const VERBS = '(INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|ALTER TABLE|insert into|update|delete from|replace into|alter table)';
 
-    // The tables the audit trail records from 4.28.0, as written in SQL
+    // The tables the audit trail records from 5.0.0, as written in SQL
     const AUDITED = 'registrars|registrar_accounts|ssl_providers|ssl_accounts|hosting|hosting_provider_accounts|owners|categories'
         . '|dns|ip_addresses|fees|ssl_fees|hosting_fees|ssl_cert_types|hosting_types|domain_fields|ssl_cert_fields'
         . '|hosting_service_fields|segments|settings|users|user_settings|scheduler|subdomains';
@@ -410,7 +410,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
     }
 
     /*
-     * Every domain write that sets hosting services or inserts a domain with them (13a, and from 4.28.0 the link rows, see
+     * Every domain write that sets hosting services or inserts a domain with them (13a, and from 5.0.0 the link rows, see
      * DomainHostingLinks) takes the hosting lock before its transaction, checks the services inside it (after the domain
      * rows are locked: the lock order is the hosting lock, the domains, the link rows, then the hosting rows), and lets the
      * lock go afterwards. Each entry: the file, where its write starts, and where it ends.

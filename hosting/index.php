@@ -945,7 +945,7 @@ if ($hosting_ready) {
             echo $form->showDropdownBottom('');
 
 
-            // LINKED DOMAINS (DomainMOD\HostingFilters), once the 4.28.0 update has added a domain's hosting links
+            // LINKED DOMAINS (DomainMOD\HostingFilters), once the 5.0.0 update has added a domain's hosting links
             if (DomainMOD\HostingFilters::isAvailable('linked')) {
 
                 echo $form->showDropdownTop('linked', DomainMOD\HostingFilters::name('linked'), '', '', '');

@@ -42,9 +42,9 @@ class DynadotSecretSuggestionTest extends TestCase
         define('WEB_ROOT', '/dm');
     }
 
-    // A 4.28.0 database with the three flags, Dynadot and GoDaddy registrars, and the accounts given (registrar id, API
+    // A 5.0.0 database with the three flags, Dynadot and GoDaddy registrars, and the accounts given (registrar id, API
     // Key, API Secret)
-    protected function database($flag, array $accounts, $version = '4.28.0')
+    protected function database($flag, array $accounts, $version = '5.0.0')
     {
         $pdo = new \PDO('sqlite::memory:');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
@@ -191,23 +191,28 @@ class DynadotSecretSuggestionTest extends TestCase
         $credentials = substr($edit, strpos($edit, 'if ($has_api_support >= 1) {'));
         $this->assertLessThan(strpos($credentials, "_('API Requirements')"), strpos($credentials, 'DomainMOD\\DynadotSecretSuggestion::editNotice()'));
 
-        // The draft update block, once it has this part, adds the column before the transaction, starting at 1, after
+        // The update block, in the draft until the version bump and in the update file's 4.27.0 block once it's there
+        // (the dev preview, and the version bump), adds the column before the transaction, starting at 1, after
         // mfa_key_suggestion, sets no flag inside it, and changes the Dynadot notes' menu path inside it
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
-        $block = is_file($draft) ? (string) file_get_contents($draft) : '';
-        if (strpos($block, 'dynadot_secret_suggestion') !== false) {
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
+        $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
+        $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
+        $sources = array();
+        if (is_file($draft)) $sources['the draft block'] = (string) file_get_contents($draft);
+        if ($start !== false) $sources['the update file'] = substr($updates, $start);
+        foreach ($sources as $name => $block) {
             $flat = preg_replace('/\s+/', ' ', $block);
             $column = strpos($flat, "ADD `dynadot_secret_suggestion` TINYINT(1) NOT NULL DEFAULT '1' AFTER `mfa_key_suggestion`");
-            $this->assertNotFalse($column);
+            $this->assertNotFalse($column, $name);
             $mfa_column = strpos($flat, "ADD `mfa_key_suggestion` TINYINT(1)");
-            $this->assertNotFalse($mfa_column, 'the column it goes after is added first');
-            $this->assertLessThan($column, $mfa_column);
-            $this->assertLessThan(strpos($flat, '$pdo->beginTransaction();'), $column);
-            $this->assertStringNotContainsString('DynadotSecretSuggestion::flagOnUpgrade', $block);
+            $this->assertNotFalse($mfa_column, $name . ': the column it goes after is added first');
+            $this->assertLessThan($column, $mfa_column, $name);
+            $this->assertLessThan(strpos($flat, '$pdo->beginTransaction();'), $column, $name);
+            $this->assertStringNotContainsString('DynadotSecretSuggestion::flagOnUpgrade', $block, $name);
             $notes = strpos($flat, "SET notes = REPLACE(notes, 'Tools > API', 'Tools -> API'),");
-            $this->assertNotFalse($notes);
-            $this->assertGreaterThan(strpos($flat, '$pdo->beginTransaction();'), $notes);
-            $this->assertLessThan(strpos($flat, '$upgrade->database($new_version);'), $notes);
+            $this->assertNotFalse($notes, $name);
+            $this->assertGreaterThan(strpos($flat, '$pdo->beginTransaction();'), $notes, $name);
+            $this->assertLessThan(strpos($flat, '$upgrade->database($new_version);'), $notes, $name);
         }
 
         // The installer, once it has this part, adds the column after mfa_key_suggestion, as an upgrade does, and its

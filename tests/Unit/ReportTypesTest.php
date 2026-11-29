@@ -37,7 +37,7 @@ class ReportTypesTest extends TestCase
     // The groups with a menu card on the Reporting page, listing their types
     const MENU_GROUPS = array('renewals', 'fees', 'atrisk');
 
-    // Each cost report's groupings (Domains' Hosting Service only once the 4.28.0 database update has added its links)
+    // Each cost report's groupings (Domains' Hosting Service only once the 5.0.0 database update has added its links)
     const COST_GROUPINGS = array(
         'all' => array('category', 'ip-address', 'month', 'owner'),
         'domains' => array('category', 'dns', 'service', 'ip-address', 'month', 'owner', 'registrar', 'tld'),

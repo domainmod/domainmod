@@ -236,7 +236,7 @@ class DomainList extends ListQuery
         $pdo = $this->pdo;
         $parts = array('is_active_string' => self::activeCondition($state['is_active']));
 
-        // Before the 4.28.0 update there are no hosting links, so the filter is no filter
+        // Before the 5.0.0 update there are no hosting links, so the filter is no filter
         $parts['hsid_string'] = $this->linksAvailable() ? self::serviceCondition($state['hsid'] ?? 0) : '';
 
         $parts['range_string'] = '';
@@ -514,7 +514,7 @@ class DomainList extends ListQuery
     }
 
     /*
-     * Whether the database has a domain's hosting services as link rows (the 4.28.0 update, see
+     * Whether the database has a domain's hosting services as link rows (the 5.0.0 update, see
      * DomainHostingLinks::isAvailable()). Until it has, the list shows no hosting services and nothing it builds names
      * domain_hosting_services or domains.service_id.
      */
@@ -620,7 +620,7 @@ class DomainList extends ListQuery
 
     /*
      * Adds each row's hosting services that still exist (DomainHostingLinks::forDomains(), as service_names: a list of
-     * array('id', 'name'), in name order) once the 4.28.0 update has added the link table. Rows keep their order.
+     * array('id', 'name'), in name order) once the 5.0.0 update has added the link table. Rows keep their order.
      */
     public function attachServices(array $rows)
     {

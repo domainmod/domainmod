@@ -26,7 +26,7 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /*
- * Refresh Domains on by default from 4.28.0: a new install seeds the task on, and an upgraded install keeps its setting,
+ * Refresh Domains on by default from 5.0.0: a new install seeds the task on, and an upgraded install keeps its setting,
  * with the Dashboard's one-time suggestion to turn it on (DomainMOD\RefreshSuggestion) when the task was off at the
  * upgrade. The suggestion shows only to administrators who aren't read-only, never on the demo, and turning the task on
  * or its Hide button in the Dashboard's Suggestions card clears it for good.
@@ -64,7 +64,7 @@ class RefreshSuggestionTest extends TestCase
     }
 
     // A new install seeds the task on, and the settings column with no flag, once install/go.php gets its held change
-    // at the 4.28.0 version bump. Until then it's 4.27.0's installer, with the task off and no column, and it never has
+    // at the 5.0.0 version bump. Until then it's 4.27.0's installer, with the task off and no column, and it never has
     // one change without the other. While the change is held, its patch makes both.
     public function testANewInstallSeedsRefreshDomainsOnWithNoSuggestion()
     {
@@ -72,7 +72,7 @@ class RefreshSuggestionTest extends TestCase
         $has_column = strpos($source, "`refresh_suggestion` TINYINT(1) NOT NULL DEFAULT '0',") !== false;
         $this->assertSame($has_column, strpos($source, "'domain-refresh', '120', '0', '1', :next_run") !== false);
         $this->assertSame(!$has_column, strpos($source, "'domain-refresh', '120', '0', '0', :next_run") !== false);
-        $held = DIR_ROOT . '/.data/release/v4.28.0/held/domain-refresh-default-install-go.patch';
+        $held = DIR_ROOT . '/.data/release/v5.0.0/held/domain-refresh-default-install-go.patch';
         if (is_file($held)) {
             $patch = (string) file_get_contents($held);
             $this->assertMatchesRegularExpression("/^-.*'domain-refresh', '120', '0', '0', :next_run/m", $patch);
@@ -81,12 +81,12 @@ class RefreshSuggestionTest extends TestCase
         }
     }
 
-    // The 4.28.0 database update (its draft until the version bump, then the update file) adds the column before its
+    // The 5.0.0 database update (its draft until the version bump, then the update file) adds the column before its
     // transaction, the same as the installer's, and sets the flag inside it, before the new version is saved
     public function testTheUpdateAddsTheColumnBeforeItsTransactionAndFlagsInsideIt()
     {
-        $this->assertSame('4.28.0', RefreshSuggestion::AVAILABLE_FROM);
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $this->assertSame('5.0.0', RefreshSuggestion::AVAILABLE_FROM);
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');
@@ -109,7 +109,7 @@ class RefreshSuggestionTest extends TestCase
 
     public function testTheUpgradeFlagsAnInstallWhoseTaskIsOffAndLeavesTheTaskAsItIs()
     {
-        $pdo = $this->database('4.28.0', 0, '0');
+        $pdo = $this->database('5.0.0', 0, '0');
         RefreshSuggestion::flagOnUpgrade($pdo);
         $this->assertSame(1, $this->flag($pdo));
         $this->assertSame('0', $this->active($pdo));
@@ -117,7 +117,7 @@ class RefreshSuggestionTest extends TestCase
 
     public function testTheUpgradeLeavesAnInstallWhoseTaskIsOnUnflaggedAndOn()
     {
-        $pdo = $this->database('4.28.0', 0, '1');
+        $pdo = $this->database('5.0.0', 0, '1');
         RefreshSuggestion::flagOnUpgrade($pdo);
         $this->assertSame(0, $this->flag($pdo));
         $this->assertSame('1', $this->active($pdo));
@@ -125,7 +125,7 @@ class RefreshSuggestionTest extends TestCase
 
     public function testTheUpgradeFlagsNothingWithoutATaskRow()
     {
-        $pdo = $this->database('4.28.0', 0, null);
+        $pdo = $this->database('5.0.0', 0, null);
         RefreshSuggestion::flagOnUpgrade($pdo);
         $this->assertSame(0, $this->flag($pdo));
         $this->assertFalse($this->active($pdo));
@@ -133,12 +133,12 @@ class RefreshSuggestionTest extends TestCase
 
     public function testItShowsToAnAdministratorWhileFlaggedAndOff()
     {
-        $this->assertTrue(RefreshSuggestion::shows($this->database('4.28.0', 1, '0'), 1, '0', false));
+        $this->assertTrue(RefreshSuggestion::shows($this->database('5.0.0', 1, '0'), 1, '0', false));
     }
 
     public function testItNeverShowsToOthersOrOnTheDemo()
     {
-        $pdo = $this->database('4.28.0', 1, '0');
+        $pdo = $this->database('5.0.0', 1, '0');
         $this->assertFalse(RefreshSuggestion::shows($pdo, 0, '0', false), 'not an administrator');
         $this->assertFalse(RefreshSuggestion::shows($pdo, 1, '1', false), 'read-only');
         $this->assertFalse(RefreshSuggestion::shows($pdo, 1, '0', true), 'the demo');
@@ -151,14 +151,14 @@ class RefreshSuggestionTest extends TestCase
         $this->assertFalse(RefreshSuggestion::clear($this->database('4.27.0', 1, '0')));
     }
 
-    // A database that says 4.28.0 but has no suggestion column (such as one restored part way) shows and clears nothing,
+    // A database that says 5.0.0 but has no suggestion column (such as one restored part way) shows and clears nothing,
     // rather than stopping the Dashboard
     public function testItNeverShowsWithoutTheColumn()
     {
         $pdo = new \PDO('sqlite::memory:');
         $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         $pdo->exec("CREATE TABLE settings (db_version TEXT NOT NULL)");
-        $pdo->exec("INSERT INTO settings (db_version) VALUES ('4.28.0')");
+        $pdo->exec("INSERT INTO settings (db_version) VALUES ('5.0.0')");
         $pdo->exec("CREATE TABLE scheduler (slug TEXT NOT NULL, active TEXT NOT NULL)");
         $pdo->exec("INSERT INTO scheduler (slug, active) VALUES ('domain-refresh', '0')");
         $this->assertFalse(RefreshSuggestion::shows($pdo, 1, '0', false));
@@ -167,14 +167,14 @@ class RefreshSuggestionTest extends TestCase
 
     public function testItNeverShowsUnflaggedOrWithoutATaskRow()
     {
-        $this->assertFalse(RefreshSuggestion::shows($this->database('4.28.0', 0, '0'), 1, '0', false));
-        $this->assertFalse(RefreshSuggestion::shows($this->database('4.28.0', 1, null), 1, '0', false));
+        $this->assertFalse(RefreshSuggestion::shows($this->database('5.0.0', 0, '0'), 1, '0', false));
+        $this->assertFalse(RefreshSuggestion::shows($this->database('5.0.0', 1, null), 1, '0', false));
     }
 
     // A flag left set after the task was turned on is cleared, so turning the task off later doesn't bring it back
     public function testATaskTurnedOnClearsTheFlagForGood()
     {
-        $pdo = $this->database('4.28.0', 1, '1');
+        $pdo = $this->database('5.0.0', 1, '1');
         $this->assertFalse(RefreshSuggestion::shows($pdo, 1, '0', false));
         $this->assertSame(0, $this->flag($pdo));
         $pdo->exec("UPDATE scheduler SET active = '0' WHERE slug = 'domain-refresh'");
@@ -183,7 +183,7 @@ class RefreshSuggestionTest extends TestCase
 
     public function testClearIfOnOnlyClearsOnceTheTaskIsOn()
     {
-        $pdo = $this->database('4.28.0', 1, '0');
+        $pdo = $this->database('5.0.0', 1, '0');
         $this->assertFalse(RefreshSuggestion::clearIfOn($pdo));
         $this->assertSame(1, $this->flag($pdo));
         $pdo->exec("UPDATE scheduler SET active = '1' WHERE slug = 'domain-refresh'");

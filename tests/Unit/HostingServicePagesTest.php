@@ -145,7 +145,7 @@ class HostingServicePagesTest extends TestCase
     }
 
     /*
-     * The edit page's Domains card: the domains linked to the service (from the 4.28.0 update, see DomainHostingLinks),
+     * The edit page's Domains card: the domains linked to the service (from the 5.0.0 update, see DomainHostingLinks),
      * read-only and outside the forms (after the main form,
      * which holds the Fee card), sorted by name with the first 100 shown, each linked with its expiry date and status,
      * the total in the heading, and past 100, a link to all of them (every status) in the Domains list

@@ -79,7 +79,7 @@ class TypeOrderTest extends TestCase
     }
 
     /*
-     * The sidebar's main items: Domains, then Subdomains right after it (from the 4.28.0 update), Hosting and SSL
+     * The sidebar's main items: Domains, then Subdomains right after it (from the 5.0.0 update), Hosting and SSL
      * Certificates, then the Import Queue right after SSL Certificates (it imports into Domains and SSL Certificates),
      * the Watch List, the Bulk Updater, Reporting, Change History, and Assets. Segments is the last item of Assets'
      * Domains group.

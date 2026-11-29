@@ -42,7 +42,7 @@ $pdo = $deeb->cnxx;
 $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
 $is_submitted = (int) ($_POST['is_submitted'] ?? 0);
 
-// Refresh from Each Site is offered once the 4.28.0 database update has run, never on the demo (where the task doesn't
+// Refresh from Each Site is offered once the 5.0.0 database update has run, never on the demo (where the task doesn't
 // run), and only while Refresh SSL Certificates is on. While it's off, the menu shows it disabled with a line saying
 // why.
 $refresh_offered = DomainMOD\SslRefresh::scheduleAvailable($pdo) && !(defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true);

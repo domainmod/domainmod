@@ -77,7 +77,7 @@ class DomainListColumns extends ListColumns
      * session's list (s_cdf_data) only says which ones are shown, and can still list a field that's since been deleted
      * or replaced. $hosting_available says whether the database has a domain's hosting services as link rows (see
      * DomainHostingLinks::isAvailable()), or is null to ask, which happens only when the Hosting Services column is
-     * switched on: before the 4.28.0 update the column isn't offered, whatever the session says. $web_root is the
+     * switched on: before the 5.0.0 update the column isn't offered, whatever the session says. $web_root is the
      * installation's base path, WEB_ROOT when it's left out, for the "No fee" cell's Add Fee link.
      */
     public function __construct(array $settings, array $fields, $hosting_available = null, $web_root = null)
@@ -98,7 +98,7 @@ class DomainListColumns extends ListColumns
             if (($settings[$optional[0]] ?? '') == '1') {
                 // The Transfer Lock column's columns come with the 4.27.0 database update, whatever the session says
                 if ($key === 'lock' && !DomainStatus::isAvailable()) continue;
-                // The Hosting Services column needs the 4.28.0 database update's link table (domain_hosting_services)
+                // The Hosting Services column needs the 5.0.0 database update's link table (domain_hosting_services)
                 if ($key === 'service' && !($hosting_available ?? self::hostingAvailable())) continue;
                 // The Live DNS column's table comes with the 4.27.0 database update
                 if ($key === 'live_dns' && !LiveDns::isAvailable()) continue;

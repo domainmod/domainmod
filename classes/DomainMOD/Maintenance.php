@@ -207,7 +207,7 @@ class Maintenance
 
     /*
      * Lowercases the domain fees' TLDs, inside the clean-up's transaction, recording each fee whose TLD changes in its
-     * action ($history_op, from 4.28.0): only the fees it changes are captured, so a quiet day records nothing
+     * action ($history_op, from 5.0.0): only the fees it changes are captured, so a quiet day records nothing
      */
     public function lowercaseTlds(?ChangeHistoryOperation $history_op = null)
     {
@@ -460,7 +460,7 @@ class Maintenance
     }
 
     /*
-     * Deletes the domain or SSL fees no item uses, recorded in a maintenance action (from 4.28.0), in its own transaction
+     * Deletes the domain or SSL fees no item uses, recorded in a maintenance action (from 5.0.0), in its own transaction
      * under the fee-change lock the fee pages and the clean-up take, a chunk of MAX_CHUNK fees at a time: the unused fees
      * are locked (a locking read), the items still using any of them are read with a shared locking read (which holds
      * their fee_id index ranges, so no item can take one of these fees until the commit) and those fees are left out,
@@ -809,7 +809,7 @@ class Maintenance
 
     /*
      * Zeroes the registrar accounts' API IP address ids whose IP address no longer exists (such as one that's been
-     * deleted), recorded in a maintenance action (from 4.28.0) in its own transaction: only the accounts it changes are
+     * deleted), recorded in a maintenance action (from 5.0.0) in its own transaction: only the accounts it changes are
      * captured, so a quiet day records nothing. As before, nothing changes while there are no IP addresses at all.
      */
     public function zeroInvalidIpIds($user_id = 0)

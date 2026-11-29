@@ -104,7 +104,7 @@ class UpgradeGuideTest extends TestCase
         $with = $guide->steps('git', $this->context());
         $this->assertSame(preg_replace('#domainmod-command-\d+#', '', $with),
             preg_replace('#domainmod-command-\d+#', '', $guide->steps('git', $this->context(array('version' => '')))));
-        $this->assertStringNotContainsString('4.28.0', $with);
+        $this->assertStringNotContainsString('5.0.0', $with);
     }
 
     // Joined with &&, a cd to a path that isn't there stops git pull running in another folder
@@ -143,7 +143,7 @@ class UpgradeGuideTest extends TestCase
         $this->assertStringNotContainsString('SERVICE', $html);
         $this->assertStringNotContainsString('docker-compose', $html);
         $this->assertStringContainsString('>docker pull domainmod/domainmod:latest</code>', $html);
-        $this->assertStringContainsString('<code>latest</code></bdi>, <bdi dir="ltr"><code>4</code></bdi>, <bdi dir="ltr"><code>4.28</code></bdi>, <bdi dir="ltr"><code>4.28.0</code></bdi>', $html);
+        $this->assertStringContainsString('The newest image has these tags: <bdi dir="ltr"><code>latest</code></bdi>, <bdi dir="ltr"><code>5</code></bdi>, <bdi dir="ltr"><code>5.0</code></bdi>, <bdi dir="ltr"><code>5.0.0</code></bdi>.', $html);
         $this->assertStringContainsString('Restarting the same container', $html);
         $this->assertStringContainsString('<code>docker exec CONTAINER php update.php</code>', $html);
         $this->assertStringContainsString('stop and remove your container', $html);
@@ -246,10 +246,10 @@ class UpgradeGuideTest extends TestCase
     public function testTheVersionIsEscapedWhereverItsUsed()
     {
         // Only a release's version is used, so anything else is left out of the newest image's tags
-        $html = (new UpgradeGuide())->steps('docker', $this->context(array('version' => '4.28.0<script>')));
+        $html = (new UpgradeGuide())->steps('docker', $this->context(array('version' => '5.0.0<script>')));
 
         $this->assertStringNotContainsString('<script>', $html);
-        $this->assertStringNotContainsString('4.28.0', $html);
+        $this->assertStringNotContainsString('5.0.0', $html);
     }
 
     public static function signals()
@@ -283,7 +283,7 @@ class UpgradeGuideTest extends TestCase
 
     private function context($changes = array())
     {
-        return array_merge(array('root' => '/var/www/html/dm', 'version' => '4.28.0', 'backup_url' => '/dm/admin/backup/'),
+        return array_merge(array('root' => '/var/www/html/dm', 'version' => '5.0.0', 'backup_url' => '/dm/admin/backup/'),
             $changes);
     }
 

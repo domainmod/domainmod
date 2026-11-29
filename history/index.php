@@ -281,7 +281,7 @@ foreach ($field_types as $field_type) {
     $type_fields = $recorded_fields($field_type);
     foreach (DomainMOD\ChangeHistoryListColumns::fieldNames($field_type) as $field_code => $field_label) {
         // A domain's hosting services are one choice, Hosting Services, which also matches the single hosting service
-        // recorded before the 4.28.0 update (see ChangeHistoryList::filterParts())
+        // recorded before the 5.0.0 update (see ChangeHistoryList::filterParts())
         if ($field_type === 'domain' && $field_code === 'service_id') continue;
         if (in_array($field_code, $type_fields, true)) {
             $field_labels[$field_code][$field_type] = $field_label;

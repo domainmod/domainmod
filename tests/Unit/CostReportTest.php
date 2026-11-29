@@ -61,7 +61,7 @@ class CostReportTest extends TestCase
     }
 
     /*
-     * Domain Costs' Hosting Service grouping comes with the 4.28.0 update, which adds a domain's hosting links
+     * Domain Costs' Hosting Service grouping comes with the 5.0.0 update, which adds a domain's hosting links
      * (DomainHostingLinks): each domain's links to services that exist, as a LEFT JOIN of the link table and the services
      * (a domain doesn't need one), so a domain with several services counts under each of them, with the domains with
      * none as one NULL row, None, linked to the Domains list's None filter. The totals count each domain once, without
@@ -74,11 +74,11 @@ class CostReportTest extends TestCase
         $this->assertSame('registrar', CostReport::grouping('domains', 'host')['key']);
         $this->assertSame('costs.php?group=registrar', CostReport::redirectUrl('domains', 'host', array(), array()));
 
-        // Before the 4.28.0 update (4.27.0 has hosting services but no links) it isn't there
+        // Before the 5.0.0 update (4.27.0 has hosting services but no links) it isn't there
         self::sharedDatabaseAt('4.27.0');
         $this->assertArrayNotHasKey('service', CostReport::groupings('domains'));
 
-        self::sharedDatabaseAt('4.28.0');
+        self::sharedDatabaseAt('5.0.0');
         $this->assertSame(array('category', 'dns', 'ip-address', 'month', 'owner', 'registrar', 'tld', 'service'),
             array_keys(CostReport::groupings('domains')));
         $this->assertSame('registrar', CostReport::grouping('domains', 'host')['key']);

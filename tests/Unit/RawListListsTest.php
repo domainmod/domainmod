@@ -96,7 +96,7 @@ class RawListListsTest extends TestCase
         // The Domains list's checks stay with the Domains list, and the SSL list's with the SSL list
         $this->assertSame(3, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
         $this->assertStringContainsString("'lookup' => DomainMOD\\SslFilters::LOOKUP_TABLE, 'refresh' => DomainMOD\\SslFilters::REFRESH_TABLE", $source);
-        // ...and the Hosting list's Linked Domains filter's table, after a restore of a backup from before 4.28.0
+        // ...and the Hosting list's Linked Domains filter's table, after a restore of a backup from before 5.0.0
         $this->assertStringContainsString("\$raw_list_type === 'hosting' && is_string(\$raw_list_from_sql)\n    && strpos(\$raw_list_from_sql, DomainMOD\\HostingFilters::LINKED_TABLE) !== false\n    && !DomainMOD\\DomainHostingLinks::isAvailable(\$pdo)) {\n\n    \$raw_list_message = \$raw_list_mismatch;", $source);
         // A dt_list that isn't text is a stale link, never an old bookmark that reads the saved list unchecked
         $this->assertStringContainsString("if (\$raw_list_status === 'mismatch' || (\$raw_list_status === 'unchecked' && array_key_exists('dt_list', \$_GET))) {", $source);

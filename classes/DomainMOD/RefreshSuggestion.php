@@ -23,8 +23,8 @@ namespace DomainMOD;
 
 
 /*
- * The Dashboard's one-time suggestion to turn on Refresh Domains. New installs have the task on from 4.28.0, while an
- * install upgraded from an earlier version keeps the setting it had. The 4.28.0 database update sets
+ * The Dashboard's one-time suggestion to turn on Refresh Domains. New installs have the task on from 5.0.0, while an
+ * install upgraded from an earlier version keeps the setting it had. The 5.0.0 database update sets
  * settings.refresh_suggestion on an install whose Refresh Domains is off at that moment (flagOnUpgrade()), and
  * administrators see the suggestion in the Dashboard's Suggestions card while the flag is set and the task is still off.
  * Turning the task on, or the suggestion's Hide button, clears the flag for good. A fresh install never sets it.
@@ -33,7 +33,7 @@ namespace DomainMOD;
  */
 class RefreshSuggestion
 {
-    const AVAILABLE_FROM = '4.28.0';
+    const AVAILABLE_FROM = '5.0.0';
     const TASK_SLUG = 'domain-refresh';
     const COLUMN = 'refresh_suggestion';
     const LINK = '/admin/scheduler/'; // the page the suggestion and its cleared message link to
@@ -55,7 +55,7 @@ class RefreshSuggestion
     }
 
     /*
-     * Run by the 4.28.0 database update, inside its transaction: sets the flag when Refresh Domains is off, and leaves it
+     * Run by the 5.0.0 database update, inside its transaction: sets the flag when Refresh Domains is off, and leaves it
      * clear otherwise. It only reads the task's row, so the upgrade never changes whether Refresh Domains runs.
      */
     public static function flagOnUpgrade(\PDO $pdo)

@@ -26,7 +26,7 @@ namespace DomainMOD;
  * certificate's issuer", as RdapAssets does for registrars. The caller holds an open transaction around resolve(), and
  * resolve() takes its own named lock (released by release() once the caller's transaction ends), so overlapping runs
  * can't create the same provider or account twice. Every search is a current read (FOR UPDATE). A provider or account
- * it creates is recorded in the caller's Change History action, when it gives one (the SSL Queue's import, from 4.28.0).
+ * it creates is recorded in the caller's Change History action, when it gives one (the SSL Queue's import, from 5.0.0).
  */
 class SslAssets
 {

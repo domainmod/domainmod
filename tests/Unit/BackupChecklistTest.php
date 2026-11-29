@@ -45,7 +45,7 @@ class BackupChecklistTest extends TestCase
     {
         define('WEB_ROOT', '/dm');
         define('SOFTWARE_TITLE', 'DomainMOD');
-        define('SOFTWARE_VERSION', '4.28.0');
+        define('SOFTWARE_VERSION', '5.0.0');
     }
 
     protected function source($path)
@@ -309,7 +309,7 @@ class BackupChecklistTest extends TestCase
     // Only active users with a saved secret count, and only counts come back
     public function testTheRecoveryCodeCountsComeFromActiveMfaUsers()
     {
-        $pdo = $this->database('4.28.0', array(), array('mfa_users' => '4', 'unconfirmed' => '2', 'used_up' => '1', 'admin_unconfirmed' => '1'));
+        $pdo = $this->database('5.0.0', array(), array('mfa_users' => '4', 'unconfirmed' => '2', 'used_up' => '1', 'admin_unconfirmed' => '1'));
         $this->assertSame($this->codes(4, 2, true, 1), BackupChecklist::recoveryCodeCounts($pdo));
         $statement = $pdo->statementsWith('AS admin_unconfirmed')[0];
         $sql = preg_replace('/\s+/', ' ', $statement['sql']);
@@ -343,25 +343,25 @@ class BackupChecklistTest extends TestCase
     // The version that makes this installation's backups, isolated left to right
     public function testTheVersionIsANoteNamingThisVersion()
     {
-        $item = BackupChecklist::versionItem('4.28.0');
+        $item = BackupChecklist::versionItem('5.0.0');
         $this->assertSame('note', $item['state']);
-        $this->assertSame('Restore a backup only to an installation on the same version of DomainMOD that made it. This installation is on version <bdi dir="ltr">4.28.0</bdi>.', $item['text']);
+        $this->assertSame('Restore a backup only to an installation on the same version of DomainMOD that made it. This installation is on version <bdi dir="ltr">5.0.0</bdi>.', $item['text']);
     }
 
     // The whole list from a database: each item from its own query, in order
     public function testTheItemsComeFromTheDatabase()
     {
-        $pdo = $this->database('4.28.0', array(1 => $this->stored(self::KEY, 1), 2 => $this->stored(self::KEY, 2)),
+        $pdo = $this->database('5.0.0', array(1 => $this->stored(self::KEY, 1), 2 => $this->stored(self::KEY, 2)),
             array('mfa_users' => '2', 'unconfirmed' => '0', 'used_up' => '0', 'admin_unconfirmed' => '0'));
         $items = BackupChecklist::items($pdo, self::KEY);
         $this->assertSame(array('MFA key', 'Recovery codes', 'Private storage', 'Version'), array_column($items, 'title'));
         $this->assertSame(array('done', 'done', 'note', 'note'), array_column($items, 'state'));
-        $this->assertStringContainsString('<bdi dir="ltr">4.28.0</bdi>', $items[3]['text']);
+        $this->assertStringContainsString('<bdi dir="ltr">5.0.0</bdi>', $items[3]['text']);
         // The version is the database's, which the backup records, even before an upgrade has run
         $older = BackupChecklist::items($this->database('4.27.0', array(), array('mfa_users' => '0', 'unconfirmed' => '0', 'used_up' => '0', 'admin_unconfirmed' => '0')), self::KEY);
         $this->assertStringContainsString('This installation is on version <bdi dir="ltr">4.27.0</bdi>.', $older[count($older) - 1]['text']);
 
-        $raw = BackupChecklist::items($this->database('4.28.0', array(1 => $this->stored('', 1)),
+        $raw = BackupChecklist::items($this->database('5.0.0', array(1 => $this->stored('', 1)),
             array('mfa_users' => '1', 'unconfirmed' => '1', 'used_up' => '0', 'admin_unconfirmed' => '1')), '');
         $this->assertSame(array('warning', 'warning', 'note', 'note'), array_column($raw, 'state'));
     }
@@ -371,7 +371,7 @@ class BackupChecklistTest extends TestCase
     public function testTheItemsCountTheSavedCredentials()
     {
         $pdo = new RecordingPdo(array(
-            'SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+            'SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA.COLUMNS' => array(array(
                 array('settings', 'current_key_fingerprint', 'varchar', 'utf8mb4_bin'),
                 array('settings', 'key_history', 'text', 'utf8mb4_bin'),
@@ -392,7 +392,7 @@ class BackupChecklistTest extends TestCase
     {
         $sealed = \DomainMOD\SecretBox::seal('a password', 'settings.smtp_password', self::KEY);
         $pdo = new RecordingPdo(array(
-            'SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+            'SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA.COLUMNS' => array(array(
                 array('settings', 'current_key_fingerprint', 'varchar', 'utf8mb4_bin'),
                 array('settings', 'key_history', 'text', 'utf8mb4_bin'),
@@ -410,7 +410,7 @@ class BackupChecklistTest extends TestCase
         // A key state check that fails (a schema that couldn't be read) is never shown as "No key yet"
         \DomainMOD\KeyState::forget();
         $failed = BackupChecklist::items(new RecordingPdo(array(
-            'SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+            'SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA.COLUMNS' => new \PDOException('gone'),
             'AS admin_unconfirmed' => array(array(array('mfa_users' => '0', 'unconfirmed' => '0', 'used_up' => '0', 'admin_unconfirmed' => '0'))))), '');
         $this->assertSame('unknown', $failed[0]['state']);
@@ -419,10 +419,10 @@ class BackupChecklistTest extends TestCase
     // A query that fails shows that item as couldn't be checked, and the others still show
     public function testAFailedCheckIsNeverShownAsDone()
     {
-        $codes_fail = BackupChecklist::items($this->database('4.28.0', array(), new \PDOException('gone')), self::KEY);
+        $codes_fail = BackupChecklist::items($this->database('5.0.0', array(), new \PDOException('gone')), self::KEY);
         $this->assertSame(array('done', 'unknown', 'note', 'note'), array_column($codes_fail, 'state'));
 
-        $counts_fail = BackupChecklist::items($this->database('4.28.0', new \PDOException('gone'),
+        $counts_fail = BackupChecklist::items($this->database('5.0.0', new \PDOException('gone'),
             array('mfa_users' => '0', 'unconfirmed' => '0', 'used_up' => '0', 'admin_unconfirmed' => '0')), self::KEY);
         $this->assertSame(array('unknown', 'note', 'note', 'note'), array_column($counts_fail, 'state'));
 

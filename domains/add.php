@@ -53,7 +53,7 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
-// The domain's hosting services, once the 4.28.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a
+// The domain's hosting services, once the 5.0.0 update has added hosting links (see DomainMOD\DomainHostingLinks): a
 // sorted list of ids, or null when the post isn't a list of whole numbers (refused below). Before the update the form
 // has no hosting menu, and nothing posted is written.
 $links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
@@ -111,7 +111,7 @@ $custom_field_types = $custom_field->getFieldTypes('domain_fields');
 $new_custom_fields = DomainMOD\CustomField::postedValues(array_keys($custom_field_types), $_POST);
 
 /*
- * Subdomains (from the 4.28.0 update, see DomainMOD\Subdomains): a name stored as a subdomain is refused, and a name
+ * Subdomains (from the 5.0.0 update, see DomainMOD\Subdomains): a name stored as a subdomain is refused, and a name
  * under a stored domain is shown again with a notice offering to add it as a subdomain instead, or as a domain anyway
  * (confirm_domain), since some names under another stored name really are registered. The check and the insert hold the
  * hostname lock, so a subdomain with the same name can't be saved in between.
@@ -609,7 +609,7 @@ if ($result) {
 
 }
 
-// The optional hosting services, once the 4.28.0 update has added hosting links (refused choices show again as they
+// The optional hosting services, once the 5.0.0 update has added hosting links (refused choices show again as they
 // were posted, a cancelled one included, so they stay chosen until they're taken out)
 if ($links_available) {
 

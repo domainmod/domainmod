@@ -894,7 +894,7 @@ class RestoreRecovery
     }
 
     /*
-     * A domain's hosting services after a restore of a 4.28.0 or later database (an older one leaves
+     * A domain's hosting services after a restore of a 5.0.0 or later database (an older one leaves
      * domain_hosting_services alone: the next Upgrade Database drops and creates it, and copies the links from
      * domains.service_id). A missing table, or one without every column or its unique (domain_id, service_id) key, is
      * created again empty. With no saved result (the restore stopped before its import result was written, so the
@@ -986,9 +986,9 @@ class RestoreRecovery
      *   Queue row with bound_domain_id set, or with created_by 0 (only the task queues rows with no user), is finished
      *   as restore_cancelled, a final state Retry Failed never reopens, since its target may belong to the overwritten
      *   database. The task looks the domains and subdomains up again.
-     * - A restore of a database below 4.28.0 leaves the subdomain tables alone (Subdomains::isAvailable() is false, and
+     * - A restore of a database below 5.0.0 leaves the subdomain tables alone (Subdomains::isAvailable() is false, and
      *   the next Upgrade Database drops and creates them).
-     * - From 4.28.0: the five columns are added, empty, where they're missing. subdomains and subdomain_hosting_services
+     * - From 5.0.0: the five columns are added, empty, where they're missing. subdomains and subdomain_hosting_services
      *   are each kept only when the import succeeded, the dump created them and every table their rows point at, and
      *   their manifest row counts match (or the dump had no manifest), and otherwise emptied (a table without its columns
      *   is created again empty), with administrators told. A subdomain's ip_id is kept only when ip_addresses came from
@@ -1212,7 +1212,7 @@ class RestoreRecovery
     }
 
     /*
-     * The Refresh SSL Certificates task after a restore of a 4.28.0 or later database (an older one leaves
+     * The Refresh SSL Certificates task after a restore of a 5.0.0 or later database (an older one leaves
      * ssl_refresh_status alone: the next Upgrade Database drops and creates it), shaped like refreshCleanup(). A missing
      * ssl_refresh_status, or one without every column this version creates, is created again empty, and one that's
      * there is emptied unless the Change History's check kept the restored history, since otherwise its rows may name
@@ -1270,7 +1270,7 @@ class RestoreRecovery
      * ssl_queue_history is in, a bound row in ssl_queue that isn't a finished success (an unfinished one, or a failed one
      * Retry Failed could reopen) is deleted unless the Change History's check kept the restored history, so a binding
      * from before the restore can never import into the restored portfolio, even when a restored domain has the same id
-     * and name. For a 4.28.0 or later database: bound_domain_id is added to whichever queue table exists without it (a
+     * and name. For a 5.0.0 or later database: bound_domain_id is added to whichever queue table exists without it (a
      * missing table is left to the restore's handling of missing tables), a missing ssl_find_status, or one without
      * every column, is created again empty, one that's there is emptied unless the history was kept, and a missing task
      * row is added, off. The task is turned off whenever its table is created again or emptied, as refreshCleanup()

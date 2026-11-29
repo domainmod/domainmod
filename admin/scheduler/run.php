@@ -326,7 +326,7 @@ if (DEMO_INSTALLATION == false) {
                 $ssl_find_next_due = array_sum($ssl_find_summary) === 0 && !$ssl_find->tooShort() ? DomainMOD\SslFind::nextDue($pdo) : false;
                 $ssl_find_task = $ssl_find_next_due !== false ? $schedule->getTask($id) : false;
                 if ($ssl_find->tooShort()) {
-                    // PHP's time limit left the run less time than one domain's (or, from the 4.28.0 update, subdomain's)
+                    // PHP's time limit left the run less time than one domain's (or, from the 5.0.0 update, subdomain's)
                     // lookups need
                     $_SESSION['s_message_danger'] .= (DomainMOD\Subdomains::isAvailable($pdo)
                         ? _("PHP's time limit is too short for this task to check a domain or subdomain, so nothing was checked.")

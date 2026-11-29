@@ -119,7 +119,7 @@ class ChangeHistoryVisibilityTest extends TestCase
             $this->assertGreaterThan(0, $calls, $path);
             $this->assertSame($calls, preg_match_all('/editSection\(\$pdo, \'\w+\', \$\w+, \(int\) \(\$system->authFlags\(\)\[\'admin\'\] \?\? 0\) === 1/', $source), $path);
         }
-        // The asset, segment, custom field, and user edit pages each have a History section for their own type (from 4.28.0)
+        // The asset, segment, custom field, and user edit pages each have a History section for their own type (from 5.0.0)
         $sections = array('assets/edit/account-owner.php' => 'owner', 'assets/edit/category.php' => 'category',
             'assets/edit/dns.php' => 'dns', 'assets/edit/host.php' => 'host_prov', 'assets/edit/hosting-fee.php' => 'host_fee',
             'assets/edit/hosting-provider-account.php' => 'host_acct', 'assets/edit/hosting-type.php' => 'host_type',
@@ -159,7 +159,7 @@ class ChangeHistoryVisibilityTest extends TestCase
         // A custom field filter only for a type with custom fields
         $this->assertSame('', ChangeHistoryList::normalizeState(array('type' => 'registrar', 'field' => 'cf:region'))['field']);
         $this->assertSame('cf:region', ChangeHistoryList::normalizeState(array('type' => 'hosting', 'field' => 'cf:region'))['field']);
-        // Hosting Services still matches the single hosting service recorded before 4.28.0
+        // Hosting Services still matches the single hosting service recorded before 5.0.0
         $services = (new ChangeHistoryList(new RecordingPdo(), 1, true))->filterParts(ChangeHistoryList::normalizeState(array('field' => 'services')), '', '');
         $this->assertStringContainsString("ch.field IN ('services', 'service_id')", $services['sql']);
     }
@@ -210,7 +210,7 @@ class ChangeHistoryVisibilityTest extends TestCase
         $this->assertSame('Dark', $columns->valueText('user_set', 'dark_mode', '1', ''));
         $this->assertSame('Registrar (example)', $columns->valueText('reg_acct', 'registrar_id', '4', 'Registrar (example)'));
         $this->assertSame('None', $columns->valueText('setting', 'default_dns', '0', ''));
-        // The Source column: new sources, a custom field's actions as its whole name, and a delete from before 4.28.0
+        // The Source column: new sources, a custom field's actions as its whole name, and a delete from before 5.0.0
         $this->assertSame('Custom Field Deleted', ChangeHistoryListColumns::sourceText('custom_field', '', ''));
         $this->assertSame('Custom Field Added', ChangeHistoryListColumns::sourceText('custom_field', 'custom_field_add', ''));
         $this->assertSame('Custom Field', ChangeHistoryListColumns::sourceName('custom_field'));

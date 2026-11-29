@@ -259,7 +259,7 @@ class CostReport
         );
 
         /*
-         * Hosting Service, once the 4.28.0 database update adds a domain's hosting links (see DomainHostingLinks). It
+         * Hosting Service, once the 5.0.0 database update adds a domain's hosting links (see DomainHostingLinks). It
          * replaced the Hosting Provider grouping (host), whose old links now open the default grouping, since a
          * provider's id isn't a service's. A domain with several services counts under each of them, with its full cost
          * under each, while the total and the cards count each domain once (totals_unjoined).

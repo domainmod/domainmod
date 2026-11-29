@@ -22,14 +22,14 @@
 namespace DomainMOD;
 
 /*
- * The names of the audit trail's fields in the Change History (from 4.28.0): the assets', segments', custom field
+ * The names of the audit trail's fields in the Change History (from 5.0.0): the assets', segments', custom field
  * definitions', settings', users', and tasks' columns, as their pages label them, and the events' names. Names only:
  * a secret's name labels its "(changed)" row, and no value is ever read here.
  */
 class ChangeHistoryFieldNames
 {
     /*
-     * The names of the audit trail's fields (from 4.28.0), as their pages label them, or null for an item type. The
+     * The names of the audit trail's fields (from 5.0.0), as their pages label them, or null for an item type. The
      * events' names are here too (see ChangeHistory::EVENT_FIELDS).
      */
     public static function forType($type)

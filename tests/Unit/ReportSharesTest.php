@@ -55,11 +55,11 @@ class ReportSharesTest extends TestCase
         DomainHostingLinks::forgetAvailability();
     }
 
-    // Makes the shared database one at 4.28.0, so Domain Costs has its Hosting Service grouping
+    // Makes the shared database one at 5.0.0, so Domain Costs has its Hosting Service grouping
     private static function withHostingLinks()
     {
         (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, Instance::withoutConstructor(Database::class,
-            array('cnxx' => new FakeDatabase(array('SELECT db_version' => '4.28.0')))));
+            array('cnxx' => new FakeDatabase(array('SELECT db_version' => '5.0.0')))));
     }
 
     protected function source($path)

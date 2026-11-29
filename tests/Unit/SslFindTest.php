@@ -223,7 +223,7 @@ class SslFindTest extends TestCase
         $this->assertFalse(SslFind::timeLimitNoted());
     }
 
-    // Before the 4.28.0 update, or with a queue table missing its column, the task isn't ready
+    // Before the 5.0.0 update, or with a queue table missing its column, the task isn't ready
     public function testNotReadyBeforeTheUpdate()
     {
         $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.27.0')))));
@@ -231,7 +231,7 @@ class SslFindTest extends TestCase
         $this->assertSame('', SslFind::notReadyReason($pdo));
 
         SslFind::resetReady();
-        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA' => array(array(array('n' => count(SslFind::STATUS_COLUMNS) + 1)))));
         $this->assertFalse(SslFind::statusAvailable($pdo));
     }
@@ -522,7 +522,7 @@ class SslFindTest extends TestCase
     // Why the task can't run: SSL Queue Processing off, or a database it can't read
     public function testTheNotReadyReasons()
     {
-        $answers = array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+        $answers = array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA' => array(array(array('n' => count(SslFind::STATUS_COLUMNS) + 2))));
         $pdo = new RecordingPdo($answers + array("slug = 'ssl-queue'" => array(array(array('active' => '0')))));
         $this->assertStringStartsWith('Turn on SSL Queue Processing first', SslFind::notReadyReason($pdo));
@@ -594,7 +594,7 @@ class SslFindTest extends TestCase
     {
         $table = preg_replace('/\s+/', ' ', trim(SslFind::tableSql()));
         $this->assertStringContainsString('PRIMARY KEY (`domain_id`), KEY `next_due` (`next_due`)', $table);
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');
@@ -605,7 +605,7 @@ class SslFindTest extends TestCase
             $this->assertStringContainsString("'ssl-find', '128', '0', '0'", $flat);
             $this->assertStringContainsString('DomainMOD\\SslFind::TASK_DESCRIPTION', $block);
         }
-        // The update file holds the same table and task row once the 4.28.0 block is in it (the dev preview, and the
+        // The update file holds the same table and task row once the 5.0.0 block is in it (the dev preview, and the
         // version bump)
         if ($start !== false) {
             $inserted = preg_replace('/\s+/', ' ', substr($updates, $start));
@@ -621,7 +621,7 @@ class SslFindTest extends TestCase
     }
 
     // The restore's clean-up: bound rows that aren't a finished success go unless the history was kept, whatever the
-    // version, and from 4.28.0 the columns, the table, and the task are put right
+    // version, and from 5.0.0 the columns, the table, and the task are put right
     public function testTheRestoreCleanup()
     {
         $database = function ($version, array $tables, $task_exists = true) {
@@ -654,8 +654,8 @@ class SslFindTest extends TestCase
         $this->assertSame(array('DELETE FROM ssl_queue'), $touched($pdo));
         $this->assertStringContainsString("NOT (finished = '1' AND failed = '0')", $pdo->statementsWith('DELETE FROM ssl_queue')[0]['sql']);
 
-        // 4.28.0 with a queue table missing its column and no Find table: both are put right, and the task turned off
-        $pdo = $database('4.28.0', array('ssl_queue' => array('id', 'bound_domain_id'), 'ssl_queue_history' => array('id'),
+        // 5.0.0 with a queue table missing its column and no Find table: both are put right, and the task turned off
+        $pdo = $database('5.0.0', array('ssl_queue' => array('id', 'bound_domain_id'), 'ssl_queue_history' => array('id'),
             'scheduler' => array('slug')));
         RestoreRecovery::sslFindCleanup($pdo, 'r1');
         $this->assertSame(array('DELETE FROM ssl_queue', 'ALTER TABLE `ssl_queue_history`', 'CREATE TABLE IF NOT EXISTS `ssl_find_status`',
@@ -663,7 +663,7 @@ class SslFindTest extends TestCase
 
         // the history was kept: nothing is deleted or emptied
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'reason' => ''));
-        $pdo = $database('4.28.0', array('ssl_queue' => array('id', 'bound_domain_id'), 'ssl_queue_history' => array('bound_domain_id'),
+        $pdo = $database('5.0.0', array('ssl_queue' => array('id', 'bound_domain_id'), 'ssl_queue_history' => array('bound_domain_id'),
             'ssl_find_status' => SslFind::STATUS_COLUMNS, 'scheduler' => array('slug')));
         RestoreRecovery::sslFindCleanup($pdo, 'r1');
         $this->assertSame(array(), $touched($pdo));

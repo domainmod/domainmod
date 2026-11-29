@@ -236,7 +236,7 @@ if ($export_data === 1) {
                         $row->name,
                         $row->ip,
                         $row->rdns,
-                        // Empty before the 4.28.0 database update, which adds a domain's hosting links
+                        // Empty before the 5.0.0 database update, which adds a domain's hosting links
                         $row->service_name ?? '',
                         $row->category_name,
                         $row->category_stakeholder,

@@ -26,7 +26,7 @@ use DomainMOD\Tests\Support\RecordingPdo;
 use PHPUnit\Framework\TestCase;
 
 /*
- * The restore's clean-up of a domain's hosting links (RestoreRecovery::hostingLinksCleanup(), from the 4.28.0 update):
+ * The restore's clean-up of a domain's hosting links (RestoreRecovery::hostingLinksCleanup(), from the 5.0.0 update):
  * what it keeps, empties, or creates again, the decision it saves for a retry, and its notice. The saved result is a
  * real file, in a temp folder of its own, as RestoreGateTest writes it.
  */
@@ -76,7 +76,7 @@ class RestoreHostingLinksTest extends TestCase
         return $kinds;
     }
 
-    // A database below 4.28.0 is left alone: the next Upgrade Database makes the table and copies the links
+    // A database below 5.0.0 is left alone: the next Upgrade Database makes the table and copies the links
     public function testAnOlderDatabaseIsLeftAlone()
     {
         $pdo = $this->database('4.27.0', self::COLUMNS);
@@ -88,7 +88,7 @@ class RestoreHostingLinksTest extends TestCase
     // domain or service is gone are deleted
     public function testWithNoSavedResultTheRowsStay()
     {
-        $pdo = $this->database('4.28.0', self::COLUMNS);
+        $pdo = $this->database('5.0.0', self::COLUMNS);
         $this->assertSame(array(), RestoreRecovery::hostingLinksCleanup($pdo, 'r1'));
         $this->assertSame(array('DELETE FROM domain_hosting_services'), $this->touched($pdo));
     }
@@ -97,7 +97,7 @@ class RestoreHostingLinksTest extends TestCase
     public function testAPlainDumpKeepsItsLinks()
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('domains', 'domain_hosting_services')));
-        $pdo = $this->database('4.28.0', self::COLUMNS);
+        $pdo = $this->database('5.0.0', self::COLUMNS);
         $this->assertSame(array(), RestoreRecovery::hostingLinksCleanup($pdo, 'r1'));
         $this->assertSame(array('DELETE FROM domain_hosting_services'), $this->touched($pdo));
         $this->assertTrue(RestoreRecovery::readResult('r1', true)['links_kept']);
@@ -114,7 +114,7 @@ class RestoreHostingLinksTest extends TestCase
             array('import_ok' => true, 'tables' => array('domain_hosting_services'), 'manifest' => array('domain_hosting_services' => 9))) as $result) {
             @unlink(domainmod_restore_path('result'));
             RestoreRecovery::writeResult(array('restore_id' => 'r1') + $result);
-            $pdo = $this->database('4.28.0', self::COLUMNS, 5);
+            $pdo = $this->database('5.0.0', self::COLUMNS, 5);
             $notices = RestoreRecovery::hostingLinksCleanup($pdo, 'r1');
             $this->assertCount(1, $notices, json_encode($result));
             $this->assertContains('TRUNCATE TABLE `domain_hosting_services`', $this->touched($pdo), json_encode($result));
@@ -122,7 +122,7 @@ class RestoreHostingLinksTest extends TestCase
         }
         // The retry of the last one (the manifest's 9 against 5 rows) finds the counts matching now, but keeps the saved
         // decision
-        $pdo = $this->database('4.28.0', self::COLUMNS, 9);
+        $pdo = $this->database('5.0.0', self::COLUMNS, 9);
         $this->assertCount(1, RestoreRecovery::hostingLinksCleanup($pdo, 'r1'));
         $this->assertContains('TRUNCATE TABLE `domain_hosting_services`', $this->touched($pdo));
         $this->assertSame(array(), $pdo->statementsWith('SELECT count(*) FROM `domain_hosting_services`'));
@@ -133,7 +133,7 @@ class RestoreHostingLinksTest extends TestCase
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('domain_hosting_services'),
             'manifest' => array('domain_hosting_services' => 5)));
-        $pdo = $this->database('4.28.0', self::COLUMNS, 5);
+        $pdo = $this->database('5.0.0', self::COLUMNS, 5);
         $this->assertSame(array(), RestoreRecovery::hostingLinksCleanup($pdo, 'r1'));
         $this->assertNotContains('TRUNCATE TABLE `domain_hosting_services`', $this->touched($pdo));
     }
@@ -143,7 +143,7 @@ class RestoreHostingLinksTest extends TestCase
     public function testATableWithoutItsUniqueKeyIsCreatedAgain()
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('domain_hosting_services')));
-        $pdo = $this->database('4.28.0', self::COLUMNS, 5, false);
+        $pdo = $this->database('5.0.0', self::COLUMNS, 5, false);
         $this->assertCount(1, RestoreRecovery::hostingLinksCleanup($pdo, 'r1'));
         $this->assertSame(array('DROP TABLE IF EXISTS `domain_hosting_services`', 'CREATE TABLE IF NOT EXISTS `domain_hosting_services`',
             'DELETE FROM domain_hosting_services'), $this->touched($pdo));
@@ -163,7 +163,7 @@ class RestoreHostingLinksTest extends TestCase
     public function testAMissingTableIsCreatedAgain()
     {
         foreach (array(null, array('id', 'domain_id')) as $columns) {
-            $pdo = $this->database('4.28.0', $columns);
+            $pdo = $this->database('5.0.0', $columns);
             RestoreRecovery::hostingLinksCleanup($pdo, 'r1');
             $touched = $this->touched($pdo);
             $this->assertContains('DROP TABLE IF EXISTS `domain_hosting_services`', $touched);

@@ -114,13 +114,13 @@ $task_suggestion_flags = $system->authFlags();
 $task_suggestion_admin = $task_suggestion_flags['admin'] === 1 && (int) ($_SESSION['s_is_admin'] ?? 0) === 1 ? 1 : 0;
 $task_suggestion_read_only = $task_suggestion_flags['read_only'] === 0 && (string) ($_SESSION['s_read_only'] ?? '') === '0' ? '0' : '1';
 
-// To turn on Refresh Domains, on an install upgraded with it off, since new installs have it on from 4.28.0 (see
+// To turn on Refresh Domains, on an install upgraded with it off, since new installs have it on from 5.0.0 (see
 // DomainMOD\RefreshSuggestion)
 if (DomainMOD\RefreshSuggestion::shows($pdo, $task_suggestion_admin, $task_suggestion_read_only, DEMO_INSTALLATION == true)) {
     $suggestions[] = DomainMOD\RefreshSuggestion::row();
 }
 
-// To turn on Find Missing SSL Certificates, new in 4.28.0 and off by default (see DomainMOD\SslFindSuggestion)
+// To turn on Find Missing SSL Certificates, new in 5.0.0 and off by default (see DomainMOD\SslFindSuggestion)
 if (DomainMOD\SslFindSuggestion::shows($pdo, $task_suggestion_admin, $task_suggestion_read_only, DEMO_INSTALLATION == true)) {
     $suggestions[] = DomainMOD\SslFindSuggestion::row();
 }

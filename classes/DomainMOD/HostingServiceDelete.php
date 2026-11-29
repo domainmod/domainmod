@@ -23,7 +23,7 @@ namespace DomainMOD;
 
 /*
  * The hosting service delete's domain side (hosting/edit.php): a service's domains are kept, and only their link to the
- * service goes (from the 4.28.0 update, a link row, see DomainHostingLinks, and before it, domains.service_id).
+ * service goes (from the 5.0.0 update, a link row, see DomainHostingLinks, and before it, domains.service_id).
  * The page holds the hosting lock and runs each attempt in its own transaction (see withDeadlockRetry()), after reading
  * the hosting custom field list in share mode and before locking the service row, so the domains are locked before the
  * service, in the Change History's lock order.
@@ -39,7 +39,7 @@ class HostingServiceDelete
     protected $pdo;
     protected $domain;
 
-    // How many subdomains the last unlinkDomains() unlinked (from the 4.28.0 update, see unlinkSubdomains())
+    // How many subdomains the last unlinkDomains() unlinked (from the 5.0.0 update, see unlinkSubdomains())
     public $subdomains_unlinked = 0;
 
     // $domain is the Domain whose clearHostingService() unlinks each page (a new one by default)
@@ -51,7 +51,7 @@ class HostingServiceDelete
 
     /*
      * Unlinks every domain on the service ($service_id) and returns how many were changed. It starts and ends no
-     * transaction. From the 4.28.0 update, the service's link rows are removed and each domain's changed set of
+     * transaction. From the 5.0.0 update, the service's link rows are removed and each domain's changed set of
      * services is recorded (see unlinkLinks()). Before it, the domains are locked in keyset pages of PAGE in id order,
      * through the domains index whose only column is service_id (named with FORCE INDEX when there is one, see
      * serviceIndexName(), so each page is a seek in id order within the service). Each page is captured for the Change
@@ -97,7 +97,7 @@ class HostingServiceDelete
     }
 
     /*
-     * From the 4.28.0 update: removes the service's link from every domain linked to it, keeping the domains and their
+     * From the 5.0.0 update: removes the service's link from every domain linked to it, keeping the domains and their
      * other links, and returns how many links were removed. A page of the service's domain ids is read with a plain read
      * through the link table's service_domain index (no locks), then those domains are locked in id order, as every
      * writer locks them, before their link rows, which are read again with current reads and deleted for this service
@@ -109,7 +109,7 @@ class HostingServiceDelete
      */
     protected function unlinkLinks($service_id, $op)
     {
-        // From the 4.28.0 update's subdomains, the parent domains of the service's subdomains are locked with the domains
+        // From the 5.0.0 update's subdomains, the parent domains of the service's subdomains are locked with the domains
         // the service links directly, all in one ascending pass first, so the domain locks are never taken out of order
         // (see unlinkSubdomains())
         if (Subdomains::isAvailable($this->pdo)) $this->lockAllDomains($service_id);
@@ -202,7 +202,7 @@ class HostingServiceDelete
     }
 
     /*
-     * The service's subdomain links (from the 4.28.0 update's subdomains, see SubdomainHostingLinks), removed under the
+     * The service's subdomain links (from the 5.0.0 update's subdomains, see SubdomainHostingLinks), removed under the
      * hosting lock the delete holds: the subdomains' parent domains are locked (ascending ids), then the subdomains,
      * then their link rows, as every subdomain writer locks them, and each subdomain unlinked gets a Hosting Services
      * change recorded ($op), marked as a side effect. Returns the links removed.

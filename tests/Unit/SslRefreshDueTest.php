@@ -68,7 +68,7 @@ class SslRefreshDueTest extends TestCase
         $system = new class {
             public function getDbVersion()
             {
-                return '4.28.0';
+                return '5.0.0';
             }
         };
         $task = Instance::withoutConstructor(StubSslRefresh::class, array(
@@ -200,7 +200,7 @@ class SslRefreshDueTest extends TestCase
         $this->assertSame(array(), $task->saved);
     }
 
-    // Nothing runs before the 4.28.0 database update
+    // Nothing runs before the 5.0.0 database update
     public function testNothingRunsBeforeTheUpdate()
     {
         $task = Instance::withoutConstructor(SslRefresh::class, array(
@@ -313,7 +313,7 @@ class SslRefreshDueTest extends TestCase
         foreach ($cases as $index => list($kind, $changed, $written)) {
             $current = array_merge(array('name' => $before->name, 'domain_id' => 3, 'expiry_date' => $before->expiry_date,
                 'active' => 1), $changed);
-            $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+            $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
                 'INFORMATION_SCHEMA' => array(array(array('n' => count(SslRefresh::STATUS_COLUMNS)))),
                 'FOR UPDATE' => array(array($current))));
             $task = Instance::withoutConstructor(SslRefresh::class, array('deeb' => (object) array('cnxx' => $pdo),
@@ -336,7 +336,7 @@ class SslRefreshDueTest extends TestCase
         };
         $expired = array('id' => 7, 'active' => 0, 'expiry_date' => gmdate('Y-m-d', $now - 20 * S::DAY))
             + $status($now + 15 * S::DAY);
-        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
                 'INFORMATION_SCHEMA' => array(array(array('n' => count(SslRefresh::STATUS_COLUMNS)))),
             'c.active, c.expiry_date' => array(array($expired)), 'LIMIT 1' => array(array())));
         SslRefresh::resetScheduleAvailable();
@@ -344,7 +344,7 @@ class SslRefreshDueTest extends TestCase
 
         $soon = array('id' => 7, 'active' => 0, 'expiry_date' => gmdate('Y-m-d', $now - 20 * S::DAY))
             + $status($now + 5 * S::DAY);
-        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
                 'INFORMATION_SCHEMA' => array(array(array('n' => count(SslRefresh::STATUS_COLUMNS)))),
             'c.active, c.expiry_date' => array(array($soon)), 'LIMIT 1' => array(array())));
         SslRefresh::resetScheduleAvailable();
@@ -360,7 +360,7 @@ class SslRefreshDueTest extends TestCase
         $this->assertStringContainsString("frs.last_result <> '' AND NOT frs.last_result IN", SslFilters::condition('refresh', 'failing'));
         $this->assertStringStartsWith(" AND NOT EXISTS (SELECT 1 FROM ssl_refresh_status AS frs WHERE frs.ssl_id = sslc.id AND frs.last_result <> '')",
             SslFilters::condition('refresh', 'never'));
-        // no filter before the 4.28.0 update
+        // no filter before the 5.0.0 update
         $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.27.0')))));
         $this->assertSame('', SslFilters::normalize('refresh', 'ok', $pdo));
     }
@@ -371,7 +371,7 @@ class SslRefreshDueTest extends TestCase
     {
         $answers = function ($active, $status) {
             return array(
-                'SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+                'SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
                 'INFORMATION_SCHEMA' => array(array(array('n' => count(SslRefresh::STATUS_COLUMNS)))),
                 'FROM ssl_certs AS c' => array(array($status)),
                 "slug = 'ssl-refresh'" => array(array(array('active' => $active))));
@@ -424,7 +424,7 @@ class SslRefreshDueTest extends TestCase
     {
         $table = preg_replace('/\s+/', ' ', trim(SslRefresh::tableSql()));
         $this->assertStringContainsString('PRIMARY KEY (`ssl_id`), KEY `next_due` (`next_due`)', $table);
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');
@@ -436,7 +436,7 @@ class SslRefreshDueTest extends TestCase
             $this->assertStringContainsString('DomainMOD\\SslRefresh::TASK_DESCRIPTION', $block);
             $this->assertResetsTheTask($flat);
         }
-        // The update file holds the same table and reset once the 4.28.0 block is in it (the dev preview, and the
+        // The update file holds the same table and reset once the 5.0.0 block is in it (the dev preview, and the
         // version bump)
         if ($start !== false) {
             $inserted = preg_replace('/\s+/', ' ', substr($updates, $start));
@@ -450,8 +450,8 @@ class SslRefreshDueTest extends TestCase
         }
     }
 
-    // The restore's clean-up: below 4.28.0 it does nothing, a missing or incomplete table is created again, one that's
-    // there is emptied unless the history was kept, and an existing task row keeps its switch
+    // The restore's clean-up. Below 5.0.0 it does nothing. From 5.0.0 a missing or incomplete table is created again,
+    // one that's there is emptied unless the history was kept, and an existing task row keeps its switch
     public function testTheRestoreCleanup()
     {
         $database = function ($version, $columns, $task_exists) {
@@ -480,7 +480,7 @@ class SslRefreshDueTest extends TestCase
         $this->assertSame(array(), $touched($pdo));
 
         // (a missing task row is added, on, which the throwaway install checks, since it needs the scheduler's database)
-        $pdo = $database('4.28.0', array('ssl_id', 'revision'), true);
+        $pdo = $database('5.0.0', array('ssl_id', 'revision'), true);
         RestoreRecovery::sslRefreshCleanup($pdo, 'r1');
         $this->assertSame(array('DROP TABLE IF EXISTS `ssl_refresh_status`', 'CREATE TABLE IF NOT EXISTS `ssl_refresh_status`'),
             $touched($pdo));
@@ -488,14 +488,14 @@ class SslRefreshDueTest extends TestCase
             preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/RestoreRecovery.php')));
 
         // no saved decision and no history markers: not kept, so emptied, and an existing task row keeps its switch
-        $pdo = $database('4.28.0', SslRefresh::STATUS_COLUMNS, true);
+        $pdo = $database('5.0.0', SslRefresh::STATUS_COLUMNS, true);
         RestoreRecovery::sslRefreshCleanup($pdo, 'r1');
         $this->assertSame(array('TRUNCATE TABLE `ssl_refresh_status`'), $touched($pdo));
         $this->assertSame(array(), $pdo->statementsWith("UPDATE scheduler"));
 
         // the history was kept: the rows stay
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'reason' => ''));
-        $pdo = $database('4.28.0', SslRefresh::STATUS_COLUMNS, true);
+        $pdo = $database('5.0.0', SslRefresh::STATUS_COLUMNS, true);
         RestoreRecovery::sslRefreshCleanup($pdo, 'r1');
         $this->assertSame(array(), $touched($pdo));
     }

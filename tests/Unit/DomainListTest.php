@@ -135,7 +135,7 @@ class DomainListTest extends TestCase
         $none = self::withHosting()->filterParts(DomainList::normalizeState(array('hsid' => '-1')), '', '', '');
         $this->assertSame(DomainList::serviceCondition(DomainList::NO_SERVICE), $none['hsid_string']);
 
-        // Before the 4.28.0 update there are no links, so the filter is no filter
+        // Before the 5.0.0 update there are no links, so the filter is no filter
         $before = (new DomainList(new QuotingPdo(), 1, array()))->filterParts($state, '', '', '');
         $this->assertSame('', $before['hsid_string']);
     }

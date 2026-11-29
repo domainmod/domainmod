@@ -73,7 +73,7 @@ $is_admin = (int) ($system->authFlags()['admin'] ?? 0) === 1;
 $step = is_string($_POST['step'] ?? null) ? $_POST['step'] : '';
 $action_names = DomainMOD\SslBulk::actionNames();
 
-// Refresh from Each Site is offered only once the 4.28.0 update has run, never on the demo, and while its task is on
+// Refresh from Each Site is offered only once the 5.0.0 update has run, never on the demo, and while its task is on
 $refresh_offered = DomainMOD\SslRefresh::scheduleAvailable($pdo) && !(defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true);
 
 // (An apply checks the task itself, under the scheduler row's lock, and says so if it was turned off after the preview,

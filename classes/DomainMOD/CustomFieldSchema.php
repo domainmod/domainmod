@@ -51,7 +51,7 @@ class CustomFieldSchema
     // clean-up only ever matches its own columns)
     const DISPLAY_PREFIXES = array('domain' => 'dispcdf_', 'ssl' => 'dispcsf_', 'hosting' => 'dispchf_');
 
-    // Each item type's custom field definitions as a Change History type (from 4.28.0, see ChangeHistory::ITEM_TYPES)
+    // Each item type's custom field definitions as a Change History type (from 5.0.0, see ChangeHistory::ITEM_TYPES)
     const DEFINITION_TYPES = array('domain' => 'dom_field', 'ssl' => 'ssl_field', 'hosting' => 'host_field');
 
     // The prefix of an item type's display columns in user_settings
@@ -172,7 +172,7 @@ class CustomFieldSchema
 
                 $op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_CUSTOM_FIELD, $user_id, 'custom_field_delete');
                 if ($op->enabled()) self::recordValues($pdo, $op, $type, $field);
-                // The definition itself, with its snapshot (from 4.28.0), shown to administrators only
+                // The definition itself, with its snapshot (from 5.0.0), shown to administrators only
                 $op->deleting(self::DEFINITION_TYPES[$type], array((int) $field_id), true);
 
                 $stmt = $pdo->prepare("DELETE FROM " . $info['fields'] . " WHERE id = :field_id");

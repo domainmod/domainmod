@@ -70,7 +70,7 @@ class SslFilters
 
     /*
      * Whether the database has what a filter reads: Site Lookup reads the lookup status table, which comes with the
-     * 4.27.0 database update, and Refresh Status the Refresh SSL Certificates task's table, which comes with the 4.28.0
+     * 4.27.0 database update, and Refresh Status the Refresh SSL Certificates task's table, which comes with the 5.0.0
      * update (see SslRefresh::scheduleAvailable()), so a list never fails on a database restored from an incomplete
      * backup. Each is checked once per connection.
      */

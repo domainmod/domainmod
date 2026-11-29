@@ -563,7 +563,7 @@ if ($hosting_available && $del === 1) {
                 '%s domains were kept, and only their links to this hosting service were removed.', $deleted['domains_kept']),
                 number_format($deleted['domains_kept'])) . '<BR>';
         }
-        // The subdomains unlinked by the run that went through (from the 4.28.0 update)
+        // The subdomains unlinked by the run that went through (from the 5.0.0 update)
         $subdomains_kept = $service_delete->subdomains_unlinked;
         if ($subdomains_kept > 0) {
             $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was kept, and only its link to this hosting service was removed.',
@@ -942,7 +942,7 @@ if (!$hosting_available) {
      * first 100 by name ($domains_card_limit), each linked to its edit page with its expiry date and status, and the
      * total in the heading. Past that, a link opens them all in the Domains list (every status, as the card counts). The
      * link names no number, since that list leaves out domains with no fee or no conversion rate, so it can show fewer
-     * than the card counts. Before the 4.28.0 update, which adds the links, the card says so.
+     * than the card counts. Before the 5.0.0 update, which adds the links, the card says so.
      */
     $domains_card_limit = 100;
     $links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);

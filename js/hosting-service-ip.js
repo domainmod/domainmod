@@ -19,7 +19,7 @@
  */
 
 // A domain's Hosting Service menu (Form::showHostingServiceMenu(), given the IP Address menu's name in data-ip-menu), or
-// from the 4.28.0 update its Hosting Services menu (Form::showHostingServicesMenu(), where the first service chosen in
+// from the 5.0.0 update its Hosting Services menu (Form::showHostingServicesMenu(), where the first service chosen in
 // the menu's order counts), sets the domain's IP Address to the chosen service's, as a convenience before saving, and keeps following the
 // service until the user changes the IP Address themselves on this visit. Only a service's IP address (data-ip-id)
 // that the IP Address menu lists is used, so a service with none, or with one that no longer exists, and None change

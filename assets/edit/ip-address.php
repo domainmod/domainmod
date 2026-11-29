@@ -217,7 +217,7 @@ if ($del === 1) {
         $existing_ssl_certs = $stmt->fetchColumn() !== false;
         $stmt->closeCursor();
 
-        // Subdomains (from the 4.28.0 update), checked inside the same hosting lock, which a subdomain save that
+        // Subdomains (from the 5.0.0 update), checked inside the same hosting lock, which a subdomain save that
         // chooses an IP address takes too (see DomainMOD\Subdomains::save())
         $existing_subdomains = false;
         if (DomainMOD\Subdomains::isAvailable($pdo)) {

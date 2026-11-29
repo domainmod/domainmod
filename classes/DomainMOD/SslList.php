@@ -167,7 +167,7 @@ class SslList extends ListQuery
                 . $pdo->quote($end_date) . ")";
         }
 
-        // The keyword matches the certificate's name, its domain, and from the 4.28.0 update its subdomain
+        // The keyword matches the certificate's name, its domain, and from the 5.0.0 update its subdomain
         $subdomain_match = Subdomains::isAvailable($pdo) ? " OR sslc.subdomain_id IN (SELECT ksd.id FROM subdomains AS ksd WHERE "
             . DomainList::keywordCondition($pdo, 'ksd.subdomain', $keyword) . ")" : '';
         $parts['search_string'] = $keyword != '' ? " AND (sslc.name LIKE " . $pdo->quote('%' . $keyword . '%')
@@ -273,7 +273,7 @@ class SslList extends ListQuery
             . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN 1 ELSE 0 END), 0) AS no_currency_count";
     }
 
-    // The columns every row has, plus the current custom fields, and from the 4.28.0 update the name of the subdomain the
+    // The columns every row has, plus the current custom fields, and from the 5.0.0 update the name of the subdomain the
     // certificate covers (subdomain_name, NULL for none), from a subquery so no row is repeated
     public function selectSql()
     {

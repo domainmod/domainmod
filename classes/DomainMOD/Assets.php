@@ -740,7 +740,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('category', (int) $new_id);
 
         return $new_id;
@@ -775,7 +775,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('dom_fee', (int) $new_id);
 
         return $new_id;
@@ -875,7 +875,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('dns', (int) $new_id);
 
         return $new_id;
@@ -925,7 +925,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('registrar', (int) $new_id);
 
         return $new_id;
@@ -1018,7 +1018,7 @@ class Assets
             $stmt->execute();
         }
 
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0), after the
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0), after the
         // sealing update, so the create row's snapshot (which leaves the secrets out) is the only row
         if ($history_op !== null) $history_op->created('reg_acct', (int) $new_id);
 
@@ -1048,7 +1048,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('ip', (int) $new_id);
 
         return $new_id;
@@ -1075,7 +1075,7 @@ class Assets
         $stmt->execute();
 
         $new_id = $pdo->lastInsertId('id');
-        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 4.28.0)
+        // Recorded in the caller's action, such as the CSV Importer's or the Domain Queue's (from 5.0.0)
         if ($history_op !== null) $history_op->created('owner', (int) $new_id);
 
         return $new_id;

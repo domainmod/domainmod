@@ -672,7 +672,7 @@ class SslQueue
                 return 'gone';
             }
 
-            // A subdomain's job (from the 4.28.0 update's subdomains): the subdomain, locked after its parent, has to
+            // A subdomain's job (from the 5.0.0 update's subdomains): the subdomain, locked after its parent, has to
             // still be live under it, and the job records the restore generation it's queued under (see
             // RestoreGeneration), so one queued before a restore is never imported after it
             $bound_subdomain = array();
@@ -747,7 +747,7 @@ class SslQueue
     }
 
     /*
-     * Whether both queue tables have bound_domain_id (from the 4.28.0 update), worked out once per request and
+     * Whether both queue tables have bound_domain_id (from the 5.0.0 update), worked out once per request and
      * connection. Without it, every queue path uses the column lists it had before, and Find Missing SSL Certificates
      * isn't ready (see SslFind::isReady()).
      */
@@ -781,7 +781,7 @@ class SslQueue
     /*
      * The subdomain a new certificate for $host covers: the row's own bound subdomain (a Find Missing SSL Certificates
      * job for a subdomain, already locked and checked), or the stored subdomain whose name is exactly the host and whose
-     * parent is the row's domain, locked. 0 for none, and always 0 before the 4.28.0 update.
+     * parent is the row's domain, locked. 0 for none, and always 0 before the 5.0.0 update.
      */
     protected function subdomainForHost($host, $domain_id, $bound_subdomain_id = 0)
     {
@@ -1117,7 +1117,7 @@ class SslQueue
             `wait_for_domain`, `wait_domain`, `wait_since`, `exact_domain`, `expiry_date`, `issuer`, `fingerprint`, `finished`,
             `already_in_ssl`, `already_in_queue`, `failed`, `message`, `attempts`, `last_attempt`, `new_ssl_id`, `created_by`,
             `insert_time`';
-        // A bound row keeps its domain in the history too (see addForDomain()), and from the 4.28.0 update's subdomains its
+        // A bound row keeps its domain in the history too (see addForDomain()), and from the 5.0.0 update's subdomains its
         // subdomain and generation (see addForSubdomain())
         if ($this->hasBoundColumns()) $columns .= ', `bound_domain_id`';
         if (Subdomains::isAvailable($pdo)) $columns .= ', `bound_subdomain_id`, `bound_generation`';
@@ -1524,7 +1524,7 @@ class SslQueue
     /*
      * The host's domain in domains: array('one', id, name), array('many', 0, ''), or array('none', 0, ''). With $exact,
      * only a domain named exactly the host counts, otherwise the longest parent at a label boundary. With $current, it's
-     * a current read (FOR UPDATE), for inside a transaction. From the 4.28.0 update, a host that's a stored subdomain
+     * a current read (FOR UPDATE), for inside a transaction. From the 5.0.0 update, a host that's a stored subdomain
      * (and not $exact) has that subdomain's parent, the domain chosen for it, rather than the longest parent by name.
      */
     protected function findDomain($host, $exact, $current)
@@ -1927,7 +1927,7 @@ class SslQueue
             $name = $stmt->fetchColumn();
             $stmt->closeCursor();
 
-            // From the 4.28.0 update, a host that's a stored subdomain of another domain (saved or moved since the row was
+            // From the 5.0.0 update, a host that's a stored subdomain of another domain (saved or moved since the row was
             // queued or released) has its domain found again below, so it's imported under the subdomain's parent
             if ($name !== false && (string) $name === (string) $row->domain_name && !$this->subdomainElsewhere($target, $exact, (int) $row->domain_id)) {
                 return $row;
@@ -2118,7 +2118,7 @@ class SslQueue
         $ssl_assets = new SslAssets();
         $outcome = '';
 
-        // From the 4.28.0 update, the hostname lock first, as every subdomain writer takes it (see Subdomains), so no
+        // From the 5.0.0 update, the hostname lock first, as every subdomain writer takes it (see Subdomains), so no
         // subdomain is saved, moved, or renamed while the import reads and links its host's subdomain. While another
         // writer holds it, the row is put back as it was before the claim (deferred), with no attempt counted.
         $hostnames_locked = false;
@@ -2229,7 +2229,7 @@ class SslQueue
 
         }
 
-        // From the 4.28.0 update, a pasted host (not an exact-domain row) that became a stored subdomain of another domain,
+        // From the 5.0.0 update, a pasted host (not an exact-domain row) that became a stored subdomain of another domain,
         // or of any when the row has none, during the lookup is put back the same way, so the claim finds the
         // subdomain's parent (see prepareClaimed()). The row's own host is checked, not a www. name that answered.
         // (the hostname lock held through the import, see import(), means no subdomain is saved with the name meanwhile)
@@ -2237,7 +2237,7 @@ class SslQueue
             return 'domain_changed';
         }
 
-        // From the 4.28.0 update, the stored subdomain of the row's domain the host is, if any, locked now, after the
+        // From the 5.0.0 update, the stored subdomain of the row's domain the host is, if any, locked now, after the
         // domain and before any certificate (the match below locks certificates), as every certificate writer does, and
         // linked to the new certificate further down
         $host_subdomain_id = $this->subdomainForHost($details['host'], (int) $row->domain_id, (int) ($row->bound_subdomain_id ?? 0));
@@ -2346,7 +2346,7 @@ class SslQueue
         $stmt->execute();
         $ssl_id = (int) $pdo->lastInsertId('id');
 
-        // From the 4.28.0 update, a host that's exactly a stored subdomain of the row's domain links the new certificate
+        // From the 5.0.0 update, a host that's exactly a stored subdomain of the row's domain links the new certificate
         // to it (locked above, before the certificates). A host matching a subdomain of another domain links nothing.
         $subdomain_id = $host_subdomain_id;
         if ($subdomain_id > 0) {

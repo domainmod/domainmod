@@ -27,7 +27,7 @@ namespace DomainMOD;
  * record serves now (SslLookup), and update the record's expiry date and status, with a dated note, and its lookup
  * status row (ssl_cert_status), through the same steps (refreshCertificate() and apply()). They never change the
  * provider, account, type, or fee. Its table comes with the 4.27.0 database update, so nothing here runs before then,
- * and the task's schedule (ssl_refresh_status, see SslRefreshSchedule) comes with the 4.28.0 update.
+ * and the task's schedule (ssl_refresh_status, see SslRefreshSchedule) comes with the 5.0.0 update.
  */
 class SslRefresh
 {
@@ -47,7 +47,7 @@ class SslRefresh
     const ANY_CERT_GAP = 5;        // seconds between any two certificate refreshes, per session
 
     // The Refresh SSL Certificates task (see refreshDue()), whose table comes with this database version
-    const AVAILABLE_FROM = '4.28.0';
+    const AVAILABLE_FROM = '5.0.0';
     const REFRESH_BUDGET = 120;    // seconds a scheduled run may spend on lookups
     const RUN_NOW_BUDGET = 20;     // the same for Run Now
     const REFRESH_BATCH = 50;      // lookups a run makes at most
@@ -505,7 +505,7 @@ class SslRefresh
     /*
      * A successful read on the schedule (a Refresh, the task's, or the SSL Queue's import of a new record), inside the
      * caller's transaction: next_due worked out from the certificate's expiry date after the read ($expiry_date), and
-     * the back-off cleared. $started is when the lookup started (0 for now). Before the 4.28.0 update, nothing is done.
+     * the back-off cleared. $started is when the lookup started (0 for now). Before the 5.0.0 update, nothing is done.
      */
     public static function writeSuccess(\PDO $pdo, $ssl_id, $code, $started, $expiry_date)
     {
@@ -520,7 +520,7 @@ class SslRefresh
      * Makes a certificate due now, for the Bulk Updater's Refresh from Each Site (inside the caller's transaction):
      * next_due and hold_until now, last_turn unset (so it takes its turn with the other never-checked certificates),
      * and the revision raised, so a scheduled run that read the row (or its absence) before this write loses its
-     * guarded write. A certificate with no schedule row gets one, due now, with revision 1. Before the 4.28.0 update,
+     * guarded write. A certificate with no schedule row gets one, due now, with revision 1. Before the 5.0.0 update,
      * nothing is done.
      */
     public static function makeDue(\PDO $pdo, $ssl_id, $now)
@@ -669,7 +669,7 @@ class SslRefresh
 
     /*
      * Deletes the schedule rows of certificates, inside the caller's transaction: ones being deleted, and ones whose
-     * name or domain changed, which are then due at the next run. Before the 4.28.0 update, nothing is done.
+     * name or domain changed, which are then due at the next run. Before the 5.0.0 update, nothing is done.
      */
     public static function deleteSchedule(\PDO $pdo, $ssl_ids)
     {
@@ -899,7 +899,7 @@ class SslRefresh
      * certificate with no domain (the same joined domain name refresh() went by) locks no domain, and only its stored
      * domain id is checked, so linking it to a domain in another window still stops the refresh.
      *
-     * A successful read is also recorded on the task's schedule (ssl_refresh_status, once the 4.28.0 update has added
+     * A successful read is also recorded on the task's schedule (ssl_refresh_status, once the 5.0.0 update has added
      * it), in the same transaction, after the status row's lock. For the task ($scheduled), the schedule row is locked
      * too and nothing is saved when its revision isn't $schedule_revision (the one read before the lookup, 0 for no row),
      * so a click or an edit meanwhile always wins, and the changes are recorded as Scheduled Refresh. Returns

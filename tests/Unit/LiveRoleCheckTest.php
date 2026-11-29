@@ -75,7 +75,7 @@ class LiveRoleCheckTest extends TestCase
     private function row($admin, $read_only)
     {
         return array('id' => 7, 'password' => 'the hash', 'admin' => $admin, 'read_only' => $read_only,
-            'dark_mode' => null, 'db_version' => '4.28.0');
+            'dark_mode' => null, 'db_version' => '5.0.0');
     }
 
     // A session that signed in as an administrator who isn't read-only

@@ -221,7 +221,7 @@ class Hosting
 
     /*
      * The domain pages' Hosting Service menu: service id => label for every service that isn't Cancelled, plus $keep
-     * (the domain's current service, or from the 4.28.0 update a list of its services) even when it's Cancelled, sorted
+     * (the domain's current service, or from the 5.0.0 update a list of its services) even when it's Cancelled, sorted
      * by name, then provider, owner, account, and id. $all lists every service, Cancelled ones included (the Bulk
      * Updater's Remove a Hosting Service).
      */
@@ -238,7 +238,7 @@ class Hosting
     }
 
     /*
-     * The domain writes' check of several hosting services (from the 4.28.0 update, see serviceError()): service id =>
+     * The domain writes' check of several hosting services (from the 5.0.0 update, see serviceError()): service id =>
      * the field error for each one refused, in id order. A Cancelled service is refused unless it's in $keep_ids.
      */
     public static function servicesErrors(\PDO $pdo, array $service_ids, array $keep_ids = array())

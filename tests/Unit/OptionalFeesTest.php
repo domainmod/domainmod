@@ -51,7 +51,7 @@ class OptionalFeesTest extends TestCase
         return file_get_contents(self::root() . '/' . $path);
     }
 
-    // A list on SQLite, without the 4.27.0 and 4.28.0 tables the plain list doesn't need
+    // A list on SQLite, without the 4.27.0 and 5.0.0 tables the plain list doesn't need
     private function sqliteList($class, \PDO $pdo)
     {
         $list = new class($class, $pdo) {
@@ -163,7 +163,7 @@ class OptionalFeesTest extends TestCase
         $this->assertSame(array(2, 3, 4, 5, 6, 1), array_map('intval', $sorted));
     }
 
-    // A Raw List query saved before 4.28.0 (with the fees as a required table) counts as a list that has changed
+    // A Raw List query saved before 5.0.0 (with the fees as a required table) counts as a list that has changed
     public function testTheRawListRefusesAQuerySavedBeforeTheFeesWereOptional()
     {
         if (!extension_loaded('pdo_sqlite')) $this->markTestSkipped('pdo_sqlite is not loaded');
@@ -450,9 +450,9 @@ class OptionalFeesTest extends TestCase
     }
 
     /*
-     * The 4.28.0 upgrade's fee reset captures each section's costs before it clears the deleted fees and compares them
+     * The 5.0.0 upgrade's fee reset captures each section's costs before it clears the deleted fees and compares them
      * after, in its one Change History action, so a cleared item's old cost is recorded beside its fee_id row. It's
-     * checked in the draft update block when it's there, and in the update file once the 4.28.0 block is in it (the dev
+     * checked in the draft update block when it's there, and in the update file once the 5.0.0 block is in it (the dev
      * preview, and the version bump).
      */
     public function testTheUpgradesFeeResetRecordsTheOldCosts()
@@ -464,12 +464,12 @@ class OptionalFeesTest extends TestCase
             . "        }\n"
             . "        \$fee_history_op->finish();";
         $sources = array();
-        $draft = self::root() . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
-        if (is_file($draft)) $sources['the draft block'] = self::source('.data/release/v4.28.0/v4.28.0-db/update-block.php');
+        $draft = self::root() . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
+        if (is_file($draft)) $sources['the draft block'] = self::source('.data/release/v5.0.0/v5.0.0-db/update-block.php');
         $updates = self::source('_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         if ($start !== false) $sources['the update file'] = substr($updates, $start);
-        if (!$sources) $this->markTestSkipped('Neither the draft block nor the 4.28.0 update block is here');
+        if (!$sources) $this->markTestSkipped('Neither the draft block nor the 5.0.0 update block is here');
         foreach ($sources as $name => $source) {
             $this->assertStringContainsString("start(DomainMOD\\ChangeHistory::SOURCE_UPGRADE, 0, 'fee_reset');\n        " . $step, $source, $name);
             // inside the upgrade's transaction, with no commit between its start and the step

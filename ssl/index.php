@@ -58,7 +58,7 @@ $ssltid = (int) ($_REQUEST['ssltid'] ?? 0);
 $sslipid = (int) ($_REQUEST['sslipid'] ?? 0);
 $sslpcid = (int) ($_REQUEST['sslpcid'] ?? 0);
 // The filters with fixed choices about the certificate itself (DomainMOD\SslFilters), each no filter before the
-// database update that adds its table (4.27.0 for Site Lookup, 4.28.0 for Refresh Status)
+// database update that adds its table (4.27.0 for Site Lookup, 5.0.0 for Refresh Status)
 $lookup = DomainMOD\SslFilters::normalize('lookup', $_REQUEST['lookup'] ?? '', $pdo);
 $refresh_status = DomainMOD\SslFilters::normalize('refresh', $_REQUEST['refresh'] ?? '', $pdo);
 $is_active = $_REQUEST['is_active'] ?? '';
@@ -1112,7 +1112,7 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             }
 
 
-            // REFRESH STATUS (DomainMOD\SslFilters), once the 4.28.0 database update has added the Refresh SSL
+            // REFRESH STATUS (DomainMOD\SslFilters), once the 5.0.0 database update has added the Refresh SSL
             // Certificates task's table: how the certificate's last refresh went
             if (DomainMOD\SslFilters::isAvailable('refresh', $pdo)) {
 

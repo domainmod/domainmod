@@ -128,7 +128,7 @@ class HostingServiceIpTest extends TestCase
         $this->assertStringContainsString("Leave it empty to remove them all.'), ENT_QUOTES, 'UTF-8') . '</div>');", $call);
     }
 
-    // The Hosting Services menu, from the 4.28.0 update: every service as given, the chosen ones selected, the IP Address
+    // The Hosting Services menu, from the 5.0.0 update: every service as given, the chosen ones selected, the IP Address
     // menu and each service's IP address for the script, and a chosen service that's gone drawn too, so it stays chosen
     public function testTheHostingServicesMenu()
     {

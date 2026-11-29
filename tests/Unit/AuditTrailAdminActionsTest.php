@@ -140,7 +140,7 @@ class AuditTrailAdminActionsTest extends TestCase
     public function testTheVersionIsRecordedWithItsMove()
     {
         $pdo = $this->availablePdo();
-        $this->upgrade($pdo)->database('4.28.0');
+        $this->upgrade($pdo)->database('5.0.0');
         $statements = array_column($pdo->log, 'sql');
         $begin = array_search('START TRANSACTION', $statements, true);
         $commit = array_search('COMMIT', $statements, true);
@@ -148,8 +148,8 @@ class AuditTrailAdminActionsTest extends TestCase
         $this->assertNotFalse($commit);
         $insert = $pdo->statementsWith('INSERT INTO change_history');
         $this->assertCount(1, $insert);
-        foreach (array('setting', 'db_version', '4.27.0', '4.28.0', 'upgrade') as $value) $this->assertContains($value, $insert[0]['params'], $value);
-        $this->assertCount(1, $pdo->statementsWith("SET db_version = '4.28.0'"));
+        foreach (array('setting', 'db_version', '4.27.0', '5.0.0', 'upgrade') as $value) $this->assertContains($value, $insert[0]['params'], $value);
+        $this->assertCount(1, $pdo->statementsWith("SET db_version = '5.0.0'"));
     }
 
     // A history write that fails with no update block transaction open leaves the version where it was
@@ -157,7 +157,7 @@ class AuditTrailAdminActionsTest extends TestCase
     {
         $pdo = $this->availablePdo(array('INSERT INTO change_history' => new \RuntimeException('history failed')));
         try {
-            $this->upgrade($pdo)->database('4.28.0');
+            $this->upgrade($pdo)->database('5.0.0');
             $this->fail('The failure should be thrown');
         } catch (\RuntimeException $e) {
             $this->assertSame('history failed', $e->getMessage());
@@ -171,7 +171,7 @@ class AuditTrailAdminActionsTest extends TestCase
     {
         $pdo = $this->availablePdo();
         $pdo->beginTransaction();
-        $this->upgrade($pdo)->database('4.28.0');
+        $this->upgrade($pdo)->database('5.0.0');
         $this->assertCount(1, $pdo->statementsWith('START TRANSACTION'));
         $this->assertSame(array(), $pdo->statementsWith('COMMIT'));
         $this->assertCount(1, $pdo->statementsWith('INSERT INTO change_history'));

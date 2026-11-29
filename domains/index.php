@@ -54,7 +54,7 @@ $pcid = (int) ($_REQUEST['pcid'] ?? 0);
 $oid = (int) ($_REQUEST['oid'] ?? 0);
 $dnsid = (int) ($_REQUEST['dnsid'] ?? 0);
 $ipid = (int) ($_REQUEST['ipid'] ?? 0);
-// The Hosting Service filter (see DomainMOD\DomainList::normalizeState()), only once the 4.28.0 update has added a
+// The Hosting Service filter (see DomainMOD\DomainList::normalizeState()), only once the 5.0.0 update has added a
 // domain's hosting links (see DomainMOD\DomainHostingLinks). An old Hosting Provider filter (whid) in a saved link is
 // ignored, since a provider's id isn't a service's.
 $links_available = DomainMOD\DomainHostingLinks::isAvailable();
@@ -928,7 +928,7 @@ if ($export_data == 1) {
         $row_contents[$count++] = _('IP Address');
         $row_contents[$count++] = _('IP Address rDNS');
         // The Live DNS column (DomainMOD\LiveDns) comes with the 4.27.0 database update, and the Hosting Services column
-        // with the 4.28.0 one
+        // with the 5.0.0 one
         if ($export_live_dns) $row_contents[$count++] = _('Live DNS');
         if ($links_available) $row_contents[$count++] = _('Hosting Services');
         $row_contents[$count++] = _('Category');
@@ -1463,7 +1463,7 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 echo $form->showDropdownBottom('');
 
 
-                // HOSTING SERVICE (once the 4.28.0 update has added a domain's hosting links)
+                // HOSTING SERVICE (once the 5.0.0 update has added a domain's hosting links)
                 if ($links_available) {
 
                     // The services linked to any domain the other filters leave, one option per service (two services

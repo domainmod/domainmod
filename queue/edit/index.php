@@ -56,7 +56,7 @@ $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_func
 $new_cat_id = (int) ($_POST['new_cat_id'] ?? 0);
 $new_dns_id = (int) ($_POST['new_dns_id'] ?? 0);
 $new_ip_id = (int) ($_POST['new_ip_id'] ?? 0);
-// The imported domain's hosting services, once the 4.28.0 update has added hosting links (see
+// The imported domain's hosting services, once the 5.0.0 update has added hosting links (see
 // DomainMOD\DomainHostingLinks): a sorted list of ids, or null when the post isn't a list of whole numbers (refused
 // below). Before the update the form has no hosting menu, and nothing posted is written.
 $links_available = DomainMOD\DomainHostingLinks::isAvailable($pdo);
@@ -117,7 +117,7 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
 
         try {
 
-            // From the 4.28.0 update, the hostname lock first, held until after the commit, so a subdomain with this
+            // From the 5.0.0 update, the hostname lock first, held until after the commit, so a subdomain with this
             // name can't be saved between the check below and the insert (see DomainMOD\Subdomains)
             if (DomainMOD\Subdomains::isAvailable($pdo)) {
                 if (!DomainMOD\Subdomains::lockHostnames($pdo)) {
@@ -254,7 +254,7 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
                 throw new DomainMOD\HostingServiceRefused($service_error);
             }
 
-            // From the 4.28.0 update, a name stored as a subdomain isn't imported as a domain (see DomainMOD\Subdomains)
+            // From the 5.0.0 update, a name stored as a subdomain isn't imported as a domain (see DomainMOD\Subdomains)
             if (DomainMOD\Subdomains::storedNames($pdo, array((string) $new_domain))) {
                 if ($pdo->InTransaction()) $pdo->rollback();
                 $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\Subdomains::storedAsSubdomainMessage((string) $new_domain), ENT_QUOTES, 'UTF-8') . '<BR>';
@@ -548,7 +548,7 @@ if (!$edited_creation_type_id) {
 
     }
 
-    // A name refused for being a subdomain (from the 4.28.0 update) can't be imported while the subdomain is there
+    // A name refused for being a subdomain (from the 5.0.0 update) can't be imported while the subdomain is there
     if (strpos((string) $queue_row->message, 'is_subdomain') === 0) {
         echo ' ' . _('Delete this entry from the queue, or delete the subdomain first to import it as a domain.') . '</p>';
     } else {
@@ -704,7 +704,7 @@ if (!$edited_creation_type_id) {
 
     }
 
-    // The optional hosting services, once the 4.28.0 update has added hosting links (the queue never chooses one
+    // The optional hosting services, once the 5.0.0 update has added hosting links (the queue never chooses one
     // itself). Refused choices show again as they were posted, so they stay chosen until they're taken out.
     if ($links_available) {
 

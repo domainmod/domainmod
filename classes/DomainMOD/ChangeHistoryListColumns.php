@@ -257,7 +257,7 @@ class ChangeHistoryListColumns extends ListColumns
         if ($type === 'watch') return _('Watched Domain');
         if ($type === 'subdomain') return _('Subdomain');
         if ($type === 'hosting') return _('Hosting Service');
-        // From 4.28.0, the audit trail's types, by the names their pages use
+        // From 5.0.0, the audit trail's types, by the names their pages use
         $names = array('registrar' => _('Registrar'), 'reg_acct' => _('Registrar Account'), 'ssl_prov' => _('SSL Provider'),
             'ssl_acct' => _('SSL Provider Account'), 'host_prov' => _('Hosting Provider'), 'host_acct' => _('Hosting Account'),
             'owner' => _('Owner'), 'category' => _('Category'), 'dns' => _('DNS Profile'), 'ip' => _('IP Address'),
@@ -564,7 +564,7 @@ class ChangeHistoryListColumns extends ListColumns
         // A subdomain's status
         if ($type === 'subdomain' && $field === 'active') return Subdomains::statusNames()[(int) $value] ?? (string) $value;
 
-        // A domain's or subdomain's hosting services (from the 4.28.0 update): their names at the time, or None for no
+        // A domain's or subdomain's hosting services (from the 5.0.0 update): their names at the time, or None for no
         // services
         if (($type === 'domain' || $type === 'subdomain') && $field === 'services') {
             if ($value === '') return _('None');
@@ -611,7 +611,7 @@ class ChangeHistoryListColumns extends ListColumns
     }
 
     /*
-     * The audit trail's values (from 4.28.0), or null for an item type's field: a fee's amount with its currency, flags
+     * The audit trail's values (from 5.0.0), or null for an item type's field: a fee's amount with its currency, flags
      * as Yes or No or On or Off, fixed choices by their menu's text, a task's status, interval, and time zone, and a
      * segment's Domains as its count
      */
@@ -898,7 +898,7 @@ class ChangeHistoryListColumns extends ListColumns
         $actions = self::actionNames();
         $text = self::sourceName($source);
         if ($source === 'custom_field') {
-            // A custom field's action names it whole ("Custom Field Added"), and a delete recorded before 4.28.0, which has
+            // A custom field's action names it whole ("Custom Field Added"), and a delete recorded before 5.0.0, which has
             // no action, reads as it always has
             $text = ($actions[$action] ?? '') !== '' ? $actions[$action] : _('Custom Field Deleted');
         } elseif (($actions[$action] ?? '') !== '') {
@@ -1012,7 +1012,7 @@ class ChangeHistoryListColumns extends ListColumns
             'watch_bulk_reason' => _('Change Reason'),
             'watch_moved' => _('Now in Domains'),
             'watch_move' => _('Added to Domains'),
-            // From 4.28.0, the audit trail. A custom field's actions are its source's whole name (see sourceText()).
+            // From 5.0.0, the audit trail. A custom field's actions are its source's whole name (see sourceText()).
             'custom_field_add' => _('Custom Field Added'),
             'custom_field_edit' => _('Custom Field Changed'),
             'custom_field_delete' => _('Custom Field Deleted'),

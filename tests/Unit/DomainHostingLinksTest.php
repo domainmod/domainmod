@@ -33,7 +33,7 @@ use DomainMOD\Tests\Support\RecordingPdo;
 use PHPUnit\Framework\TestCase;
 
 /*
- * A domain's hosting services (DomainHostingLinks, from the 4.28.0 update): the posted lists, the reads and writes'
+ * A domain's hosting services (DomainHostingLinks, from the 5.0.0 update): the posted lists, the reads and writes'
  * SQL, the limit, the Change History's stored values, the column drop, the Domains list's search and rows, and the
  * update block's draft. The rows themselves are checked against a database before a release, not here.
  */
@@ -45,10 +45,10 @@ class DomainHostingLinksTest extends TestCase
         DomainHostingLinks::forgetAvailability();
     }
 
-    // Only the 4.28.0 database has the link table, and a database that can't be asked counts as no
+    // Only the 5.0.0 database has the link table, and a database that can't be asked counts as no
     public function testTheLinksComeWithTheUpdate()
     {
-        foreach (array('4.27.0' => false, '4.28.0' => true, '4.28.1' => true, '5.0.0' => true) as $version => $available) {
+        foreach (array('4.27.0' => false, '5.0.0' => true, '5.0.01' => true, '5.01.0' => true) as $version => $available) {
             DomainHostingLinks::forgetAvailability();
             $this->assertSame($available, DomainHostingLinks::isAvailable(new FakeDatabase(array('SELECT db_version' => $version))), $version);
         }
@@ -293,7 +293,7 @@ class DomainHostingLinksTest extends TestCase
     // written, and the column dropped after the commit
     public function testTheUpdateBlockDraft()
     {
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         if (is_file($draft)) {

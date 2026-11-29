@@ -27,7 +27,7 @@ namespace DomainMOD;
  * .data/plans/MFA-SECRET-KEY-PLAN.local.md), in two kinds:
  *   'suggest'  No key yet (no MFA secret is a well-formed encrypted value): a suggestion to set one, in the Dashboard's
  *              Suggestions card, linking to Administration -> MFA Key, which can be hidden for good with its Hide button
- *              (settings.mfa_key_suggestion, on from the 4.28.0 database update and for new installs)
+ *              (settings.mfa_key_suggestion, on from the 5.0.0 database update and for new installs)
  *   'missing'  Key missing (some MFA secret is a well-formed encrypted value): put the original key back. It's a problem
  *              warning above the card (System::showProblem()), since it's a problem rather than a tip, and it ignores the
  *              flag and can't be hidden for good (its close button only hides it until the next page).

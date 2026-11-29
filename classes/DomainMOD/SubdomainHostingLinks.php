@@ -22,7 +22,7 @@
 namespace DomainMOD;
 
 /*
- * A subdomain's hosting services (the subdomain_hosting_services table, added with subdomains in the 4.28.0 database
+ * A subdomain's hosting services (the subdomain_hosting_services table, added with subdomains in the 5.0.0 database
  * update): one row per subdomain and service, with the same rules and limit as a domain's (DomainHostingLinks, whose
  * reads and writes it shares). Writers hold the hosting lock before their transaction, then lock the parent domains
  * and the subdomains (see Subdomains), then the link rows.
@@ -42,7 +42,7 @@ class SubdomainHostingLinks extends DomainHostingLinks
         return Subdomains::isAvailable($pdo);
     }
 
-    // The link table, as install/go.php and the 4.28.0 update create it
+    // The link table, as install/go.php and the 5.0.0 update create it
     public static function tableSql()
     {
         return "

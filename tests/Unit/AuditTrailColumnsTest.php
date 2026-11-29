@@ -76,7 +76,7 @@ class AuditTrailColumnsTest extends TestCase
     public function testEveryColumnOfEachAuditedTableIsPlacedExactlyOnce()
     {
         foreach (ChangeHistory::ITEM_TYPES as $type => $info) {
-            // The item types recorded before 4.28.0 keep their own rules (see ChangeHistoryCompareTest), and the system
+            // The item types recorded before 5.0.0 keep their own rules (see ChangeHistoryCompareTest), and the system
             // item has no table
             if (in_array($type, array('domain', 'ssl', 'hosting', 'watch', 'system'), true)) continue;
             $placed = array_merge(array_keys(ChangeHistory::FIELDS[$type]), ChangeHistory::SECRET[$type] ?? array(),

@@ -422,7 +422,7 @@ class Form
 
     // The start of a Tom Select menu where several choices can be picked. $data adds data-* attributes to the menu.
     /*
-     * The domain pages' Hosting Services menu, from the 4.28.0 update (see DomainHostingLinks): $services (id => label,
+     * The domain pages' Hosting Services menu, from the 5.0.0 update (see DomainHostingLinks): $services (id => label,
      * from Hosting::serviceMenu()), with every id in $selected chosen. A chosen id that's no longer in $services (a
      * service deleted since, which the save refused) is drawn too, as its id and "(no longer exists)", so it stays
      * chosen, marked with the menu's error, until it's taken out. $ip_menu, $service_ips, and $keep_saved_ip work as they do for

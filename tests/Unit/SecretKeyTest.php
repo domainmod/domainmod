@@ -77,7 +77,7 @@ class SecretKeyTest extends TestCase
         $this->assertFalse(SecretKey::isSet(''));
     }
 
-    // The id is fixed for a key (so 4.29.0 can match it), 16 characters of its 64-character fingerprint, and never holds the key
+    // The id is fixed for a key (so 5.01.0 can match it), 16 characters of its 64-character fingerprint, and never holds the key
     public function testTheIdIsFixedForAKeyAndNeverHoldsIt()
     {
         $this->assertSame('7b2e247c24d81d117725c7bbc4e74061103fe94dce8d8e299cf9229073d57233', SecretKey::fingerprintOf(self::KEY));

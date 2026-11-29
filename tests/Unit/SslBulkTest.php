@@ -608,7 +608,7 @@ class SslBulkTest extends TestCase
         $this->assertSame(array(), $pdo->statementsWith('FORCE INDEX (PRIMARY)'));
 
         $pdo = new RecordingPdo(array('FROM scheduler' => array(array(array('active' => '1'))),
-            'SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+            'SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA`.`COLUMNS' => array(array(array('n' => count(SslRefresh::STATUS_COLUMNS)))),
             'FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example')))));
         $this->assertSame(array('done', array('count' => 1)), $this->apply($pdo, $this->preview('RF',

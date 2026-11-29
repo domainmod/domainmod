@@ -27,7 +27,7 @@ namespace DomainMOD;
  * within its dates to the SSL Queue, bound to the domain it was found for (see SslQueue::addForDomain()). The SSL Queue
  * looks it up again and saves it with its own checks. What each domain's last check found is kept in ssl_find_status,
  * so a domain with no certificate is checked again after FIND_RECHECK_DAYS. Its tables and the queue's bound_domain_id
- * columns come with the 4.28.0 database update, so nothing here runs before then (see isReady()).
+ * columns come with the 5.0.0 database update, so nothing here runs before then (see isReady()).
  */
 class SslFind
 {
@@ -38,7 +38,7 @@ class SslFind
     // Whether the last run() had less time than one domain's lookups need, so it checked nothing (see tooShort())
     protected $too_short = false;
 
-    const AVAILABLE_FROM = '4.28.0';
+    const AVAILABLE_FROM = '5.0.0';
     const FIND_BATCH = 25;          // domains a run looks up at most (each can take two lookups)
     const FIND_CANDIDATES = 500;    // due domains read at the start of a run
     const FIND_BUDGET = 120;        // seconds a scheduled run may spend on lookups
@@ -353,7 +353,7 @@ class SslFind
     }
 
     /*
-     * The due subdomains (from the 4.28.0 update's subdomains, see Subdomains), as ids: live ones under a live parent
+     * The due subdomains (from the 5.0.0 update's subdomains, see Subdomains), as ids: live ones under a live parent
      * (not Expired or Sold), with no live certificate linked to the subdomain itself, with no row yet in
      * ssl_find_subdomain_status, or whose hold and next check have both passed. Never-checked ones first, then the longest
      * since their last check. An empty list before the update.
@@ -885,7 +885,7 @@ class SslFind
         try {
 
             if (self::candidates($pdo, 1) || self::subdomainCandidates($pdo, 1)) return false;
-            // A subdomain's next check counts too (from the 4.28.0 update's subdomains)
+            // A subdomain's next check counts too (from the 5.0.0 update's subdomains)
             $next_subdomain = Subdomains::isAvailable($pdo) ? $pdo->query("
                 SELECT MIN(GREATEST(f.next_due, f.hold_until))
                 FROM subdomains AS s
@@ -923,7 +923,7 @@ class SslFind
     // Run Now's message when no domain was due (see DomainRefresh::nothingDueMessage())
     public static function nothingDueMessage($next_due, $task, Scheduler $schedule, $pdo = null)
     {
-        // From the 4.28.0 update, the task checks subdomains too ($pdo to ask, see Subdomains::isAvailable())
+        // From the 5.0.0 update, the task checks subdomains too ($pdo to ask, see Subdomains::isAvailable())
         $first = htmlspecialchars($pdo !== null && Subdomains::isAvailable($pdo)
             ? _('No domains or subdomains are due to be checked for a missing SSL certificate.')
             : _('No domains are due to be checked for a missing SSL certificate.'), ENT_QUOTES, 'UTF-8') . '<BR>';
@@ -949,7 +949,7 @@ class SslFind
     }
 
     /*
-     * The subdomains' table (from the 4.28.0 update's subdomains, see Subdomains), the same shape as ssl_find_status but
+     * The subdomains' table (from the 5.0.0 update's subdomains, see Subdomains), the same shape as ssl_find_status but
      * keyed by subdomain_id, so a domain and a subdomain with the same id never share a row
      */
     public static function subdomainTableSql()

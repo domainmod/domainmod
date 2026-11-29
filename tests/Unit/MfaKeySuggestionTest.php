@@ -91,20 +91,20 @@ class MfaKeySuggestionTest extends TestCase
 
     public function testNoKeyYetShowsToAdministratorsUntilHidden()
     {
-        $pdo = $this->database('4.28.0', 1, array(1 => '', 2 => 'raw:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'));
+        $pdo = $this->database('5.0.0', 1, array(1 => '', 2 => 'raw:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'));
         $this->assertSame('suggest', MfaKeySuggestion::kind($pdo, 1, 0, false, ''));
         $this->assertTrue(MfaKeySuggestion::shows($pdo, 1, 0, false) || defined('SECRET_KEY'));
         $this->assertSame('', MfaKeySuggestion::kind($pdo, 0, 0, false, ''), 'not an administrator');
         $this->assertSame('', MfaKeySuggestion::kind($pdo, 1, 1, false, ''), 'read-only');
         $this->assertSame('', MfaKeySuggestion::kind($pdo, 1, 0, true, ''), 'the demo');
         $this->assertSame('', MfaKeySuggestion::kind($pdo, 1, 0, false, self::KEY), 'a key is set');
-        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 0), 1, 0, false, ''), 'hidden for good');
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('5.0.0', 0), 1, 0, false, ''), 'hidden for good');
     }
 
     // Hiding it clears only its own flag
     public function testHidingItClearsOnlyItsFlag()
     {
-        $pdo = $this->database('4.28.0', 1);
+        $pdo = $this->database('5.0.0', 1);
         $this->assertTrue(MfaKeySuggestion::clear($pdo));
         $this->assertSame(array(1, 1, 0), array_map('intval', $pdo->query("SELECT refresh_suggestion, ssl_find_suggestion, mfa_key_suggestion FROM settings")->fetch(\PDO::FETCH_NUM)));
         $this->assertSame('', MfaKeySuggestion::kind($pdo, 1, 0, false, ''));
@@ -113,18 +113,18 @@ class MfaKeySuggestionTest extends TestCase
     // Key missing ignores the flag, and shows even before the flag's column exists (a 4.27.0 database)
     public function testKeyMissingIgnoresTheFlag()
     {
-        $this->assertSame('missing', MfaKeySuggestion::kind($this->database('4.28.0', 0, array(3 => $this->encrypted(3))), 1, 0, false, ''));
+        $this->assertSame('missing', MfaKeySuggestion::kind($this->database('5.0.0', 0, array(3 => $this->encrypted(3))), 1, 0, false, ''));
         $this->assertSame('missing', MfaKeySuggestion::kind($this->database('4.27.0', null, array(3 => $this->encrypted(3))), 1, 0, false, ''));
-        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(3 => $this->encrypted(3))), 1, 1, false, ''), 'read-only');
-        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(3 => $this->encrypted(3))), 1, 0, false, self::KEY));
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('5.0.0', 1, array(3 => $this->encrypted(3))), 1, 1, false, ''), 'read-only');
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('5.0.0', 1, array(3 => $this->encrypted(3))), 1, 0, false, self::KEY));
         // A malformed encrypted value is damaged, which no key fixes, so it's "No key yet"
-        $this->assertSame('suggest', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(3 => 'enc1:short')), 1, 0, false, ''));
+        $this->assertSame('suggest', MfaKeySuggestion::kind($this->database('5.0.0', 1, array(3 => 'enc1:short')), 1, 0, false, ''));
     }
 
     // A catalogue that can't be read could hide encrypted credentials, so it's a failed check, which shows nothing
     public function testASchemaThatCannotBeReadShowsNothing()
     {
-        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 1, array(1 => 'raw:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'), false), 1, 0, false, ''));
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('5.0.0', 1, array(1 => 'raw:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'), false), 1, 0, false, ''));
     }
 
     // Before the database has MFA, nothing is read from users, and a check that fails shows nothing
@@ -132,7 +132,7 @@ class MfaKeySuggestionTest extends TestCase
     {
         $this->assertSame('', MfaKeySuggestion::kind($this->database('4.26.0', null, null), 1, 0, false, ''));
         $this->assertSame('', MfaKeySuggestion::kind($this->database('4.27.0', null), 1, 0, false, ''), 'no flag column yet');
-        $this->assertSame('', MfaKeySuggestion::kind($this->database('4.28.0', 1, null), 1, 0, false, ''), 'no users table');
+        $this->assertSame('', MfaKeySuggestion::kind($this->database('5.0.0', 1, null), 1, 0, false, ''), 'no users table');
         $broken = new \PDO('sqlite::memory:');
         $this->assertSame('', MfaKeySuggestion::kind($broken, 1, 0, false, ''), 'no settings table');
     }
@@ -182,7 +182,7 @@ class MfaKeySuggestionTest extends TestCase
     // credentials' "Key missing" words behind More
     public function testKeyMissingCoversTheSavedCredentialsOnceTheColumnsAreThere()
     {
-        $pdo = $this->database('4.28.0', 1);
+        $pdo = $this->database('5.0.0', 1);
         $pdo->exec("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('main', 'settings', 'current_key_fingerprint', 'varchar', ''), ('main', 'settings', 'key_history', 'text', '')");
         $pdo->exec("ALTER TABLE settings ADD COLUMN id INTEGER NOT NULL DEFAULT 1");
         $pdo->exec("ALTER TABLE settings ADD COLUMN current_key_fingerprint TEXT NOT NULL DEFAULT ''");
@@ -212,7 +212,7 @@ class MfaKeySuggestionTest extends TestCase
         file_put_contents($folder . '/restore.keys.php', 'not a saved key state');
         try {
             $system = Instance::withoutConstructor(System::class);
-            $pdo = $this->database('4.28.0', 1);
+            $pdo = $this->database('5.0.0', 1);
             $html = MfaKeySuggestion::keyStateHtml($system, $pdo, 1, 0, false);
             $this->assertStringContainsString('domainmod-problem', $html);
             $this->assertStringContainsString('<strong class="d-block">The encryption key settings saved before a restore haven&#039;t been put back</strong>', $html);
@@ -235,7 +235,7 @@ class MfaKeySuggestionTest extends TestCase
     {
         define('SECRET_KEY', self::KEY);
         $other = 'another long random key, long enough to not be weak';
-        $pdo = $this->database('4.28.0', 1);
+        $pdo = $this->database('5.0.0', 1);
         $pdo->exec("INSERT INTO INFORMATION_SCHEMA.COLUMNS VALUES ('main', 'settings', 'current_key_fingerprint', 'varchar', ''), ('main', 'settings', 'key_history', 'text', '')");
         $pdo->exec("ALTER TABLE settings ADD COLUMN id INTEGER NOT NULL DEFAULT 1");
         $pdo->exec("ALTER TABLE settings ADD COLUMN current_key_fingerprint TEXT NOT NULL DEFAULT ''");

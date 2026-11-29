@@ -53,7 +53,7 @@ class SslListColumns extends ListColumns
     const FIELD_ALIAS = 'sslfd';
     const NAME_KEY = 'name';
 
-    // Whether the 4.28.0 update's subdomains are there (see the constructor)
+    // Whether the 5.0.0 update's subdomains are there (see the constructor)
     protected $subdomains = false;
 
     // The installation's base path, for the "No fee" cell's Add Fee link (see noCostCell())
@@ -63,7 +63,7 @@ class SslListColumns extends ListColumns
      * $settings is sessionCopy()'s array. $fields is the list's custom fields as they exist now
      * (CustomField::getFilterFields('ssl_cert_fields')), which give each custom field column its title and type: the
      * session's list (s_csf_data) only says which ones are shown, and can still list a field that's since been deleted
-     * or replaced. $subdomains is whether the 4.28.0 update's subdomains are there (Subdomains::isAvailable()), so the
+     * or replaced. $subdomains is whether the 5.0.0 update's subdomains are there (Subdomains::isAvailable()), so the
      * Domain column's search also matches the subdomain it shows. $web_root is the installation's base path, WEB_ROOT
      * when it's left out, for the "No fee" cell's Add Fee link.
      */

@@ -23,7 +23,7 @@ namespace DomainMOD;
 
 /*
  * The Change History: every change to the items (domains, subdomains, SSL certificates, hosting services, and watched
- * domains), and from 4.28.0 to the assets, segments, custom field definitions, settings, users, and Task Scheduler
+ * domains), and from 5.0.0 to the assets, segments, custom field definitions, settings, users, and Task Scheduler
  * tasks, as an audit trail. One row in change_operations per action (one Save, one bulk action, one import, one fee
  * change), and one row in change_history per field that changed (or per item created or deleted, or per event). Every write site calls start() inside its own transaction, so a change and its history commit or roll back
  * together (see ChangeHistoryOperation). This class holds what's recorded and how values compare, and the history's
@@ -56,7 +56,7 @@ class ChangeHistory
     const SOURCE_UPGRADE = 'upgrade';
     const SOURCE_RESTORE = 'restore';
     const SOURCE_SYSTEM = 'system';
-    // From 4.28.0: a segment's pages, an administrator's pages (System Settings, System Defaults, the Debug Log switch,
+    // From 5.0.0: a segment's pages, an administrator's pages (System Settings, System Defaults, the Debug Log switch,
     // users, and the Task Scheduler), and a user's own settings and security pages
     const SOURCE_SEGMENT = 'segment';
     const SOURCE_ADMIN = 'admin';
@@ -111,10 +111,10 @@ class ChangeHistory
             'field_id' => 'service_id', 'fields' => 'hosting_service_fields', 'fee_table' => 'hosting_fees'),
         'watch' => array('table' => 'watch_domains', 'name' => 'domain', 'field_data' => '', 'field_id' => '', 'fields' => '',
             'fee_table' => ''),
-        // From the 4.28.0 update (Subdomains)
+        // From the 5.0.0 update (Subdomains)
         'subdomain' => array('table' => 'subdomains', 'name' => 'subdomain', 'field_data' => '', 'field_id' => '',
             'fields' => '', 'fee_table' => ''),
-        // From 4.28.0, the audit trail: the assets, segments, custom field definitions, and administration types
+        // From 5.0.0, the audit trail: the assets, segments, custom field definitions, and administration types
         'registrar' => array('table' => 'registrars', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'reg_acct' => array('table' => 'registrar_accounts', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'ssl_prov' => array('table' => 'ssl_providers', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
@@ -177,7 +177,7 @@ class ChangeHistory
     /*
      * The recorded columns of each item type, and how each compares: 'text' as stored, 'long' (notes) by hash and length,
      * 'date' as Y-m-d (an unset date as blank), 'id' and 'int' as whole numbers (an id also keeps the referenced asset's name), 'cost' as a
-     * two-decimal amount with its fee's currency, and 'money' (a fee's own amounts, from 4.28.0) as a two-decimal amount
+     * two-decimal amount with its fee's currency, and 'money' (a fee's own amounts, from 5.0.0) as a two-decimal amount
      * with the row's own currency_id, read in the same capture. A secret is never here: see SECRET. Everything else (fee_id, fee_fixed, tld, the insert-only columns,
      * update_time, and the registry status columns) isn't recorded. A watched domain's check results (its stage, expiry
      * date, registrar, and statuses) are recorded with ChangeHistoryOperation::record() by WatchCheck, not compared.
@@ -196,7 +196,7 @@ class ChangeHistory
             'total_cost' => 'cost'),
         'watch' => array('reason' => 'text', 'notes' => 'long', 'archived' => 'int'),
         'subdomain' => array('subdomain' => 'text', 'domain_id' => 'id', 'ip_id' => 'id', 'active' => 'int', 'notes' => 'long'),
-        // From 4.28.0, the audit trail. A registrar account's account_id is the registrar's own account number, compared as
+        // From 5.0.0, the audit trail. A registrar account's account_id is the registrar's own account number, compared as
         // text, unless its registrar keeps a secret there (see ChangeHistoryOperation::readImages()).
         'registrar' => array('name' => 'text', 'url' => 'text', 'api_registrar_id' => 'id', 'notes' => 'long'),
         'reg_acct' => array('owner_id' => 'id', 'registrar_id' => 'id', 'username' => 'text', 'email_address' => 'text',
@@ -354,7 +354,7 @@ class ChangeHistory
         'watch' => array('tld', 'stage', 'statuses', 'expiry_date', 'registration_date', 'registrar_name',
             'registrar_iana_id', 'moved_domain_id', 'created_by', 'insert_time'),
         'subdomain' => array('creation_type_id', 'created_by', 'insert_time'),
-        // From 4.28.0, the audit trail's insert-only columns (a custom field's database column is set once, when it's
+        // From 5.0.0, the audit trail's insert-only columns (a custom field's database column is set once, when it's
         // added, and a user's settings row belongs to one user)
         'registrar' => array('creation_type_id', 'created_by', 'insert_time'),
         'reg_acct' => array('creation_type_id', 'created_by', 'insert_time'),
@@ -429,11 +429,11 @@ class ChangeHistory
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
             'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'timezones', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
-        // 4.28.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), ssl_refresh_status, the
+        // 5.0.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), ssl_refresh_status, the
         // Refresh SSL Certificates task's schedule (SslRefresh), ssl_find_status, what Find Missing SSL Certificates
         // last found for each domain (SslFind), and subdomains, subdomain_hosting_services, and
         // ssl_find_subdomain_status (Subdomains)
-        '4.28.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
+        '5.0.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
             'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
@@ -549,10 +549,10 @@ class ChangeHistory
     {
         $fields = self::FIELDS[$type];
         foreach (self::SECRET[$type] ?? array() as $secret) $fields[$secret] = 'secret';
-        // From the 4.28.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
+        // From the 5.0.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
         // by the code that writes them (ChangeHistoryOperation::recordServices()), and domains.service_id is gone
         if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
-        // A certificate's subdomain comes with the 4.28.0 update's subdomains (Subdomains)
+        // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);
         if ($only === null) return $fields;
         return array_intersect_key($fields, array_flip($only));

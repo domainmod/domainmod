@@ -306,7 +306,7 @@ class ChangeHistoryList extends ListQuery
             // A field in a shape no field has matches nothing
             $sql .= " AND 1 = 0";
         } elseif ($state['field'] === 'services') {
-            // A domain's hosting services: the link rows recorded from the 4.28.0 update, and the single hosting service
+            // A domain's hosting services: the link rows recorded from the 5.0.0 update, and the single hosting service
             // recorded before it, so a domain's whole hosting history shows together
             $sql .= " AND ch.field IN ('services', 'service_id')";
         } elseif ($state['field'] !== '') {

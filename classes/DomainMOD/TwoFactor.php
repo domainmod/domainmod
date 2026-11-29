@@ -1422,7 +1422,7 @@ class TwoFactor
 
         if (!is_string($key) || $key === '') return false;
 
-        // The envelope, from 4.28.0's credential encryption on
+        // The envelope, from 5.0.0's credential encryption on
         if (SecretBox::isSealed($stored)) {
             $secret = SecretBox::openWith($stored, self::additionalDataFor($user_id), $key, self::KEY_INFO, SecretKey::ENCRYPTED_BYTES);
             return is_string($secret) && strlen($secret) === self::SECRET_BYTES ? $secret : false;

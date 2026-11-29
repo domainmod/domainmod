@@ -109,17 +109,17 @@ class GoalInstallDetailsTest extends TestCase
         $this->assertSame(array('https://domainmod.org/upgraded/index.php?ov=4.26.0&nv=4.27.0&it=docker'), $goal->sent);
     }
 
-    // Only the event, the versions, and the install type are sent (as of 4.28.0), even for an activity queued with an
+    // Only the event, the versions, and the install type are sent (as of 5.0.0), even for an activity queued with an
     // IP address, user agent, language, and times by an older release before the upgrade
     public function testNothingElseIsSent()
     {
-        $row = (object) array('id' => 7, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '4.28.0',
+        $row = (object) array('id' => 7, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '5.0.0',
             'ip' => '203.0.113.9', 'agent' => 'Mozilla/5.0 Agent', 'language' => 'fr-CA', 'insert_time' => '2026-11-26 10:00:00',
             'install_type' => 'zip', 'files_writable' => 'yes');
         $goal = $this->goalSending(true, $row);
         $goal->remote();
 
-        $this->assertSame(array('https://domainmod.org/upgraded/index.php?ov=4.27.0&nv=4.28.0&it=zip'), $goal->sent);
+        $this->assertSame(array('https://domainmod.org/upgraded/index.php?ov=4.27.0&nv=5.0.0&it=zip'), $goal->sent);
         foreach (array('ip=', 'a=', 'l=', 'ti=', 'tu=', 'w=', '203.0.113.9', 'Mozilla', 'fr-CA', '2026-11-26') as $absent) {
             $this->assertStringNotContainsString($absent, $goal->sent[0]);
         }
@@ -131,7 +131,7 @@ class GoalInstallDetailsTest extends TestCase
     // Nothing that identifies the server or the person signing in is recorded either: those columns get 'unknown'
     public function testNothingIdentifyingIsRecorded()
     {
-        define('SOFTWARE_VERSION', '4.28.0');
+        define('SOFTWARE_VERSION', '5.0.0');
         $_SERVER['SERVER_ADDR'] = '203.0.113.9';
         $_SERVER['REMOTE_ADDR'] = '198.51.100.7';
         $_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 Agent';
@@ -168,12 +168,12 @@ class GoalInstallDetailsTest extends TestCase
         $this->assertStringEndsWith('&it=a%26b+c', $goal->sent[0]);
     }
 
-    // Nothing is kept once a notice is sent (as of 4.28.0): each row is deleted, not marked sent, just before its notice
+    // Nothing is kept once a notice is sent (as of 5.0.0): each row is deleted, not marked sent, just before its notice
     public function testEachRowIsDeletedJustBeforeItsNoticeIsSent()
     {
         $rows = array(
             (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.27.0', 'install_type' => 'zip'),
-            (object) array('id' => 8, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '4.28.0', 'install_type' => 'zip'));
+            (object) array('id' => 8, 'type' => 'u', 'old_version' => '4.27.0', 'new_version' => '5.0.0', 'install_type' => 'zip'));
         $goal = $this->goalSending(true, $rows);
         $goal->remote();
 
@@ -187,7 +187,7 @@ class GoalInstallDetailsTest extends TestCase
     // A row another sign-in deleted first has already been sent by it, so it isn't sent again
     public function testARowAnotherSignInTookIsNotSentAgain()
     {
-        $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '4.28.0', 'install_type' => 'zip');
+        $row = (object) array('id' => 7, 'type' => 'i', 'old_version' => 'n/a', 'new_version' => '5.0.0', 'install_type' => 'zip');
         $goal = $this->goalSending(true, $row, 0);
         $goal->remote();
 
@@ -205,14 +205,14 @@ class GoalInstallDetailsTest extends TestCase
         $this->assertSame(array(), $goal->log);
     }
 
-    // The 4.28.0 database update (its draft until the version bump, then the update file) deletes the rows older releases
+    // The 5.0.0 database update (its draft until the version bump, then the update file) deletes the rows older releases
     // kept after sending, and blanks the IP address, user agent, and language in the rows still waiting, with the same
-    // 'unknown' that 4.28.0 records, inside its transaction and before the new version is saved
+    // 'unknown' that 5.0.0 records, inside its transaction and before the new version is saved
     public function testTheUpdateDeletesSentRowsAndBlanksWaitingOnes()
     {
         $goal = Instance::withoutConstructor(Goal::class);
         $this->assertSame(array('unknown', 'unknown', 'unknown'), array($goal->getIp(), $goal->getAgent(), $goal->getLanguage()));
-        $draft = DIR_ROOT . '/.data/release/v4.28.0/v4.28.0-db/update-block.php';
+        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
         $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');

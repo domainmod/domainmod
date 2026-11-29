@@ -105,7 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $pdo->beginTransaction();
 
-                // One segment action (from 4.28.0), started before the segment's row is locked, as every recorded writer
+                // One segment action (from 5.0.0), started before the segment's row is locked, as every recorded writer
                 // starts its action first (see DomainMOD\ChangeHistory::start())
                 $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
 
@@ -299,7 +299,7 @@ if ($del === 1) {
 
         $pdo->beginTransaction();
 
-        // The delete is recorded with a snapshot of the segment (from 4.28.0): its name, count, and first domains
+        // The delete is recorded with a snapshot of the segment (from 5.0.0): its name, count, and first domains
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
         $history_op->deleting('segment', array($segid));
 

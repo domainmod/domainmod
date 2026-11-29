@@ -81,7 +81,7 @@ class Csv
         // snapshot before the import's locking reads
         Hosting::legacyDomainColumn($this->deeb->cnxx);
 
-        // From the 4.28.0 update, the import holds the hostname lock until after its commit, so a subdomain with one of
+        // From the 5.0.0 update, the import holds the hostname lock until after its commit, so a subdomain with one of
         // its names can't be saved in between (see Subdomains). Without it, nothing is imported.
         $subdomains_on = Subdomains::isAvailable($this->deeb->cnxx);
         if ($subdomains_on && !Subdomains::lockHostnames($this->deeb->cnxx)) {

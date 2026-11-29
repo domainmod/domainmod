@@ -99,7 +99,7 @@ class BulkDeleteConfirmTest extends TestCase
 
     public function testTheCountsAddUpSubdomainsAndCertificatesInChunks()
     {
-        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '4.28.0'))),
+        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
             'INFORMATION_SCHEMA.TABLES' => array(array(array('COUNT(*)' => 3))),
             'INFORMATION_SCHEMA.COLUMNS' => array(array(array('COUNT(*)' => 5))),
             'FROM subdomains' => array(array(array('domain_id' => 1, 'COUNT(*)' => 2), array('domain_id' => 4, 'COUNT(*)' => 3))),

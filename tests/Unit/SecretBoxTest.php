@@ -362,7 +362,7 @@ class SecretBoxTest extends TestCase
         $summary = RestoreRecovery::keySummary($counts);
         $this->assertSame(array(array('id' => '0123456789abcdef', 'role' => 'unverified', 'count' => 3)), $summary['keys']);
         $this->assertSame(2, $summary['plain']);
-        $line = RestoreRecovery::manifestLine(array('settings' => 1), '4.28.0', $summary);
+        $line = RestoreRecovery::manifestLine(array('settings' => 1), '5.0.0', $summary);
         $this->assertStringContainsString('"keys"', $line);
         $this->assertStringNotContainsString('"keys"', RestoreRecovery::manifestLine(array('settings' => 1), '4.27.0'), 'older manifests have none');
         $this->assertSame(array(), RestoreRecovery::keySummaryNotices(null));

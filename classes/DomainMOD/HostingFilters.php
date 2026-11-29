@@ -52,7 +52,7 @@ class HostingFilters
     /*
      * Whether the database has what a filter reads. Auto-Renewal reads the hosting tables, which the Hosting Services
      * list needs before it shows anything, so it's always available there. Linked Domains reads a domain's hosting
-     * links, which the 4.28.0 update adds (see DomainHostingLinks::isAvailable()).
+     * links, which the 5.0.0 update adds (see DomainHostingLinks::isAvailable()).
      */
     public static function isAvailable($key, $pdo = null)
     {

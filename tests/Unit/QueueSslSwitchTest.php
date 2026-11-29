@@ -45,7 +45,7 @@ class QueueSslSwitchTest extends TestCase
         SslFind::resetReady();
     }
 
-    // Marks the task ready for this connection, as isReady() would once the 4.28.0 tables are there
+    // Marks the task ready for this connection, as isReady() would once the 5.0.0 tables are there
     private function ready(\PDO $pdo)
     {
         $ready = new \ReflectionProperty(SslFind::class, 'ready');

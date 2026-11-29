@@ -513,7 +513,7 @@ class DomainQueue
 
         try {
 
-            // From the 4.28.0 update, a name stored as a subdomain is refused before the registrar is asked about it (see
+            // From the 5.0.0 update, a name stored as a subdomain is refused before the registrar is asked about it (see
             // Subdomains), and marked invalid with its reason, so it isn't looked up again. The import's locking check
             // below still refuses one saved after this read.
             if (Subdomains::storedNames($pdo, array((string) $row->domain))) {
@@ -565,7 +565,7 @@ class DomainQueue
                 // The fee-change lock, held until this method returns (after the commit or rollback below), since
                 // importToMainDb()'s action ends before this transaction commits
                 $queue_fee_lock = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_QUEUE, (int) $row->created_by);
-                // From the 4.28.0 update, the hostname lock first, held as long, so a subdomain with this name can't be
+                // From the 5.0.0 update, the hostname lock first, held as long, so a subdomain with this name can't be
                 // saved between importToMainDb()'s check and its insert (see Subdomains)
                 if (Subdomains::isAvailable($pdo)) $queue_fee_lock->holdNamedLock(Subdomains::lockName(), Subdomains::LOCK_WAIT);
                 $queue_fee_lock->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
@@ -595,7 +595,7 @@ class DomainQueue
 
                     } elseif (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
 
-                        // From the 4.28.0 update, a name stored as a subdomain is never imported as a domain (see
+                        // From the 5.0.0 update, a name stored as a subdomain is never imported as a domain (see
                         // Subdomains), and the row is marked invalid, so it isn't looked up again
                         $this->markInvalidDomain($row->id, 'is_subdomain');
                         $this->markNotProcessingDomain($row->id);
@@ -929,7 +929,7 @@ class DomainQueue
 
             if (!$claimed) continue;
 
-            // From the 4.28.0 update, a name stored as a subdomain is refused before it's looked up or anything is written
+            // From the 5.0.0 update, a name stored as a subdomain is refused before it's looked up or anything is written
             // for it (see Subdomains), and marked invalid with its reason, so it isn't looked up again. A failure here is
             // logged and the row left for the next run, as the handler below does.
             try {
@@ -1155,7 +1155,7 @@ class DomainQueue
 
                     } elseif (Subdomains::storedNames($pdo, array((string) $row->domain), true)) {
 
-                        // From the 4.28.0 update, a name stored as a subdomain is never imported as a domain (see
+                        // From the 5.0.0 update, a name stored as a subdomain is never imported as a domain (see
                         // Subdomains), and the row is marked invalid, so it isn't looked up again
                         $this->markInvalidDomain($row->id, 'is_subdomain');
                         $this->markNotProcessingDomain($row->id);
@@ -2186,7 +2186,7 @@ class DomainQueue
 
         } elseif (Subdomains::storedNames($pdo, array((string) $result[0]->domain), true)) {
 
-            // From the 4.28.0 update, a name stored as a subdomain isn't imported as a domain (see Subdomains)
+            // From the 5.0.0 update, a name stored as a subdomain isn't imported as a domain (see Subdomains)
             $log_message = 'A name in the Domain Queue is already a subdomain';
             $this->log->warning($log_message, array('Queue Domain ID' => $queue_domain_id, 'Domain' => (string) $result[0]->domain));
             return $log_message;
