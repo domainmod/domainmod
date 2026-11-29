@@ -12,6 +12,8 @@ About
 -----
 DomainMOD is a free, open source, self-hosted application for managing your domains, hosting, SSL certificates, and other internet assets in one place. DomainMOD also includes a Data Warehouse framework that allows you to import your web server data so that you can view, export, and report on your live data. Currently the Data Warehouse only supports web servers running WHM/cPanel.
 
+As of v5.0.0, people can also sign in through your organization's identity provider with single sign-on (OpenID Connect), such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, alongside DomainMOD's own passwords and MFA. See the User Guide: <https://domainmod.org/docs/userguide/single-sign-on/>
+
 Live Demo
 ---------
 Not sure if DomainMOD is what you're looking for? Don't want to take the time to install it only to find out that it's not? We hate when that happens ourselves, which is why we've set up a live demo so you don't waste your time.

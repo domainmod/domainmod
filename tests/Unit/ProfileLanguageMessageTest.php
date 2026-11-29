@@ -42,7 +42,8 @@ class ProfileLanguageMessageTest extends TestCase
 
         $switch = self::offset('/\bif\s*\(\s*\$new_language\s*!=\s*DEFAULT_LANGUAGE\s*\)\s*\{\s*' .
             'setlocale\s*\(\s*LC_ALL\s*,\s*\$new_language\s*\)\s*;/', $source);
-        $rates = self::offset('/\$conversion\s*->\s*updateRates\s*\(/', $source);
+        // (from 5.0.0 the rates are looked up before the save, so the currency's own messages are what's checked)
+        $rates = self::offset('/\b_\s*\(\s*\'Conversion Rates updated\'\s*\)/', $source);
         $updated = self::offset('/\b_\s*\(\s*\'Your profile was updated\.\'\s*\)/', $source);
 
         $this->assertNotNull($switch);

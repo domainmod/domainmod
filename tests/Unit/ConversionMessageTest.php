@@ -35,7 +35,19 @@ class ConversionMessageTest extends TestCase
 
     public static function pages()
     {
-        return array('maintenance' => array('maintenance/update-conversions.php'), 'profile' => array('settings/profile/index.php'));
+        return array('maintenance' => array('maintenance/update-conversions.php'));
+    }
+
+    // From 5.0.0, Settings -> User Profile looks its rates up before it locks anything (Conversion::lookupRates()), and a
+    // currency it couldn't change is a warning, never a success (SSO-PLAN.local.md, "Currency rate lookups get a time limit")
+    public function testTheProfileShowsAKeptCurrencyAsAWarning()
+    {
+        $code = file_get_contents(dirname(__DIR__, 2) . '/settings/profile/index.php');
+        $this->assertStringContainsString('$conversion->lookupRates($new_currency)', $code);
+        $this->assertStringNotContainsString('$conversion->updateRates(', $code);
+        $warning = strpos($code, "if (\$currency_failed) {\n                \$_SESSION['s_message_warning'] .=");
+        $this->assertNotFalse($warning);
+        $this->assertStringContainsString("Try the change again in Settings -> User Profile.", $code);
     }
 
     #[DataProvider('pages')]

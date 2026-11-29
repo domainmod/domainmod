@@ -49,4 +49,13 @@ class LoginLayoutTest extends TestCase
         $this->assertGreaterThanOrEqual(3, $pages);
     }
 
+    // The logo goes to the application's root from every page that uses the sign-in header, including sso/start.php and
+    // sso/link.php, which are in a subfolder
+    public function testTheLogoLinksToTheApplicationsRoot()
+    {
+        $header = file_get_contents(dirname(__DIR__, 2) . '/_includes/layout/header-login.inc.php');
+        $this->assertStringContainsString('<a href="<?php echo $web_root; ?>/"><span class="domainmod-login-logo">', $header);
+        $this->assertStringNotContainsString("href='./'", $header);
+    }
+
 } //@formatter:on

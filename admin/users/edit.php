@@ -59,9 +59,10 @@ $new_language = is_string($_POST['new_language'] ?? null) ? $_POST['new_language
 $new_currency = isset($_POST['new_currency']) ? $sanitize->text($_POST['new_currency']) : '';
 $new_timezone = isset($_POST['new_timezone']) ? $sanitize->text($_POST['new_timezone']) : '';
 $new_expiration_emails = (int) ($_POST['new_expiration_emails'] ?? 0);
-$new_is_admin = (int) ($_POST['new_is_admin'] ?? 0);
-$new_read_only = (int) ($_POST['new_read_only'] ?? 0);
-$new_is_active = (int) ($_POST['new_is_active'] ?? 0);
+// The switches are 1 or 0, never another number, so a crafted value can't slip past the checks on turning one on or off
+$new_is_admin = (int) ($_POST['new_is_admin'] ?? 0) === 1 ? 1 : 0;
+$new_read_only = (int) ($_POST['new_read_only'] ?? 0) === 1 ? 1 : 0;
+$new_is_active = (int) ($_POST['new_is_active'] ?? 0) === 1 ? 1 : 0;
 $new_uid = (int) ($_POST['new_uid'] ?? 0);
 
 if ($new_uid === 0) $new_uid = $uid;
@@ -87,71 +88,163 @@ if ($result) {
 
 }
 
+/*
+ * Single sign-on's controls and the form's baselines (see .data/plans/SSO-PLAN.local.md, "Administration writes" and
+ * "Turning password sign-in on"). The form carries the values it was opened with for the email address, Password
+ * Sign-In, Single Sign-On, Admin, Read-Only, and Active Account, and a save changes each on the locked row only when its
+ * submitted value differs from that baseline, so an older form saved for another field never undoes another
+ * administrator's change. A form without baselines (opened before this release) saves what it submits.
+ */
+$sso_available = DomainMOD\Sso::isAvailableNow($pdo);
+$sso_columns = DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in') && DomainMOD\Sso::hasUserColumn($pdo, 'sso_allowed');
+$sso_identity = new DomainMOD\SsoIdentity($pdo);
+$new_password_sign_in = (int) ($_POST['new_password_sign_in'] ?? 0) === 1 ? 1 : 0;
+$new_sso_allowed = (int) ($_POST['new_sso_allowed'] ?? 0) === 1 ? 1 : 0;
+$posted = function ($name) {
+    return isset($_POST[$name]) && is_string($_POST[$name]) ? $_POST[$name] : null;
+};
+$base_email_address = $posted('base_email_address');
+$base_admin = $posted('base_is_admin');
+$base_read_only = $posted('base_read_only');
+$base_active = $posted('base_is_active');
+$base_password_sign_in = $posted('base_password_sign_in');
+$base_sso_allowed = $posted('base_sso_allowed');
+$current_password = $posted('current_password') ?? '';
+$sso_action = $posted('sso_action') ?? '';
+$turned_on_password = '';
+
+/*
+ * A new link code's address: Make Link Code's POST keeps the code in the session under the user's ID (so codes made for
+ * two users in two tabs don't replace each other), and this user's next GET (other than a delete) shows its address once,
+ * built from the Full DomainMOD URL as it is now (only while it's a plain https:// address single sign-on allows), while
+ * it's still the user's live code and the viewer isn't read-only now (by this request's check), on a response that's
+ * never cached, and clears it, so reloading the page neither shows it again nor makes a new code
+ */
+$link_code_address = '';
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $del !== 1 && isset($_SESSION['s_sso_new_link_codes'][$uid])) {
+    $new_link_code = $_SESSION['s_sso_new_link_codes'][$uid];
+    unset($_SESSION['s_sso_new_link_codes'][$uid]);
+    if ($system->authFlags()['read_only'] === 0 && is_string($new_link_code) && $sso_identity->codeIsLive($uid, $new_link_code)) {
+        $sso_settings_now = DomainMOD\Sso::settings($pdo);
+        if ($sso_settings_now && DomainMOD\Sso::httpsProblem($sso_settings_now['full_url'] ?? '') === '') {
+            $link_code_address = DomainMOD\Sso::baseUrl($sso_settings_now['full_url']) . '/sso/link.php?u=' . $uid . '&code=' . $new_link_code;
+            header('Cache-Control: no-store');
+        }
+    }
+}
+
+// A value the form changed from its baseline, or the locked row's (a missing baseline counts as changed)
+$merged = function ($submitted, $baseline, $locked) {
+    if ($baseline === null) return $submitted;
+    return (string) $submitted !== (string) $baseline ? $submitted : $locked;
+};
+
+// The values stored: no longer than their columns once sanitized, and without characters that need four bytes in
+// UTF-8, which the utf8 connection and columns can't store unchanged (the forms' limits are only in the browser)
+$too_long = function ($value, $max) {
+    return mb_strlen((string) $value, 'UTF-8') > $max || preg_match('/[\x{10000}-\x{10FFFF}]/u', (string) $value) === 1;
+};
+
+/*
+ * Unlink and Make Link Code, each its own POST with the session's token, in a locked transaction that checks the acting
+ * administrator again and keeps the primary administrator rule on the locked row
+ */
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && in_array($sso_action, array('unlink', 'link_code'), true)) {
+
+    if (!$sso_available || DEMO_INSTALLATION == true) {
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+        header('Location: edit.php?uid=' . $uid);
+        exit;
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+        $actor_problem = DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider);
+        if ($actor_problem !== '') throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+        $actor_row = $sso_identity->lockUser($_SESSION['s_user_id']);
+        $target = $sso_identity->lockUser($uid);
+        if (!$target || ($target['username'] === 'admin' && (!$actor_row || $actor_row['username'] !== 'admin'))) {
+            throw new DomainMOD\LastAdministratorException(_("You don't have permissions to edit the primary administrator account."));
+        }
+
+        if ($sso_action === 'unlink') {
+
+            // Only while the row the form showed is still the user's live link for the configured issuer
+            $live = $sso_identity->linkFor($uid, $sso_provider['issuer'], true);
+            if (!$live || (int) $live['link_id'] !== (int) ($posted('link_id') ?? 0)) {
+                throw new DomainMOD\LastAdministratorException(_('That link has changed since the page was opened, so nothing was unlinked.'));
+            }
+            $stmt = $pdo->prepare("DELETE FROM user_identities WHERE id = :id");
+            $stmt->bindValue('id', (int) $live['link_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt = $pdo->prepare("UPDATE users SET two_factor_stamp = :stamp WHERE id = :user_id");
+            $stmt->bindValue('stamp', (new DomainMOD\TwoFactor())->newStamp(), PDO::PARAM_STR);
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->event('user', $uid, 'sso_unlinked', 'unlinked');
+            $_SESSION['s_message_success'] .= _('The single sign-on account was unlinked.') . '<BR>';
+
+        } else {
+
+            // Only for a user set to Allowed with no live link, and never while the restore generation can't be read
+            $generation = DomainMOD\RestoreGeneration::current();
+            if ((string) $target['active'] !== '1' || (int) $target['sso_allowed'] !== 1 || $sso_identity->linkFor($uid, $sso_provider['issuer'], true)
+                || $generation === null || (string) $target['identity_key'] === '') {
+                throw new DomainMOD\LastAdministratorException($generation === null ? DomainMOD\Sso::problemMessage('generation')
+                    : _("A link code can't be made for this user."));
+            }
+            $code = DomainMOD\Sso::randomToken(32);
+            $stmt = $pdo->prepare("
+                UPDATE users
+                SET sso_link_code_hash = :code_hash,
+                    sso_link_code_until = :until
+                WHERE id = :user_id");
+            $stmt->bindValue('code_hash', DomainMOD\SsoIdentity::codeHash($code, $target['identity_key'], $target['stamp'], $generation), PDO::PARAM_STR);
+            $stmt->bindValue('until', gmdate('Y-m-d H:i:s', time() + DomainMOD\Sso::LINK_CODE_SECONDS), PDO::PARAM_STR);
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->event('user', $uid, 'sso_link_code', 'made');
+            $made_link_code = $code;
+
+        }
+
+        $history_op->finish();
+        $pdo->commit();
+        if (isset($made_link_code)) {
+            if (!is_array($_SESSION['s_sso_new_link_codes'] ?? null)) $_SESSION['s_sso_new_link_codes'] = array();
+            $_SESSION['s_sso_new_link_codes'][$uid] = $made_link_code;
+        }
+
+    } catch (DomainMOD\LastAdministratorException $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+        header('Location: edit.php?uid=' . $uid);
+        exit;
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $log->critical('Unable to update single sign-on for a user', array('Error' => get_class($e)));
+        throw $e;
+
+    }
+
+    header('Location: edit.php?uid=' . $uid);
+    exit;
+
+}
+
 // Set before the checks below, since a form with a field left blank skips them but still shows these messages.
 $invalid_username = '';
 $invalid_email_address = '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_name != '' && $new_username != '' && $new_email_address != '') {
 
-    // Check to see if the username is already taken
-    $stmt = $pdo->prepare("
-        SELECT username
-        FROM users
-        WHERE username = :username
-          AND id != :user_id");
-    $stmt->bindValue('username', $new_username, PDO::PARAM_STR);
-    $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
-    $stmt->execute();
-    $result = $stmt->fetch();
-    $stmt->closeCursor();
-
-    if ($result) {
-
-        $invalid_username = '1';
-
-    }
-
-    // Check to see if the email address is already taken
-    $stmt = $pdo->prepare("
-        SELECT username
-        FROM users
-        WHERE email_address = :email_address
-          AND id != :user_id");
-    $stmt->bindValue('email_address', $new_email_address, PDO::PARAM_STR);
-    $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
-    $stmt->execute();
-    $result = $stmt->fetch();
-    $stmt->closeCursor();
-
-    if ($result) {
-
-        $invalid_email_address = '1';
-
-    }
-
-    // Make sure they aren't trying to assign a reserved username
-    // If it's the primary admin account editing their own profile the query will return 1, otherwise 0
-    if ($new_username == 'admin' || $new_username == 'administrator') {
-
-        $stmt = $pdo->prepare("
-            SELECT username
-            FROM users
-            WHERE username = :new_username
-              AND id = :new_uid");
-        $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('new_uid', $new_uid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $result = $stmt->fetchColumn();
-
-        if (!$result) {
-
-            $invalid_username = '1';
-            $new_username = $original_username;
-
-        }
-
-    }
+    if ($too_long($new_username, 30)) $invalid_username = '1';
+    if ($too_long($new_email_address, 100)) $invalid_email_address = '1';
 
 }
 
@@ -159,38 +252,174 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
     && $new_email_address != '' && $invalid_username != '1' && $invalid_email_address != '1'
 ) {
 
+    $turning_on = false;
+    $email_new_password = null;
+
     try {
 
         $pdo->beginTransaction();
 
-        // Nothing is saved if it would leave no active administrator who isn't read-only (the check locks their rows
-        // until the save is committed, see DomainMOD\LastAdministrator)
-        if (!DomainMOD\LastAdministrator::keepsOne($pdo, $new_uid, $new_is_admin, $new_read_only, $new_is_active)) {
-            throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::editMessage());
-        }
-        // Nor if the administrator saving it lost their own access while it waited (see DomainMOD\LastAdministrator)
-        if (!DomainMOD\LastAdministrator::stillManages($pdo, $_SESSION['s_user_id'] ?? 0)) {
-            throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
-        }
-
         // One administration action (administrators only): the user's row, and each of their settings rows on its own,
         // only the columns this page writes
         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
-        $history_before = $history_op->capture('user', array($new_uid),
-            array('first_name', 'last_name', 'username', 'email_address', 'admin', 'read_only', 'active'));
+
+        /*
+         * The locks, in the existing order: the settings row (so the duplicate checks below can't pass another save or
+         * a sign-in that creates a user), the provider's row, the qualifying administrators' rows (the first half of
+         * LastAdministrator::keepsOne()), then the user's row, merged with the form, and the check run on the merged
+         * state, all before the first write
+         */
+        list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+        $qualifying = DomainMOD\LastAdministrator::lockQualifying($pdo);
+        $actor_problem = DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider);
+        if ($actor_problem !== '') throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+
+        $stmt = $pdo->prepare("
+            SELECT id, username, email_address, `password`, admin, `read_only`, active" . ($sso_columns ? ", password_sign_in, sso_allowed" : '') . "
+            FROM users
+            WHERE id = :user_id
+            FOR UPDATE");
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+        $stmt->execute();
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->closeCursor();
+        $stmt = $pdo->prepare("SELECT username FROM users WHERE id = :user_id");
+        $stmt->bindValue('user_id', (int) $_SESSION['s_user_id'], PDO::PARAM_INT);
+        $stmt->execute();
+        $actor_username = (string) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        // The address's user and the form's must be the same, and only the primary administrator acts on that account,
+        // judged on the locked row, so a save can never rename the admin account from another account
+        if (!$target || $new_uid !== $uid) {
+            throw new DomainMOD\LastAdministratorException(_('The user changed while the page was open. Please try again.'));
+        }
+        if ($target['username'] === 'admin' && $actor_username !== 'admin') {
+            throw new DomainMOD\LastAdministratorException(_("You don't have permissions to edit the primary administrator account."));
+        }
+
+        // The duplicate checks, under the settings lock
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM users
+            WHERE username = :username
+              AND id != :user_id");
+        $stmt->bindValue('username', $new_username, PDO::PARAM_STR);
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+        $stmt->execute();
+        if ((int) $stmt->fetchColumn() > 0) $invalid_username = '1';
+        $stmt->closeCursor();
+        // Make sure they aren't trying to assign a reserved username (only that account itself may keep it)
+        // (the form then shows the username it was opened with, as before, since it shows a reserved one as fixed text)
+        if (($new_username == 'admin' || $new_username == 'administrator') && $target['username'] !== $new_username) {
+            $invalid_username = '1';
+            $new_username = $original_username;
+        }
+
+        $save_email = $merged($new_email_address, $base_email_address, $target['email_address']);
+        if ($save_email !== $target['email_address']) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM users
+                WHERE email_address = :email_address
+                  AND id != :user_id");
+            $stmt->bindValue('email_address', $save_email, PDO::PARAM_STR);
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+            if ((int) $stmt->fetchColumn() > 0) $invalid_email_address = '1';
+            $stmt->closeCursor();
+        }
+        if ($invalid_username === '1' || $invalid_email_address === '1') throw new DomainMOD\LastAdministratorException('');
+
+        $save_admin = (int) $merged($new_is_admin, $base_admin, $target['admin']);
+        $save_read_only = (int) $merged($new_read_only, $base_read_only, $target['read_only']);
+        $save_active = (int) $merged($new_is_active, $base_active, $target['active']);
+        $save_password_sign_in = $sso_columns ? (int) $merged($new_password_sign_in, $base_password_sign_in, $target['password_sign_in']) : null;
+        $save_sso_allowed = $sso_columns ? (int) $merged($new_sso_allowed, $base_sso_allowed, $target['sso_allowed']) : null;
+        // (without single sign-on available, or from a form that didn't show its two switches, such as one opened before
+        // the update or while single sign-on wasn't available, they keep what's stored)
+        if (!$sso_available || $posted('sso_switches_shown') !== '1') {
+            $save_password_sign_in = $sso_columns ? (int) $target['password_sign_in'] : null;
+            $save_sso_allowed = $sso_columns ? (int) $target['sso_allowed'] : null;
+        }
+        $turning_on = $sso_columns && (int) $target['password_sign_in'] === 0 && $save_password_sign_in === 1;
+        $turning_off = $sso_columns && (int) $target['password_sign_in'] === 1 && $save_password_sign_in === 0;
+
+        if (($turning_on || $turning_off) && $uid === (int) $_SESSION['s_user_id']) {
+            throw new DomainMOD\LastAdministratorException(_("You can't turn your own account's password sign-in on or off. Another administrator can."));
+        }
+        if ($turning_on) {
+            // Roles left over from the provider never become local ones: read-only and not an administrator unless the
+            // administrator chose others in this save (see SsoIdentity::passwordSignInRoles()), and the new password
+            // only goes to an address the administrator has confirmed
+            list($save_admin, $save_read_only) = DomainMOD\SsoIdentity::passwordSignInRoles(
+                $posted('password_sign_in_roles_shown') === '1', in_array($target['username'], array('admin', 'administrator'), true),
+                $new_is_admin, $new_read_only, $base_admin, $base_read_only);
+            if (!hash_equals((string) $target['email_address'], (string) ($base_email_address ?? '')) && $save_email === $target['email_address']) {
+                throw new DomainMOD\LastAdministratorException(_("The user's email address changed while the page was open, so password sign-in wasn't turned on. Check the address, then try again."));
+            }
+        }
+        if ($turning_off) {
+            // Only for a user with a live link for the configured issuer that has been used to sign in since the issuer
+            // and client ID were last set, Single Sign-On left at Allowed, and single sign-on usable by the local checks
+            $live = $sso_provider ? $sso_identity->linkFor($uid, $sso_provider['issuer'], true) : false;
+            if (!$live || (int) $live['registration'] !== (int) $sso_provider['registration'] || $save_sso_allowed !== 1
+                || DomainMOD\Sso::localProblem($pdo, $sso_settings, $sso_provider) !== '') {
+                throw new DomainMOD\LastAdministratorException(_("Password sign-in can only be turned off for a user who has signed in through single sign-on since its settings last changed, and while single sign-on is working."));
+            }
+        }
+
+        // An SSO session that changes its own account's email address needs its current password, when the account has
+        // password sign-in, so the provider account can't be used to move its password resets
+        if ($uid === (int) $_SESSION['s_user_id'] && DomainMOD\Sso::isSsoSession($_SESSION) && $save_email !== $target['email_address']
+            && $sso_columns && (int) $target['password_sign_in'] === 1) {
+            $user_helper = new DomainMOD\User();
+            $password_ok = $current_password !== '' && (password_verify($current_password, (string) $target['password'])
+                || hash_equals((string) $target['password'], $user_helper->generateLegacyHash($current_password)));
+            if (!$password_ok) {
+                $form->addFieldError('current_password', _('That password is not right.'));
+                throw new DomainMOD\LastAdministratorException('');
+            }
+        }
+
+        // Nothing is saved if it would leave no active administrator who isn't read-only and signs in with a password
+        // (see DomainMOD\LastAdministrator), judged on the merged state
+        if (!DomainMOD\LastAdministrator::keepsOneOf($pdo, $qualifying, $uid, $save_admin, $save_read_only, $save_active,
+            $save_password_sign_in, $turning_on ? 0 : null)) {
+            throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::editMessage($pdo));
+        }
+
+        $history_fields = array('first_name', 'last_name', 'username', 'email_address', 'admin', 'read_only', 'active');
+        if ($sso_columns) $history_fields = array_merge($history_fields, array('password_sign_in', 'sso_allowed'));
+        $history_before = $history_op->capture('user', array($uid), $history_fields);
         $stmt = $pdo->prepare("
             SELECT id
             FROM user_settings
             WHERE user_id = :user_id
             ORDER BY id
             FOR UPDATE");
-        $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
         $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
         $stmt->closeCursor();
         $history_settings_before = $history_op->capture('user_set', $history_settings_ids,
             array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));
 
+        // A new MFA stamp (ending the user's open sessions) for Not Allowed, deactivating, and Password Sign-In on or off
+        $new_stamp = ($sso_columns && ($save_sso_allowed !== (int) $target['sso_allowed'] || $turning_on || $turning_off))
+            || ($save_active === 0 && (int) $target['active'] === 1);
+        $two_factor = new DomainMOD\TwoFactor();
+        $new_stamp = $new_stamp && $two_factor->isAvailableNow();
+
+        $sso_sets = $sso_columns ? ",
+                password_sign_in = :password_sign_in,
+                sso_allowed = :sso_allowed" : '';
+        if ($new_stamp) $sso_sets .= ",
+                two_factor_stamp = :new_stamp";
+        if ($turning_on) $sso_sets .= ",
+                `password` = :new_hash,
+                new_password = '1',
+                password_proven = '0'";
         $stmt = $pdo->prepare("
             UPDATE users
             SET first_name = :first_name,
@@ -200,19 +429,36 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
                 admin = :admin,
                 `read_only` = :read_only,
                 active = :active,
-                update_time = :update_time
+                update_time = :update_time" . $sso_sets . "
             WHERE id = :user_id");
         $stmt->bindValue('first_name', $new_first_name, PDO::PARAM_STR);
         $stmt->bindValue('last_name', $new_last_name, PDO::PARAM_STR);
         $stmt->bindValue('username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('email_address', $new_email_address, PDO::PARAM_STR);
-        $stmt->bindValue('admin', $new_is_admin, PDO::PARAM_INT);
-        $stmt->bindValue('read_only', $new_read_only, PDO::PARAM_INT);
-        $stmt->bindValue('active', $new_is_active, PDO::PARAM_INT);
+        $stmt->bindValue('email_address', $save_email, PDO::PARAM_STR);
+        $stmt->bindValue('admin', $save_admin, PDO::PARAM_INT);
+        $stmt->bindValue('read_only', $save_read_only, PDO::PARAM_INT);
+        $stmt->bindValue('active', $save_active, PDO::PARAM_INT);
         $bind_timestamp = $time->stamp();
         $stmt->bindValue('update_time', $bind_timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
+        if ($sso_columns) {
+            $stmt->bindValue('password_sign_in', $save_password_sign_in, PDO::PARAM_INT);
+            $stmt->bindValue('sso_allowed', $save_sso_allowed, PDO::PARAM_INT);
+        }
+        if ($new_stamp) $stmt->bindValue('new_stamp', $two_factor->newStamp(), PDO::PARAM_STR);
+        if ($turning_on) {
+            // Turning password sign-in on resets the password, as Edit User's reset does, inside this transaction: the
+            // password write, the remembered-device cleanup, and the Password Changed event. The email goes after the
+            // commit.
+            $user_helper = new DomainMOD\User();
+            $email_new_password = $user_helper->generatePassword(30);
+            $stmt->bindValue('new_hash', $user_helper->generateHash($email_new_password), PDO::PARAM_STR);
+        }
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
+        if ($turning_on && $two_factor->isAvailableNow()) {
+            $two_factor->deleteDevices($uid);
+            $history_op->event('user', $uid, 'password_changed', 'changed', 'admin');
+        }
 
         $stmt = $pdo->prepare("
             UPDATE user_settings
@@ -228,7 +474,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         $stmt->bindValue('new_expiration_emails', $new_expiration_emails, PDO::PARAM_INT);
         $bind_timestamp = $time->stamp();
         $stmt->bindValue('update_time', $bind_timestamp, PDO::PARAM_STR);
-        $stmt->bindValue('user_id', $new_uid, PDO::PARAM_INT);
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
 
         $history_op->compare($history_before);
@@ -238,20 +484,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         if ($pdo->InTransaction()) $pdo->commit();
 
         // The session only after the commit, so a failed save leaves it as the database is
-        if ($_SESSION['s_username'] == $new_username) {
+        if ($_SESSION['s_user_id'] == $uid) {
 
             $_SESSION['s_first_name'] = $new_first_name;
             $_SESSION['s_last_name'] = $new_last_name;
-            $_SESSION['s_email_address'] = $new_email_address;
-
-        }
-
-        // If they're editing themselves
-        if ($_SESSION['s_user_id'] == $new_uid) {
-
-            $_SESSION['s_first_name'] = $new_first_name;
-            $_SESSION['s_last_name'] = $new_last_name;
-            $_SESSION['s_email_address'] = $new_email_address;
+            $_SESSION['s_email_address'] = $save_email;
             $_SESSION['s_default_language'] = $new_language;
             $_SESSION['s_default_language_name'] = $language->getLangName($new_language);
             $_SESSION['s_default_currency'] = $new_currency;
@@ -266,6 +503,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
         $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s) updated'), $new_first_name, $new_last_name, $new_username) . '<BR>';
 
+        // Password sign-in turned on: the new password is emailed to the address the form showed, now saved
+        if ($email_new_password !== null) {
+            $new_password = $email_new_password;
+            $first_name = $new_first_name;
+            $last_name = $new_last_name;
+            $username = $new_username;
+            $email_address = $save_email;
+            require_once DIR_INC . '/email/send-new-password.inc.php';
+            $_SESSION['s_message_success'] .= _('Password sign-in is on, and a new password has been emailed to the user.') . '<BR>';
+        }
+
         header("Location: index.php");
         exit;
 
@@ -273,7 +521,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
         // The form is shown again with what was entered, and the message says why it wasn't saved
         if ($pdo->InTransaction()) $pdo->rollback();
-        $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+        if ($e->getMessage() !== '') $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+        if ($invalid_username === '1') $form->addFieldError('new_username', _('You have entered an invalid username'));
+        if ($invalid_email_address === '1') $form->addFieldError('new_email_address', _('You have entered an invalid email address'));
 
     } catch (Exception $e) {
 
@@ -299,36 +549,48 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         if ($invalid_username == '1' || $new_username == '') $form->addFieldError('new_username', _('You have entered an invalid username'));
         if ($invalid_email_address == '1' || $new_email_address == '') $form->addFieldError('new_email_address', _('You have entered an invalid email address'));
 
-    } else {
+    }
 
-        $stmt = $pdo->prepare("
-            SELECT u.first_name, u.last_name, u.username, u.email_address, us.default_language, us.default_currency, us.default_timezone, us.expiration_emails, u.admin, u.`read_only`, u.active
-            FROM users AS u, user_settings AS us
-            WHERE u.id = us.user_id
-              AND u.id = :user_id");
-        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-        $stmt->execute();
-        $result = $stmt->fetch();
-        $stmt->closeCursor();
+}
 
-        if ($result) {
+// The form's values (and its baselines) come from the user's row whenever it isn't a save being shown again
+if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
-            $new_first_name = $result->first_name;
-            $new_last_name = $result->last_name;
-            $new_username = $result->username;
-            $original_username = $result->username;
-            $new_email_address = $result->email_address;
-            $new_language = $result->default_language;
-            $new_currency = $result->default_currency;
-            $new_timezone = $result->default_timezone;
-            $new_expiration_emails = $result->expiration_emails;
-            $new_is_admin = $result->admin;
-            $new_read_only = $result->read_only;
-            $new_is_active = $result->active;
+    $stmt = $pdo->prepare("
+        SELECT u.first_name, u.last_name, u.username, u.email_address, us.default_language, us.default_currency, us.default_timezone, us.expiration_emails, u.admin, u.`read_only`, u.active" . ($sso_columns ? ", u.password_sign_in, u.sso_allowed" : '') . "
+        FROM users AS u, user_settings AS us
+        WHERE u.id = us.user_id
+          AND u.id = :user_id");
+    $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
 
-        }
+    if ($result) {
+
+        $new_first_name = $result->first_name;
+        $new_last_name = $result->last_name;
+        $new_username = $result->username;
+        $original_username = $result->username;
+        $new_email_address = $result->email_address;
+        $new_language = $result->default_language;
+        $new_currency = $result->default_currency;
+        $new_timezone = $result->default_timezone;
+        $new_expiration_emails = $result->expiration_emails;
+        $new_is_admin = $result->admin;
+        $new_read_only = $result->read_only;
+        $new_is_active = $result->active;
+        $new_password_sign_in = $sso_columns ? (int) $result->password_sign_in : 1;
+        $new_sso_allowed = $sso_columns ? (int) $result->sso_allowed : 1;
+        $base_email_address = $result->email_address;
+        $base_admin = (string) $result->admin;
+        $base_read_only = (string) $result->read_only;
+        $base_active = (string) $result->active;
+        $base_password_sign_in = (string) $new_password_sign_in;
+        $base_sso_allowed = (string) $new_sso_allowed;
 
     }
+
 }
 
 // A delete comes only from the Danger Zone's link, a GET, and no other request deletes, so a save posted to an address
@@ -360,12 +622,15 @@ if ($del === 1 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
         $pdo->beginTransaction();
         try {
 
-            // Nothing is deleted if it would leave no active administrator who isn't read-only (see
-            // DomainMOD\LastAdministrator)
+            // In the save's lock order: the settings row and the provider's row, then the administrators' rows. Nothing
+            // is deleted if it would leave no active administrator who isn't read-only (see DomainMOD\LastAdministrator),
+            // or if the acting administrator no longer passes the administration writes' check on the locked rows,
+            // session and all (see Sso::actorProblem())
+            list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
             if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {
-                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage());
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage($pdo));
             }
-            if (!DomainMOD\LastAdministrator::stillManages($pdo, $_SESSION['s_user_id'] ?? 0)) {
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider) !== '') {
                 throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
             }
 
@@ -390,6 +655,15 @@ if ($del === 1 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
                 WHERE user_id = :user_id");
             $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
             $stmt->execute();
+
+            // The user's single sign-on links go in the same transaction
+            if (DomainMOD\Sso::hasProviderTable($pdo) && !empty(DomainMOD\Sso::schema($pdo)['tables']['user_identities'])) {
+                $stmt = $pdo->prepare("
+                    DELETE FROM user_identities
+                    WHERE user_id = :user_id");
+                $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+                $stmt->execute();
+            }
 
             $stmt = $pdo->prepare("
                 DELETE FROM users
@@ -450,6 +724,11 @@ if ($new_username == 'admin' || $new_username == 'administrator') { ?>
 }
 
 echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($new_email_address), '100', '', '1', '', '');
+
+// An SSO session changing its own account's email address needs its current password, when the account has one
+if ($uid == ($_SESSION['s_user_id'] ?? 0) && DomainMOD\Sso::isSsoSession($_SESSION) && $sso_columns && (int) $base_password_sign_in === 1) {
+    echo $form->showInputText('current_password', _('Current Password'), _('Needed to change your email address, since password resets are sent to it.'), '', '72', 'current', '', '', '');
+}
 
 echo $form->showDropdownTop('new_language', _('Language'), '', '', '');
 
@@ -546,6 +825,31 @@ if ($new_username == 'admin' || $new_username == 'administrator') {
 
 }
 
+// Single sign-on's two switches, once it's available: Password Sign-In (never for your own account) and Single Sign-On
+if ($sso_available && $sso_columns) {
+
+    if ($uid != ($_SESSION['s_user_id'] ?? 0)) {
+        echo $form->showSwitch(_('Password Sign-In') . '?', _('Turning it on resets the password and emails it to the address above, and sets the user to read-only and not an administrator unless you choose other roles here. Turning it off needs the user to have signed in through single sign-on first, so check they can before you do.'), 'new_password_sign_in', $new_password_sign_in, '', '<BR><BR>');
+    } else {
+        echo $form->showInputHidden('new_password_sign_in', (string) $new_password_sign_in);
+    }
+    echo $form->showSwitch(_('Single Sign-On Allowed') . '?', _('When this is off, the user can\'t sign in or link an account through single sign-on.'), 'new_sso_allowed', $new_sso_allowed, '', '<BR><BR>');
+    echo $form->showInputHidden('sso_switches_shown', '1');
+    // (set to 1 by js/password-sign-in-roles.js once it has set the role switches for turning Password Sign-In on)
+    echo $form->showInputHidden('password_sign_in_roles_shown', $posted('password_sign_in_roles_shown') === '1' ? '1' : '0');
+
+}
+
+// The values the form was opened with (see the top of this page)
+echo $form->showInputHidden('base_email_address', (string) $base_email_address);
+echo $form->showInputHidden('base_is_admin', (string) $base_admin);
+echo $form->showInputHidden('base_read_only', (string) $base_read_only);
+echo $form->showInputHidden('base_is_active', (string) $base_active);
+if ($sso_columns) {
+    echo $form->showInputHidden('base_password_sign_in', (string) $base_password_sign_in);
+    echo $form->showInputHidden('base_sso_allowed', (string) $base_sso_allowed);
+}
+
 echo $form->showInputHidden('original_username', $original_username);
 echo $form->showInputHidden('new_uid', $uid);
 echo $form->showSubmitButton(_('Save'), '', '');
@@ -596,9 +900,44 @@ echo $layout->linkButton('reset-password.php?new_username=' . urlencode($new_use
 ?>
 <?php } ?>
 <?php
+/*
+ * Single sign-on for this user: whether they're linked to the configured issuer, Unlink (naming the link it shows), and
+ * Make Link Code (for a user set to Allowed with no live link), each its own POST. A new code's address is shown once.
+ */
+if ($sso_available && DEMO_INSTALLATION == false) {
+
+    $sso_provider_row = DomainMOD\Sso::provider($pdo);
+    $sso_link = $sso_provider_row ? $sso_identity->linkFor($uid, $sso_provider_row['issuer']) : false;
+    $sso_name = DomainMOD\Sso::displayName($sso_provider_row);
+    ob_start();
+    echo '<div class="domainmod-span-all">' . $layout->factList(array(
+        array('label' => _('Linked Account'), 'value' => $sso_link ? $sso_link['subject'] : _('Not linked'), 'ltr' => (bool) $sso_link),
+        array('label' => _('Last Used'), 'value' => $sso_link && !DomainMOD\Time::isUnset($sso_link['last_used_time'])
+            ? $time->toUserTimezone($sso_link['last_used_time'], 'Y-m-d H:i') : '', 'ltr' => true))) . '</div>';
+    if ($link_code_address !== '') {
+        echo '<div class="domainmod-span-all"><p>' . ($sso_name !== '' ? sprintf(htmlspecialchars(_('Give this address to the user yourself, such as by email or chat. It works once, for 24 hours, and links the %s account they sign in with. It won\'t be shown again.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+            : htmlspecialchars(_('Give this address to the user yourself, such as by email or chat. It works once, for 24 hours, and links the provider account they sign in with. It won\'t be shown again.'), ENT_QUOTES, 'UTF-8')) . '</p>'
+            . '<p><code class="domainmod-copy-text" dir="ltr">' . htmlspecialchars($link_code_address, ENT_QUOTES, 'UTF-8') . '</code></p></div>';
+    }
+    $sso_card = $layout->formSection(_('Single Sign-On'), 'single-sign-on', ob_get_clean());
+    echo '<div class="domainmod-form">' . $sso_card . '</div>';
+
+    if ($sso_link) {
+        echo '<form method="post" action="edit.php?uid=' . (int) $uid . '" class="domainmod-form mb-5">' . $form->showCsrfField()
+            . $form->showInputHidden('sso_action', 'unlink') . $form->showInputHidden('link_id', (string) (int) $sso_link['link_id'])
+            . $form->showSubmitButton(_('Unlink'), '', '') . '</form>';
+    } elseif ((int) $new_sso_allowed === 1 && $link_code_address === '') {
+        echo '<form method="post" action="edit.php?uid=' . (int) $uid . '" class="domainmod-form mb-5">' . $form->showCsrfField()
+            . $form->showInputHidden('sso_action', 'link_code') . $form->showSubmitButton(_('Make Link Code'), '', '') . '</form>';
+    }
+
+}
+?>
+<?php
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'user', (int) $uid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 $layout->dangerZone(_('User'), $new_first_name . ' ' . $new_last_name, 'edit.php?uid=' . $uid . '&del=1', _('Delete this user'), sprintf(_('This removes %s and their settings. It can\'t be undone. The admin user and your own account can\'t be deleted.'), '<strong>' . htmlentities(html_entity_decode($new_first_name . ' ' . $new_last_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2); ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
+<script src="<?php echo $layout->assetUrl('js/password-sign-in-roles.js'); ?>"></script>
 </body>
 </html>

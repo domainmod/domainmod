@@ -32,6 +32,22 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 // administrator here (admin/backup/index.php), so the sign-in page can show them, once. Only the server sets them, so
 // they can't be supplied from outside.
 $restore_signin = is_array($_SESSION['s_restore_signin'] ?? null) ? $_SESSION['s_restore_signin'] : null;
+
+/*
+ * "Also Sign Out of" (see .data/plans/SSO-PLAN.local.md, "Sign-out"): only when the user signs out themselves, with the
+ * Logout form's POST and its token, checked against the session (still no database read). The ID token and the
+ * provider's end-session address come from the session, which is cleared first, as always, and the browser is then
+ * sent on through a short same-origin page. A plain link, or a session that ends on its own, ends only DomainMOD's.
+ */
+$provider_logout = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (new DomainMOD\Csrf())->isValid()
+    && (string) ($_SESSION['s_sso_id_token'] ?? '') !== '' && (string) ($_SESSION['s_sso_end_session'] ?? '') !== '') {
+    $end_session = (string) $_SESSION['s_sso_end_session'];
+    $provider_logout = $end_session . (strpos($end_session, '?') === false ? '?' : '&') . http_build_query(array(
+        'id_token_hint' => (string) $_SESSION['s_sso_id_token'],
+        'post_logout_redirect_uri' => (string) ($_SESSION['s_sso_logout_return'] ?? '')), '', '&', PHP_QUERY_RFC3986);
+}
+
 $_SESSION = array();
 
 if (ini_get("session.use_cookies")) {
@@ -53,6 +69,24 @@ if ($restore_signin !== null) {
             if ((string) $message !== '') $_SESSION[$key] .= htmlspecialchars((string) $message, ENT_QUOTES, 'UTF-8') . '<BR>';
         }
     }
+}
+
+if ($provider_logout !== '' && strncasecmp($provider_logout, 'https://', 8) === 0) {
+    header('Cache-Control: no-store');
+    header('Referrer-Policy: no-referrer');
+    $address = htmlspecialchars($provider_logout, ENT_QUOTES, 'UTF-8'); ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="refresh" content="0;url=<?php echo $address; ?>">
+    <title><?php echo htmlspecialchars(SOFTWARE_TITLE, ENT_QUOTES, 'UTF-8'); ?></title>
+</head>
+<body>
+    <p><a href="<?php echo $address; ?>"><?php echo htmlspecialchars(_('Continue signing out'), ENT_QUOTES, 'UTF-8'); ?></a></p>
+</body>
+</html><?php
+    exit;
 }
 
 header('Location: ' . $web_root . "/");

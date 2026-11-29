@@ -55,127 +55,204 @@ $new_currency = isset($_POST['new_currency']) ? $sanitize->text($_POST['new_curr
 $new_timezone = isset($_POST['new_timezone']) ? $sanitize->text($_POST['new_timezone']) : '';
 $new_expiration_emails = (int) ($_POST['new_expiration_emails'] ?? 0);
 
+/*
+ * The form's baselines (see .data/plans/SSO-PLAN.local.md, "Email changes in an SSO session"): the email address and
+ * currency it was opened with, read from the user's rows when it's first drawn (never s_email_address or
+ * s_default_currency, which every tab shares), and carried over unchanged when a refused save shows the form again
+ */
+$base_email_address = is_string($_POST['base_email_address'] ?? null) ? $_POST['base_email_address'] : null;
+$base_currency = is_string($_POST['base_currency'] ?? null) ? $_POST['base_currency'] : null;
+$current_password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+$sso_session = DomainMOD\Sso::isSsoSession($_SESSION);
+$stmt = $pdo->prepare("
+    SELECT u.email_address, u.`password`" . (DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in') ? ', u.password_sign_in' : '') . ", us.default_currency
+    FROM users AS u
+    LEFT JOIN user_settings AS us ON us.user_id = u.id
+    WHERE u.id = :user_id");
+$stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+$stmt->execute();
+$profile_row = $stmt->fetch(PDO::FETCH_ASSOC);
+$stmt->closeCursor();
+if ($base_email_address === null) $base_email_address = (string) ($profile_row['email_address'] ?? '');
+if ($base_currency === null) $base_currency = (string) ($profile_row['default_currency'] ?? '');
+// The Current Password field shows only for an SSO session of a user with password sign-in
+$asks_password = $sso_session && (int) ($profile_row['password_sign_in'] ?? 1) === 1;
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_name != "" && $new_email_address != "") {
 
-    $stmt = $pdo->prepare("
-        SELECT id
-        FROM users
-        WHERE id = :user_id
-          AND email_address = :email_address");
-    $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-    $stmt->bindValue('email_address', $_SESSION['s_email_address'], PDO::PARAM_STR);
-    $stmt->execute();
-    $result = $stmt->fetchAll();
+    // A value stored longer than its column (counted on the sanitized value), or with a four-byte character, is refused
+    if (mb_strlen($new_email_address, 'UTF-8') > 100 || preg_match('/[\x{10000}-\x{10FFFF}]/u', $new_email_address) === 1) {
+        $form->addFieldError('new_email_address', _('The email address can be at most 100 characters'));
+    }
 
-    if (count($result) !== 1) { // If there isn't exactly one user result
+    // The rates for a new currency, looked up first, with no lock held (see Conversion::lookupRates())
+    $currency_changing = $new_currency !== '' && $new_currency !== $base_currency;
+    $looked_up = $currency_changing && DomainMOD\Form::$field_errors === array() ? $conversion->lookupRates($new_currency) : false;
+    $lookup_out_of_time = $currency_changing && $conversion->out_of_time;
 
-        $_SESSION['s_message_danger'] .= _('Your profile could not be updated.') . '<BR>';
-        $_SESSION['s_message_danger'] .= _('If the problem persists, please contact your administrator.') . '<BR>';
+    // The checks every save makes on the locked rows: the user's row still has the email address the form was opened
+    // with, is active, and has the session's password hash and MFA stamp, and the session still passes
+    $row_checks = function ($row, $expected_email, $settings, $provider) use ($pdo) {
+        if (!$row || (string) $row['active'] !== '1' || !hash_equals((string) $row['email_address'], (string) $expected_email)) return false;
+        $session_row = array('id' => $row['id'], 'active' => $row['active'], 'password' => $row['password'], 'stamp' => $row['stamp'],
+            'same_username' => $row['same_username']);
+        return DomainMOD\Sso::sessionStillValid($pdo, $_SESSION, $settings, $provider, $session_row) === '';
+    };
+    // (same_username: the session's username compared as System::authCheckResult() compares it, see Sso::sessionStillValid())
+    $user_columns = "id, active, `password`, email_address, two_factor_stamp AS stamp, (username = :session_username) AS same_username" . (DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in') ? ', password_sign_in' : '');
 
-    } else {
+    if (DomainMOD\Form::$field_errors === array()) {
 
+        $email_left = null;
         try {
 
+            /*
+             * The first transaction: the user's row (the names and the email). It locks the settings row when the email
+             * changes, and on every save from an SSO session (whose HTTPS conditions are rechecked from that row), then
+             * for an SSO session the provider's row, then the user's row, in the order TwoFactor::inTransaction() uses.
+             */
+            $email_changing = $new_email_address !== $base_email_address;
             $pdo->beginTransaction();
-
-            // One action on the user's own account (administrators see it in the Change History): their user row and
-            // each of their settings rows, only the columns this page writes
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ACCOUNT, $_SESSION['s_user_id']);
-            $history_before = $history_op->capture('user', array((int) $_SESSION['s_user_id']), array('first_name', 'last_name', 'email_address'));
-            $stmt = $pdo->prepare("
-                SELECT id
-                FROM user_settings
-                WHERE user_id = :user_id
-                ORDER BY id
-                FOR UPDATE");
+            $locked_settings = ($email_changing || $sso_session) ? DomainMOD\Sso::lockSettings($pdo) : DomainMOD\Sso::settings($pdo);
+            $locked_provider = $sso_session && DomainMOD\Sso::hasProviderTable($pdo) ? DomainMOD\Sso::lockProvider($pdo) : false;
+            $stmt = $pdo->prepare("SELECT " . $user_columns . " FROM users WHERE id = :user_id FOR UPDATE");
+            $stmt->bindValue('session_username', (string) ($_SESSION['s_username'] ?? ''), PDO::PARAM_STR);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
-            $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $locked_user = $stmt->fetch(PDO::FETCH_ASSOC);
             $stmt->closeCursor();
-            $history_settings_before = $history_op->capture('user_set', $history_settings_ids,
-                array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));
-            $result_message = null;
+            if (!$row_checks($locked_user, $base_email_address, $locked_settings, $locked_provider)) {
+                throw new DomainMOD\LastAdministratorException(_('Your account changed while this page was open, so your profile wasn\'t updated. Check it, then try again.'));
+            }
 
+            if ($new_email_address !== $locked_user['email_address']) {
+                // The duplicate check, under the settings lock, as Add User and Edit User make it
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE email_address = :email_address AND id != :user_id");
+                $stmt->bindValue('email_address', $new_email_address, PDO::PARAM_STR);
+                $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+                $stmt->execute();
+                $taken = (int) $stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+                if ($taken) {
+                    $form->addFieldError('new_email_address', _('A user with that email address already exists'));
+                    throw new DomainMOD\LastAdministratorException('');
+                }
+                // An SSO session changing the email of a user with password sign-in needs the current password, so the
+                // provider account can't be used to send the user's password resets to an address of its own
+                if ($sso_session && (int) ($locked_user['password_sign_in'] ?? 1) === 1) {
+                    $user_helper = new DomainMOD\User();
+                    $password_ok = $current_password !== '' && (password_verify($current_password, (string) $locked_user['password'])
+                        || hash_equals((string) $locked_user['password'], $user_helper->generateLegacyHash($current_password)));
+                    if (!$password_ok) {
+                        $form->addFieldError('current_password', _('That password is not right.'));
+                        throw new DomainMOD\LastAdministratorException('');
+                    }
+                }
+            }
+
+            $history_before = $history_op->capture('user', array((int) $_SESSION['s_user_id']), array('first_name', 'last_name', 'email_address'));
             $stmt = $pdo->prepare("
                 UPDATE users
                 SET first_name = :new_first_name,
                     last_name = :new_last_name,
                     email_address = :new_email_address,
                     update_time = :timestamp
-                WHERE id = :user_id
-                  AND email_address = :email_address");
+                WHERE id = :user_id");
             $stmt->bindValue('new_first_name', $new_first_name, PDO::PARAM_STR);
             $stmt->bindValue('new_last_name', $new_last_name, PDO::PARAM_STR);
             $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-            $stmt->bindValue('email_address', $_SESSION['s_email_address'], PDO::PARAM_STR);
             $stmt->execute();
+            $history_op->compare($history_before);
+            $history_op->finish();
+            $pdo->commit();
+            $email_left = $new_email_address;
 
+            // The session matches the saved row as soon as it commits, whatever the second transaction does
+            $_SESSION['s_first_name'] = $new_first_name;
+            $_SESSION['s_last_name'] = $new_last_name;
+            $_SESSION['s_email_address'] = $new_email_address;
+
+            /*
+             * The second transaction: the preferences, and the currency with its rates when the batch looked up above is
+             * complete for the currencies in use as they are now (read with locking reads, one per fee table, at
+             * REPEATABLE READ, so a fee added in another currency meanwhile waits for this to commit, or makes the batch
+             * incomplete). Otherwise the saved currency and its rates are kept, and the user is told to try again.
+             */
+            if ($currency_changing) $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $pdo->beginTransaction();
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ACCOUNT, $_SESSION['s_user_id']);
             $stmt = $pdo->prepare("
-                SELECT default_language, default_currency, default_timezone
+                SELECT id, default_currency
                 FROM user_settings
-                WHERE user_id = :user_id");
+                WHERE user_id = :user_id
+                ORDER BY id
+                FOR UPDATE");
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
-            $result = $stmt->fetch();
+            $settings_rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             $stmt->closeCursor();
-
-            if (!$result) {
-
+            if (!$settings_rows) {
                 // every user has a settings row; without one there's nothing to save the preferences to
-                if ($pdo->InTransaction()) $pdo->rollback();
-                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('Your settings couldn\'t be found, so your profile wasn\'t updated.') . '<BR>';
+                $pdo->rollBack();
+                $_SESSION['s_message_danger'] .= _('Your settings couldn\'t be found, so your profile wasn\'t updated.') . '<BR>';
                 header("Location: index.php");
                 exit;
-
             }
+            // For an SSO session, the provider's row is read again (no lock, so a fee edit holding its rows while it
+            // looks rates up never makes this save hold the settings row other sign-ins need), so the session is
+            // checked against the provider as it is now, not as this request first read it. These plain reads come
+            // after the user_settings lock, so under REPEATABLE READ their snapshot includes whatever committed while
+            // this save waited for it.
+            $second_settings = DomainMOD\Sso::settings($pdo);
+            $second_provider = $sso_session && DomainMOD\Sso::hasProviderTable($pdo) ? DomainMOD\Sso::provider($pdo, true) : false;
+            $stmt = $pdo->prepare("SELECT " . $user_columns . " FROM users WHERE id = :user_id");
+            $stmt->bindValue('session_username', (string) ($_SESSION['s_username'] ?? ''), PDO::PARAM_STR);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $plain_user = $stmt->fetch(PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            if (!$row_checks($plain_user, $email_left, $second_settings, $second_provider)) {
+                $pdo->rollBack();
+                $_SESSION['s_message_warning'] .= _('Your name and email address were saved, but your account changed before your other settings could be, so they weren\'t.') . '<BR>';
+                header("Location: index.php");
+                exit;
+            }
+            $history_settings_ids = array_column($settings_rows, 'id');
+            $history_settings_before = $history_op->capture('user_set', $history_settings_ids,
+                array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));
 
-            $saved_language = $result->default_language;
-            $saved_currency = $result->default_currency;
-            $saved_timezone = $result->default_timezone;
+            $saved_currency = (string) $settings_rows[0]['default_currency'];
+            $currency_to_save = $saved_currency;
+            $currency_failed = false;
+            if ($currency_changing) {
+                $complete = false;
+                if (is_array($looked_up) && $saved_currency === $base_currency) {
+                    $complete = true;
+                    foreach ($conversion->lockedActiveCurrencyIds($pdo) as $currency_id) {
+                        if (!array_key_exists((int) $currency_id, $looked_up)) $complete = false;
+                    }
+                }
+                if ($complete) {
+                    $currency_to_save = $new_currency;
+                    $conversion->writeRates($_SESSION['s_user_id'], $looked_up);
+                    // The new currency's own rate, when no fee uses it yet
+                    $new_currency_id = (new DomainMOD\Currency())->getCurrencyId($new_currency);
+                    if ($new_currency_id && !$conversion->checkForConvRate($_SESSION['s_user_id'], $new_currency)) {
+                        $conversion->writeRates($_SESSION['s_user_id'], array((int) $new_currency_id => 1));
+                    }
+                } else {
+                    $currency_failed = true;
+                }
+            }
 
             if ($new_language != DEFAULT_LANGUAGE) {
 
                 // gettext was set up in the session's language, so it's switched here, and the success messages
                 // saved for the page after the redirect are translated into the new language.
                 setlocale(LC_ALL, $new_language);
-
-            }
-
-            if ($saved_currency != $new_currency) {
-
-                $currency = new DomainMOD\Currency();
-                $temp_new_currency_id = $currency->getCurrencyId($new_currency);
-
-                $stmt = $pdo->prepare("
-                    SELECT id
-                    FROM currency_conversions
-                    WHERE user_id = :user_id
-                      AND currency_id = :currency_id");
-                $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-                $stmt->bindValue('currency_id', $temp_new_currency_id, PDO::PARAM_INT);
-                $stmt->execute();
-                $result = $stmt->fetchColumn();
-
-                if (!$result) {
-
-                    $stmt = $pdo->prepare("
-                        INSERT INTO currency_conversions
-                        (currency_id, user_id, `conversion`, insert_time, update_time)
-                        VALUES
-                        (:temp_new_currency_id, :user_id, '1', :timestamp_insert, :timestamp_update)");
-                    $stmt->bindValue('temp_new_currency_id', $temp_new_currency_id, PDO::PARAM_INT);
-                    $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
-                    $stmt->bindValue('timestamp_insert', $timestamp, PDO::PARAM_STR);
-                    $stmt->bindValue('timestamp_update', $timestamp, PDO::PARAM_STR);
-                    $stmt->execute();
-
-                }
-
-                $result_message = $conversion->updateRates($new_currency, $_SESSION['s_user_id']) . '<BR>';
-                // A lookup that failed is a warning, not a success (shown after the commit)
-                $message_type = $conversion->skipped > 0 ? 's_message_warning' : 's_message_success';
 
             }
 
@@ -188,40 +265,45 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
                     update_time = :timestamp
                 WHERE user_id = :user_id");
             $stmt->bindValue('new_language', $new_language, PDO::PARAM_STR);
-            $stmt->bindValue('new_currency', $new_currency, PDO::PARAM_STR);
+            $stmt->bindValue('new_currency', $currency_to_save, PDO::PARAM_STR);
             $stmt->bindValue('new_timezone', $new_timezone, PDO::PARAM_STR);
             $stmt->bindValue('new_expiration_emails', $new_expiration_emails, PDO::PARAM_INT);
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
 
-            $history_op->compare($history_before);
             $history_op->compare($history_settings_before);
             $history_op->finish();
 
             if ($pdo->InTransaction()) $pdo->commit();
 
-            // The session and the messages only after the commit, so a failed save leaves them as the database is
-            if ($result_message !== null) {
-                $_SESSION[$message_type] = ($_SESSION[$message_type] ?? '') . $result_message;
-            }
-            $_SESSION['s_first_name'] = $new_first_name;
-            $_SESSION['s_last_name'] = $new_last_name;
-            $_SESSION['s_email_address'] = $new_email_address;
+            // The session after the commit, with the currency the transaction actually saved
             $_SESSION['s_default_language'] = $new_language;
             $_SESSION['s_default_language_name'] = $language->getLangName($new_language);
-            $_SESSION['s_default_currency'] = $new_currency;
+            $_SESSION['s_default_currency'] = $currency_to_save;
             $_SESSION['s_default_timezone'] = $new_timezone;
             $_SESSION['s_expiration_emails'] = $new_expiration_emails;
 
             list($_SESSION['s_default_currency_name'], $_SESSION['s_default_currency_symbol'],
                 $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space'])
-                = $currency->getCurrencyInfo($new_currency);
+                = $currency->getCurrencyInfo($currency_to_save);
 
+            if ($currency_failed) {
+                $_SESSION['s_message_warning'] .= ($lookup_out_of_time
+                    ? _("Your currency wasn't changed, because its conversion rates took too long to look up. Try the change again in Settings -> User Profile.")
+                    : _("Your currency wasn't changed, because its conversion rates couldn't be looked up. Try the change again in Settings -> User Profile.")) . '<BR>';
+            } elseif ($currency_changing) {
+                $_SESSION['s_message_success'] .= _('Conversion Rates updated') . '<BR>';
+            }
             $_SESSION['s_message_success'] .= _('Your profile was updated.') . '<BR>';
 
             header("Location: index.php");
             exit;
+
+        } catch (DomainMOD\LastAdministratorException $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            if ($e->getMessage() !== '') $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
 
         } catch (Exception $e) {
 
@@ -278,12 +360,18 @@ if ($new_last_name != "") {
 }
 echo $form->showInputText('new_last_name', _('Last Name') . ' (50)', '', $unsanitize->text($temp_last_name), '50', '', '1', '', '');
 
+// From the user's row when the form is first drawn, not s_email_address
 if ($new_email_address != "") {
     $temp_email_address = $new_email_address;
 } else {
-    $temp_email_address = $_SESSION['s_email_address'];
+    $temp_email_address = $base_email_address;
 }
 echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($temp_email_address), '100', '', '1', '', '');
+if ($asks_password) {
+    echo $form->showInputText('current_password', _('Current Password'), _('Needed to change your email address, since password resets are sent to it.'), '', '72', 'current', '', '', '');
+}
+echo $form->showInputHidden('base_email_address', $base_email_address);
+echo $form->showInputHidden('base_currency', $base_currency);
 
 echo $form->showDropdownTop('new_language', _('Language'), '', '', '');
 
@@ -309,7 +397,7 @@ $result = $pdo->query("
 
 foreach ($result as $row) {
 
-    echo $form->showDropdownOption($row->currency, $row->name . ' (' . $row->currency . ' ' . $row->symbol . ')', $_SESSION['s_default_currency']);
+    echo $form->showDropdownOption($row->currency, $row->name . ' (' . $row->currency . ' ' . $row->symbol . ')', $_SERVER['REQUEST_METHOD'] == 'POST' && $new_currency !== '' ? $new_currency : $base_currency);
 
 }
 

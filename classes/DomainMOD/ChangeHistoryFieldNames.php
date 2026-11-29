@@ -112,6 +112,7 @@ class ChangeHistoryFieldNames
                     'smtp_username' => _('SMTP Username'), 'smtp_password' => _('SMTP Password'),
                     'debug_mode' => _('Debugging Mode'), 'local_php_log' => _('Local PHP Log'),
                     'two_factor_required' => _('Require MFA for All Users'),
+                    'password_sign_in_admins_only' => _('Password Sign-In'),
                     'history_retention_months' => _('Keep change history for'), 'use_watch_list' => _('Use the Watch List'),
                     'db_version' => _('Database Version')) + $defaults;
             case 'user':
@@ -120,7 +121,19 @@ class ChangeHistoryFieldNames
                     'active' => _('Active Account'), 'password_changed' => _('Password Changed'), 'two_factor' => _('MFA'),
                     'authenticator_replaced' => _('Authenticator Replaced'),
                     'recovery_codes' => _('Recovery Codes Regenerated'),
-                    'devices_forgotten' => _('Remembered Devices Forgotten'));
+                    'devices_forgotten' => _('Remembered Devices Forgotten'), 'password_sign_in' => _('Password Sign-In'),
+                    'sso_allowed' => _('Single Sign-On'), 'sso_linked' => _('Single Sign-On Account'),
+                    'sso_unlinked' => _('Single Sign-On Account'), 'sso_link_code' => _('Single Sign-On Link Code'));
+            case 'sso':
+                return array('active' => _('Single Sign-On'), 'name' => _('Provider Name'), 'issuer' => _('Issuer URL'),
+                    'client_id' => _('Client ID'), 'client_secret' => _('Client Secret'),
+                    'client_auth' => _('Send the Client Secret With'), 'scopes' => _('Extra Scopes'),
+                    'link_by_email' => _('Link Accounts by Email'), 'create_users' => _('Create Users on First Sign-In'),
+                    'allowed_domains' => _('Allowed Email Domains'), 'group_roles' => _('Roles From Groups'),
+                    'groups_claim' => _('Groups Claim'), 'admin_group' => _('Administrator Group'),
+                    'readwrite_group' => _('Read-Write Group'), 'readonly_group' => _('Read-Only Group'),
+                    'require_mfa' => _('Require the Provider to Report MFA'),
+                    'provider_logout' => _('Also Sign Out of the Provider'), 'session_hours' => _('Session Length'));
             case 'user_set':
                 $domain_page = _('Main Domain Page');
                 $ssl_page = _('Main SSL Certificate Page');

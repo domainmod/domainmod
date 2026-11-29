@@ -76,7 +76,10 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'segments/add.php', 'segments/edit.php', 'admin/settings/index.php', 'admin/defaults/index.php', 'debug/on/index.php',
         'debug/off/index.php', 'admin/users/add.php', 'admin/users/edit.php', 'admin/users/reset-password.php',
         'admin/scheduler/update.php', 'settings/profile/index.php', 'settings/defaults/index.php',
-        'settings/display/index.php', 'settings/security/index.php', 'reset.php');
+        'settings/display/index.php', 'settings/security/index.php', 'reset.php',
+        // Single sign-on (5.0.0, SSO-PLAN.local.md): the Single Sign-On page's Save (the provider's row, and the group
+        // role reset on users)
+        'admin/sso/index.php');
 
     // The comment on a domain insert's pre-update form (see HostingNamesTest)
     const LEGACY_MARKER = '// Legacy: domains.hosting_id before 4.27.0';
@@ -99,7 +102,11 @@ class ChangeHistoryWriteSitesTest extends TestCase
         // The credential encryption (CREDENTIAL-ENCRYPTION-PLAN.local.md): storage-only rewrites of the same values,
         // which aren't changes, and the key state (settings.current_key_fingerprint and key_history, in NEVER)
         'classes/DomainMOD/KeyState.php' => "the key state (in NEVER) and the database update's column changes",
-        'classes/DomainMOD/CredentialCleanup.php' => 'storage-only rewrites of encrypted values, which hold the same values');
+        'classes/DomainMOD/CredentialCleanup.php' => 'storage-only rewrites of encrypted values, which hold the same values',
+        // Single sign-on's sign-in bookkeeping (users.ever_signed_in and password_proven, in NEVER), checked against NEVER in
+        // testBookkeepingWritesOnlyNeverColumns()
+        'checks.php' => "the first password session with nothing left to do proving the password (users.password_proven, in NEVER)",
+        'two-factor.php' => "the code step's sign-in bookkeeping (users.ever_signed_in and password_proven, in NEVER)");
 
     // Any file under these folders is exempt: the database updates run before the history exists, or build it
     // (modules/ holds local add-ons a checkout may have, which git doesn't track and DomainMOD doesn't ship)
@@ -112,7 +119,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
     // The tables the audit trail records from 5.0.0, as written in SQL
     const AUDITED = 'registrars|registrar_accounts|ssl_providers|ssl_accounts|hosting|hosting_provider_accounts|owners|categories'
         . '|dns|ip_addresses|fees|ssl_fees|hosting_fees|ssl_cert_types|hosting_types|domain_fields|ssl_cert_fields'
-        . '|hosting_service_fields|segments|settings|users|user_settings|scheduler|subdomains';
+        . '|hosting_service_fields|segments|settings|users|user_settings|scheduler|subdomains|sso_providers';
 
     // Writes to the item tables or the audited ones (including a joined delete such as "DELETE s FROM subdomains AS s"),
     // and writes to a table named by a variable
@@ -153,10 +160,19 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/RefreshSuggestion.php' => array('flagOnUpgrade' => 'update', 'clear' => 'bookkeeping'),
         // The registrar's API switch, captured and compared by its page in the registrar's action
         'classes/DomainMOD/Api.php' => array('clearSecretAccountIds' => array('assets/edit/registrar.php'),
-            'resealAccountIdsAsSecret' => array('assets/edit/registrar.php')));
+            'resealAccountIdsAsSecret' => array('assets/edit/registrar.php')),
+        // Single sign-on (5.0.0): the stored discovery document and keys (in NEVER), the columns the update and a
+        // restore's recovery add (identity_key, in NEVER), and the provider's seeded row (the update, the installer,
+        // and recovery)
+        'classes/DomainMOD/Sso.php' => array('refresh' => 'bookkeeping', 'addColumns' => 'bookkeeping',
+            'seedProvider' => array('classes/DomainMOD/RestoreRecovery.php', 'install/go.php', '_includes/updates/4.24.02-current.inc.php')),
+        // The sign-in's writes: a user created or linked and roles set from groups are recorded (source sso, or account
+        // for a confirmed link), and the link write's flags (sso_ever_linked and ever_signed_in) are bookkeeping
+        'classes/DomainMOD/SsoIdentity.php' => array('signIn' => 'recorded', 'confirm' => 'recorded', 'createUser' => 'recorded',
+            'applyRole' => 'recorded', 'writeLink' => 'bookkeeping'));
 
     // Each audited table's Change History type, for the NEVER check of bookkeeping writes
-    const TABLE_TYPES = array('settings' => 'setting', 'users' => 'user', 'user_settings' => 'user_set', 'scheduler' => 'task',
+    const TABLE_TYPES = array('settings' => 'setting', 'users' => 'user', 'user_settings' => 'user_set', 'scheduler' => 'task', 'sso_providers' => 'sso',
         'fees' => 'dom_fee', 'ssl_fees' => 'ssl_fee', 'hosting_fees' => 'host_fee', 'registrar_accounts' => 'reg_acct');
 
     private function files()
@@ -324,7 +340,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
     // index.php and the update page's bookkeeping writes name only NEVER columns too
     public function testBookkeepingWritesOnlyNeverColumns()
     {
-        foreach (array('index.php', '_includes/update.inc.php') as $path) {
+        foreach (array('index.php', '_includes/update.inc.php', 'checks.php', 'two-factor.php') as $path) {
             $this->assertNeverColumns($path, file_get_contents(dirname(__DIR__, 2) . '/' . $path));
         }
     }

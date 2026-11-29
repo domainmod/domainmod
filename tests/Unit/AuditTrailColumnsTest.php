@@ -44,13 +44,14 @@ class AuditTrailColumnsTest extends TestCase
     /*
      * The columns of a table as install/go.php creates it. A table a release adds reaches install/go.php only at the
      * release's version bump, so until then it's read from the code that creates it on upgrade (subdomains, from
-     * Subdomains::tableSql()).
+     * Subdomains::tableSql(), and sso_providers, from Sso::tableSql()).
      */
     private function installedColumns($table)
     {
         $install = file_get_contents(DIR_ROOT . '/install/go.php');
         if (!preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \((.*?)\) ENGINE/s', $install, $match)) {
-            $pending = array('subdomains' => \DomainMOD\Subdomains::tableSql());
+            $pending = array('subdomains' => \DomainMOD\Subdomains::tableSql(),
+                'sso_providers' => \DomainMOD\Sso::tableSql()['sso_providers']);
             $this->assertArrayHasKey($table, $pending, $table . ' is in neither install/go.php nor the pending tables');
             $this->assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \((.*?)\) ENGINE/s', $pending[$table], $match), $table);
         }
@@ -174,7 +175,7 @@ class AuditTrailColumnsTest extends TestCase
     // The administrator-only types (Greg's choice 1), and the custom field definitions, edited only by administrators
     public function testTheAdministratorOnlyTypes()
     {
-        $this->assertSame(array('dom_field', 'ssl_field', 'host_field', 'setting', 'user', 'user_set', 'task', 'system'),
+        $this->assertSame(array('dom_field', 'ssl_field', 'host_field', 'setting', 'sso', 'user', 'user_set', 'task', 'system'),
             ChangeHistory::ADMIN_TYPES);
         foreach (ChangeHistory::TYPE_GROUPS['items'] as $type) $this->assertNotContains($type, ChangeHistory::ADMIN_TYPES);
         foreach (ChangeHistory::TYPE_GROUPS['assets'] as $type) $this->assertNotContains($type, ChangeHistory::ADMIN_TYPES);

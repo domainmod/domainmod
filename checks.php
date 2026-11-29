@@ -332,7 +332,8 @@ if ($_SESSION['s_version_error'] != '1') {
     }
 
     // If it's a new password ask the user to change it
-    if ($_SESSION['s_is_new_password'] == 1) {
+    // (a single sign-on session's steps all belong to password sign-in, see below)
+    if ($_SESSION['s_is_new_password'] == 1 && !DomainMOD\Sso::isSsoSession($_SESSION)) {
 
         $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
         $_SESSION['s_message_danger'] .= _('Your password should be changed for security purposes.') . '<BR>';
@@ -349,9 +350,39 @@ if ($_SESSION['s_version_error'] != '1') {
  * while s_running_login_checks is set. System::authCheck() keeps every other page closed until they're done.
  */
 $two_factor = new DomainMOD\TwoFactor();
-if ($two_factor->isAvailableNow()) {
+if ($two_factor->isAvailableNow() && !DomainMOD\Sso::isSsoSession($_SESSION)) {
 
     $sign_in_steps = $two_factor->pendingSteps($two_factor->getState($_SESSION['s_user_id']));
+
+    /*
+     * A password session with nothing left to do proves the account's password sign-in (users.password_proven, see
+     * .data/plans/SSO-PLAN.local.md, "Break-glass"), on its first visit here, when the sign-in itself couldn't (a step
+     * was pending then): bookkeeping, in a write with the same locks and checks as the sign-in's (the settings row, the
+     * provider's row with a locking read, then the user's), only while the account still has the session's password
+     * hash and MFA stamp and may still sign in with a password.
+     */
+    if ($sign_in_steps === array() && DomainMOD\Sso::hasUserColumn($pdo, 'password_proven') && ($_SESSION['s_password_proven'] ?? 0) !== 1) {
+        try {
+            $pdo->beginTransaction();
+            $proven_lock = DomainMOD\Sso::lockForPassword($pdo, $_SESSION['s_user_id']);
+            $proven_state = $two_factor->getState($_SESSION['s_user_id']);
+            if ($proven_lock['refused'] === '' && is_array($proven_state)
+                && hash_equals((string) $proven_state['password'], (string) ($_SESSION['s_stored_hash'] ?? ''))
+                && hash_equals((string) $proven_state['stamp'], (string) ($_SESSION['s_two_factor_stamp'] ?? ''))) {
+                $stmt = $pdo->prepare("
+                    UPDATE users
+                    SET password_proven = '1'
+                    WHERE id = :user_id
+                      AND password_proven = '0'");
+                $stmt->bindValue('user_id', (int) $_SESSION['s_user_id'], PDO::PARAM_INT);
+                $stmt->execute();
+                $_SESSION['s_password_proven'] = 1;
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+        }
+    }
 
     if (in_array('password', $sign_in_steps, true)) {
 

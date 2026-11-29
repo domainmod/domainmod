@@ -91,8 +91,10 @@ class AuditTrailAdminTest extends TestCase
         $this->assertStringContainsString("'smtp_username', 'smtp_password', 'expiration_days'", $settings);
         $this->assertStringContainsString("array('history_retention_months'));", $settings);
         $this->assertStringContainsString("array('use_watch_list'));", $settings);
-        $this->assertSame(3, substr_count($settings, "\$history_op->capture('setting', "));
-        $this->assertSame(3, substr_count($settings, '$history_op->finish();'));
+        // (and from 5.0.0, Password Sign-In's own form, see SSO-PLAN.local.md)
+        $this->assertStringContainsString("array('password_sign_in_admins_only'));", $settings);
+        $this->assertSame(4, substr_count($settings, "\$history_op->capture('setting', "));
+        $this->assertSame(4, substr_count($settings, '$history_op->finish();'));
         $this->assertContains('smtp_password', ChangeHistory::SECRET['setting']);
         $this->assertArrayNotHasKey('smtp_password', ChangeHistory::FIELDS['setting']);
 
@@ -111,7 +113,10 @@ class AuditTrailAdminTest extends TestCase
         $this->assertLessThan(strpos($edit, 'DELETE FROM user_settings'), strpos($edit, "\$history_op->deleting('user_set', \$history_settings_ids);"));
         $this->assertLessThan(strpos($edit, 'DELETE FROM users'), strpos($edit, "\$history_op->deleting('user', array(\$uid));"));
         // A Save captures only the columns it writes
-        $this->assertStringContainsString("array('first_name', 'last_name', 'username', 'email_address', 'admin', 'read_only', 'active'));", $edit);
+        $this->assertStringContainsString("\$history_fields = array('first_name', 'last_name', 'username', 'email_address', 'admin', 'read_only', 'active');", $edit);
+        // and, from 5.0.0, single sign-on's two columns (see SSO-PLAN.local.md)
+        $this->assertStringContainsString("array_merge(\$history_fields, array('password_sign_in', 'sso_allowed'))", $edit);
+        $this->assertStringContainsString("\$history_op->capture('user', array(\$uid), \$history_fields);", $edit);
         $this->assertStringContainsString("array('default_language', 'default_currency', 'default_timezone', 'expiration_emails'));", $edit);
     }
 

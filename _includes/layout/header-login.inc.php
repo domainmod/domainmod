@@ -23,7 +23,8 @@
 <div class="login-box">
   <main id="main" data-domainmod-focus-home>
   <div class="login-logo">
-      <a href='./'><span class="domainmod-login-logo"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="DomainMOD Logo" class="domainmod-login-logo-image"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="" class="domainmod-login-logo-icon"></span></a>
+      <?php // The application's root, not ./, since sso/start.php and sso/link.php use this header from a subfolder ?>
+      <a href="<?php echo $web_root; ?>/"><span class="domainmod-login-logo"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="DomainMOD Logo" class="domainmod-login-logo-image"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="" class="domainmod-login-logo-icon"></span></a>
   </div>
   <!-- /.login-logo -->
   <?php // The page's heading for screen readers (the sign-in page has no title of its own, so it's "Sign In") ?>

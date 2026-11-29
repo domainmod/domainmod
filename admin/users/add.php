@@ -57,39 +57,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
     $existing_username = '';
     $existing_email_address = '';
+    $too_long = function ($value, $max) {
+        return mb_strlen((string) $value, 'UTF-8') > $max || preg_match('/[\x{10000}-\x{10FFFF}]/u', (string) $value) === 1;
+    };
 
-    $stmt = $pdo->prepare("
-        SELECT id
-        FROM users
-        WHERE username = :username");
-    $stmt->bindValue('username', $new_username, PDO::PARAM_STR);
-    $stmt->execute();
-    $result = $stmt->fetchAll();
+    /*
+     * A value that would be stored longer than its column (counted on the sanitized value that's stored), or with a
+     * character that needs four bytes in UTF-8, is refused, since the form's limits are only in the browser and the
+     * connection's non-strict SQL mode would cut it after the check. The duplicate checks are made again under the
+     * settings lock, inside the save's transaction (see below).
+     */
+    if ($too_long($new_username, 30)) $form->addFieldError('new_username', _('The username can be at most 30 characters'));
+    if ($too_long($new_email_address, 100)) $form->addFieldError('new_email_address', _('The email address can be at most 100 characters'));
 
-    if ($result) {
+    if (DomainMOD\Form::$field_errors !== array()) {
 
-        $existing_username = 1;
-
-    }
-
-    $stmt = $pdo->prepare("
-        SELECT id
-        FROM users
-        WHERE email_address = :email_address");
-    $stmt->bindValue('email_address', $new_email_address, PDO::PARAM_STR);
-    $stmt->execute();
-    $result = $stmt->fetchAll();
-
-    if ($result) {
-
-        $existing_email_address = 1;
-
-    }
-
-    if ($existing_username === 1 || $existing_email_address === 1) {
-
-        if ($existing_username === 1) $form->addFieldError('new_username', _('A user with that username already exists'));
-        if ($existing_email_address === 1) $form->addFieldError('new_email_address', _('A user with that email address already exists'));
+        // (shown with the form below)
 
     } else {
 
@@ -102,11 +85,53 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
             // The new user and their settings, recorded as one administration action (administrators only)
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
 
+            /*
+             * The settings row first, so a sign-in that creates a user (single sign-on), Edit User, and Settings -> User
+             * Profile can't pass this save with the same username or email address, then the acting administrator
+             * checked again on the locked rows (see .data/plans/SSO-PLAN.local.md, "Administration writes")
+             */
+            list($locked_settings, $locked_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $locked_settings, $locked_provider) !== '') {
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+            }
+            foreach (array('username' => $new_username, 'email_address' => $new_email_address) as $column => $value) {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE `" . $column . "` = :value");
+                $stmt->bindValue('value', $value, PDO::PARAM_STR);
+                $stmt->execute();
+                if ((int) $stmt->fetchColumn() > 0) {
+                    if ($column === 'username') $existing_username = 1;
+                    if ($column === 'email_address') $existing_email_address = 1;
+                }
+                $stmt->closeCursor();
+            }
+            if ($existing_username === 1 || $existing_email_address === 1) throw new DomainMOD\LastAdministratorException('');
+
+            /*
+             * Single sign-on's columns, wherever they exist (read from INFORMATION_SCHEMA, not Sso::isAvailableNow(),
+             * which is false while an update is unfinished): ever_signed_in and password_proven always written as 0, never
+             * left to a column default, and a new identity_key
+             */
+            $sso_columns = '';
+            $sso_values = '';
+            foreach (array('ever_signed_in', 'password_proven') as $column) {
+                if (DomainMOD\Sso::hasUserColumn($pdo, $column)) {
+                    $sso_columns .= ', ' . $column;
+                    $sso_values .= ", '0'";
+                }
+            }
+            if (DomainMOD\Sso::hasUserColumn($pdo, 'identity_key')) {
+                $sso_columns .= ', identity_key';
+                $sso_values .= ', :identity_key';
+            }
+
             $stmt = $pdo->prepare("
                 INSERT INTO users
-                (first_name, last_name, username, email_address, `password`, created_by, insert_time)
+                (first_name, last_name, username, email_address, `password`, created_by, insert_time" . $sso_columns . ")
                 VALUES
-                (:first_name, :last_name, :username, :email_address, :new_password, :created_by, :insert_time)");
+                (:first_name, :last_name, :username, :email_address, :new_password, :created_by, :insert_time" . $sso_values . ")");
+            if ($sso_values !== '' && strpos($sso_values, ':identity_key') !== false) {
+                $stmt->bindValue('identity_key', DomainMOD\Sso::newIdentityKey(), PDO::PARAM_STR);
+            }
             $stmt->bindValue('first_name', $new_first_name, PDO::PARAM_STR);
             $stmt->bindValue('last_name', $new_last_name, PDO::PARAM_STR);
             $stmt->bindValue('username', $new_username, PDO::PARAM_STR);
@@ -182,7 +207,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
             //@formatter:on
 
-            $conversion->updateRates('USD', $temp_user_id);
+            // No conversion rates are looked up here, so the settings lock is never held during a lookup: the new user's
+            // rates are filled in by Conversion::ensureRates() on the pages that need them, starting with the Dashboard
 
             $history_op->finish();
 
@@ -196,6 +222,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
             header("Location: edit.php?uid=" . $temp_user_id);
             exit;
+
+        } catch (DomainMOD\LastAdministratorException $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            if ($e->getMessage() !== '') $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            if ($existing_username === 1) $form->addFieldError('new_username', _('A user with that username already exists'));
+            if ($existing_email_address === 1) $form->addFieldError('new_email_address', _('A user with that email address already exists'));
 
         } catch (Exception $e) {
 

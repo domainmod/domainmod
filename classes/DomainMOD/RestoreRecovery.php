@@ -739,6 +739,7 @@ class RestoreRecovery
         self::liveDnsCleanup($pdo, $restore_id);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
+        $notices = array_merge($notices, self::ssoCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::feeCleanup($pdo));
         // The installation's own key state, saved before the import, put back (see KeyState::restoreWriteBack()). It
         // never fails the restore: a state that can't be written yet is kept, and the notices say so.
@@ -1097,6 +1098,146 @@ class RestoreRecovery
 
         Subdomains::forgetAvailability();
         return $notices;
+    }
+
+    /*
+     * Single sign-on after any restore (see .data/plans/SSO-PLAN.local.md, "Restores"). The decision is made once, from
+     * the import result, the manifest, and both tables' shape, before any row changes, and saved in the restore's
+     * result, so a retry makes the same choice: sso_providers and user_identities are kept only when the import
+     * succeeded, the dump created both of them and users, their manifest row counts match (or the dump had no manifest),
+     * sso_providers holds exactly one row, with id 1, and both tables have the right shape. Otherwise both are emptied (a
+     * table with the wrong shape is created again empty), so a restore never keeps a provider or links the backup didn't
+     * have, or ones left over from before the restore. On every run the provider row is seeded again, turned off,
+     * whenever the table is empty. Kept tables lose their stale links. Every outstanding link code is cleared either way.
+     * Then, for a restored 5.0.0 or later, the users and settings columns are added where they're missing.
+     */
+    public static function ssoCleanup(\PDO $pdo, $restore_id)
+    {
+        $notices = array();
+        $stmt = $pdo->query("
+            SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, EXTRA, COLUMN_KEY
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('sso_providers', 'user_identities', 'users')");
+        $columns = array();
+        $types = array();
+        foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $columns[$row[0]][] = strtolower($row[1]);
+            $types[$row[0] . '.' . strtolower($row[1])] = array(strtolower((string) $row[2]), strtolower((string) $row[3]), strtoupper((string) $row[4]));
+        }
+        $stmt->closeCursor();
+
+        $result = self::readResult($restore_id, true);
+        if ($result !== null && array_key_exists('sso_kept', $result)) {
+            $kept = (bool) $result['sso_kept'];
+        } else {
+            $shapes_ok = self::ssoShapesOk($pdo, $columns, $types);
+            $from_dump = function ($table) use ($result, $pdo, $columns) {
+                if ($result === null) return false;
+                if (empty($result['import_ok']) || !in_array($table, (array) ($result['tables'] ?? array()), true) || !isset($columns[$table])) return false;
+                $manifest = $result['manifest'] ?? null;
+                if (!is_array($manifest)) return true;
+                return array_key_exists($table, $manifest)
+                    && (int) $pdo->query("SELECT count(*) FROM `" . $table . "`")->fetchColumn() === (int) $manifest[$table];
+            };
+            $kept = $shapes_ok && $from_dump('sso_providers') && $from_dump('user_identities') && $from_dump('users');
+            if ($kept) {
+                $ids = $pdo->query("SELECT id FROM sso_providers ORDER BY id LIMIT 2")->fetchAll(\PDO::FETCH_COLUMN);
+                $kept = count($ids) === 1 && (int) $ids[0] === Sso::PROVIDER_ID;
+            }
+            if ($result !== null && !self::writeResult($result + array('sso_kept' => $kept))) {
+                throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
+            }
+        }
+
+        // Kept or dropped together: a table with the wrong shape is created again, and both are emptied
+        if (!$kept) {
+            $tables = Sso::tableSql();
+            foreach (array('user_identities', 'sso_providers') as $table) {
+                if (!self::ssoTableShapeOk($pdo, $table, $columns, $types)) {
+                    $pdo->exec("DROP TABLE IF EXISTS `" . $table . "`");
+                    $pdo->exec($tables[$table]);
+                } else {
+                    $pdo->exec("DELETE FROM `" . $table . "`");
+                }
+            }
+        }
+
+        // On every run: the provider's row, turned off, when the table is empty (a stop between rebuilding and seeding)
+        $pdo->beginTransaction();
+        try {
+            Sso::seedProvider($pdo);
+            $has_key = in_array('identity_key', $columns['users'] ?? array(), true);
+            if ($kept && isset($columns['users'])) {
+                // Stale links (a user that's gone, or a user_key that doesn't match), or every link without identity_key
+                $pdo->exec($has_key ? "
+                    DELETE FROM user_identities
+                    WHERE NOT EXISTS (SELECT 1 FROM users AS u WHERE u.id = user_identities.user_id AND u.identity_key <> ''
+                        AND BINARY u.identity_key = BINARY user_identities.user_key)" : "DELETE FROM user_identities");
+            } elseif ($kept) {
+                $pdo->exec("DELETE FROM user_identities");
+            }
+            // Every outstanding link code, so a restore can't bring a spent code back
+            if (in_array('sso_link_code_hash', $columns['users'] ?? array(), true) && in_array('sso_link_code_until', $columns['users'] ?? array(), true)) {
+                $pdo->exec("UPDATE users SET sso_link_code_hash = '', sso_link_code_until = '" . Sso::NEVER . "' WHERE sso_link_code_hash <> ''");
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+        $version = self::restoredVersion($pdo);
+        if ($version !== null && version_compare($version, Sso::AVAILABLE_FROM, '>=')) {
+            Sso::addColumns($pdo);
+            if (!$kept) $notices[] = _('Single sign-on was turned off by the restore. Set it up again on Administration -> Single Sign-On.');
+        }
+        Sso::forgetAvailability();
+        return $notices;
+    }
+
+    // Whether both single sign-on tables have the right shape (see ssoTableShapeOk())
+    protected static function ssoShapesOk(\PDO $pdo, array $columns, array $types)
+    {
+        return self::ssoTableShapeOk($pdo, 'sso_providers', $columns, $types) && self::ssoTableShapeOk($pdo, 'user_identities', $columns, $types);
+    }
+
+    /*
+     * A single sign-on table's shape: every column this version creates, the InnoDB engine (its writes rely on rolling
+     * back with the other tables), and for user_identities an AUTO_INCREMENT primary key id, issuer and subject as
+     * VARBINARY(255), and its two unique keys, (issuer, subject) and (issuer, user_id), so a restored table that would let
+     * one identity reach two users is never kept
+     */
+    protected static function ssoTableShapeOk(\PDO $pdo, $table, array $columns, array $types)
+    {
+        $expected = $table === 'sso_providers' ? Sso::PROVIDER_COLUMNS : Sso::IDENTITY_COLUMNS;
+        if (!isset($columns[$table]) || array_diff($expected, $columns[$table])) return false;
+        $stmt = $pdo->prepare("
+            SELECT ENGINE
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table_name");
+        $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+        $stmt->execute();
+        $engine = strtolower((string) $stmt->fetchColumn());
+        $stmt->closeCursor();
+        if ($engine !== 'innodb') return false;
+        if ($table === 'sso_providers') return true;
+
+        if (($types['user_identities.id'][2] ?? '') !== 'PRI' || strpos($types['user_identities.id'][1] ?? '', 'auto_increment') === false) return false;
+        foreach (array('issuer', 'subject') as $column) {
+            if (($types['user_identities.' . $column][0] ?? '') !== 'varbinary(255)') return false;
+        }
+        $stmt = $pdo->query("
+            SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'user_identities'
+              AND NON_UNIQUE = 0
+            GROUP BY INDEX_NAME");
+        $unique = array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->closeCursor();
+        return in_array('issuer,subject', $unique, true) && in_array('issuer,user_id', $unique, true);
     }
 
     /*

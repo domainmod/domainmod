@@ -70,120 +70,71 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
     $_SESSION['s_read_only'] = '1';
 
-    // Check to see if the user's password is still stored in the older format (the one MySQL's PASSWORD() made)
+    /*
+     * The account as stored: its id, its stored username (not the typed spelling, which the column's collation matches
+     * without regard to case), and its hash. The password is checked against the hash as read, the older MySQL
+     * format included, and any new hash (that format moved to the current one, or a rehash) is only worked out here:
+     * it's saved by the locked write below, after its checks, so a sign-in the policy refuses never changes the stored
+     * hash (see .data/plans/SSO-PLAN.local.md, "Per user").
+     */
     $stmt = $pdo->prepare("
-        SELECT id
+        SELECT id, username, `password`
         FROM users
         WHERE username = :new_username
-          AND `password` = :legacy_hash
           AND active = '1'");
     $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-    $stmt->bindValue('legacy_hash', $user->generateLegacyHash($new_password), PDO::PARAM_STR);
     $stmt->execute();
-    $result = $stmt->fetch();
+    $account = $stmt->fetch(PDO::FETCH_ASSOC);
     $stmt->closeCursor();
 
-    // Move the stored password to the current format. password_hash() can't take a NUL byte, so a password with one
-    // keeps its older hash, and the sign-in fails below instead of with a server error.
-    if ($result) {
-
-        try {
-            $new_hashed_password = $user->generateHash($new_password);
-        } catch (\ValueError $e) {
-            $new_hashed_password = '';
+    $password_right = false;
+    $is_legacy = false;
+    if ($account) {
+        if (hash_equals((string) $account['password'], $user->generateLegacyHash($new_password))) {
+            // A password stored in the older format moves to the current one. password_hash() can't take a NUL byte,
+            // so a password with one can't move, and the sign-in fails, as it always has.
+            try {
+                $legacy_rehash = $user->generateHash($new_password);
+            } catch (\ValueError $e) {
+                $legacy_rehash = '';
+            }
+            if (is_string($legacy_rehash) && $legacy_rehash !== '') {
+                $password_right = true;
+                $is_legacy = true;
+            }
+        } elseif (password_verify($new_password, (string) $account['password'])) {
+            $password_right = true;
         }
-
     }
 
-    if ($result && is_string($new_hashed_password) && $new_hashed_password !== '') {
+    if ($password_right) {
 
-        $stmt = $pdo->prepare("
-            UPDATE `users`
-            SET password = :new_hashed_password
-            WHERE username = :new_username
-              AND `password` = :legacy_hash
-              AND active = '1'");
-        $stmt->bindValue('new_hashed_password', $new_hashed_password, PDO::PARAM_STR);
-        $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-        $stmt->bindValue('legacy_hash', $user->generateLegacyHash($new_password), PDO::PARAM_STR);
-        $stmt->execute();
+        $stored_hash = (string) $account['password'];
+        $start_username = (string) $account['username'];
+        $user_id = (int) $account['id'];
+        $save_hash = $stored_hash;
 
-    }
-
-    // Check to see if the user's password matches
-    $stmt = $pdo->prepare("
-        SELECT `password`
-        FROM users
-        WHERE username = :new_username
-          AND active = '1'");
-    $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-    $stmt->execute();
-    $stored_hash = $stmt->fetchColumn();
-
-    if (is_string($stored_hash) && password_verify($new_password, $stored_hash)) {
-
-        // Rehash a password stored with an older algorithm or a lower cost than this PHP's default (PHP 8.4 raised
-        // bcrypt's from 10 to 12). password_needs_rehash() is also true for a higher cost, such as a cost 12 hash on
-        // PHP 8.3, so a hash is never replaced with a weaker one. A typed password with a NUL byte can pass
-        // password_verify() but can't be hashed, so it keeps its stored hash.
-        if (password_needs_rehash($stored_hash, PASSWORD_DEFAULT)) {
-
+        // A password stored in the older format is saved in the current one (made above)
+        if ($is_legacy) {
+            $save_hash = $legacy_rehash;
+        } elseif (password_needs_rehash($stored_hash, PASSWORD_DEFAULT)) {
+            // Rehash a password stored with an older algorithm or a lower cost than this PHP's default (PHP 8.4 raised
+            // bcrypt's from 10 to 12). password_needs_rehash() is also true for a higher cost, such as a cost 12 hash on
+            // PHP 8.3, so a hash is never replaced with a weaker one.
             try {
                 $rehashed_password = $user->generateHash($new_password);
             } catch (\ValueError $e) {
                 $rehashed_password = '';
             }
-
             if (is_string($rehashed_password) && $rehashed_password !== '') {
-
                 $stored_info = password_get_info($stored_hash);
                 $rehashed_info = password_get_info($rehashed_password);
                 $stored_is_as_strong = $stored_info['algo'] === PASSWORD_BCRYPT && $rehashed_info['algo'] === PASSWORD_BCRYPT
                     && ($stored_info['options']['cost'] ?? 0) >= ($rehashed_info['options']['cost'] ?? 0);
-
-                if (!$stored_is_as_strong) {
-
-                    // Only if the stored hash hasn't changed since it was read, such as a sign-in from another browser
-                    $stmt = $pdo->prepare("
-                        UPDATE `users`
-                        SET password = :rehashed_password
-                        WHERE username = :new_username
-                          AND `password` = :stored_hash
-                          AND active = '1'");
-                    $stmt->bindValue('rehashed_password', $rehashed_password, PDO::PARAM_STR);
-                    $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-                    $stmt->bindValue('stored_hash', $stored_hash, PDO::PARAM_STR);
-                    $stmt->execute();
-
-                    if ($stmt->rowCount() === 1) {
-
-                        $stored_hash = $rehashed_password;
-
-                    } else {
-
-                        // Another sign-in changed it first, so the session gets the hash that's stored now
-                        $stmt = $pdo->prepare("
-                            SELECT `password`
-                            FROM users
-                            WHERE username = :new_username
-                              AND active = '1'");
-                        $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
-                        $stmt->execute();
-                        $current_hash = $stmt->fetchColumn();
-
-                        if (is_string($current_hash) && password_verify($new_password, $current_hash)) {
-                            $stored_hash = $current_hash;
-                        }
-
-                    }
-
-                }
-
+                if (!$stored_is_as_strong) $save_hash = $rehashed_password;
             }
-
         }
 
-        $user_id = (int) $user->getUserId($new_username);
         $now = time();
 
         // The password is right, so the user's own language is used for the code step (kept with the pending sign-in
@@ -221,24 +172,90 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
         }
 
-        if ($two_factor_available && $two_factor_state === false) {
+        $code_step = $two_factor_available && $two_factor->isOn($two_factor_state) && $device_stamp === false;
+        $finished = !$code_step && (!$two_factor_available || $two_factor->pendingSteps($two_factor_state) === array());
+
+        /*
+         * The write that finishes the password part, as soon as the password is right and before the code step or
+         * completeSignIn(): under the session ID that replaces this one, in a transaction that locks the settings row,
+         * reads the provider's row with a locking read, then locks the user's, checks the user may still sign in with a
+         * password (their own Password Sign-In, and Administrators Only), that the locked row still has the username,
+         * hash, and MFA stamp this sign-in read, and saves the new hash, ever_signed_in, and, when nothing is left to
+         * do, password_proven. The security token and the database version are made in it, so completeSignIn() reads
+         * nothing and can't fail after the commit.
+         */
+        $refused = 'failed';
+        $prepared = null;
+        if (!($two_factor_available && $two_factor_state === false) && session_regenerate_id(true)) {
+
+            try {
+                $pdo->beginTransaction();
+                $locked = DomainMOD\Sso::lockForPassword($pdo, $user_id);
+                $locked_user = $locked['user'];
+                $refused = $locked['refused'];
+                $stamp_ok = true;
+                if ($two_factor_available) {
+                    $stmt = $pdo->prepare("SELECT two_factor_stamp FROM users WHERE id = :user_id");
+                    $stmt->bindValue('user_id', $user_id, PDO::PARAM_INT);
+                    $stmt->execute();
+                    $stamp_ok = hash_equals((string) $two_factor_state['stamp'], (string) $stmt->fetchColumn());
+                    $stmt->closeCursor();
+                }
+                if ($refused === '' && (!$locked_user || (string) $locked_user['username'] !== $start_username
+                    || !hash_equals((string) $locked_user['password'], $stored_hash) || !$stamp_ok)) {
+                    $refused = 'failed';
+                }
+                if ($refused === '') {
+                    // (both flags are sign-in bookkeeping, in ChangeHistory::NEVER, written wherever their columns exist)
+                    $flags = '';
+                    if (array_key_exists('ever_signed_in', $locked_user)) $flags .= ", ever_signed_in = '1'";
+                    if ($finished && array_key_exists('password_proven', $locked_user)) $flags .= ", password_proven = '1'";
+                    $stmt = $pdo->prepare("
+                        UPDATE users
+                        SET `password` = :save_hash" . $flags . "
+                        WHERE id = :user_id");
+                    $stmt->bindValue('save_hash', $save_hash, PDO::PARAM_STR);
+                    $stmt->bindValue('user_id', $user_id, PDO::PARAM_INT);
+                    $stmt->execute();
+                    $prepared = array('db_version' => $locked['settings']['db_version'] ?? null,
+                        'csrf_token' => bin2hex(random_bytes(32)), 'method' => 'password');
+                    $pdo->commit();
+                } else {
+                    $pdo->rollBack();
+                }
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                $refused = 'failed';
+                $prepared = null;
+            }
+
+        }
+
+        if ($refused === 'password_sign_in' || $refused === 'admins_only') {
+
+            $sso_name = DomainMOD\Sso::displayName(DomainMOD\Sso::hasProviderTable($pdo) ? DomainMOD\Sso::provider($pdo) : false);
+            if ($refused === 'admins_only') {
+                $sso_refusal = $sso_name !== '' ? sprintf(_('Only administrators can sign in with a password. Sign in with %s.'), $sso_name)
+                    : _('Only administrators can sign in with a password. Sign in with single sign-on.');
+            } else {
+                $sso_refusal = $sso_name !== '' ? sprintf(_('Your account signs in with %s, not a password.'), $sso_name)
+                    : _('Your account signs in with single sign-on, not a password.');
+            }
+            $_SESSION['s_message_danger'] .= htmlspecialchars($sso_refusal, ENT_QUOTES, 'UTF-8') . '<BR>';
+
+        } elseif ($prepared === null) {
 
             $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
 
-        } elseif ($two_factor_available && $two_factor->isOn($two_factor_state) && $device_stamp === false && !session_regenerate_id(true)) {
-
-            $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
-
-        } elseif ($two_factor_available && $two_factor->isOn($two_factor_state) && $device_stamp === false) {
+        } elseif ($code_step) {
 
             // The code step, under the new session ID: nothing that signs the session in is set until the code is
-            // right (two-factor.php)
-            $_SESSION['s_two_factor_pending'] = array('user_id' => $user_id, 'username' => $new_username,
-                'password_hash' => $stored_hash, 'stamp' => (string) $two_factor_state['stamp'], 'time' => $now,
+            // right (two-factor.php). It carries the stored username and the hash the write saved.
+            $_SESSION['s_two_factor_pending'] = array('user_id' => $user_id, 'username' => $start_username,
+                'password_hash' => $save_hash, 'stamp' => (string) $two_factor_state['stamp'], 'time' => $now,
                 'wrong' => 0, 'language' => $user_language,
                 'language_until' => $now + DomainMOD\TwoFactor::PENDING_SECONDS);
-            $csrf = new DomainMOD\Csrf();
-            $csrf->newToken();
+            $_SESSION['s_csrf_token'] = $prepared['csrf_token'];
 
             header("Location: two-factor.php");
             exit;
@@ -251,21 +268,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
                     'verified' => $device_stamp !== false ? 1 : 0);
             }
 
-            if ($login->completeSignIn($user_id, $new_username, $stored_hash, $two_factor_session)) {
+            // The session ID was replaced just before the write
+            $login->completeSignIn($user_id, $start_username, $save_hash, $two_factor_session, true, $prepared);
 
-                // The sign-in has just checked the password, so a restricted session's setup step (two-factor sign-in
-                // is required and not set up yet) doesn't ask for it again for the next 10 minutes
-                if ($two_factor_available && in_array('setup', $two_factor->pendingSteps($two_factor_state), true)) {
-                    $two_factor->grantPermission('setup', $user_id, $stored_hash, $two_factor_session['stamp'], $now);
-                }
-
-                if ($user_language !== '') $_SESSION['s_default_language'] = $user_language;
-                header("Location: checks.php");
-                exit;
-
+            // The sign-in has just checked the password, so a restricted session's setup step (two-factor sign-in
+            // is required and not set up yet) doesn't ask for it again for the next 10 minutes
+            if ($two_factor_available && in_array('setup', $two_factor->pendingSteps($two_factor_state), true)) {
+                $two_factor->grantPermission('setup', $user_id, $save_hash, $two_factor_session['stamp'], $now);
             }
 
-            $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+            if ($user_language !== '') $_SESSION['s_default_language'] = $user_language;
+            header("Location: checks.php");
+            exit;
 
         }
 
@@ -301,6 +315,27 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
 }
 $new_password = "";
+
+/*
+ * Single sign-on's button, above the password form, whenever it's usable (a stored copy that's too old still shows it,
+ * since sso/start.php refreshes it first). With Administrators Only applying, only the button shows, with a link that
+ * shows the password form. Whenever there's no button (turned off, an older database after a restore, or the demo),
+ * the password form shows as always.
+ */
+$sso_button = false;
+$sso_admins_only = false;
+$sso_name = '';
+try {
+    $sso_settings = DomainMOD\Sso::settings($pdo);
+    $sso_provider = DomainMOD\Sso::isAvailableNow($pdo) ? DomainMOD\Sso::provider($pdo) : false;
+    $sso_button = DomainMOD\Sso::localProblem($pdo, $sso_settings, $sso_provider, true) === '';
+    $sso_admins_only = $sso_button && DomainMOD\Sso::adminsOnlyApplies($pdo, $sso_settings, $sso_provider);
+    $sso_name = DomainMOD\Sso::displayName($sso_provider);
+} catch (\Throwable $e) {
+    $sso_button = false;
+    $sso_admins_only = false;
+}
+$show_password_form = !$sso_admins_only || ($_GET['password'] ?? '') === '1' || $_SERVER['REQUEST_METHOD'] === 'POST';
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -318,6 +353,20 @@ $new_password = "";
 
 <div class="card card-outline card-danger">
     <div class="card-body login-card-body">
+<?php
+        if ($sso_button) { ?>
+
+        <form action="<?php echo htmlspecialchars(WEB_ROOT . '/sso/start.php', ENT_QUOTES, 'UTF-8'); ?>" method="post" class="mb-3">
+            <?php echo $form->showCsrfField(); ?>
+            <input type="hidden" name="purpose" value="sign_in">
+            <button type="submit" class="btn btn-danger w-100"><?php echo $sso_name !== '' ? sprintf(htmlspecialchars(_('Sign In With %s'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+                : htmlspecialchars(_('Sign In With Single Sign-On'), ENT_QUOTES, 'UTF-8'); ?></button>
+        </form><?php
+
+        }
+
+        if ($show_password_form) { ?>
+
         <p class="login-box-msg"><?php echo _('Please enter your username and password'); ?></p><?php
 
         if (DEMO_INSTALLATION == true) { ?>
@@ -347,14 +396,21 @@ $new_password = "";
                 </div>
                 <!-- /.col -->
             </div>
-        </form>
+        </form><?php
+
+        } ?>
     </div>
     <!-- /.login-card-body -->
 </div><?php
 
 if (DEMO_INSTALLATION == false) { ?>
 
-    <BR>
+    <BR><?php
+    if (!$show_password_form) { ?>
+    <p class="mb-1">
+        <a href="index.php?password=1"><?php echo _('Sign in with a password'); ?></a>
+    </p><?php
+    } ?>
     <p class="mb-1">
         <a href="reset.php"><?php echo _('Forgot your password?'); ?></a>
     </p><?php

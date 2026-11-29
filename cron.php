@@ -189,7 +189,7 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
 
                         foreach ($result_conversion as $row_conversion) {
 
-                            $conversion->updateRates($row_conversion->default_currency, $row_conversion->user_id, true);
+                            $conversion->updateRates($row_conversion->default_currency, $row_conversion->user_id, true, false);
 
                         }
 

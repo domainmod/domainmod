@@ -548,7 +548,7 @@ class Form
             <strong><?php echo $text_to_display; ?></strong><BR>
             <?php if ($subtext != '') echo '<span id="' . $name . '-help">' . $subtext . '</span><BR>'; ?>
             <div class="form-check form-switch">
-                <input class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" role="switch" name="<?php echo $name; ?>" id="<?php echo $name; ?>" value="1" aria-label="<?php echo htmlspecialchars(strip_tags($text_to_display), ENT_QUOTES, 'UTF-8'); ?>"<?php if ($value == '1') echo ' checked'; ?><?php echo $this->errorAttributes($name, $name, $subtext != '' ? $name . '-help' : ''); ?>>
+                <input class="form-check-input<?php echo $this->errorClass($name); ?>" type="checkbox" role="switch" name="<?php echo $name; ?>" id="<?php echo $name; ?>" value="1" aria-label="<?php echo htmlspecialchars(strip_tags($text_to_display), ENT_QUOTES, 'UTF-8', false); ?>"<?php if ($value == '1') echo ' checked'; ?><?php echo $this->errorAttributes($name, $name, $subtext != '' ? $name . '-help' : ''); ?>>
                 <?php echo $this->errorFeedback($name, $name); ?>
             </div><?php
             echo $after;

@@ -128,7 +128,8 @@ class SecurityPageTest extends TestCase
 
         // The Password card's form, shown whenever no MFA step fills the page. While the password is the step to do,
         // $allowed is empty, so $do is always '' and there are no codes to confirm: the card shows.
-        $card = self::offset('/if\s*\(\s*\$do\s*===\s*\'\'\s*&&\s*!\s*\(\s*\$codes_shown\s*!==\s*null\s*&&\s*' .
+        // (from 5.0.0, never for a user without password sign-in, SSO-PLAN.local.md)
+        $card = self::offset('/if\s*\(\s*!\s*\$no_password\s*&&\s*\$do\s*===\s*\'\'\s*&&\s*!\s*\(\s*\$codes_shown\s*!==\s*null\s*&&\s*' .
             'in_array\s*\(\s*\'confirm_codes\'\s*,\s*\$allowed\s*,\s*true\s*\)\s*\)\s*\)\s*\{[^{}]*' .
             'showInputHidden\s*\(\s*\'action\'\s*,\s*\'change_password\'\s*\)/', $source);
         $this->assertNotNull($card);
@@ -173,10 +174,13 @@ class SecurityPageTest extends TestCase
         // Forced: the account's temporary password flag, read from the database. Otherwise the typed password has to
         // pass password_verify() against the stored hash (the session's, which authCheck() matched with the account's
         // and the UPDATE requires again), so a wrong or empty one never passes.
-        $forced = self::offset('/\$forced_password_change\s*=\s*\$user_info\s*&&\s*\(string\)\s*\$user_info\s*->\s*new_password\s*===\s*\'1\'\s*;/', $source);
+        // (from 5.0.0, a password session only: an SSO session with a temporary password is asked for the current one,
+        // SSO-PLAN.local.md, "MFA")
+        $forced = self::offset('/\$forced_password_change\s*=\s*!\s*\$sso_session\s*&&\s*\$user_info\s*&&\s*\(string\)\s*\$user_info\s*->\s*new_password\s*===\s*\'1\'\s*;/', $source);
         $info = self::offset('/\$user_info\s*=\s*\$login\s*->\s*getUserInfo\s*\(\s*\$_SESSION\s*\[\s*\'s_user_id\'\s*\]\s*\)\s*;/', $source);
         $ok = self::offset('/\$current_password_ok\s*=\s*\$forced_password_change\s*\|\|\s*\(\s*\$current_password\s*!==\s*\'\'\s*&&\s*' .
-            'password_verify\s*\(\s*\$current_password\s*,\s*\(string\)\s*\(\s*\$_SESSION\s*\[\s*\'s_stored_hash\'\s*\]\s*\?\?\s*\'\'\s*\)\s*\)\s*\)\s*;/', $source);
+            '\(\s*password_verify\s*\(\s*\$current_password\s*,\s*\(string\)\s*\(\s*\$_SESSION\s*\[\s*\'s_stored_hash\'\s*\]\s*\?\?\s*\'\'\s*\)\s*\)\s*' .
+            '\|\|\s*\(\s*\$sso_session\s*&&\s*hash_equals\s*\(/', $source);
         $typed = self::offset('/\$current_password\s*=\s*\$changing_password\s*&&\s*is_string\s*\(\s*\$_POST\s*\[\s*\'current_password\'\s*\]\s*\?\?\s*null\s*\)\s*\?\s*' .
             '\$_POST\s*\[\s*\'current_password\'\s*\]\s*:\s*\'\'\s*;/', $source);
         $change = self::offset('/if\s*\(\s*\$changing_password\s*&&\s*\$current_password_ok\s*&&\s*\$new_password\s*!=\s*""/', $source);
@@ -202,6 +206,16 @@ class SecurityPageTest extends TestCase
         $this->assertNotNull($field);
         $this->assertNotNull($new);
         $this->assertLessThan($new, $field);
+    }
+
+    // The MFA actions' password check takes an SSO session's older MySQL-format password too, as Change Password does,
+    // and only for an SSO session (a password session's sign-in has already moved it to the current format)
+    public function testTheMfaPasswordCheckTakesAnSsoSessionsOlderPassword()
+    {
+        $source = self::code('/settings/security/index.php');
+        $this->assertNotNull(self::offset('/\$password_ok\s*=\s*\$typed_password\s*!==\s*\'\'\s*&&\s*hash_equals\s*\(\s*\(string\)\s*\$state\s*\[\s*\'password\'\s*\]\s*,\s*\$session_hash\s*\)\s*&&\s*' .
+            '\(\s*password_verify\s*\(\s*\$typed_password\s*,\s*\$state\s*\[\s*\'password\'\s*\]\s*\)\s*\|\|\s*\(\s*\$sso_session\s*&&\s*hash_equals\s*\(\s*\(string\)\s*\$state\s*\[\s*\'password\'\s*\]\s*,\s*' .
+            '\$user\s*->\s*generateLegacyHash\s*\(\s*\$typed_password\s*\)\s*\)\s*\)\s*\)\s*;/', $source));
     }
 
     public function testACurrentPasswordFieldIsOneBrowsersCanFillIn()

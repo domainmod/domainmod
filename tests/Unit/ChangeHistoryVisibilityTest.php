@@ -36,7 +36,7 @@ use PHPUnit\Framework\TestCase;
 #[RunTestsInSeparateProcesses]
 class ChangeHistoryVisibilityTest extends TestCase
 {
-    const HIDDEN = " AND ch.item_type NOT IN ('dom_field', 'ssl_field', 'host_field', 'setting', 'user', 'user_set', 'task', 'system')";
+    const HIDDEN = " AND ch.item_type NOT IN ('dom_field', 'ssl_field', 'host_field', 'setting', 'sso', 'user', 'user_set', 'task', 'system')";
 
     protected function setUp(): void
     {

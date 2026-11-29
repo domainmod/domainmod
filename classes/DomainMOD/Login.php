@@ -163,32 +163,62 @@ class Login
     }
 
     /*
-     * The one place that sets a session as signed in (the sign-in page, and the two-factor step once its code is
-     * right): a new session ID and security token, so neither can be carried over from before, then the user's keys.
-     * Returns false, leaving the session signed out, if the ID can't be replaced. Otherwise the caller sends the user
-     * to checks.php.
+     * The one place that sets a session as signed in (the sign-in page, the two-factor step once its code is right, and
+     * a single sign-on callback): a new session ID and security token, so neither can be carried over from before, then
+     * the user's keys. Returns false, leaving the session signed out, if the ID can't be replaced. Otherwise the caller
+     * sends the user to checks.php.
      *
      * $two_factor is null before the database has two-factor sign-in, otherwise array('stamp' => the user's two-factor
      * stamp as read, 'verified' => 1 if the second step was passed, or 0), which System::authCheckResult() checks.
      * $id_replaced is true when the caller has already replaced the session ID for this sign-in (two-factor.php does
      * it before using a code, so a recovery code is never spent on a sign-in that can't finish).
+     *
+     * $prepared, when a caller's sign-in finished with a write (see .data/plans/SSO-PLAN.local.md, "Per user"), holds
+     * what was made before that write committed, so nothing here reads the database or can fail after it: 'db_version'
+     * (from the transaction's read of the settings row), 'csrf_token' (made before the commit), 'method' ('password' or
+     * 'sso'), and for an SSO sign-in 'sso' (array with 'revision', 'generation', 'time', and, for "Also Sign Out of",
+     * 'id_token', 'end_session', and 'logout_return'). Without it, the version is read and a new token made here.
      */
-    public function completeSignIn($user_id, $username, $stored_hash, $two_factor = null, $id_replaced = false)
+    public function completeSignIn($user_id, $username, $stored_hash, $two_factor = null, $id_replaced = false, ?array $prepared = null)
     {
         if (!$id_replaced && !$this->regenerateSession()) return false;
-        (new Csrf())->newToken();
+        if ($prepared !== null && isset($prepared['csrf_token']) && is_string($prepared['csrf_token']) && $prepared['csrf_token'] !== '') {
+            $_SESSION['s_csrf_token'] = $prepared['csrf_token'];
+        } else {
+            (new Csrf())->newToken();
+        }
 
         $_SESSION['s_user_id'] = $user_id;
         $_SESSION['s_username'] = $username;
         $_SESSION['s_stored_hash'] = $stored_hash;
 
-        $_SESSION['s_system_db_version'] = $this->getDbVersion();
+        $_SESSION['s_system_db_version'] = $prepared !== null && array_key_exists('db_version', $prepared)
+            ? $prepared['db_version'] : $this->getDbVersion();
 
         if (is_array($two_factor)) {
             $_SESSION['s_two_factor_stamp'] = (string) $two_factor['stamp'];
             $_SESSION['s_two_factor_verified'] = (int) $two_factor['verified'];
         } else {
             unset($_SESSION['s_two_factor_stamp'], $_SESSION['s_two_factor_verified']);
+        }
+
+        // Whatever the session still holds from another way of signing in is cleared: an SSO sign-in clears a pending
+        // code step and Settings -> Security's password permissions, and either way every pending SSO sign-in and link
+        // confirmation goes, with a password sign-in clearing the SSO keys too
+        foreach (Sso::SESSION_KEYS as $key) unset($_SESSION[$key]);
+        $method = $prepared['method'] ?? 'password';
+        if ($method === 'sso') {
+            unset($_SESSION['s_two_factor_pending'], $_SESSION['s_two_factor_permissions'], $_SESSION['s_two_factor_recovery']);
+            $sso = is_array($prepared['sso'] ?? null) ? $prepared['sso'] : array();
+            $_SESSION['s_sign_in_method'] = 'sso';
+            $_SESSION['s_sso_time'] = (int) ($sso['time'] ?? time());
+            $_SESSION['s_sso_revision'] = (int) ($sso['revision'] ?? 0);
+            $_SESSION['s_sso_generation'] = (string) ($sso['generation'] ?? '');
+            if (($sso['id_token'] ?? '') !== '') {
+                $_SESSION['s_sso_id_token'] = (string) $sso['id_token'];
+                $_SESSION['s_sso_end_session'] = (string) ($sso['end_session'] ?? '');
+                $_SESSION['s_sso_logout_return'] = (string) ($sso['logout_return'] ?? '');
+            }
         }
 
         $_SESSION['s_is_logged_in'] = 1;

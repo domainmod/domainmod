@@ -62,7 +62,8 @@ if (($_POST['confirm_reset'] ?? '') !== '1') {
 
 }
 
-$result = $two_factor->adminReset($_SESSION['s_user_id'], $_SESSION['s_stored_hash'] ?? '', $_SESSION['s_two_factor_stamp'] ?? '', $uid);
+// (the session goes in too, so an SSO session's provider checks are made on the locked rows, see TwoFactor::lockAdmin())
+$result = $two_factor->adminReset($_SESSION['s_user_id'], $_SESSION['s_stored_hash'] ?? '', $_SESSION['s_two_factor_stamp'] ?? '', $uid, $_SESSION);
 
 if (is_array($result)) {
 

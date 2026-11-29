@@ -703,7 +703,8 @@ class System
         // The colour mode comes along too, so a change saved in another browser shows on this one's next page, and
         // the database version, for the two-factor checks below
         $stmt = $pdo->prepare("
-            SELECT u.id, u.`password`, u.admin, u.read_only, us.dark_mode, (SELECT db_version FROM settings LIMIT 1) AS db_version
+            SELECT u.id, u.`password`, u.admin, u.read_only, us.dark_mode, (SELECT db_version FROM settings LIMIT 1) AS db_version,
+                (SELECT full_url FROM settings LIMIT 1) AS full_url
             FROM users AS u
             LEFT JOIN user_settings AS us ON us.user_id = u.id
             WHERE u.username = :new_username
@@ -718,6 +719,10 @@ class System
 
         $two_factor_result = $this->twoFactorResult((int) $result['id'], $result['db_version']);
         if ($two_factor_result !== 'valid') return $two_factor_result;
+
+        // A single sign-on session also ends when single sign-on is turned off or unavailable, its settings are saved, a
+        // backup is restored, Session Length passes, or the HTTPS conditions stop holding (see DomainMOD\Sso)
+        if ($this->ssoSessionProblem(array('full_url' => $result['full_url'] ?? '')) !== '') return 'invalid';
 
         if ($result['dark_mode'] !== null) $_SESSION['s_dark_mode'] = (int) $result['dark_mode'];
 
@@ -781,6 +786,19 @@ class System
             unset($_SESSION['s_two_factor_on']);
             return 'invalid';
 
+        }
+    }
+
+    // Why this session, if it's an SSO session, is no longer valid (see Sso::sessionProblem()), or '' (tests replace it)
+    protected function ssoSessionProblem(array $settings)
+    {
+        if (!Sso::isSsoSession($_SESSION)) return '';
+        try {
+            $pdo = $this->deeb->cnxx;
+            $provider = Sso::isAvailableNow($pdo) ? Sso::provider($pdo) : false;
+            return Sso::sessionProblem($pdo, $_SESSION, $settings, $provider);
+        } catch (\Throwable $e) {
+            return 'unreadable';
         }
     }
 

@@ -144,6 +144,12 @@ if ($mfa_key_notice === 'missing') {
 echo DomainMOD\MfaKeySuggestion::keyStateHtml($system, $pdo, $mfa_key_admin, $mfa_key_flags['read_only'], DEMO_INSTALLATION == true);
 // ===== END: Credential encryption, key state notice =====
 
+// ===== BEGIN: Single sign-on, keys too old (SSO-PLAN.local.md) =====
+// While single sign-on is on but its stored keys are more than 24 hours old or can't be used, so no sign-in through it
+// is checked (see DomainMOD\Sso::isStale()), a problem warning for administrators, linking to the Single Sign-On page
+echo DomainMOD\Sso::problemHtml($system, $pdo, $mfa_key_admin, DEMO_INSTALLATION == true);
+// ===== END: Single sign-on, keys too old =====
+
 // To add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
 // while there are any (see DomainMOD\DynadotSecretSuggestion), with the administrator and read-only flags as the
 // database has them, as admin/scheduler/suggestion.php checks them before hiding it

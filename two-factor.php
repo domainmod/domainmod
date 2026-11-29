@@ -94,6 +94,39 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
     $code = is_string($_POST['code'] ?? null) ? $_POST['code'] : '';
     $remember = $can_remember && ($_POST['remember'] ?? '') === '1';
     $context = $two_factor->context($state, $pending['password_hash'], false);
+    $pdo = $deeb->cnxx;
+
+    /*
+     * The same locked checks the password step made (see .data/plans/SSO-PLAN.local.md, "Per user"): the settings row,
+     * then the provider's row with a locking read, then the user's. A code step that no longer passes them (Password
+     * Sign-In turned off, Administrators Only, or the account renamed) ends without counting a wrong code, and a right
+     * code finishes only while they pass, saving ever_signed_in and, when nothing is left to do, password_proven in the
+     * same transaction that uses the code, with the recovery codes left counted there too.
+     */
+    $context['with_provider'] = true;
+    $context['failure_check'] = function () use ($pdo, $pending) {
+        $locked = DomainMOD\Sso::lockForPassword($pdo, $pending['user_id']);
+        return $locked['refused'] === '' && $locked['user'] && (string) $locked['user']['username'] === (string) $pending['username'];
+    };
+    $finish = function ($used) use ($pdo, $pending, $state, $two_factor) {
+        $locked = DomainMOD\Sso::lockForPassword($pdo, $pending['user_id']);
+        if ($locked['refused'] !== '') return 'refused_' . $locked['refused'];
+        if (!$locked['user'] || (string) $locked['user']['username'] !== (string) $pending['username']) return 'expired';
+        // (both flags are sign-in bookkeeping, in ChangeHistory::NEVER, written wherever their columns exist)
+        $flags = array();
+        if (array_key_exists('ever_signed_in', $locked['user'])) $flags[] = "ever_signed_in = '1'";
+        if (array_key_exists('password_proven', $locked['user']) && $two_factor->pendingSteps($state) === array()) $flags[] = "password_proven = '1'";
+        if ($flags) {
+            $stmt = $pdo->prepare("
+                UPDATE users
+                SET update_time = update_time, " . implode(', ', $flags) . "
+                WHERE id = :user_id");
+            $stmt->bindValue('user_id', (int) $pending['user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+        }
+        return array('secret' => $used['secret'], 'codes_left' => $two_factor->remainingCodes($pending['user_id']),
+            'db_version' => $locked['settings']['db_version'] ?? null, 'csrf_token' => bin2hex(random_bytes(32)));
+    };
 
     if ($code === '') {
 
@@ -107,17 +140,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
     } else {
 
         // The secret as the code check leaves it (it may have been saved again encrypted), for remembering the device
-        $checked = $two_factor->useCode($context, $code, $now, false, function ($stored) {
-            return $stored;
-        });
+        $checked = $two_factor->useCode($context, $code, $now, false, $finish);
 
         if ($checked['result'] === 'ok') {
 
             unset($_SESSION['s_two_factor_pending']);
 
             // The session ID was replaced just before the code was used
-            if ($login->completeSignIn($state['id'], $state['username'], $pending['password_hash'],
-                array('stamp' => $state['stamp'], 'verified' => 1), true)) {
+            if ($login->completeSignIn($state['id'], $pending['username'], $pending['password_hash'],
+                array('stamp' => $state['stamp'], 'verified' => 1), true, array('db_version' => $checked['change']['db_version'],
+                'csrf_token' => $checked['change']['csrf_token'], 'method' => 'password'))) {
 
                 // The sign-in has just checked the password, so a restricted session's replacement step (the secret
                 // can't be decrypted) doesn't ask for it again for the next 10 minutes
@@ -128,7 +160,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
                 if ($checked['type'] === 'recovery') {
 
                     $two_factor->grantRecoveryPermission($state['id'], $state['stamp']);
-                    $codes_left = $two_factor->remainingCodes($state['id']);
+                    $codes_left = (int) $checked['change']['codes_left'];
                     $_SESSION['s_message_warning'] .= sprintf(ngettext('You signed in with a recovery code. You have %d recovery code left.',
                         'You signed in with a recovery code. You have %d recovery codes left.', $codes_left), $codes_left)
                         . ' <a href="' . htmlspecialchars(WEB_ROOT . '/settings/security/', ENT_QUOTES, 'UTF-8') . '">'
@@ -171,7 +203,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
             $locked = true;
             $state = $two_factor->getState($state['id']) ?: $state;
 
-        } elseif ($checked['result'] === 'expired') {
+        } elseif ($checked['result'] === 'refused_password_sign_in' || $checked['result'] === 'refused_admins_only') {
+
+            unset($_SESSION['s_two_factor_pending']);
+            $_SESSION['s_message_danger'] .= htmlspecialchars($checked['result'] === 'refused_admins_only'
+                ? _('Only administrators can sign in with a password now.') : _('Your account no longer signs in with a password.'), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header('Location: ' . WEB_ROOT . '/');
+            exit;
+
+        } elseif ($checked['result'] === 'expired' || strpos((string) $checked['result'], 'refused_') === 0) {
 
             unset($_SESSION['s_two_factor_pending']);
             $_SESSION['s_message_danger'] .= _('Your sign-in attempt has expired. Please sign in again.') . '<BR>';

@@ -264,7 +264,7 @@ class ChangeHistoryListColumns extends ListColumns
             'dom_fee' => _('Domain Fee'), 'ssl_fee' => _('SSL Fee'), 'host_fee' => _('Hosting Fee'), 'ssl_type' => _('SSL Type'),
             'host_type' => _('Service Type'), 'dom_field' => _('Custom Domain Field'), 'ssl_field' => _('Custom SSL Field'),
             'host_field' => _('Custom Hosting Field'), 'segment' => _('Segment'), 'setting' => _('System Settings'),
-            'user' => _('User'), 'user_set' => _('User Settings'), 'task' => _('Task'), 'system' => _('Administration'));
+            'sso' => _('Single Sign-On'), 'user' => _('User'), 'user_set' => _('User Settings'), 'task' => _('Task'), 'system' => _('Administration'));
         if (isset($names[$type])) return $names[$type];
         return $type === 'ssl' ? _('SSL Certificate') : _('Domain');
     }
@@ -283,6 +283,7 @@ class ChangeHistoryListColumns extends ListColumns
         // System Settings and the Task Scheduler are one page each, the administration events have none, and a user's
         // settings link to the user they belong to
         if ($row->item_type === 'setting') return WEB_ROOT . '/admin/settings/';
+        if ($row->item_type === 'sso') return WEB_ROOT . '/admin/sso/';
         if ($row->item_type === 'task') return WEB_ROOT . '/admin/scheduler/';
         if ($row->item_type === 'system') return '';
         if ($row->item_type === 'user_set') {
@@ -308,7 +309,7 @@ class ChangeHistoryListColumns extends ListColumns
     public function itemText($row)
     {
         $name = $this->plain($row->item_name);
-        if ($name === '' && in_array($row->item_type, array('setting', 'system'), true)) $name = self::typeName($row->item_type);
+        if ($name === '' && in_array($row->item_type, array('setting', 'sso', 'system'), true)) $name = self::typeName($row->item_type);
         return $name;
     }
 
@@ -660,6 +661,10 @@ class ChangeHistoryListColumns extends ListColumns
         if ($field === 'two_factor') {
             return array('on' => _('On'), 'off' => _('Off'), 'reset' => _('Reset by an administrator'))[$value] ?? (string) $value;
         }
+        // Single sign-on's link events, each with a fixed value code (no issuer, subject, or code is ever stored)
+        if ($field === 'sso_linked' || $field === 'sso_unlinked' || $field === 'sso_link_code') {
+            return array('linked' => _('Linked'), 'unlinked' => _('Unlinked'), 'made' => _('Link code made'))[$value] ?? '';
+        }
         if ($field === 'history_clear' || $field === 'history_clear_done') {
             return sprintf(ngettext('%s change', '%s changes', (int) $value), number_format((int) $value));
         }
@@ -920,7 +925,7 @@ class ChangeHistoryListColumns extends ListColumns
             'scheduled_refresh' => _('Scheduled Refresh'), 'asset' => _('Asset Change'), 'maintenance' => _('Maintenance'),
             'custom_field' => _('Custom Field'), 'watch_list' => _('Watch List'), 'api' => _('API'),
             'upgrade' => _('Database Upgrade'), 'restore' => _('Restore'), 'system' => SOFTWARE_TITLE, 'segment' => _('Segment'),
-            'admin' => _('Administration'), 'account' => _('Account'));
+            'admin' => _('Administration'), 'account' => _('Account'), 'sso' => _('Single Sign-On'));
         return $sources[$source] ?? $source;
     }
 

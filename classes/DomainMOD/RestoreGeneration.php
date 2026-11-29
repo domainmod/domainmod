@@ -27,6 +27,8 @@ namespace DomainMOD;
  * requests (a subdomain form, a certificate form that sets a subdomain, a prefilled Add Subdomain link, and a subdomain
  * job Find Missing SSL Certificates queues) carries the generation it was drawn or queued under, and is refused under
  * another, so nothing opened before a restore can be saved against a different subdomain or domain with the same id.
+ * Single sign-on needs one too (see Sso): each pending sign-in, link confirmation, link code, and SSO session carries
+ * the generation it started under, so a restore ends them all, and nothing is started without a usable generation.
  *
  * Every write takes an exclusive flock on temp/restore.generation.lock, writes the value to a temporary file, reads it
  * back, and renames it into place, so a reader never sees half a value. Readers take the lock shared. A value that

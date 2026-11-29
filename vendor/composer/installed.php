@@ -3,7 +3,7 @@
         'name' => '__root__',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '7880484093c5c65a360040af295cbb2cfb8017df',
+        'reference' => 'b0a092096bcae1f51140770c135d2261f999d940',
         'type' => 'library',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         '__root__' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '7880484093c5c65a360040af295cbb2cfb8017df',
+            'reference' => 'b0a092096bcae1f51140770c135d2261f999d940',
             'type' => 'library',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
@@ -77,10 +77,13 @@
             'dev_requirement' => false,
         ),
         'firebase/php-jwt' => array(
+            'pretty_version' => 'v7.2.2',
+            'version' => '7.2.2.0',
+            'reference' => '99efeb17d6def8c0295777f2d45b07ff4fdb4e40',
+            'type' => 'library',
+            'install_path' => __DIR__ . '/../firebase/php-jwt',
+            'aliases' => array(),
             'dev_requirement' => false,
-            'replaced' => array(
-                0 => '*',
-            ),
         ),
         'guzzlehttp/guzzle' => array(
             'dev_requirement' => false,

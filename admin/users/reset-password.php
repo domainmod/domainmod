@@ -94,7 +94,46 @@ if ($new_username != '') {
         // A new password also forgets the user's remembered devices (two-factor sign-in), in the same transaction, and
         // it's recorded in the Change History on the user's item as this administrator's change
         $two_factor = new DomainMOD\TwoFactor();
-        $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result) {
+        $refusal = '';
+        $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result, &$refusal) {
+
+            /*
+             * The administration writes' check, inside this transaction (see .data/plans/SSO-PLAN.local.md): the
+             * settings row, then the provider's row, are locked, and the acting administrator must still be an active
+             * administrator who isn't read-only, with a session that still passes. A user without password sign-in
+             * has no password to reset. The locked row's email address must still be the one read above, byte for
+             * byte (the UPDATE's own comparison uses the column's collation, which treats jose and josé alike), so the
+             * new password never goes to an address another administrator has just corrected.
+             */
+            list($locked_settings, $locked_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $locked_settings, $locked_provider) !== '') {
+                $refusal = 'actor';
+                return false;
+            }
+            $password_column = DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in');
+            $stmt = $pdo->prepare("SELECT username, email_address" . ($password_column ? ", password_sign_in" : '') . " FROM users WHERE id = :user_id FOR UPDATE");
+            $stmt->bindValue('user_id', $result->id, PDO::PARAM_INT);
+            $stmt->execute();
+            $locked_user = $stmt->fetch(PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            if (!$locked_user || !hash_equals((string) $result->email_address, (string) $locked_user['email_address'])) return false;
+            // Only the primary administrator resets that account's password, as only they can edit it (Edit User and
+            // Reset MFA keep the same rule), judged on the locked rows (the acting administrator's row is locked above)
+            if ((string) $locked_user['username'] === 'admin') {
+                $stmt = $pdo->prepare("SELECT username FROM users WHERE id = :user_id");
+                $stmt->bindValue('user_id', (int) $_SESSION['s_user_id'], PDO::PARAM_INT);
+                $stmt->execute();
+                $actor_username = $stmt->fetchColumn();
+                $stmt->closeCursor();
+                if ((string) $actor_username !== 'admin') {
+                    $refusal = 'primary';
+                    return false;
+                }
+            }
+            if ($password_column && (string) $locked_user['password_sign_in'] !== '1') {
+                $refusal = 'no_password';
+                return false;
+            }
 
             $stmt = $pdo->prepare("
                 UPDATE users
@@ -115,6 +154,26 @@ if ($new_username != '') {
             return $stmt->rowCount() === 1;
 
         }, 'admin', (int) $_SESSION['s_user_id']);
+
+        if ($refusal === 'actor') {
+
+            $_SESSION['s_message_danger'] .= DomainMOD\LastAdministrator::actorMessage() . '<BR>';
+            header('Location: edit.php?uid=' . $result->id);
+            exit;
+
+        } elseif ($refusal === 'primary') {
+
+            $_SESSION['s_message_danger'] .= _("You don't have permissions to edit the primary administrator account.") . '<BR>';
+            header('Location: index.php');
+            exit;
+
+        } elseif ($refusal === 'no_password') {
+
+            $_SESSION['s_message_danger'] .= _("This user signs in with single sign-on, so there's no password to reset. Turn Password Sign-In on instead.") . '<BR>';
+            header('Location: edit.php?uid=' . $result->id);
+            exit;
+
+        }
 
         if (!$changed) {
 

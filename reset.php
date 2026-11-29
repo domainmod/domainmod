@@ -52,6 +52,8 @@ $reset_id = (int) ($_REQUEST['id'] ?? 0);
 $reset_expires = (int) ($_REQUEST['expires'] ?? 0);
 $reset_token = is_string($_REQUEST['token'] ?? null) ? $_REQUEST['token'] : '';
 $show_confirm = false;
+// The columns Password Sign-In needs, wherever the database has them (see DomainMOD\Sso::passwordRefusal())
+$policy_columns = ', admin, active' . (DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in') ? ', password_sign_in' : '');
 
 if ($reset_id > 0 || $reset_token !== '') {
 
@@ -61,7 +63,7 @@ if ($reset_id > 0 || $reset_token !== '') {
     if ($reset_id > 0 && $reset_expires >= time() && $reset_token !== '') {
 
         $stmt = $pdo->prepare("
-            SELECT id, first_name, last_name, username, email_address, `password`
+            SELECT id, first_name, last_name, username, email_address, `password`" . $policy_columns . "
             FROM users
             WHERE id = :user_id
               AND active = '1'");
@@ -73,6 +75,9 @@ if ($reset_id > 0 || $reset_token !== '') {
         if ($result && !hash_equals($user->getResetToken($result->id, $reset_expires, $result->password), $reset_token)) {
             $result = false;
         }
+
+        // A user who can't sign in with a password now (their own Password Sign-In, or Administrators Only) can't use one
+        if ($result && !DomainMOD\Sso::passwordAllowed($pdo, (array) $result)) $result = false;
 
     }
 
@@ -94,6 +99,13 @@ if ($reset_id > 0 || $reset_token !== '') {
         // Change History as an emailed reset, the account's own change, since whoever had the link acted for it.
         $two_factor = new DomainMOD\TwoFactor();
         $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result) {
+
+            // Locked and checked again inside the write (the settings row, the provider's row with a locking read, then
+            // the user's), so a policy or provider change saved in between still applies, and only while the account
+            // still has the email address the link was read with, compared byte for byte, so a new password never goes
+            // to an address an administrator has just corrected
+            $locked = DomainMOD\Sso::lockForPassword($pdo, $result->id);
+            if ($locked['refused'] !== '' || !hash_equals((string) $locked['user']['email_address'], (string) $result->email_address)) return false;
 
             $stmt = $pdo->prepare("
                 UPDATE users
@@ -141,7 +153,7 @@ if ($reset_id > 0 || $reset_token !== '') {
 } elseif ($user_identifier != '') {
 
     $stmt = $pdo->prepare("
-        SELECT id, first_name, last_name, username, email_address, `password`
+        SELECT id, first_name, last_name, username, email_address, `password`" . $policy_columns . "
         FROM users
         WHERE (username = :username OR email_address = :email_address)
           AND active = '1'");
@@ -172,8 +184,9 @@ if ($reset_id > 0 || $reset_token !== '') {
         fastcgi_finish_request();
     }
 
-    // Nothing changes yet: the user gets a link, and the password is only reset once the link is used
-    if ($result) {
+    // Nothing changes yet: the user gets a link, and the password is only reset once the link is used. A user who can't
+    // sign in with a password gets nothing, with the same answer as for an unknown address.
+    if ($result && DomainMOD\Sso::passwordAllowed($pdo, (array) $result)) {
 
         $expires = time() + $reset_link_lifetime;
         $reset_query = 'id=' . $result->id . '&expires=' . $expires . '&token=' .

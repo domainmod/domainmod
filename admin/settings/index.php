@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['two_factor_form'] ?? '') ==
     } else {
 
         $two_factor_result = $two_factor->setRequired($_SESSION['s_user_id'], $_SESSION['s_stored_hash'] ?? '',
-            $_SESSION['s_two_factor_stamp'] ?? '', (int) ($_POST['new_two_factor_required'] ?? 0) === 1);
+            $_SESSION['s_two_factor_stamp'] ?? '', (int) ($_POST['new_two_factor_required'] ?? 0) === 1, $_SESSION);
 
         if ($two_factor_result === 'ok') {
             $_SESSION['s_message_success'] .= _('The MFA setting was updated.') . '<BR>';
@@ -66,6 +66,54 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['two_factor_form'] ?? '') ==
             $_SESSION['s_message_danger'] .= _('Turn on MFA for your own account (under Settings) before requiring it for everyone.') . '<BR>';
         } else {
             $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+        }
+
+    }
+
+    header("Location: index.php");
+    exit;
+
+}
+
+/*
+ * Password Sign-In (see .data/plans/SSO-PLAN.local.md, "For everyone"): Everyone, or Administrators Only, which applies
+ * only while single sign-on is on and usable. Saved by its own form, in a transaction that locks the settings row, then
+ * the provider's row, and checks the acting administrator again. Never on the demo.
+ */
+$sso_available = DomainMOD\Sso::isAvailableNow($pdo);
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['password_sign_in_form'] ?? '') === '1') {
+
+    if (DEMO_INSTALLATION == true || !$sso_available) {
+
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+
+    } else {
+
+        $new_admins_only = (int) ($_POST['new_password_sign_in_admins_only'] ?? 0) === 1 ? 1 : 0;
+        $pdo->beginTransaction();
+        try {
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider) !== '') {
+                $pdo->rollBack();
+                $_SESSION['s_message_danger'] .= DomainMOD\LastAdministrator::actorMessage() . '<BR>';
+            } else {
+                $history_before = $history_op->capture('setting', array((int) $sso_settings['id']), array('password_sign_in_admins_only'));
+                $stmt = $pdo->prepare("
+                    UPDATE settings
+                    SET password_sign_in_admins_only = :admins_only,
+                        update_time = :update_time");
+                $stmt->bindValue('admins_only', $new_admins_only, PDO::PARAM_INT);
+                $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+                $stmt->execute();
+                $history_op->compare($history_before);
+                $history_op->finish();
+                $pdo->commit();
+                $_SESSION['s_message_success'] .= _('The Password Sign-In setting was updated.') . '<BR>';
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
         }
 
     }
@@ -443,10 +491,25 @@ if ($two_factor_available && DEMO_INSTALLATION == false) {
     }
     echo '<p class="domainmod-span-all">' . _('Without an MFA key, MFA secrets are stored without encryption, so a database backup includes them. Secrets saved before a key was set are encrypted the next time each user enters a correct code from their authenticator app.') . '</p>';
     echo $form->showInputHidden('two_factor_form', '1');
-    echo $form->showSwitch(_('Require MFA for All Users'), _('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first.'), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
+    echo $form->showSwitch(_('Require MFA for All Users'), _('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first. It applies to password sign-ins only, since a single sign-on provider handles its own MFA.'), 'new_two_factor_required', (int) ($two_factor_admin['required'] ?? 0), '<div class="domainmod-span-all mb-3">', '</div>');
     // Its own form, set apart from System Settings above, with its button under its card like that form's
     echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Set Up MFA'), 'two-factor', ob_get_clean())
         . $form->showSubmitButton(_('Update MFA Setting'), '', '') . $form->showFormBottom('') . '</div>';
+
+}
+
+// Password Sign-In (see above)
+if ($sso_available && DEMO_INSTALLATION == false) {
+
+    $sso_settings_now = DomainMOD\Sso::settings($pdo);
+    ob_start();
+    echo $form->showInputHidden('password_sign_in_form', '1');
+    echo $form->showRadioTop(_('Password Sign-In'), sprintf(_('Administrators Only has no effect unless single sign-on is on and working (see %sAdministration -> Single Sign-On%s). Users then sign in through the provider, and administrators can still sign in with a password and MFA.'), '<a href="' . WEB_ROOT . '/admin/sso/">', '</a>'), '<div class="domainmod-span-all mb-3">');
+    echo $form->showRadioOption('new_password_sign_in_admins_only', '0', _('Everyone'), (string) (int) ($sso_settings_now['password_sign_in_admins_only'] ?? 0), '', '');
+    echo $form->showRadioOption('new_password_sign_in_admins_only', '1', _('Administrators Only'), (string) (int) ($sso_settings_now['password_sign_in_admins_only'] ?? 0), '', '');
+    echo $form->showRadioBottom('</div>');
+    echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Password Sign-In'), 'password-sign-in', ob_get_clean())
+        . $form->showSubmitButton(_('Update Password Sign-In Setting'), '', '') . $form->showFormBottom('') . '</div>';
 
 }
 

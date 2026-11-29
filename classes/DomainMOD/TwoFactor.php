@@ -221,6 +221,11 @@ class TwoFactor
         // A missing session value counts as '', the column's default
         if (!hash_equals((string) $state['stamp'], (string) ($session['s_two_factor_stamp'] ?? ''))) return 'invalid';
 
+        // A single sign-on session's second step was the provider's, and its pending steps (password, setup, replace,
+        // and codes) all belong to password sign-in, so neither they nor "Require MFA for All Users" apply to it (see
+        // System::authCheckResult() for the session's own checks)
+        if (Sso::isSsoSession($session)) return 'valid';
+
         $steps = $this->pendingSteps($state);
         if ((string) $state['required'] === '1' && (int) ($session['s_two_factor_verified'] ?? 0) !== 1
             && !in_array('setup', $steps, true)) {
@@ -326,6 +331,17 @@ class TwoFactor
 
         try {
 
+            /*
+             * A wrong code from a session that may no longer finish (see .data/plans/SSO-PLAN.local.md, "MFA"): the
+             * same locked checks as the successful path are made first, and a step that no longer passes them isn't
+             * charged. 'failure_check' (the password code step's) is a callable that makes them and returns whether the
+             * step may go on, and an SSO session's Settings -> Security code is rechecked against the provider's row.
+             */
+            if (!$this->sessionPasses($context) || (isset($context['failure_check']) && !call_user_func($context['failure_check']))) {
+                $this->pdo->rollBack();
+                return 'expired';
+            }
+
             $result = $this->recordFailureIn($context, $now);
             $this->pdo->commit();
 
@@ -382,11 +398,29 @@ class TwoFactor
 
         try {
 
-            if ($lock_settings) {
+            /*
+             * An SSO session's writes (Settings -> Security) always take the settings lock, then read the provider's row
+             * with a locking read, and are refused once single sign-on was turned off or its settings saved since the
+             * sign-in, since a provider-only Save changes neither the password hash nor the stamp. With 'with_provider'
+             * (the password code step), the provider's row is read the same way, after the settings row and before the
+             * user's, and both rows go to $change in $locked['settings'] and $locked['provider'].
+             */
+            $sso_session = isset($context['session']) && is_array($context['session']) && Sso::isSsoSession($context['session']);
+            $locked_settings = false;
+            $locked_provider = false;
+            if ($lock_settings && !$sso_session && empty($context['with_provider'])) {
                 $this->pdo->query("
                     SELECT two_factor_required
                     FROM settings
                     FOR UPDATE")->fetchAll();
+            } elseif ($sso_session || !empty($context['with_provider'])) {
+                $locked_settings = Sso::lockSettings($this->pdo);
+                if (Sso::hasProviderTable($this->pdo)) $locked_provider = Sso::lockProvider($this->pdo);
+                if ($sso_session && Sso::sessionProblem($this->pdo, $context['session'], $locked_settings, $locked_provider) !== '') {
+                    $this->history_op = null;
+                    $this->pdo->rollBack();
+                    return 'expired';
+                }
             }
 
             $values = array();
@@ -407,6 +441,7 @@ class TwoFactor
                 if ($opened === false || !hash_equals((string) $context['open_secret'], $opened)) $locked = false;
             }
 
+            if ($locked) $locked += array('settings' => $locked_settings, 'provider' => $locked_provider);
             $result = $locked ? $change($locked) : 'expired';
             // Only true or an array counts as worked: anything else (such as false from a failed save) is refused, and
             // 'ok' is kept for a committed change
@@ -517,7 +552,7 @@ class TwoFactor
                     $stmt->execute();
                     if ($stmt->rowCount() !== 1) return 'expired';
 
-                    return $change === null ? true : $change(array('secret' => $new_secret));
+                    return $change === null ? true : $change(array('secret' => $new_secret, 'locked' => $locked));
 
                 });
 
@@ -530,7 +565,7 @@ class TwoFactor
             // also return
             $not_found = $hash === false;
             $result = 'wrong';
-            if ($hash !== false) $result = $this->inTransaction($context, $now, $lock_settings, function () use ($context, $now, $hash, $change, &$not_found) {
+            if ($hash !== false) $result = $this->inTransaction($context, $now, $lock_settings, function ($locked) use ($context, $now, $hash, $change, &$not_found) {
 
                 $stmt = $this->pdo->prepare("
                     UPDATE user_recovery_codes
@@ -559,7 +594,7 @@ class TwoFactor
                 $this->bindAll($stmt, $values);
                 $stmt->execute();
 
-                return $change === null ? true : $change(array('secret' => $context['secret']));
+                return $change === null ? true : $change(array('secret' => $context['secret'], 'locked' => $locked));
 
             });
 
@@ -750,23 +785,32 @@ class TwoFactor
      * and stamp, still an admin, and not read-only (so a demotion that commits first wins). Returns the locked rows by
      * id, or false. The caller is inside a transaction.
      */
-    protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null)
+    protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null, ?array $session = null)
     {
         $this->pdo->query("
             SELECT two_factor_required
             FROM settings
             FOR UPDATE")->fetchAll();
 
+        // An SSO session also needs single sign-on still on with its revision, its restore generation, and Session
+        // Length, read from the provider's row with a locking read after the settings row (see Sso::ssoWriteProblem())
+        if ($session !== null && Sso::ssoWriteProblem($this->pdo, $session) !== '') return false;
+
         $ids = array_unique(array_filter(array((int) $admin_id, (int) $other_id)));
         sort($ids);
         $rows = array();
+        // With the session, its username is compared too, by the column's collation, as System::authCheckResult() finds
+        // the session's user (so a renamed administrator's session no longer passes)
+        $with_username = $session !== null;
         $stmt = $this->pdo->prepare("
             SELECT id, username, email_address, first_name, last_name, `password`, active, admin, `read_only`,
-                two_factor_secret AS secret, two_factor_stamp AS stamp
+                two_factor_secret AS secret, two_factor_stamp AS stamp" . ($with_username ? ",
+                (username = :session_username) AS same_username" : '') . "
             FROM users
             WHERE id = :user_id
             FOR UPDATE");
         foreach ($ids as $id) {
+            if ($with_username) $stmt->bindValue('session_username', (string) ($session['s_username'] ?? ''), \PDO::PARAM_STR);
             $stmt->bindValue('user_id', $id, \PDO::PARAM_INT);
             $stmt->execute();
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
@@ -776,7 +820,8 @@ class TwoFactor
 
         $admin = $rows[(int) $admin_id] ?? null;
         if (!$admin || (string) $admin['active'] !== '1' || (string) $admin['admin'] !== '1' || (string) $admin['read_only'] !== '0'
-            || !hash_equals((string) $admin['password'], (string) $password_hash) || !hash_equals((string) $admin['stamp'], (string) $stamp)) {
+            || !hash_equals((string) $admin['password'], (string) $password_hash) || !hash_equals((string) $admin['stamp'], (string) $stamp)
+            || ($with_username && array_key_exists('same_username', $admin) && (string) $admin['same_username'] !== '1')) {
             return false;
         }
 
@@ -791,7 +836,7 @@ class TwoFactor
      * 'refused' (the admin no longer matches their session, or isn't allowed), 'own', 'primary', or 'off' (the user
      * doesn't have it on).
      */
-    public function adminReset($admin_id, $password_hash, $stamp, $user_id)
+    public function adminReset($admin_id, $password_hash, $stamp, $user_id, ?array $session = null)
     {
         if ((int) $admin_id === (int) $user_id) return 'own';
 
@@ -801,7 +846,7 @@ class TwoFactor
 
             // The administrator's action, recorded on the user's item (administrators only)
             $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ADMIN, (int) $admin_id);
-            $rows = $this->lockAdmin($admin_id, $password_hash, $stamp, $user_id);
+            $rows = $this->lockAdmin($admin_id, $password_hash, $stamp, $user_id, $session);
             $user = $rows ? ($rows[(int) $user_id] ?? null) : null;
 
             if (!$rows) {
@@ -839,7 +884,7 @@ class TwoFactor
      * themselves. Turning it on also changes the stamp of every user who doesn't have it on, so their sessions end and
      * they set it up at their next sign-in. Returns 'ok', 'refused', or 'not_on' (the admin doesn't have it on).
      */
-    public function setRequired($admin_id, $password_hash, $stamp, $required)
+    public function setRequired($admin_id, $password_hash, $stamp, $required, ?array $session = null)
     {
         $this->pdo->beginTransaction();
 
@@ -848,7 +893,7 @@ class TwoFactor
             // An administration action on System Settings (administrators only). The stamps it gives users who don't
             // have two-factor sign-in on are bookkeeping, so only the setting itself is recorded.
             $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ADMIN, (int) $admin_id);
-            $rows = $this->lockAdmin($admin_id, $password_hash, $stamp);
+            $rows = $this->lockAdmin($admin_id, $password_hash, $stamp, null, $session);
 
             if (!$rows) {
                 $result = 'refused';
@@ -869,10 +914,14 @@ class TwoFactor
 
                 if ($required) {
 
+                    // Only users with password sign-in (wherever that column exists): the requirement applies to password
+                    // sign-ins only, so users who sign in only through the provider keep their sessions
+                    $password_only = Sso::hasUserColumn($this->pdo, 'password_sign_in') ? "
+                          AND password_sign_in = '1'" : '';
                     $stmt = $this->pdo->prepare("
                         SELECT id
                         FROM users
-                        WHERE two_factor_secret = ''
+                        WHERE two_factor_secret = ''" . $password_only . "
                         FOR UPDATE");
                     $stmt->execute();
                     $user_ids = $stmt->fetchAll(\PDO::FETCH_COLUMN);
@@ -998,23 +1047,49 @@ class TwoFactor
      * Marks the recovery codes as saved, only for the set the user was shown (its stamp), and only while the account
      * still matches the session. Returns whether it did.
      */
-    public function confirmCodes($user_id, $password_hash, $stamp)
+    public function confirmCodes($user_id, $password_hash, $stamp, ?array $session = null)
     {
-        $stmt = $this->pdo->prepare("
-            UPDATE users
-            SET two_factor_codes_confirmed = '1'
-            WHERE id = :user_id
-              AND active = '1'
-              AND `password` = :password_hash
-              AND two_factor_stamp = :stamp
-              AND two_factor_secret != ''
-              AND new_password = '0'");
-        $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
-        $stmt->bindValue('password_hash', (string) $password_hash, \PDO::PARAM_STR);
-        $stmt->bindValue('stamp', (string) $stamp, \PDO::PARAM_STR);
-        $stmt->execute();
+        $this->pdo->beginTransaction();
 
-        return $stmt->rowCount() === 1;
+        try {
+
+            // An SSO session's write takes the settings lock and rechecks the provider's row first (see inTransaction())
+            if ($session !== null && Sso::isSsoSession($session) && Sso::ssoWriteProblem($this->pdo, $session) !== '') {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $stmt = $this->pdo->prepare("
+                UPDATE users
+                SET two_factor_codes_confirmed = '1'
+                WHERE id = :user_id
+                  AND active = '1'
+                  AND `password` = :password_hash
+                  AND two_factor_stamp = :stamp
+                  AND two_factor_secret != ''
+                  AND new_password = '0'");
+            $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+            $stmt->bindValue('password_hash', (string) $password_hash, \PDO::PARAM_STR);
+            $stmt->bindValue('stamp', (string) $stamp, \PDO::PARAM_STR);
+            $stmt->execute();
+            $confirmed = $stmt->rowCount() === 1;
+            $this->pdo->commit();
+            return $confirmed;
+
+        } catch (\Throwable $e) {
+
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+
+        }
+    }
+
+    // Whether an SSO session in $context (Settings -> Security's) still passes, read inside the caller's transaction
+    protected function sessionPasses($context)
+    {
+        $session = $context['session'] ?? null;
+        if (!is_array($session) || !Sso::isSsoSession($session)) return true;
+        return Sso::ssoWriteProblem($this->pdo, $session) === '';
     }
 
     /*
@@ -1065,20 +1140,22 @@ class TwoFactor
      */
     public function changePassword($user_id, callable $write, $via = 'self', $acting_user_id = null)
     {
-        if (!$this->isAvailableNow()) return $write();
-
+        // The transaction opens whenever this runs, so $write's locks and checks (see reset.php and Reset Password)
+        // always hold until the password is saved. The Change History and the devices come once two-factor sign-in is
+        // available, as before.
+        $available = $this->isAvailableNow();
         $this->pdo->beginTransaction();
 
         try {
 
-            $history_op = (new ChangeHistory($this->pdo))->start($via === 'admin' ? ChangeHistory::SOURCE_ADMIN : ChangeHistory::SOURCE_ACCOUNT,
-                (int) ($acting_user_id ?? $user_id));
+            $history_op = $available ? (new ChangeHistory($this->pdo))->start($via === 'admin' ? ChangeHistory::SOURCE_ADMIN : ChangeHistory::SOURCE_ACCOUNT,
+                (int) ($acting_user_id ?? $user_id)) : null;
             $changed = $write();
-            if ($changed) {
+            if ($changed && $available) {
                 $this->deleteDevices($user_id);
                 $history_op->event('user', (int) $user_id, 'password_changed', 'changed', $via);
             }
-            $history_op->finish();
+            if ($history_op !== null) $history_op->finish();
             $this->pdo->commit();
             return $changed;
 
@@ -1239,11 +1316,18 @@ class TwoFactor
      * Forget All Devices: only while the account still matches the session, recorded as a Remembered Devices Forgotten
      * event in the same transaction, only when it removed devices. Returns how many it removed.
      */
-    public function forgetDevices($user_id, $password_hash, $stamp)
+    public function forgetDevices($user_id, $password_hash, $stamp, ?array $session = null)
     {
         $this->pdo->beginTransaction();
 
         try {
+
+            // An SSO session's write is refused (false, which the page checks before it clears the cookie) once single
+            // sign-on was turned off or its settings saved since the sign-in
+            if ($session !== null && Sso::isSsoSession($session) && Sso::ssoWriteProblem($this->pdo, $session) !== '') {
+                $this->pdo->rollBack();
+                return false;
+            }
 
             $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ACCOUNT, (int) $user_id);
             $stmt = $this->pdo->prepare("

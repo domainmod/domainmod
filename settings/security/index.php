@@ -76,6 +76,51 @@ if (!is_array($codes_shown) || $codes_shown['user_id'] !== $user_id || !hash_equ
     $codes_shown = null;
 }
 
+/*
+ * Single sign-on (see .data/plans/SSO-PLAN.local.md, "MFA" and "Which DomainMOD user"): a user without password sign-in
+ * has no password or MFA here, and the handlers refuse those actions on the server while the live row says so. A
+ * password session of a user who may sign in with a password can link their provider account, after entering their
+ * current password (the sso_link permission, which sso/start.php needs).
+ */
+$sso_session = DomainMOD\Sso::isSsoSession($_SESSION);
+$sso_available = DomainMOD\Sso::isAvailableNow($pdo);
+$sso_provider = $sso_available ? DomainMOD\Sso::provider($pdo) : false;
+$sso_name = DomainMOD\Sso::displayName($sso_provider);
+$sso_identity = new DomainMOD\SsoIdentity($pdo);
+$sso_user = false;
+if (DomainMOD\Sso::hasUserColumn($pdo, 'password_sign_in')) {
+    $stmt = $pdo->prepare("SELECT id, admin, active, password_sign_in" . (DomainMOD\Sso::hasUserColumn($pdo, 'sso_allowed') ? ', sso_allowed' : '') . " FROM users WHERE id = :user_id");
+    $stmt->bindValue('user_id', $user_id, PDO::PARAM_INT);
+    $stmt->execute();
+    $sso_user = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt->closeCursor();
+}
+$no_password = is_array($sso_user) && (int) $sso_user['password_sign_in'] === 0;
+$sso_link = $sso_provider && (string) $sso_provider['issuer'] !== '' ? $sso_identity->linkFor($user_id, $sso_provider['issuer']) : false;
+$sso_can_link = !$no_password && !$sso_session && $sso_provider && !$sso_link && is_array($sso_user)
+    && (int) ($sso_user['sso_allowed'] ?? 0) === 1 && DEMO_INSTALLATION == false
+    && DomainMOD\Sso::localProblem($pdo, DomainMOD\Sso::settings($pdo), $sso_provider, true) === ''
+    && DomainMOD\Sso::passwordAllowed($pdo, $sso_user);
+
+// Linking: the current password first, as the page's other actions ask, which gives the sso_link permission
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['action'] ?? '') === 'password_sso_link') {
+    $typed = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    if ($sso_can_link && $typed !== '' && password_verify($typed, (string) ($_SESSION['s_stored_hash'] ?? ''))) {
+        $two_factor->grantPermission('sso_link', $user_id, (string) $_SESSION['s_stored_hash'], (string) ($_SESSION['s_two_factor_stamp'] ?? ''), $now);
+        header('Location: index.php?do=sso_link');
+        exit;
+    }
+    $form->addFieldError('password', _('That password is not right.'));
+    $_GET['do'] = 'sso_link';
+}
+
+// A user without password sign-in can't change a password or MFA they don't have
+if ($no_password && $_SERVER['REQUEST_METHOD'] == 'POST') {
+    $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+    header('Location: index.php');
+    exit;
+}
+
 $has_recovery_permission = $two_factor_available && $two_factor->hasRecoveryPermission($user_id, $state['stamp']);
 $allowed = DEMO_INSTALLATION == true || !$two_factor_available ? array() : $two_factor->allowedActions($state, $has_recovery_permission, $codes_shown !== null);
 $steps = $two_factor->pendingSteps($state);
@@ -141,10 +186,13 @@ $typed_password = $unsanitize->text($new_password);
  */
 $login = new DomainMOD\Login();
 $user_info = $login->getUserInfo($_SESSION['s_user_id']);
-$forced_password_change = $user_info && (string) $user_info->new_password === '1';
+// (only a password session skips it: an SSO session never sets a password without knowing the old one, and its current
+// password may still be in the older MySQL format, since the sign-in that upgrades it never ran for it)
+$forced_password_change = !$sso_session && $user_info && (string) $user_info->new_password === '1';
 $current_password = $changing_password && is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
 $current_password_ok = $forced_password_change
-    || ($current_password !== '' && password_verify($current_password, (string) ($_SESSION['s_stored_hash'] ?? '')));
+    || ($current_password !== '' && (password_verify($current_password, (string) ($_SESSION['s_stored_hash'] ?? ''))
+        || ($sso_session && hash_equals((string) ($_SESSION['s_stored_hash'] ?? ''), $user->generateLegacyHash($current_password)))));
 
 if ($changing_password && $current_password_ok && $new_password != "" && $new_password_confirmation != "" && $new_password == $new_password_confirmation && !$user->passwordHasUnusableCharacter($typed_password) && !$user->passwordTooShort($typed_password) && !$user->passwordTooLong($typed_password)) {
 
@@ -196,6 +244,10 @@ if ($changing_password && $current_password_ok && $new_password != "" && $new_pa
             $stamp_condition = $two_factor->isAvailableNow() ? "
                   AND two_factor_stamp = :session_stamp" : '';
             $changed = $two_factor->changePassword($_SESSION['s_user_id'], function () use ($pdo, $time, $new_hash, $stamp_condition) {
+
+                // An SSO session's change takes the settings lock and reads the provider's row first, and is refused once
+                // single sign-on was turned off or its settings saved since the sign-in
+                if (DomainMOD\Sso::ssoWriteProblem($pdo, $_SESSION) !== '') return false;
 
                 $stmt = $pdo->prepare("
                     UPDATE users
@@ -330,8 +382,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
     }
 
     $context = $two_factor->context($state, $session_hash, true);
+    // An SSO session's writes are rechecked against the provider's row (see TwoFactor::inTransaction())
+    $context['session'] = $_SESSION;
+    // (an SSO session's password may still be in the older MySQL format, as for Change Password above)
     $password_ok = $typed_password !== '' && hash_equals((string) $state['password'], $session_hash)
-        && password_verify($typed_password, $state['password']);
+        && (password_verify($typed_password, $state['password'])
+            || ($sso_session && hash_equals((string) $state['password'], $user->generateLegacyHash($typed_password))));
 
     if (strncmp($action, 'password_', 9) === 0) {
 
@@ -421,7 +477,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
         $shown_stamp = is_string($_POST['stamp'] ?? null) ? $_POST['stamp'] : '';
 
         if ($codes_shown !== null && hash_equals($codes_shown['stamp'], $shown_stamp)
-            && $two_factor->confirmCodes($user_id, $session_hash, $shown_stamp)) {
+            && $two_factor->confirmCodes($user_id, $session_hash, $shown_stamp, $_SESSION)) {
 
             unset($_SESSION['s_two_factor_new_codes']);
             $_SESSION['s_message_success'] .= _('Your recovery codes are saved.') . '<BR>';
@@ -516,7 +572,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
 
     } elseif ($action === 'forget_devices') {
 
-        $two_factor->forgetDevices($user_id, $session_hash, $state['stamp']);
+        if ($two_factor->forgetDevices($user_id, $session_hash, $state['stamp'], $_SESSION) === false) {
+            $_SESSION['s_message_danger'] .= _('Your account changed while this was being saved. Please try again.') . '<BR>';
+            header('Location: index.php');
+            exit;
+        }
         setcookie(DomainMOD\TwoFactor::deviceCookieName(), '', array('expires' => 1,
             'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
         // The delete only runs while the account still matches the session, so it says so if any are left
@@ -565,7 +625,45 @@ $account = ($state['username'] ?? '') . ($host !== '' ? '@' . $host . ($port ? '
 <?php
 // The Password card comes first, except while an MFA step (the codes to save, a password check, or a new
 // authenticator) fills the page. Each card's button is under the card, with space after it before the next card.
-if ($do === '' && !($codes_shown !== null && in_array('confirm_codes', $allowed, true))) {
+/*
+ * Single sign-on: a user without password sign-in sees only that they sign in through the provider, and their linked
+ * account. A user who may link sees Link Your Account (the current password first, then the button that starts it).
+ */
+$sso_link_permitted = $sso_can_link && ($_GET['do'] ?? '') === 'sso_link'
+    && $two_factor->hasPermission('sso_link', $user_id, (string) $_SESSION['s_stored_hash'], (string) ($_SESSION['s_two_factor_stamp'] ?? ''), $now);
+if ($no_password || $sso_link || $sso_can_link) {
+
+    ob_start();
+    if ($no_password) echo '<p class="domainmod-span-all">' . ($sso_name !== '' ? sprintf(htmlspecialchars(_('You sign in with %s.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+        : htmlspecialchars(_('You sign in with single sign-on.'), ENT_QUOTES, 'UTF-8')) . '</p>';
+    if ($sso_link) {
+        echo '<div class="domainmod-span-all">' . $layout->factList(array(array('label' => _('Linked Account'), 'value' => $sso_link['subject'], 'ltr' => true))) . '</div>';
+    } elseif ($sso_link_permitted) {
+        echo '<p class="domainmod-span-all">' . ($sso_name !== '' ? sprintf(htmlspecialchars(_('%s will ask you to sign in, so you can check which account you link.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+            : htmlspecialchars(_('The provider will ask you to sign in, so you can check which account you link.'), ENT_QUOTES, 'UTF-8')) . '</p>';
+    } elseif ($sso_can_link) {
+        echo '<p class="domainmod-span-all">' . ($sso_name !== '' ? sprintf(htmlspecialchars(_('Link your %s account, so you can sign in with it. Enter your current password first.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+            : htmlspecialchars(_('Link your provider account, so you can sign in with it. Enter your current password first.'), ENT_QUOTES, 'UTF-8')) . '</p>';
+        echo $form->showInputText('password', _('Current Password'), '', '', '72', 'current', '1', '', '');
+    }
+    $sso_card = $layout->formSection(_('Single Sign-On'), 'single-sign-on', ob_get_clean());
+
+    if ($sso_link_permitted) {
+        echo '<form method="post" action="' . htmlspecialchars(WEB_ROOT . '/sso/start.php', ENT_QUOTES, 'UTF-8') . '" class="domainmod-form mb-5">'
+            . $form->showCsrfField() . $form->showInputHidden('purpose', 'link') . $sso_card
+            . $form->showSubmitButton($sso_name !== '' ? sprintf(htmlspecialchars(_('Link Your %s Account'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
+                : htmlspecialchars(_('Link Your Provider Account'), ENT_QUOTES, 'UTF-8'), '', '') . '</form>';
+    } elseif ($sso_can_link) {
+        echo '<form method="post" action="index.php" class="domainmod-form mb-5">' . $form->showCsrfField()
+            . $form->showInputHidden('action', 'password_sso_link') . $sso_card
+            . $form->showSubmitButton(_('Continue'), '', '') . '</form>';
+    } else {
+        echo '<div class="domainmod-form mb-5">' . $sso_card . '</div>';
+    }
+
+}
+
+if (!$no_password && $do === '' && !($codes_shown !== null && in_array('confirm_codes', $allowed, true))) {
 
     echo $form->showFormTop('<div class="domainmod-form mb-5">');
     ob_start();
@@ -595,7 +693,11 @@ $mfa_note = function ($note) use ($mfa_card) {
     return '<div class="domainmod-form">' . $mfa_card('<p class="domainmod-span-all">' . $note . '</p>') . '</div>';
 };
 
-if (!$two_factor_available) {
+if ($no_password) {
+
+    // (no password, so no MFA either)
+
+} elseif (!$two_factor_available) {
 
     echo $mfa_note(_('MFA will be available once the database has been upgraded.'));
 

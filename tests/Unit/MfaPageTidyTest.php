@@ -64,7 +64,7 @@ class MfaPageTidyTest extends TestCase
     public function testRequireMfaForAllUsersSaysPlainlyWhatUsersCanDo(): void
     {
         $admin = file_get_contents(dirname(__DIR__, 2) . '/admin/settings/index.php');
-        $this->assertStringContainsString("_('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first.')", $admin);
+        $this->assertStringContainsString("_('Until users turn on MFA for their own account, they can only change their password and set up MFA. You need MFA on for your own account first. It applies to password sign-ins only, since a single sign-on provider handles its own MFA.')", $admin);
         $this->assertStringNotContainsString('set it up until they do', $admin);
     }
 }

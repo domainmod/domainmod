@@ -49,6 +49,10 @@ $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
     echo $layout->landingTile('/admin/users/', _('Users'), _('Add, edit, and remove users'), 'bi-people', 'secondary');
     echo $layout->landingTile('/admin/settings/', _('System Settings'), _('The URL, email, expiry days, and system options'), 'bi-sliders', 'secondary');
     echo $layout->landingTile('/admin/mfa-key/', _('MFA Key'), _('The key that encrypts MFA secrets, and how to set it'), 'bi-key', 'secondary');
+    // Once the database update adds single sign-on (DomainMOD\Sso)
+    if (DomainMOD\Sso::isAvailableNow()) {
+        echo $layout->landingTile('/admin/sso/', _('Single Sign-On'), _('Let people sign in through Okta, Entra ID, Google, and others'), 'bi-door-open', 'secondary');
+    }
     echo $layout->landingTile('/admin/defaults/', _('System Defaults'), (DomainMOD\Hosting::isAvailable() ? _('The default assets for new domains, hosting services, and SSL certificates') : _('The default assets for new domains and SSL certificates')), 'bi-ui-checks', 'secondary');
     echo $layout->landingTile('/admin/domain-fields/', _('Custom Domain Fields'), _('Your own fields on domains'), 'bi-input-cursor-text', 'secondary');
     // Once the database update adds the hosting tables (DomainMOD\Hosting)

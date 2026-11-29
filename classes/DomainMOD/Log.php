@@ -38,6 +38,9 @@ class Log
             $csrf = new Csrf();
             $this->url = $csrf->removeToken($_SERVER['REQUEST_URI']);
             if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'cron.php') $this->url = $csrf->removeParameter($this->url, 'key');
+            // Single sign-on's callback and link pages are recorded without any query at all, so no code, state, iss,
+            // error description, or link code is ever stored (the callback's error code is logged as a field of its own)
+            if (self::isSsoPage((string) ($_SERVER['SCRIPT_NAME'] ?? ''))) $this->url = explode('?', (string) $this->url, 2)[0];
         } else {
             $this->url = '';
         }
@@ -47,6 +50,12 @@ class Log
         } else {
             $this->user_id = 0;
         }
+    }
+
+    // Whether a script is sso/callback.php or sso/link.php, whose queries are never logged
+    public static function isSsoPage($script)
+    {
+        return preg_match('~/sso/(callback|link)\.php$~', (string) $script) === 1;
     }
 
     public function addEntry($level, $message, $extra_info)

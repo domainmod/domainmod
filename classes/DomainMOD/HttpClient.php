@@ -34,6 +34,7 @@ class HttpClient
     private static $bundle_path = null;
     private static $deadline = null;
     private static $timeouts = null; // each handle's own connect and total timeouts, so exec() can cap them again
+    private static $last_was_sent = false; // whether the last exec() call got as far as curl_exec()
 
     // A cURL handle for $url with verification, timeouts, and HTTPS-only set. Only the Data Warehouse passes $verify =
     // false (servers whose certificate checks the user has switched off) or $allow_http = true (servers set to http).
@@ -80,6 +81,8 @@ class HttpClient
     // checks still apply). Failures are logged with $label and the cURL error, never the URL, which can carry API keys.
     public static function exec($handle, $label)
     {
+        self::$last_was_sent = false;
+
         // Once an overall deadline has passed, no new request starts. It's logged and returned as a timeout.
         $remaining = self::remaining();
         if ($remaining !== null && $remaining <= 0) {
@@ -94,6 +97,7 @@ class HttpClient
         // A handle init() didn't make is left as it is.
         if (isset(self::handleTimeouts()[$handle])) self::applyTimeouts($handle);
 
+        self::$last_was_sent = true;
         $result = curl_exec($handle);
 
         if ($result === false) {
@@ -115,6 +119,13 @@ class HttpClient
         }
 
         return $result;
+    }
+
+    // Whether the last exec() call sent its request (called curl_exec()), so a caller whose exec() returned false can tell
+    // a request that ran and failed from one the overall deadline stopped before it left. Each exec() call resets it.
+    public static function lastWasSent()
+    {
+        return self::$last_was_sent;
     }
 
     /*

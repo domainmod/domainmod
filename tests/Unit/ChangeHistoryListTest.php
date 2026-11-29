@@ -369,7 +369,7 @@ class ChangeHistoryListTest extends TestCase
         $this->assertCount(1, $map[$source]);
         $this->assertStringStartsWith("CASE ch.source WHEN 'user' THEN 'Add or Edit Page' WHEN 'bulk' THEN 'Bulk Updater'", $map[$source][0]);
         $this->assertStringContainsString(" WHEN 'system' THEN 'DomainMOD' ", $map[$source][0]);
-        $this->assertStringEndsWith(" WHEN 'account' THEN 'Account' ELSE ch.source END", $map[$source][0]);
+        $this->assertStringEndsWith(" WHEN 'sso' THEN 'Single Sign-On' ELSE ch.source END", $map[$source][0]);
         foreach (ChangeHistory::SOURCES as $code) {
             $this->assertStringContainsString(" WHEN '" . $code . "' THEN "
                 . ChangeHistoryListColumns::sqlText(ChangeHistoryListColumns::sourceName($code)) . ' ', $map[$source][0], $code);

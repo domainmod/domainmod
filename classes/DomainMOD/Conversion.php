@@ -26,11 +26,14 @@ class Conversion
     public $currency;
     public $deeb;
     public $log;
+    public $out_of_time = false; // Whether the last batch of lookups was cut short by the overall time limit.
     public $skipped = 0; // How many rates the last updateRates() couldn't fetch (its message is then a warning).
     public $time;
+    protected $last_timed_out = false; // Whether the last getConvRate() lookup was sent and then ran out of time.
 
     const RATE_RETRY_AFTER = 3600; // after a failed rate lookup for a missing currency, wait an hour before trying again.
     const RATE_MAX = 99999999.9999; // The largest rate currency_conversions.conversion (DECIMAL(12,4)) can store.
+    const BUDGET_SECONDS = 20; // The overall time limit for a batch of lookups, unless the caller turns it off.
 
     public function __construct()
     {
@@ -47,9 +50,12 @@ class Conversion
      * a user added before any domains existed, or a currency someone else started using, left them with none.
      * Only missing rates are added (existing ones are left alone), and a currency whose rate can't be fetched is
      * skipped rather than saved as a wrong rate. It's tried again on a page load once RATE_RETRY_AFTER has passed.
+     * The lookups run under the overall time limit (BUDGET_SECONDS), and a currency the limit stopped before its lookup
+     * was sent gets no wait, so it's tried again on the next page load.
      */
     public function ensureRates($user_id, $default_currency)
     {
+        $this->out_of_time = false;
         if ((int) $user_id === 0 || (string) $default_currency === '') return;
 
         $pdo = $this->deeb->cnxx;
@@ -68,48 +74,97 @@ class Conversion
 
         try {
 
-            foreach ($this->missingRates($user_id) as $row) {
-
-                $failed_file = '';
-
-                if ($row->currency == $default_currency) {
-
-                    $conversion_rate = 1;
-
-                } else {
-
-                    // A currency the rate service couldn't price is left alone for a while, so a fee in a currency it
-                    // has no rate for doesn't cause a lookup (and the lookup's PHP warning) on every page load.
-                    $failed_file = $this->failedRateFile($row->currency, $default_currency);
-                    $failed_age = is_readable($failed_file) ? time() - (int) @filemtime($failed_file) : -1;
-                    if ($failed_age >= 0 && $failed_age < self::RATE_RETRY_AFTER) continue; // A marker dated in the future (from a clock that was ahead) counts as expired.
-
-                    $conversion_rate = $this->getConvRate($row->currency, $default_currency);
-
-                }
-
-                if (!self::validRate($conversion_rate)) {
-
-                    if ($failed_file !== '') @touch($failed_file);
-
-                    $log_message = 'Unable to get a conversion rate for a missing user currency';
-                    $log_extra = array('User ID' => $user_id, 'Currency' => $row->currency, 'Default Currency' => $default_currency);
-                    $this->log->warning($log_message, $log_extra);
-                    continue;
-
-                }
-
-                if ($failed_file !== '' && is_file($failed_file)) @unlink($failed_file);
-
-                $this->updateConversionRate($conversion_rate, '0', $row->id, $user_id);
-
-            }
+            $this->withBudget(true, function () use ($user_id, $default_currency) {
+                $this->addMissingRates($user_id, $default_currency);
+            });
 
         } finally {
 
             $release = $pdo->prepare('SELECT RELEASE_LOCK(:lock_name)');
             $release->bindValue('lock_name', $lock_name, \PDO::PARAM_STR);
             $release->execute();
+
+        }
+    }
+
+    // ensureRates()' lookups and inserts, run under the overall time limit with the per-user lock held
+    protected function addMissingRates($user_id, $default_currency)
+    {
+        foreach ($this->missingRates($user_id) as $row) {
+
+            $failed_file = '';
+
+            if ($row->currency == $default_currency) {
+
+                $conversion_rate = 1;
+
+            } else {
+
+                // A currency the rate service couldn't price is left alone for a while, so a fee in a currency it
+                // has no rate for doesn't cause a lookup (and the lookup's PHP warning) on every page load.
+                $failed_file = $this->failedRateFile($row->currency, $default_currency);
+                $failed_age = is_readable($failed_file) ? time() - (int) @filemtime($failed_file) : -1;
+                if ($failed_age >= 0 && $failed_age < self::RATE_RETRY_AFTER) continue; // A marker dated in the future (from a clock that was ahead) counts as expired.
+
+                $conversion_rate = $this->getConvRate($row->currency, $default_currency);
+
+                // A lookup the time limit stopped before it was sent isn't a failed one, so it gets no wait mark
+                // and is tried again on the next page load.
+                if ($conversion_rate === CurrencyRate::NOT_SENT) {
+
+                    $this->out_of_time = true;
+                    $log_message = 'Ran out of time before getting a conversion rate for a missing user currency';
+                    $log_extra = array('User ID' => $user_id, 'Currency' => $row->currency, 'Default Currency' => $default_currency);
+                    $this->log->info($log_message, $log_extra);
+                    continue;
+
+                }
+
+            }
+
+            if (!self::validRate($conversion_rate)) {
+
+                if ($failed_file !== '') @touch($failed_file);
+
+                $log_message = 'Unable to get a conversion rate for a missing user currency';
+                $log_extra = array('User ID' => $user_id, 'Currency' => $row->currency, 'Default Currency' => $default_currency);
+                $this->log->warning($log_message, $log_extra);
+                continue;
+
+            }
+
+            if ($failed_file !== '' && is_file($failed_file)) @unlink($failed_file);
+
+            $this->updateConversionRate($conversion_rate, '0', $row->id, $user_id);
+
+        }
+    }
+
+    /*
+     * Runs $work under the overall time limit for a batch of lookups (BUDGET_SECONDS from now, or a sooner deadline the
+     * caller has already set), and puts the caller's deadline back afterwards, as Dynadot::request() does. With $budget
+     * false, $work runs with whatever deadline the caller has (usually none), so only each lookup's own limits apply.
+     */
+    protected function withBudget($budget, callable $work)
+    {
+        if (!$budget) return $work();
+
+        $caller_deadline = HttpClient::getDeadline();
+        $deadline = microtime(true) + self::BUDGET_SECONDS;
+        if ($caller_deadline !== null && $caller_deadline < $deadline) $deadline = $caller_deadline;
+
+        try {
+
+            HttpClient::setDeadline($deadline);
+            return $work();
+
+        } finally {
+
+            if ($caller_deadline === null) {
+                HttpClient::clearDeadline();
+            } else {
+                HttpClient::setDeadline($caller_deadline);
+            }
 
         }
     }
@@ -160,27 +215,33 @@ class Conversion
         return $stmt->fetchAll();
     }
 
-    public function updateRates($default_currency, $user_id, $from_cron = false)
+    /*
+     * Looks up and saves a rate for every currency in use. A rate that can't be fetched is skipped (counted in $skipped)
+     * and the one saved before is kept. The lookups run under the overall time limit unless $budget is false, which
+     * Maintenance -> Update Conversion Rates, the Task Scheduler's Run Now, and cron.php pass, since they're refreshes
+     * run on purpose. $from_cron only says where the converter setting is read from (see getConvRate()).
+     */
+    public function updateRates($default_currency, $user_id, $from_cron = false, $budget = true)
     {
         $result_message = '';
         $skipped = 0;
         $this->skipped = 0;
-        $pdo = $this->deeb->cnxx;
+        $this->out_of_time = false;
         $result = $this->getActiveCurrencies();
-
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM currency_conversions
-            WHERE currency_id = :currency_id
-              AND user_id = :user_id");
-        $stmt->bindParam('currency_id', $bind_currency_id, \PDO::PARAM_INT);
-        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
 
         if ($result) {
 
-            foreach ($result as $row) {
+            $rates = $this->withBudget($budget, function () use ($result, $default_currency, $from_cron) {
+                $rates = array();
+                foreach ($result as $row) {
+                    $rates[] = $this->lookupOne($row, $default_currency, $from_cron);
+                }
+                return $rates;
+            });
 
-                $conversion_rate = $row->currency == $default_currency ? 1 : $this->getConvRate($row->currency, $default_currency, $from_cron);
+            foreach ($result as $index => $row) {
+
+                $conversion_rate = $rates[$index];
 
                 // A failed lookup's rate (0, for example, which would zero every fee in the currency) isn't saved, and
                 // the rate saved before is kept (a missing one is added by ensureRates() once a lookup works).
@@ -195,26 +256,7 @@ class Conversion
 
                 }
 
-                $bind_currency_id = $row->id;
-                $stmt->execute();
-
-                $result_conversion = $stmt->fetchAll();
-
-                if (!$result_conversion) {
-
-                    $is_existing = '0';
-                    $log_message = 'Unable to retrieve user currency';
-                    $log_extra = array('User ID' => $user_id, 'Currency ID' => $row->id, 'Default Currency' =>
-                        $default_currency, 'Conversion Rate' => $conversion_rate);
-                    $this->log->critical($log_message, $log_extra);
-
-                } else {
-
-                    $is_existing = '1';
-
-                }
-
-                $this->updateConversionRate($conversion_rate, $is_existing, $row->id, $user_id);
+                $this->saveRate($conversion_rate, $row->id, $user_id, $default_currency);
 
             }
 
@@ -233,6 +275,140 @@ class Conversion
         $this->skipped = $skipped;
 
         return $result_message;
+    }
+
+    /*
+     * Looks up a rate for every currency in use (the default currency itself is 1), with no lock held and nothing
+     * written, for a caller that saves them later with writeRates() (Settings -> User Profile). Returns currency id =>
+     * rate when every lookup worked (an empty array when no fee uses any currency, which is a complete batch), or false
+     * when any lookup failed or wasn't sent, with $out_of_time set when the time limit was the reason.
+     */
+    public function lookupRates($default_currency, $from_cron = false, $budget = true)
+    {
+        $this->out_of_time = false;
+        $result = $this->getActiveCurrencies();
+        if (!$result) return array();
+
+        return $this->withBudget($budget, function () use ($result, $default_currency, $from_cron) {
+            $rates = array();
+            foreach ($result as $row) {
+                $conversion_rate = $this->lookupOne($row, $default_currency, $from_cron);
+                if (!self::validRate($conversion_rate)) {
+                    $log_message = 'Unable to get a conversion rate for a user currency, so the batch is incomplete';
+                    $log_extra = array('Currency' => $row->currency, 'Default Currency' => $default_currency);
+                    $this->log->warning($log_message, $log_extra);
+                    return false;
+                }
+                $rates[(int) $row->id] = $conversion_rate;
+            }
+            return $rates;
+        });
+    }
+
+    /*
+     * The ids of the currencies any fee uses, read inside the caller's transaction with a locking read of each fee table
+     * (fees, ssl_fees, and hosting_fees once the database has the hosting tables), so a fee added in another currency
+     * waits until the caller commits. Each table gets its own query, never a UNION, where the locking clause wouldn't
+     * reach the tables. Only ids that are in currencies are kept, as getActiveCurrencies() keeps them. Sorted.
+     */
+    public function lockedActiveCurrencyIds($pdo)
+    {
+        $tables = array('fees', 'ssl_fees');
+        if (Hosting::isAvailable($pdo)) $tables[] = 'hosting_fees';
+
+        $ids = array();
+        foreach ($tables as $table) {
+            $stmt = $pdo->query("
+                SELECT DISTINCT currency_id
+                FROM `" . $table . "`
+                LOCK IN SHARE MODE");
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $currency_id) {
+                $ids[(int) $currency_id] = true;
+            }
+        }
+        if (!$ids) return array();
+
+        $placeholders = array();
+        foreach (array_keys($ids) as $index => $currency_id) {
+            $placeholders[] = ':currency_id_' . $index;
+        }
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM currencies
+            WHERE id IN (" . implode(', ', $placeholders) . ")
+            LOCK IN SHARE MODE");
+        foreach (array_keys($ids) as $index => $currency_id) {
+            $stmt->bindValue('currency_id_' . $index, $currency_id, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $existing = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        sort($existing);
+        return $existing;
+    }
+
+    // Saves each rate in $rates (currency id => rate, as lookupRates() gives them) for the user, adding or updating
+    // its row, with no lookups. A rate that isn't usable is logged and left out.
+    public function writeRates($user_id, array $rates)
+    {
+        foreach ($rates as $currency_id => $conversion_rate) {
+
+            if (!self::validRate($conversion_rate)) {
+
+                $log_message = 'A conversion rate that isn\'t usable was left out';
+                $log_extra = array('User ID' => $user_id, 'Currency ID' => $currency_id);
+                $this->log->warning($log_message, $log_extra);
+                continue;
+
+            }
+
+            $this->saveRate($conversion_rate, (int) $currency_id, $user_id, '');
+
+        }
+    }
+
+    // One currency's lookup in a batch: 1 for the default currency, otherwise getConvRate()'s answer. A lookup that
+    // wasn't sent, or was sent and ran out of time, marks the batch as out of time.
+    protected function lookupOne($row, $default_currency, $from_cron)
+    {
+        if ($row->currency == $default_currency) return 1;
+
+        $this->last_timed_out = false;
+        $conversion_rate = $this->getConvRate($row->currency, $default_currency, $from_cron);
+        if ($conversion_rate === CurrencyRate::NOT_SENT || $this->last_timed_out) $this->out_of_time = true;
+
+        return $conversion_rate;
+    }
+
+    // Saves one rate for the user, updating the row they have for the currency or adding one
+    protected function saveRate($conversion_rate, $currency_id, $user_id, $default_currency)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT id
+            FROM currency_conversions
+            WHERE currency_id = :currency_id
+              AND user_id = :user_id");
+        $stmt->bindValue('currency_id', $currency_id, \PDO::PARAM_INT);
+        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        $result_conversion = $stmt->fetchAll();
+
+        if (!$result_conversion) {
+
+            $is_existing = '0';
+            $log_message = 'Unable to retrieve user currency';
+            $log_extra = array('User ID' => $user_id, 'Currency ID' => $currency_id, 'Default Currency' =>
+                $default_currency, 'Conversion Rate' => $conversion_rate);
+            $this->log->critical($log_message, $log_extra);
+
+        } else {
+
+            $is_existing = '1';
+
+        }
+
+        $this->updateConversionRate($conversion_rate, $is_existing, $currency_id, $user_id);
     }
 
     // The currencies any domain, SSL, or hosting fee uses, whether or not an asset uses that fee yet, so the rates the
@@ -372,12 +548,14 @@ class Conversion
         }
 
         $api_key = '';
-        $currency = new \GJClasses\Currency($converter_source, $api_key);
+        $currency = $this->currencyRate($converter_source, $api_key);
 
         // A lookup that throws (on an answer in an unexpected shape, for example) is handled like any other failed one.
         try {
 
-            return $currency->getConvRate($from_currency, $to_currency);
+            $conversion_rate = $currency->getConvRate($from_currency, $to_currency);
+            $this->last_timed_out = $currency->timed_out;
+            return $conversion_rate;
 
         } catch (\Throwable $e) {
 
@@ -387,6 +565,12 @@ class Conversion
             return false;
 
         }
+    }
+
+    // The lookup for one rate (a seam the tests replace)
+    protected function currencyRate($converter_source, $api_key)
+    {
+        return new CurrencyRate($converter_source, $api_key);
     }
 
     public function checkForConvRate($user_id, $currency)

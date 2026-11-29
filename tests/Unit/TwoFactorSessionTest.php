@@ -473,7 +473,7 @@ class TwoFactorSessionTest extends TestCase
             {
             }
 
-            protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null)
+            protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null, ?array $session = null)
             {
                 $this->pdo->query('SELECT two_factor_required FROM settings FOR UPDATE');
                 return array(7 => array('id' => 7), 8 => array('id' => 8, 'username' => 'bo', 'secret' => 'raw:X'));
@@ -504,7 +504,7 @@ class TwoFactorSessionTest extends TestCase
             {
             }
 
-            protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null)
+            protected function lockAdmin($admin_id, $password_hash, $stamp, $other_id = null, ?array $session = null)
             {
                 return array(7 => array('id' => 7, 'username' => $this->acting),
                     8 => array('id' => 8, 'username' => 'admin', 'secret' => 'raw:X'));
@@ -521,6 +521,23 @@ class TwoFactorSessionTest extends TestCase
         // The acting admin's username comes from the locked row, so a renamed session can't get around it
         $two_factor->acting = 'admin';
         $this->assertSame('admin', $two_factor->adminReset(7, 'the hash', 'the stamp', 8)['username']);
+    }
+
+    // With the session, the acting administrator's row is also matched to the session's username (by the column's
+    // collation, in the query), so a renamed administrator's queued reset is refused
+    public function testLockAdminComparesTheSessionsUsername()
+    {
+        $lock = new \ReflectionMethod(TwoFactor::class, 'lockAdmin');
+        $session = array('s_user_id' => 7, 's_username' => 'ada');
+
+        $db = $this->adminDatabase($this->adminRow(array('same_username' => '0')));
+        $this->assertFalse($lock->invoke($this->twoFactor($db), 7, 'the hash', 'the stamp', 8, $session));
+        $users = $db->executedWith('FROM users');
+        $this->assertStringContainsString('(username = :session_username) AS same_username', $users[0]['sql']);
+        $this->assertSame('ada', $users[0]['values']['session_username']);
+
+        $db = $this->adminDatabase($this->adminRow(array('same_username' => '1')));
+        $this->assertIsArray($lock->invoke($this->twoFactor($db), 7, 'the hash', 'the stamp', 8, $session));
     }
 
     public function testLockAdminLocksTheRowsInIdOrder()

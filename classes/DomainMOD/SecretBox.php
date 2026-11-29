@@ -52,7 +52,9 @@ class SecretBox
         'registrar_accounts' => array('password', 'api_key', 'api_secret', 'account_id'),
         'ssl_accounts' => array('password'),
         'dw_servers' => array('api_token', 'hash'),
-        'settings' => array('smtp_password'));
+        'settings' => array('smtp_password'),
+        // From 5.0.0, single sign-on's client secret (Sso), always row 1
+        'sso_providers' => array('client_secret'));
     // The Account ID's two kinds: sealed as a secret (its registrar's API keeps one there, such as OVH's consumer key)
     // or as a plain account number
     const KIND_SECRET = 'secret';

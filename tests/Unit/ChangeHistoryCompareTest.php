@@ -221,10 +221,10 @@ class ChangeHistoryCompareTest extends TestCase
         $this->assertNull(ChangeHistory::backupTables('4.26.0'));
         $this->assertContains('change_history', ChangeHistory::backupTables('4.27.0'));
         $this->assertSame(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('4.27.5'));
-        // 5.0.0 adds domain_hosting_services, ssl_find_status, ssl_refresh_status, and the subdomains' three tables,
-        // and keeps every 4.27.0 table
+        // 5.0.0 adds domain_hosting_services, ssl_find_status, ssl_refresh_status, the subdomains' three tables, and
+        // single sign-on's two, and keeps every 4.27.0 table
         $this->assertSame(array('domain_hosting_services', 'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_refresh_status',
-            'subdomain_hosting_services', 'subdomains'), array_values(array_diff(ChangeHistory::backupTables('5.0.0'),
+            'sso_providers', 'subdomain_hosting_services', 'subdomains', 'user_identities'), array_values(array_diff(ChangeHistory::backupTables('5.0.0'),
             ChangeHistory::backupTables('4.27.0'))));
         $this->assertSame(array(), array_diff(ChangeHistory::backupTables('4.27.0'), ChangeHistory::backupTables('5.0.0')));
         $this->assertSame(ChangeHistory::backupTables('5.0.0'), ChangeHistory::backupTables('5.0.01'));

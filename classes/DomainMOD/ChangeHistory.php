@@ -61,9 +61,11 @@ class ChangeHistory
     const SOURCE_SEGMENT = 'segment';
     const SOURCE_ADMIN = 'admin';
     const SOURCE_ACCOUNT = 'account';
+    // From 5.0.0, single sign-on's own writes at sign-in: linking by email, creating a user, and roles from groups
+    const SOURCE_SSO = 'sso';
 
     const SOURCES = array('user', 'bulk', 'csv_import', 'queue', 'ssl_queue', 'refresh', 'scheduled_refresh', 'asset',
-        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system', 'segment', 'admin', 'account');
+        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system', 'segment', 'admin', 'account', 'sso');
 
     // The most a stored value holds (a TEXT column), in bytes
     const MAX_VALUE_BYTES = 65535;
@@ -135,6 +137,8 @@ class ChangeHistory
         'host_field' => array('table' => 'hosting_service_fields', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'segment' => array('table' => 'segments', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'setting' => array('table' => 'settings', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        // From the 5.0.0 update, the single sign-on provider's one row (Sso)
+        'sso' => array('table' => 'sso_providers', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'user' => array('table' => 'users', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'user_set' => array('table' => 'user_settings', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'task' => array('table' => 'scheduler', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
@@ -154,6 +158,7 @@ class ChangeHistory
         'ssl_fee' => "SELECT i.id, CONCAT(COALESCE(p.name, ''), ' (', COALESCE(t.type, ''), ')') FROM ssl_fees AS i LEFT JOIN ssl_providers AS p ON p.id = i.ssl_provider_id LEFT JOIN ssl_cert_types AS t ON t.id = i.type_id WHERE i.id IN (%s)",
         'host_fee' => "SELECT i.id, CONCAT(COALESCE(h.name, ''), ' (', COALESCE(t.type, ''), ', ', i.billing_term, ')') FROM hosting_fees AS i LEFT JOIN hosting AS h ON h.id = i.hosting_id LEFT JOIN hosting_types AS t ON t.id = i.type_id WHERE i.id IN (%s)",
         'setting' => "SELECT i.id, '' FROM settings AS i WHERE i.id IN (%s)",
+        'sso' => "SELECT i.id, '' FROM sso_providers AS i WHERE i.id IN (%s)",
         'user' => "SELECT i.id, CONCAT(TRIM(CONCAT(i.first_name, ' ', i.last_name)), ' (', i.username, ')') FROM users AS i WHERE i.id IN (%s)",
         'user_set' => "SELECT i.id, COALESCE(CONCAT(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ' (', u.username, ')'), '') FROM user_settings AS i LEFT JOIN users AS u ON u.id = i.user_id WHERE i.id IN (%s)");
 
@@ -163,7 +168,7 @@ class ChangeHistory
      * administrator's pages. Whether the viewer is an administrator comes from the live role (System::authFlags()), never
      * the session (see ChangeHistoryList::visibleTypesSql()).
      */
-    const ADMIN_TYPES = array('dom_field', 'ssl_field', 'host_field', 'setting', 'user', 'user_set', 'task', 'system');
+    const ADMIN_TYPES = array('dom_field', 'ssl_field', 'host_field', 'setting', 'sso', 'user', 'user_set', 'task', 'system');
 
     // The types in each group of the Change History's Item Type menu, in the menu's order
     const TYPE_GROUPS = array(
@@ -172,7 +177,7 @@ class ChangeHistory
             'dns', 'ip', 'dom_fee', 'host_fee', 'ssl_fee', 'host_type', 'ssl_type'),
         'segments' => array('segment'),
         'fields' => array('dom_field', 'host_field', 'ssl_field'),
-        'admin' => array('setting', 'user', 'user_set', 'task', 'system'));
+        'admin' => array('setting', 'sso', 'user', 'user_set', 'task', 'system'));
 
     /*
      * The recorded columns of each item type, and how each compares: 'text' as stored, 'long' (notes) by hash and length,
@@ -229,7 +234,7 @@ class ChangeHistory
         'setting' => array('email_address' => 'text', 'expiration_days' => 'int', 'email_signature' => 'id',
             'currency_converter' => 'text', 'use_smtp' => 'int', 'smtp_server' => 'text', 'smtp_protocol' => 'text',
             'smtp_port' => 'text', 'smtp_email_address' => 'text', 'smtp_username' => 'text', 'debug_mode' => 'int',
-            'local_php_log' => 'int', 'two_factor_required' => 'int', 'history_retention_months' => 'int',
+            'local_php_log' => 'int', 'two_factor_required' => 'int', 'password_sign_in_admins_only' => 'int', 'history_retention_months' => 'int',
             'use_watch_list' => 'int', 'full_url' => 'text', 'default_category_domains' => 'id', 'default_category_ssl' => 'id',
             'default_category_hosting' => 'id', 'default_dns' => 'id', 'default_host' => 'id',
             'default_ip_address_domains' => 'id', 'default_ip_address_ssl' => 'id', 'default_ip_address_hosting' => 'id',
@@ -238,7 +243,12 @@ class ChangeHistory
             'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
             'default_hosting_type' => 'id'),
         'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
-            'admin' => 'int', 'read_only' => 'int', 'active' => 'int'),
+            'admin' => 'int', 'read_only' => 'int', 'active' => 'int', 'password_sign_in' => 'int', 'sso_allowed' => 'int'),
+        // The single sign-on provider's settings (from 5.0.0, see Sso)
+        'sso' => array('active' => 'int', 'name' => 'text', 'issuer' => 'text', 'client_id' => 'text', 'client_auth' => 'text',
+            'scopes' => 'text', 'link_by_email' => 'int', 'create_users' => 'int', 'allowed_domains' => 'long',
+            'group_roles' => 'int', 'groups_claim' => 'text', 'admin_group' => 'text', 'readwrite_group' => 'text',
+            'readonly_group' => 'text', 'require_mfa' => 'int', 'provider_logout' => 'int', 'session_hours' => 'int'),
         'user_set' => array('default_language' => 'text', 'default_currency' => 'text', 'default_timezone' => 'text',
             'default_category_domains' => 'id', 'default_category_ssl' => 'id', 'default_category_hosting' => 'id',
             'default_dns' => 'id', 'default_host' => 'id', 'default_ip_address_domains' => 'id', 'default_ip_address_ssl' => 'id',
@@ -270,7 +280,8 @@ class ChangeHistory
         'reg_acct' => array('password', 'api_key', 'api_secret', 'api_app_name', 'reseller_id', 'notes'),
         'ssl_acct' => array('password', 'reseller_id', 'notes'),
         'host_acct' => array('reseller_id', 'notes'),
-        'setting' => array('smtp_password'));
+        'setting' => array('smtp_password'),
+        'sso' => array('client_secret'));
 
     /*
      * The secrets stored encrypted (see SecretBox): compared by a hash of the opened value, in PHP, since a value sealed
@@ -281,7 +292,8 @@ class ChangeHistory
     const ENCRYPTED = array(
         'reg_acct' => array('password', 'api_key', 'api_secret', 'account_id'),
         'ssl_acct' => array('password'),
-        'setting' => array('smtp_password'));
+        'setting' => array('smtp_password'),
+        'sso' => array('client_secret'));
 
     /*
      * The columns of each audited table that are never recorded: the row's id and update time, hashes and tokens, the
@@ -318,11 +330,15 @@ class ChangeHistory
         'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
             'cron_last_run', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
             'current_key_fingerprint', 'key_history', 'insert_time', 'update_time'),
+        // The stored discovery document and keys and their bookkeeping, and the counters a save raises (see Sso)
+        'sso' => array('id', 'discovery', 'jwks', 'cache_time', 'cache_attempt_time', 'cache_version', 'revision',
+            'registration', 'update_time'),
         // The password and two-factor columns' changes are the derived events (see EVENT_FIELDS), and the rest is
         // sign-in bookkeeping, which belongs to the Sign-in Log
         'user' => array('id', 'password', 'new_password', 'number_of_logins', 'last_login', 'two_factor_secret',
             'two_factor_last_step', 'two_factor_failures', 'two_factor_locked_until', 'two_factor_stamp',
-            'two_factor_codes_confirmed', 'two_factor_enabled_time', 'update_time'),
+            'two_factor_codes_confirmed', 'two_factor_enabled_time', 'update_time', 'identity_key', 'sso_ever_linked',
+            'ever_signed_in', 'password_proven', 'sso_link_code_hash', 'sso_link_code_until'),
         'user_set' => array('id', 'update_time'),
         // A task's run bookkeeping, and the name, slug, and description DomainMOD sets itself
         'task' => array('id', 'name', 'slug', 'description', 'last_run', 'last_duration', 'next_run', 'sort_order',
@@ -341,7 +357,7 @@ class ChangeHistory
         'reg_acct' => array(), 'ssl_prov' => array(), 'ssl_acct' => array(), 'host_prov' => array(), 'host_acct' => array(),
         'owner' => array(), 'category' => array(), 'dns' => array(), 'ip' => array(), 'dom_fee' => array(), 'ssl_fee' => array(),
         'host_fee' => array(), 'ssl_type' => array(), 'host_type' => array(), 'dom_field' => array(), 'ssl_field' => array(),
-        'host_field' => array(), 'segment' => array(), 'setting' => array(), 'user' => array(), 'user_set' => array(),
+        'host_field' => array(), 'segment' => array(), 'setting' => array(), 'sso' => array(), 'user' => array(), 'user_set' => array(),
         'task' => array(), 'system' => array());
 
     /*
@@ -376,6 +392,7 @@ class ChangeHistory
         'host_field' => array('field_name', 'creation_type_id', 'created_by', 'insert_time'),
         'segment' => array('creation_type_id', 'created_by', 'insert_time'),
         'setting' => array(),
+        'sso' => array('insert_time'),
         'user' => array('creation_type_id', 'created_by', 'insert_time'),
         'user_set' => array('user_id', 'insert_time'),
         'task' => array(),
@@ -393,7 +410,8 @@ class ChangeHistory
      * two permanent records (see PERMANENT_FIELDS).
      */
     const EVENT_FIELDS = array(
-        'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten'),
+        'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten',
+            'sso_linked', 'sso_unlinked', 'sso_link_code'),
         'system' => array('clear_log', 'clear_queues', 'clear_processing', 'backup_made', 'history_clear',
             'history_clear_done', 'credentials_encrypted', 'key_used_again', 'encryption_stopped'));
 
@@ -432,7 +450,7 @@ class ChangeHistory
         // 5.0.0: domain_hosting_services, a domain's hosting services (DomainHostingLinks), ssl_refresh_status, the
         // Refresh SSL Certificates task's schedule (SslRefresh), ssl_find_status, what Find Missing SSL Certificates
         // last found for each domain (SslFind), and subdomains, subdomain_hosting_services, and
-        // ssl_find_subdomain_status (Subdomains)
+        // ssl_find_subdomain_status (Subdomains), and sso_providers and user_identities (Sso)
         '5.0.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
@@ -444,7 +462,7 @@ class ChangeHistory
             'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
             'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
-            'subdomain_hosting_services', 'subdomains', 'timezones', 'user_recovery_codes',
+            'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'));
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
@@ -554,6 +572,22 @@ class ChangeHistory
         if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);
+        // A user's Password Sign-In and Single Sign-On, and System Settings' Password Sign-In, come with the 5.0.0
+        // update's single sign-on columns (Sso), each recorded wherever its column is there
+        if ($type === 'user' || $type === 'setting') {
+            try {
+                $pdo = Database::getInstance()->cnxx;
+                if ($type === 'user') {
+                    foreach (array('password_sign_in', 'sso_allowed') as $column) {
+                        if (!Sso::hasUserColumn($pdo, $column)) unset($fields[$column]);
+                    }
+                } elseif (!Sso::hasAdminsOnlyColumn($pdo)) {
+                    unset($fields['password_sign_in_admins_only']);
+                }
+            } catch (\Throwable $e) {
+                unset($fields['password_sign_in'], $fields['sso_allowed'], $fields['password_sign_in_admins_only']);
+            }
+        }
         if ($only === null) return $fields;
         return array_intersect_key($fields, array_flip($only));
     }

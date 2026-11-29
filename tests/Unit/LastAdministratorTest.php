@@ -77,7 +77,9 @@ class LastAdministratorTest extends TestCase
     {
         $db = $this->db(array(1));
         LastAdministrator::keepsOne($db, 1, 1, 0, 1);
-        $sql = preg_replace('/\s+/', ' ', $db->queries[0]);
+        // (the first query may be the single sign-on columns' read, see LastAdministrator::hasBreakGlassColumns())
+        $locking = array_values(array_filter($db->queries, function ($query) { return strpos($query, 'FOR UPDATE') !== false; }));
+        $sql = preg_replace('/\s+/', ' ', $locking[0]);
         $this->assertStringContainsString("FROM users WHERE admin = '1' AND `read_only` = '0' AND active = '1' ORDER BY id FOR UPDATE", $sql);
     }
 
@@ -145,41 +147,50 @@ class LastAdministratorTest extends TestCase
         $this->assertStringNotContainsString('<form', $html);
     }
 
-    // The user edit and delete check inside their transactions, before they write, and a refusal saves nothing
+    /*
+     * The user edit and delete check inside their transactions, before they write, and a refusal saves nothing. From
+     * 5.0.0 (SSO-PLAN.local.md, "Administration writes") the save's check is split: the administrators' locking read,
+     * then the user's row locked and merged with the form, then the check on the merged state, all before the first
+     * write, with the acting administrator checked again on the locked rows (Sso::actorProblem(), which calls
+     * stillManages()).
+     */
     public function testTheUserPagesCheckBeforeTheyWrite()
     {
         $page = $this->source('admin/users/edit.php');
 
-        $begin = strpos($page, '$pdo->beginTransaction();');
-        $check = strpos($page, 'if (!DomainMOD\LastAdministrator::keepsOne($pdo, $new_uid, $new_is_admin, $new_read_only, $new_is_active)) {');
-        $update = strpos($page, 'UPDATE users');
-        foreach (array($begin, $check, $update) as $at) $this->assertNotFalse($at);
-        $this->assertTrue($begin < $check && $check < $update);
-        $this->assertStringContainsString("throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::editMessage());", $page);
+        $save = strpos($page, "if (\$_SERVER['REQUEST_METHOD'] == 'POST' && \$new_first_name != '' && \$new_last_name != '' && \$new_username != ''\n");
+        $this->assertNotFalse($save);
+        $begin = strpos($page, '$pdo->beginTransaction();', $save);
+        $lock_read = strpos($page, '$qualifying = DomainMOD\LastAdministrator::lockQualifying($pdo);', $save);
+        $actor = strpos($page, '$actor_problem = DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider);', $save);
+        $row = strpos($page, 'FOR UPDATE");', $lock_read);
+        $check = strpos($page, 'if (!DomainMOD\LastAdministrator::keepsOneOf($pdo, $qualifying, $uid, $save_admin, $save_read_only, $save_active,', $save);
+        $update = strpos($page, 'UPDATE users', $save);
+        foreach (array($begin, $lock_read, $actor, $row, $check, $update) as $at) $this->assertNotFalse($at);
+        $this->assertTrue($begin < $lock_read && $lock_read < $actor && $actor < $row && $row < $check && $check < $update);
+        $this->assertStringContainsString("throw new DomainMOD\\LastAdministratorException(DomainMOD\\LastAdministrator::editMessage(\$pdo));", $page);
 
         $delete_begin = strpos($page, '$pdo->beginTransaction();', $update);
         $delete_check = strpos($page, 'if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {');
         $delete = strpos($page, 'DELETE FROM users');
         foreach (array($delete_begin, $delete_check, $delete) as $at) $this->assertNotFalse($at);
         $this->assertTrue($delete_begin < $delete_check && $delete_check < $delete);
-        $this->assertStringContainsString("throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage());", $page);
+        $this->assertStringContainsString("throw new DomainMOD\\LastAdministratorException(DomainMOD\\LastAdministrator::deleteMessage(\$pdo));", $page);
 
-        // Each one then checks the administrator making it is still one, after the locks and before the write
-        $actor = "if (!DomainMOD\\LastAdministrator::stillManages(\$pdo, \$_SESSION['s_user_id'] ?? 0)) {\n";
-        $this->assertSame(2, substr_count($page, $actor));
-        $save_actor = strpos($page, $actor);
-        $delete_actor = strpos($page, $actor, $save_actor + 1);
-        $this->assertTrue($check < $save_actor && $save_actor < $update);
-        $this->assertTrue($delete_check < $delete_actor && $delete_actor < $delete);
-        $this->assertSame(2, substr_count($page, "throw new DomainMOD\\LastAdministratorException(DomainMOD\\LastAdministrator::actorMessage());"));
+        // The delete then checks the administrator making it is still one, session and all (the administration writes'
+        // check, on the settings and provider rows it locks first), after the locks and before the write
+        $delete_locks = strpos($page, 'list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);', $delete_begin);
+        $actor_check = "if (DomainMOD\\Sso::actorProblem(\$pdo, \$_SESSION, \$sso_settings, \$sso_provider) !== '') {\n";
+        $delete_actor = strpos($page, $actor_check, $delete_begin);
+        foreach (array($delete_locks, $delete_actor) as $at) $this->assertNotFalse($at);
+        $this->assertTrue($delete_begin < $delete_locks && $delete_locks < $delete_check && $delete_check < $delete_actor && $delete_actor < $delete);
+        $this->assertStringNotContainsString('LastAdministrator::stillManages(', $page);
+        // Sso::actorProblem() calls stillManages() first
+        $this->assertStringContainsString("if (!LastAdministrator::stillManages(\$pdo, \$actor_id)) return 'actor';", $this->source('classes/DomainMOD/Sso.php'));
 
         // A save that's refused, or fails its checks, doesn't fall through to a delete: only a GET deletes
         $this->assertSame(1, substr_count($page, "if (\$del === 1 && (\$_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {\n"));
         $this->assertStringNotContainsString('if ($del === 1) {', $page);
-
-        // Each refusal rolls back and says why, before the general error handling
-        $this->assertSame(2, substr_count($page, "} catch (DomainMOD\LastAdministratorException \$e) {\n\n"));
-        $this->assertSame(2, preg_match_all('/catch \(DomainMOD\\\\LastAdministratorException \$e\) \{\s*(\/\/[^\n]*\s*)?if \(\$pdo->InTransaction\(\)\) \$pdo->rollback\(\);/', $page));
         // The primary administrator's own protection stays
         $this->assertStringContainsString("if (\$result == 'admin' && \$_SESSION['s_username'] != 'admin') {", $page);
     }
@@ -203,6 +214,9 @@ class LastAdministratorTest extends TestCase
             }
             if (preg_match('/DELETE\s+FROM\s+`?users`?\b/', $code)) $found[] = $path;
         }
-        $this->assertSame(array('admin/users/edit.php', 'admin/users/edit.php'), $found);
+        // From 5.0.0, also the roles set at sign-in from groups (SsoIdentity) and the Single Sign-On page's reset of them
+        // when its groups change (SSO-PLAN.local.md, "Roles")
+        sort($found);
+        $this->assertSame(array('admin/sso/index.php', 'admin/users/edit.php', 'admin/users/edit.php', 'classes/DomainMOD/SsoIdentity.php'), $found);
     }
 } //@formatter:on

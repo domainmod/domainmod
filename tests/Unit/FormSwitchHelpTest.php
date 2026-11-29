@@ -71,6 +71,15 @@ class FormSwitchHelpTest extends TestCase
         $this->assertSame(1, substr_count($input, 'aria-describedby'));
     }
 
+    // A label that's already HTML (escaped text, such as a provider's name) isn't escaped twice in its aria-label
+    public function testAnEscapedLabelIsntEscapedAgainInItsAriaLabel()
+    {
+        $input = $this->input((new Form())->showSwitch('Also Sign Out of Research &amp; Development', '', 'new_out', '0', '', ''));
+        $this->assertStringContainsString(' aria-label="Also Sign Out of Research &amp; Development"', $input);
+        $input = $this->input((new Form())->showSwitch('Tom & Jerry', '', 'new_tj', '0', '', ''));
+        $this->assertStringContainsString(' aria-label="Tom &amp; Jerry"', $input);
+    }
+
     // Other fields' attributes are as before
     public function testOtherFieldsAreUnchanged()
     {
