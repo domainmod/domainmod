@@ -62,7 +62,7 @@ $risk_end = $time->userTodayPlusDays($risk_days, $today);
 // The last day of the next 3 days (Reporting::DUE_SOON_DAYS), marked Expiring in 3 Days
 $soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
 // TRANSLATORS: %s is a number of days (3), in the At-Risk reports' tile and badge for what's due that soon
-$soon_label = sprintf(_('Expiring in %s Days'), $soon_days);
+$soon_label = sprintf(ngettext('Expiring in %s Day', 'Expiring in %s Days', $soon_days), $soon_days);
 // TRANSLATORS: %s is a number of days (3)
 $soon_tooltip = sprintf(ngettext('Expires within %s day', 'Expires within %s days', $soon_days), $soon_days);
 $soon_end = $time->userTodayPlusDays($soon_days, $today);

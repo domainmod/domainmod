@@ -66,7 +66,7 @@ $hosting_report = new DomainMOD\HostingReport($pdo, $_SESSION['s_user_id'] ?? 0)
 // The last day of the next 3 days (Reporting::DUE_SOON_DAYS), marked Expiring in 3 Days
 $soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
 // TRANSLATORS: %s is a number of days (3), in the At-Risk reports' tile and badge for what's due that soon
-$soon_label = sprintf(_('Expiring in %s Days'), $soon_days);
+$soon_label = sprintf(ngettext('Expiring in %s Day', 'Expiring in %s Days', $soon_days), $soon_days);
 // TRANSLATORS: %s is a number of days (3)
 $soon_tooltip = sprintf(ngettext('Renews within %s day', 'Renews within %s days', $soon_days), $soon_days);
 $services = $hosting_report->services($risk_end);

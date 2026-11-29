@@ -135,7 +135,8 @@ class AtRiskSummaryTest extends TestCase
         foreach (array('domains' => 'domain-list', 'ssl' => 'cert-list', 'hosting' => 'hosting-list') as $type => $anchor) {
             $source = file_get_contents($root . '/reporting/' . $type . '/at-risk.php');
             $this->assertStringContainsString("displayPanel(\$soon_label, \$counts['soon'], 'danger', 'bi-alarm', '/reporting/" . $type . "/at-risk.php?show=soon#" . $anchor . "'", $source, $type);
-            $this->assertStringContainsString("\$soon_label = sprintf(_('Expiring in %s Days'), \$soon_days);", $source, $type);
+            $this->assertStringContainsString("\$soon_label = sprintf(ngettext('Expiring in %s Day', 'Expiring in %s Days', \$soon_days), \$soon_days);", $source, $type);
+            $this->assertStringNotContainsString("_('Expiring in %s Days')", $source, $type);
         }
         // Each report lets its tile's View link filter to soon, counts it, and draws its badge from the same reasons
         $ssl = file_get_contents($root . '/reporting/ssl/at-risk.php');

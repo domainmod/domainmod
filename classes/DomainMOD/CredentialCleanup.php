@@ -490,22 +490,40 @@ class CredentialCleanup
         $current_id = SecretKey::currentId();
         $previous = SecretBox::previousKey();
         if ($counts['current'] > 0) {
-            $lines[] = sprintf(_('%1$s: %2$s encrypted with the current key (key ID %3$s).'), $what, number_format($counts['current']), (string) $current_id);
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", %2$s is how many, and %3$s is a key ID
+            $lines[] = sprintf(ngettext('%1$s: %2$s encrypted with the current key (key ID %3$s).',
+                '%1$s: %2$s encrypted with the current key (key ID %3$s).', $counts['current']),
+                $what, number_format($counts['current']), (string) $current_id);
         }
         if ($counts['previous'] > 0) {
-            $lines[] = sprintf(_('%1$s: %2$s encrypted with the previous key (key ID %3$s).'), $what, number_format($counts['previous']), SecretKey::idOf($previous));
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", %2$s is how many, and %3$s is a key ID
+            $lines[] = sprintf(ngettext('%1$s: %2$s encrypted with the previous key (key ID %3$s).',
+                '%1$s: %2$s encrypted with the previous key (key ID %3$s).', $counts['previous']),
+                $what, number_format($counts['previous']), SecretKey::idOf($previous));
         }
         foreach ($counts['unverified'] as $key_id => $count) {
-            $lines[] = sprintf(_('%1$s: %2$s encrypted with key ID %3$s (unverified), which the configured keys can\'t open.'), $what, number_format($count), $key_id);
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", %2$s is how many, and %3$s is a key ID
+            $lines[] = sprintf(ngettext('%1$s: %2$s encrypted with key ID %3$s (unverified), which the configured keys can\'t open.',
+                '%1$s: %2$s encrypted with key ID %3$s (unverified), which the configured keys can\'t open.', $count),
+                $what, number_format($count), $key_id);
         }
         if ($counts['unknown'] > 0) {
-            $lines[] = sprintf(_('%1$s: %2$s encrypted with a key that isn\'t known (from before key IDs were recorded).'), $what, number_format($counts['unknown']));
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", and %2$s is how many
+            $lines[] = sprintf(ngettext('%1$s: %2$s encrypted with a key that isn\'t known (from before key IDs were recorded).',
+                '%1$s: %2$s encrypted with a key that isn\'t known (from before key IDs were recorded).', $counts['unknown']),
+                $what, number_format($counts['unknown']));
         }
         if ($counts['damaged'] > 0) {
-            $lines[] = sprintf(_('%1$s: %2$s damaged, which no key can read.'), $what, number_format($counts['damaged']));
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", and %2$s is how many
+            $lines[] = sprintf(ngettext('%1$s: %2$s damaged, which no key can read.',
+                '%1$s: %2$s damaged, which no key can read.', $counts['damaged']),
+                $what, number_format($counts['damaged']));
         }
         if ($counts['plain'] > 0) {
-            $lines[] = sprintf(_('%1$s: %2$s not encrypted.'), $what, number_format($counts['plain']));
+            // TRANSLATORS: %1$s names the values, such as "Saved credentials", and %2$s is how many
+            $lines[] = sprintf(ngettext('%1$s: %2$s not encrypted.',
+                '%1$s: %2$s not encrypted.', $counts['plain']),
+                $what, number_format($counts['plain']));
         }
         return $lines;
     }

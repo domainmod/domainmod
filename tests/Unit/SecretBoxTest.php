@@ -354,6 +354,35 @@ class SecretBoxTest extends TestCase
         $this->assertSame(1, CredentialCleanup::unreadableCount($counts));
     }
 
+    // Every count line goes through ngettext with the count it shows, so languages with more plural forms can agree
+    public function testTheCountLinesArePluralByTheirCount()
+    {
+        $counts = CredentialCleanup::emptyCounts();
+        $counts['plain'] = 1;
+        $counts['damaged'] = 2;
+        $counts['unknown'] = 1;
+        $counts['unverified'] = array('0123456789abcdef' => 1200);
+        $this->assertSame(array(
+            "Saved credentials: 1,200 encrypted with key ID 0123456789abcdef (unverified), which the configured keys can't open.",
+            "Saved credentials: 1 encrypted with a key that isn't known (from before key IDs were recorded).",
+            'Saved credentials: 2 damaged, which no key can read.',
+            'Saved credentials: 1 not encrypted.',
+        ), CredentialCleanup::countLines($counts, 'Saved credentials'));
+        $cleanup = file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/CredentialCleanup.php');
+        $this->assertStringNotContainsString("sprintf(_('%1\$s: %2\$s", $cleanup);
+        foreach (array("\$counts['current']" => 'encrypted with the current key (key ID %3$s).',
+                     "\$counts['previous']" => 'encrypted with the previous key (key ID %3$s).',
+                     '$count' => "encrypted with key ID %3\$s (unverified), which the configured keys can\\'t open.",
+                     "\$counts['unknown']" => "encrypted with a key that isn\\'t known (from before key IDs were recorded).",
+                     "\$counts['damaged']" => 'damaged, which no key can read.',
+                     "\$counts['plain']" => 'not encrypted.') as $count => $message) {
+            $message = "'%1\$s: %2\$s " . $message . "'";
+            $this->assertStringContainsString('$lines[] = sprintf(ngettext(' . $message . ",\n", $cleanup, $message);
+            $this->assertStringContainsString($message . ', ' . $count . "),\n", $cleanup, $message);
+            $this->assertStringContainsString('$what, number_format(' . $count . ')', $cleanup, $message);
+        }
+    }
+
     public function testABackupSummaryNamesKeyIdsNeverValues()
     {
         $counts = CredentialCleanup::emptyCounts();
