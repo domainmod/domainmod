@@ -436,7 +436,7 @@ if ($restore_finish_for === '' && empty($restore_failed) && DomainMOD\ChangeHist
     $sizes = $stmt->fetch(PDO::FETCH_ASSOC);
     $stmt->closeCursor();
     if ($sizes && (float) $sizes['total'] > 0) {
-        $history_share = sprintf(_('Change history: %1$s MB of %2$s MB'), number_format((float) $sizes['history'] / 1048576, 1),
+        $history_share = sprintf(_('Change History: %1$s MB of the %2$s MB database'), number_format((float) $sizes['history'] / 1048576, 1),
             number_format((float) $sizes['total'] / 1048576, 1));
     }
 
@@ -501,7 +501,7 @@ if ($restore_finish_for !== '') {
 <p><?php
 echo sprintf(_('This page enables you to perform complete backups and restores of your %s database.'), SOFTWARE_TITLE) . ' ';
 echo _('This allows you to export your entire system in a single file so that it can easily be backed up and restored.') . ' ';
-echo sprintf(_('This is helpful if you want to perform regular backups of your data, you need to move %s to a new server, or if you want to change your installation method.'), SOFTWARE_TITLE); ?></p>
+echo sprintf(_('This is helpful if you want to back up your data regularly, move %s to a new server, or change your installation method.'), SOFTWARE_TITLE); ?></p>
 <p><?php echo _('This process backs up the data saved in your database. It doesn\'t include settings stored outside the database, such as your database connection information and any MFA keys in use, which are in your /_includes/config.inc.php file (for Docker installs, in your .env file, Compose file, or container settings). Back them up too and keep them somewhere private, but not in the same place as your database backups.'); ?></p>
 </div>
 <?php echo $backup_checklist; ?>
@@ -530,7 +530,7 @@ ob_start(); ?>
 <div class="domainmod-span-all mb-3">
     <label class="form-label" for="domainmod-restore-file"><?php echo _('Database Restore File'); ?></label>
     <input type="file" class="form-control" name="file" id="domainmod-restore-file" accept=".sql" aria-describedby="domainmod-restore-warning domainmod-restore-help">
-    <p class="form-text mb-0" id="domainmod-restore-help"><?php echo _("After restoring a database you'll be automatically logged out, at which point you'll be able to log in using the accounts in the data you restored."); ?></p>
+    <p class="form-text mb-0" id="domainmod-restore-help"><?php echo _("After restoring a database, you're signed out, and can then sign in with the accounts in the restored data."); ?></p>
 </div>
 <div class="domainmod-span-all alert alert-danger d-flex align-items-start gap-2 py-2" id="domainmod-restore-warning">
     <i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>

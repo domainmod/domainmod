@@ -90,7 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $row) {
                 'name' => is_string($_POST['name_was'] ?? null) ? $_POST['name_was'] : '',
                 'parent_was' => DomainMOD\Hosting::postedInt(is_string($_POST['parent_was'] ?? null) ? $_POST['parent_was'] : '', 0)));
             if ($outcome === 'deleted') {
-                $_SESSION['s_message_success'] .= sprintf(_('Subdomain %s deleted.'), $layout->ltr($new_subdomain)) . '<BR>';
+                $_SESSION['s_message_success'] .= sprintf(_('Subdomain %s deleted'), $layout->ltr($new_subdomain)) . '<BR>';
             } elseif ($outcome === 'unavailable') {
                 $_SESSION['s_message_danger'] .= $esc(DomainMOD\RestoreGeneration::unavailableMessage()) . '<BR>';
                 header('Location: ' . $edit_url);

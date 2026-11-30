@@ -89,7 +89,7 @@ if ($action == '') {
     echo $form->showDropdownOption('', _('Choose Action'), $action);
     echo $form->showDropdownOption('AD', _('Add Domains'), $action);
     echo $form->showDropdownOption('AN', _('Add a Note'), $action);
-    echo $form->showDropdownOption('FR', _('Renew Domains (Update Expiry Date, Mark Active, Add Note)'), $action);
+    echo $form->showDropdownOption('FR', _('Renew Domains (Update Expiry Date, Mark as Active, Add Note)'), $action);
     echo $form->showDropdownOption('RENEW', _('Renew Domains (Update Expiry Date Only)'), $action);
     echo $form->showDropdownOption('A', _('Mark as Active'), $action);
     echo $form->showDropdownOption('T', _('Mark as Pending Transfer'), $action);

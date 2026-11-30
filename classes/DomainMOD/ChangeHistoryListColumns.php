@@ -939,7 +939,7 @@ class ChangeHistoryListColumns extends ListColumns
         return array(
             'bulk_AD' => _('Add Domains'),
             'bulk_RENEW' => _('Renew Domains (Update Expiry Date Only)'),
-            'bulk_FR' => _('Renew Domains (Update Expiry Date, Mark Active, Add Note)'),
+            'bulk_FR' => _('Renew Domains (Update Expiry Date, Mark as Active, Add Note)'),
             'bulk_E' => _('Mark as Expired'),
             'bulk_S' => _('Mark as Sold'),
             'bulk_A' => _('Mark as Active'),
@@ -964,7 +964,7 @@ class ChangeHistoryListColumns extends ListColumns
             'bulk_AN' => _('Add a Note'),
             'bulk_CF' => _('Update Custom Domain Field'),
             'bulk_ssl_AN' => _('Add a Note'),
-            'bulk_ssl_FR' => _('Renew SSL Certificates (Update Expiry Date, Mark Active, Add Note)'),
+            'bulk_ssl_FR' => _('Renew SSL Certificates (Update Expiry Date, Mark as Active, Add Note)'),
             'bulk_ssl_A' => _('Mark as Active'),
             'bulk_ssl_PRg' => _('Mark as Pending (Registration)'),
             'bulk_ssl_PRn' => _('Mark as Pending (Renewal)'),

@@ -199,7 +199,7 @@ class BackupChecklist
         $key = $key ?? SecretKey::configured();
         $esc = function ($line) { return htmlspecialchars($line, ENT_QUOTES, 'UTF-8'); };
         $lines = array();
-        $lines[] = $esc(_("Backups hold the saved credentials (registrar and SSL provider account passwords, API keys, API secrets, and Account IDs, the Data Warehouse servers' API tokens and remote access keys, and the SMTP password) as they're stored: encrypted when a key was set, never the key itself. Each backup lists the key IDs its values need, so keep each key, labelled with its ID, for as long as you keep the backups that need it, but not in the same place."));
+        $lines[] = $esc(_("Backups hold the saved credentials as they're stored, encrypted if a key was set, but never the key itself. Saved credentials are registrar and SSL provider account passwords, registrar API keys, API secrets, and account IDs, the Data Warehouse servers' API tokens and remote access keys, the SMTP password, and the single sign-on client secret. Each backup lists the key IDs its values need, so keep each key, labelled with its ID, for as long as you keep the backups that need it, but not in the same place."));
         foreach (CredentialCleanup::countLines($key_counts['credentials'], _('Saved credentials now')) as $line) $lines[] = $esc($line);
         if (SecretKey::isSet($key) && ($key_counts['credentials']['plain'] > 0 || $key_counts['mfa']['plain'] > 0)) {
             $lines[] = $esc(_("Some values are stored without encryption, so a backup taken now contains them unencrypted. Keep it private."));
@@ -251,7 +251,7 @@ class BackupChecklist
 
     /*
      * Private storage, always a note: backups hold all the data, and with no key yet, the saved credentials and MFA
-     * secrets as they are too (not while the key is missing, with $counts from SecretKey::counts() and $status from
+     * secrets unencrypted too (not while the key is missing, with $counts from SecretKey::counts() and $status from
      * KeyState::status(), when values are encrypted, or a restore's key settings are still to be put back, and the MFA
      * key item says so)
      */
@@ -260,7 +260,7 @@ class BackupChecklist
         $key = $key ?? SecretKey::configured();
         $text = _('Backups hold all of your data, so keep them somewhere private.');
         if (SecretKey::state(is_array($counts) ? $counts : array(), $key) === 'none' && !in_array($status, array('missing', 'pending'), true)) {
-            $text .= ' ' . _("Since no MFA key is set, they also hold saved credentials, such as registrar API keys, and MFA secrets as they are.");
+            $text .= ' ' . _("Since no MFA key is set, they also hold saved credentials, such as registrar API keys, and MFA secrets, unencrypted.");
         }
         return self::item('note', _('Private storage'), htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
     }

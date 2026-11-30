@@ -70,7 +70,7 @@ class SslBulk
     {
         return array(
             'AN' => _('Add a Note'),
-            'FR' => _('Renew SSL Certificates (Update Expiry Date, Mark Active, Add Note)'),
+            'FR' => _('Renew SSL Certificates (Update Expiry Date, Mark as Active, Add Note)'),
             'A' => _('Mark as Active'),
             'PRg' => _('Mark as Pending (Registration)'),
             'PRn' => _('Mark as Pending (Renewal)'),

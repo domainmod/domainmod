@@ -26,7 +26,8 @@ use PHPUnit\Framework\TestCase;
 /*
  * Wording 5.0.0's tests found wrong or out of step with its neighbours, read from the source: GoDaddy's API notes no
  * longer give the 1,000 domain limit its paging removed (for new installs and upgrades alike), the MFA key is said to
- * encrypt saved credentials too, and smaller fixes on Subdomains, Reporting, the MFA Key page, and the CSV importer.
+ * encrypt saved credentials too, and smaller fixes on Subdomains, Reporting, the MFA Key page, the CSV importer, Backup &
+ * Restore, Single Sign-On, and the SSL Certificates Bulk Updater.
  */
 class ReleaseWordingTest extends TestCase
 {
@@ -86,6 +87,34 @@ class ReleaseWordingTest extends TestCase
         // Reporting's at-risk cards all read "3 at risk", like the ones with a "within 3 days" count
         $this->assertStringContainsString("\$text = sprintf(ngettext('%s at risk', '%s at risk', \$count), number_format(\$count));\n    return array('text' => \$text,", $this->source('reporting/index.php'));
         $this->assertStringContainsString("'Unable to import CSV file'", $this->source('domains/csv-importer/index.php'));
+    }
+
+    // [K]'s second round: shorter, clearer Backup & Restore text, the Google Workspace rule for new users said as its own
+    // sentence, and the delete message and the SSL renew action worded like their neighbours
+    public function testFixRoundTwoWording()
+    {
+        // Like the other add, save, and delete messages, with no full stop
+        $this->assertStringContainsString("_('Subdomain %s deleted')", $this->source('subdomains/edit.php'));
+        $backup = $this->source('admin/backup/index.php');
+        $this->assertStringContainsString("_('This is helpful if you want to back up your data regularly, move %s to a new server, or change your installation method.')", $backup);
+        // The Change History's tables, out of the whole database
+        $this->assertStringContainsString("_('Change History: %1\$s MB of the %2\$s MB database')", $backup);
+        $this->assertStringContainsString("_(\"After restoring a database, you're signed out, and can then sign in with the accounts in the restored data.\")", $backup);
+        $checklist = $this->source('classes/DomainMOD/BackupChecklist.php');
+        $this->assertStringContainsString("_(\"Backups hold the saved credentials as they're stored, encrypted if a key was set, but never the key itself. Saved credentials are registrar and SSL provider account passwords, registrar API keys, API secrets, and account IDs, the Data Warehouse servers' API tokens and remote access keys, the SMTP password, and the single sign-on client secret. Each backup lists the key IDs its values need, so keep each key, labelled with its ID, for as long as you keep the backups that need it, but not in the same place.\")", $checklist);
+        $this->assertStringContainsString('_("Since no MFA key is set, they also hold saved credentials, such as registrar API keys, and MFA secrets, unencrypted.")', $checklist);
+        // Google Workspace never sends groups, so a verified address in an allowed domain takes their place
+        $this->assertStringContainsString("_('Needs Roles From Groups, so only people in one of the three groups are created. For Google Workspace, with Roles From Groups off, they need a verified address in an allowed domain instead. New users are read-only unless their group says otherwise.')", $this->source('admin/sso/index.php'));
+        // The renew action names Mark as Active as the action itself does, in the menu and in the Change History
+        $renew = "_('Renew SSL Certificates (Update Expiry Date, Mark as Active, Add Note)')";
+        $this->assertStringContainsString($renew, $this->source('classes/DomainMOD/SslBulk.php'));
+        $this->assertStringContainsString($renew, $this->source('classes/DomainMOD/ChangeHistoryListColumns.php'));
+        // The domains renew action names it the same way, in both menus and in the Change History
+        $renew_domains = "_('Renew Domains (Update Expiry Date, Mark as Active, Add Note)')";
+        foreach (array('bulk/index.php', 'bulk/main/index.php', 'classes/DomainMOD/ChangeHistoryListColumns.php') as $file) {
+            $this->assertStringContainsString($renew_domains, $this->source($file));
+            $this->assertStringNotContainsString('Mark Active,', $this->source($file));
+        }
     }
 
     // With no filter set, an empty Subdomains list says they're all inactive, like the Domains, SSL Certificates, and

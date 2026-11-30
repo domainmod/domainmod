@@ -419,7 +419,7 @@ if (!$available || !$provider) {
 
     ob_start();
     echo $form->showSwitch(_('Link Accounts by Email'), _("Links a user added on Administration -> Users who has never signed in, on their first sign-in, by an email address in the allowed domains. Turn it on only when the provider really verifies addresses and users can't change their own email without verifying it again. Microsoft Entra ID's email is never used, and administrators are never linked this way."), 'new_link_by_email', $new_link_by_email, '<div class="domainmod-span-all mb-3">', '</div>');
-    echo $form->showSwitch(_('Create Users on First Sign-In'), _('Needs Roles From Groups, so only people in one of the three groups are created (for Google Workspace, a verified address in an allowed domain). New users are read-only unless their group says otherwise.'), 'new_create_users', $new_create_users, '<div class="domainmod-span-all mb-3">', '</div>');
+    echo $form->showSwitch(_('Create Users on First Sign-In'), _('Needs Roles From Groups, so only people in one of the three groups are created. For Google Workspace, with Roles From Groups off, they need a verified address in an allowed domain instead. New users are read-only unless their group says otherwise.'), 'new_create_users', $new_create_users, '<div class="domainmod-span-all mb-3">', '</div>');
     echo $form->showInputTextarea('new_allowed_domains', _('Allowed Email Domains'), _('One per line, such as example.com. Used for linking by email, and for Google Workspace accounts.'), $new_allowed_domains, '', '<div class="domainmod-span-all">', '</div>', '', 'ltr');
     echo $layout->formSection(_('Linking and New Users'), 'linking', ob_get_clean());
 

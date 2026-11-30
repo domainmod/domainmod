@@ -172,7 +172,7 @@ class BackupChecklistTest extends TestCase
         $item = BackupChecklist::mfaKeyItem($this->counts(), '', $this->keyCounts(), 'missing');
         $this->assertSame('warning', $item['state']);
         $this->assertStringStartsWith('Not set, but saved values are encrypted. Put the original key back.', $item['text']);
-        $this->assertStringContainsString('Backups hold the saved credentials (registrar and SSL provider account passwords,', $item['text']);
+        $this->assertStringContainsString('Backups hold the saved credentials as they&#039;re stored, encrypted if a key was set, but never the key itself.', $item['text']);
         $this->assertStringEndsWith('<a href="/dm/admin/mfa-key/">Administration -&gt; MFA Key</a> has the details.', $item['text']);
         $this->assertStringNotContainsString('shows how to set one', $item['text']);
         $this->assertStringNotContainsString('aren&#039;t encrypted', $item['text']);
@@ -185,7 +185,7 @@ class BackupChecklistTest extends TestCase
         // Encrypted MFA secrets keep their own words, and 'none' changes nothing
         $this->assertStringStartsWith("Not set, but 2 users&#039; MFA secrets are encrypted.", BackupChecklist::mfaKeyItem($this->counts(array('encrypted' => 2)), '', false, 'missing')['text']);
         $this->assertSame('note', BackupChecklist::mfaKeyItem($this->counts(), '', $this->keyCounts(), 'none')['state']);
-        // Private storage doesn't say the backups hold them as they are
+        // Private storage doesn't say the backups hold them unencrypted
         $this->assertSame('Backups hold all of your data, so keep them somewhere private.', BackupChecklist::storageItem('', $this->counts(), 'missing')['text']);
     }
 
@@ -196,13 +196,13 @@ class BackupChecklistTest extends TestCase
         $item = BackupChecklist::mfaKeyItem($this->counts(array('raw' => 1)), '', $this->keyCounts(2), 'pending');
         $this->assertSame('warning', $item['state']);
         $this->assertStringStartsWith('DomainMOD&#039;s encryption key settings, saved before a restore, haven&#039;t been put back yet, so credentials can&#039;t be saved. <a href="/dm/admin/mfa-key/">Administration -&gt; MFA Key</a> says what to do.', $item['text']);
-        $this->assertStringContainsString('Backups hold the saved credentials (registrar and SSL provider account passwords,', $item['text']);
+        $this->assertStringContainsString('Backups hold the saved credentials as they&#039;re stored, encrypted if a key was set, but never the key itself.', $item['text']);
         $this->assertStringNotContainsString('shows how to set one', $item['text']);
         $this->assertStringNotContainsString('aren&#039;t encrypted', $item['text']);
         $this->assertStringNotContainsString('as they are', $item['text']);
         // Nothing stored yet: still the warning, not the note suggesting a key
         $this->assertSame('warning', BackupChecklist::mfaKeyItem($this->counts(), '', false, 'pending')['state']);
-        // Private storage doesn't say the backups hold them as they are
+        // Private storage doesn't say the backups hold them unencrypted
         $this->assertSame('Backups hold all of your data, so keep them somewhere private.', BackupChecklist::storageItem('', $this->counts(), 'pending')['text']);
     }
 
@@ -214,7 +214,7 @@ class BackupChecklistTest extends TestCase
         $done = BackupChecklist::mfaKeyItem($counts, self::KEY, $this->keyCounts());
         $this->assertSame('done', $done['state']);
         $this->assertStringContainsString('apart from your backups, and note that these backups need it.', $done['text']);
-        $this->assertStringContainsString('Backups hold the saved credentials (registrar and SSL provider account passwords,', $done['text']);
+        $this->assertStringContainsString('Backups hold the saved credentials as they&#039;re stored, encrypted if a key was set, but never the key itself.', $done['text']);
         $this->assertStringNotContainsString('stored without encryption', $done['text']);
 
         $plain = BackupChecklist::mfaKeyItem($counts, self::KEY, $this->keyCounts(2));
@@ -325,7 +325,7 @@ class BackupChecklistTest extends TestCase
         $this->assertStringNotContainsString('SELECT username', $sql);
     }
 
-    // A note, always: backups hold all the data, and with no key, the saved credentials and MFA secrets as they are
+    // A note, always: backups hold all the data, and with no key, the saved credentials and MFA secrets unencrypted
     public function testPrivateStorageIsAlwaysANote()
     {
         $with_key = BackupChecklist::storageItem(self::KEY);
@@ -334,7 +334,7 @@ class BackupChecklistTest extends TestCase
 
         $without_key = BackupChecklist::storageItem('');
         $this->assertSame('note', $without_key['state']);
-        $this->assertStringEndsWith('they also hold saved credentials, such as registrar API keys, and MFA secrets as they are.', $without_key['text']);
+        $this->assertStringEndsWith('they also hold saved credentials, such as registrar API keys, and MFA secrets, unencrypted.', $without_key['text']);
         // Not while the key is missing, when the MFA key item says what the backups need
         $missing = BackupChecklist::storageItem('', $this->counts(array('encrypted' => 1)));
         $this->assertSame('Backups hold all of your data, so keep them somewhere private.', $missing['text']);
@@ -387,7 +387,7 @@ class BackupChecklistTest extends TestCase
     }
 
     // No key, no one with MFA, and an encrypted saved credential: KeyState::status() finds the key missing, so the MFA key
-    // item warns to put it back, and private storage doesn't say the backups hold the credentials as they are
+    // item warns to put it back, and private storage doesn't say the backups hold the credentials unencrypted
     public function testTheItemsFindTheMissingKeyFromTheSavedCredentials()
     {
         $sealed = \DomainMOD\SecretBox::seal('a password', 'settings.smtp_password', self::KEY);
