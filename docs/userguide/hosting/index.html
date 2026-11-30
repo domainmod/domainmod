@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Hosting</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="./" aria-current="page">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="./" aria-current="page">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -127,7 +150,7 @@
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
-                    <p>As of v4.27.0, DomainMOD keeps track of your hosting services, such as web hosting plans, servers, and email hosting, alongside your domains and SSL certificates. Each service belongs to a hosting account at a hosting provider, has a service type and a billing term, and gets its cost from a hosting fee. Your domains can each be linked to the service they use.</p>
+                    <p>As of v4.27.0, DomainMOD keeps track of your hosting services, such as web hosting plans, servers, and email hosting, alongside your domains and SSL certificates. Each service belongs to a hosting account at a hosting provider, has a service type and a billing term, and gets its cost from a hosting fee. Your domains can be linked to the services they use.</p>
 <h2 id="getting-set-up">Getting Set Up</h2>
 <p>Before adding a service, add the hosting provider and your account there (see <a href="../creating-assets/#add-a-hosting-provider">Creating Assets</a>). DomainMOD comes with a set of service types (Cloud, Dedicated, DNS, Email, Other, Reseller, Shared, and VPS), and you can add your own under <strong>Assets</strong> -&gt; <strong>Hosting Service Types</strong>.</p>
 <p>Types are shared by every provider. A fee is set per provider, service type, and billing term, so if one provider sells two shared plans at different prices, add a type for each (such as Shared Starter and Shared Pro).</p>
@@ -155,13 +178,15 @@
 <h2 id="fees">Fees</h2>
 <p>A service's cost comes from the hosting fee that matches its provider, service type, and billing term. To add one, click <strong>Assets</strong> on the main menu, click <strong>Hosting Providers</strong> under <strong>Hosting</strong>, then click <strong>Fees</strong> beside the provider, and click <strong>Add Fee</strong>.</p>
 <p>A fee has an <strong>Initial Fee</strong> (for your records, and not counted in costs), a <strong>Renewal Fee</strong> for each billing term, and an optional <strong>Misc Fee</strong> that's added to every renewal, such as a control panel license. When you add or change a fee, the services that match it are updated.</p>
-<p>A service with no matching fee is saved without a cost and shows <strong>No fee</strong> in the list, and it's left out of cost totals until you add one. <strong>Reporting</strong> -&gt; <strong>Hosting Fees</strong> lists the fees that are missing. The Hosting list's <strong>Yearly Cost</strong> is each service's cost per billing term scaled to 12 months.</p>
+<p>A service with no matching fee is saved without a cost and shows <strong>No fee</strong> in the list, and it's left out of cost totals until you add one. <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>Hosting Services</strong> lists the fees that are missing. The Hosting list's <strong>Yearly Cost</strong> is each service's cost per billing term scaled to 12 months.</p>
 <h2 id="the-hosting-page">The Hosting Page</h2>
-<p>The Hosting page lists your live hosting services (Active and Pending) to start with. You can filter it by <strong>Hosting Provider</strong>, <strong>Hosting Account</strong>, <strong>Service Type</strong>, <strong>Billing Term</strong>, <strong>IP Address</strong>, <strong>Category</strong>, <strong>Owner</strong>, and <strong>Status</strong>, and by renewal date. <strong>Export</strong> downloads the list as a CSV file, and you can choose its columns in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>.</p>
-<p>Click a service to open its page, where you can edit its details and see its <a href="../change-history/">Change History</a>. Its <strong>Domains</strong> section lists the domains that use it, each with its expiry date and status.</p>
+<p>The Hosting page lists your live hosting services (Active and Pending) to start with. You can filter it by <strong>Keyword Search</strong>, <strong>Hosting Provider</strong>, <strong>Hosting Account</strong>, <strong>Service Type</strong>, <strong>Billing Term</strong>, <strong>IP Address</strong>, <strong>Category</strong>, <strong>Owner</strong>, <strong>Status</strong>, and <strong>Renewing Between</strong>, and by your <a href="../administration/">custom hosting fields</a>. As of v5.0.0, you can also filter it by <strong>Auto-Renewal</strong> and by <strong>Linked Domains</strong>, which finds the services with or without linked domains.</p>
+<p>The list shows the <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong> of the services your filters match. <strong>Export</strong> downloads the list as a CSV file, and you can choose its columns in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>. <strong>Raw List</strong> opens the services' names as a plain list you can copy, and <strong>Changes</strong> opens the services' <a href="../change-history/">Change History</a>.</p>
+<p>Click a service to open its page, where you can edit its details and see its <a href="../change-history/">Change History</a>. Its <strong>Domains</strong> section lists the domains linked to it, each with its expiry date and status. It shows the first 100 by name, and when there are more, a link opens them all in the Domains list.</p>
 <h2 id="linking-domains">Linking Domains</h2>
-<p>A domain's add and edit pages have a <strong>Hosting Service</strong> menu, under <strong>Hosting</strong>. Choose a service, or <strong>None</strong>. Choosing a service also fills in the domain's <strong>IP Address</strong> with the service's (on a domain you're editing, only if its IP address isn't already set), which you can still change, since a domain can point somewhere else (such as through a proxy).</p>
-<p>To link many domains at once, use the <a href="../bulk-updater/">Bulk Updater</a>'s <strong>Change Hosting Service</strong> action. The Domains list can show a <strong>Hosting Service</strong> column, and its <strong>Hosting Service</strong> filter finds the domains on a service, or with none.</p>
+<p>As of v5.0.0, a domain can be linked to several hosting services, such as its web hosting, email hosting, and DNS hosting, up to 10 in all. A domain's add and edit pages, and the Domain Queue's Fix and Import page, have a <strong>Hosting Services</strong> menu, under <strong>Hosting</strong>. Choose each service the domain uses, or clear the menu to unlink them all. Choosing a service also fills in the domain's <strong>IP Address</strong> with the service's IP address, which you can still change, since a domain can point somewhere else (such as through a proxy). If you choose several services, the first one in the menu is used, and on a domain you're editing, the <strong>IP Address</strong> is filled in only if it isn't already set.</p>
+<p>To link many domains at once, use the <a href="../bulk-updater/#changing-hosting-services">Bulk Updater</a>. <strong>Add a Hosting Service</strong> and <strong>Remove a Hosting Service</strong> add or remove one service and keep each domain's others, while <strong>Change Hosting Services</strong> replaces each domain's services with the ones you choose. To keep the services your domains already have, use <strong>Add a Hosting Service</strong>.</p>
+<p>The Domains list can show a <strong>Hosting Services</strong> column with each domain's services, and while it's shown, the search box matches their names too. Its <strong>Hosting Service</strong> filter finds the domains linked to a service, whatever other services they have, or, with <strong>None</strong>, the domains that have none. When <strong>Domain Costs</strong> is grouped by hosting service, a domain counts under each of its services (see <a href="../reporting/">Reporting</a>).</p>
 <h2 id="renewals">Renewals</h2>
 <p>When a service renews, open it and click <strong>Mark Renewed</strong>, which moves its renewal date forward one billing term.</p>
 <p>Once a service's renewal date has passed, it shows one of these:</p>
@@ -171,8 +196,8 @@
 </ul>
 <p>Hosting services are included in the expiration email, the Dashboard, the Renewal Calendar, and the <a href="../reporting/">reports</a>, including <strong>Hosting Renewals</strong> and <strong>At-Risk Hosting Services</strong>.</p>
 <h2 id="cancelled-services">Cancelled Services</h2>
-<p>To stop tracking a service you no longer have, set its <strong>Status</strong> to <strong>Cancelled</strong>. A cancelled service is hidden from the list unless you filter by status, has no renewals, and is left out of costs. Domains already linked to it keep the link, but it can't be chosen for other domains.</p>
-<p>A service can be deleted from the bottom of its page, and any linked domains are kept without a hosting service. Hosting providers, accounts, and service types can only be deleted once nothing uses them.</p>
+<p>To stop tracking a service you no longer have, set its <strong>Status</strong> to <strong>Cancelled</strong>. A cancelled service is hidden from the list unless you filter by status, has no renewals, and is left out of costs. Domains already linked to it keep the link, but it can't be chosen for other domains. The Bulk Updater's <strong>Remove a Hosting Service</strong> can still remove it from them.</p>
+<p>A service can be deleted from the bottom of its page. Any linked domains and subdomains are kept, and only their links to that service are removed, so their other services stay linked. Hosting providers, accounts, and service types can only be deleted once nothing uses them.</p>
 <h2 id="custom-hosting-fields">Custom Hosting Fields</h2>
 <p>Administrators can add custom fields for hosting services in <strong>Administration</strong> -&gt; <strong>Custom Hosting Fields</strong>. See <a href="../administration/#custom-fields">Custom Fields</a>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/hosting.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>

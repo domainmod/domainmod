@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Reporting</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="./" aria-current="page">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="./" aria-current="page">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -114,19 +137,25 @@
                 </details>
                 <div class="dm-prose dm-guide-content">
                     <p>The Reporting page (<strong>Reporting</strong> on the main menu) has reports for your domains, hosting services, and SSL certificates. Most reports can be exported as a CSV file.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Before running any reports, you should update the conversion rates, so that costs in other currencies are converted correctly.</p>
-</div>
+<p>Costs in other currencies are converted with saved conversion rates. The daily <strong>Update Conversion Rates</strong> task updates them while it's turned on and the <a href="../administration/#task-scheduler">Task Scheduler</a> is running. To update your own rates now, click <strong>Update Conversion Rates</strong> under <strong>Maintenance</strong> on the main menu. Read-only users don't see the <strong>Maintenance</strong> menu.</p>
 <h2 id="the-reports">The Reports</h2>
 <ul>
-<li><strong>Renewals</strong>: the <strong>Renewal Calendar</strong>, which shows what renews on each day, and <strong>Domain Renewals</strong>, <strong>Hosting Renewals</strong>, and <strong>SSL Renewals</strong>, which show what renewals will cost, month by month.</li>
-<li><strong>Fees</strong>: each registrar's, hosting provider's, and SSL provider's fees, and any that are missing.</li>
-<li><strong>Price Comparisons</strong>: the cheapest registrar for each TLD, and the cheapest provider for each SSL certificate type.</li>
-<li><strong>Needs Attention</strong>: <strong>At-Risk Domains</strong>, <strong>At-Risk Hosting Services</strong>, and <strong>At-Risk SSL Certificates</strong>, plus <strong>Potential Problems</strong> in the <a href="../data-warehouse/">Data Warehouse</a> and <strong>Recent Domain Changes</strong> from the <a href="../change-history/">Change History</a>.</li>
-<li><strong>Costs</strong>: your domain, hosting, and SSL costs, grouped by things such as category, owner, provider, or month.</li>
+<li><strong>Needs Attention</strong>: <strong>At-Risk Renewals</strong>, which shows what's overdue or needs attention in the next 30 days, as well as hosting renewals to confirm, plus <strong>Potential Problems</strong> in the <a href="../data-warehouse/">Data Warehouse</a>.</li>
+<li><strong>Renewals</strong>: the <strong>Renewal Calendar</strong>, which shows what renews on each day, and <strong>Upcoming Renewals</strong>, which shows what renewals will cost, month by month.</li>
+<li><strong>Costs</strong>:<ul>
+<li><strong>Total Costs</strong>: your costs grouped by things such as category, IP address, month, or owner.</li>
+<li><strong>Registrar and Provider Fees</strong>: the fees in use, and any that are missing. An <strong>In Use</strong> / <strong>All Fees</strong> switch shows every fee you've entered instead.</li>
+<li><strong>Price Comparisons</strong>: the cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings, from the fees you've entered. Only registrars with at least one of your live domains and SSL providers with at least one of your live SSL certificates are compared.</li>
 </ul>
-<p>As of v4.27.0, the Reporting page includes the <a href="../hosting/">hosting</a> reports. Hosting costs grouped by category, owner, provider, or service type are yearly figures, with each service's cost per billing term scaled to 12 months. Hosting Costs by Month, Hosting Renewals, and the Renewal Calendar count each renewal's full cost when it's due instead. Cancelled services are left out.</p>
+</li>
+</ul>
+<p>As of v5.0.0, the Renewal Calendar, Upcoming Renewals, Total Costs, Registrar and Provider Fees, and At-Risk Renewals cards each list <strong>Domains</strong>, <strong>Hosting Services</strong>, and <strong>SSL Certificates</strong>, with <strong>All</strong> first on the Renewal Calendar and Total Costs, which can show every type together. Each of these reports has a switch at the top for moving to another type (on the fees reports, it keeps the <strong>In Use</strong> or <strong>All Fees</strong> view), and on the cost reports, the <strong>Group By</strong> menu and the date range apply as soon as you change them.</p>
+<p>As of v5.0.0, the cards also show figures, so you can see whether a report needs opening: how many items each At-Risk report lists, how many missing fees each Registrar and Provider Fees report lists, what renews in the next 30 days and what it will cost, each cost report's yearly total, and each price comparison's potential yearly saving. A figure matches the report it opens, and <strong>None</strong> means its count or total is zero. When nothing is at risk, <strong>Needs Attention</strong> says so.</p>
+<p>As of v5.0.0, SSL Price Comparison also has a <strong>Potential Savings</strong> table, as TLD Price Comparison does, listing each SSL certificate that would cost less a year at the cheapest other provider you have a fee for with its certificate type, and how much it would save. It compares renewal fees plus any other fees, and leaves out the initial fee for a new certificate at another provider.</p>
+<p>Each At-Risk report also says how its tiles overlap, since one item can have more than one reason, and an <strong>Expiring in 3 Days</strong> tile and badge mark what's due within 3 days. The At-Risk Renewals card shows that count too, such as "3 at risk, 1 within 3 days". The Domains and Hosting Services reports also count the items that renew as normal in the same 30 days, with a link to Upcoming Renewals.</p>
+<p>As of v5.0.0, the cost reports also show each group's share of the total, in a <strong>% of Total</strong> column and in the chart, except when they're grouped by month, or when Domain Costs is grouped by hosting service, since a domain can count under more than one service. The shares count only costs with a fee and a conversion rate, and since each one is rounded to one decimal place, they can add up to slightly more or less than 100%. If the total isn't above zero, or any group's cost is negative (such as a credit), the <strong>% of Total</strong> column shows <code>-</code>. In the All Costs chart, a group's tooltip can also show each type's share of that group, and, except when grouped by month, a <strong>Share of Total</strong> line with the group's share of the whole report. The TLD and SSL Price Comparisons' <strong>Potential Savings</strong> tables show each saving's <strong>% Saved</strong>.</p>
+<p>As of v5.0.0, the cost reports say how many of the items they would include are left out because they have no fee, or because their fee's currency has no conversion rate, with a link to the missing fees. Users who can change data also get a link to <strong>Update Conversion Rates</strong> when the fee's currency still exists, and if it no longer exists, the report says to edit the fee. Except when a cost report is grouped by month, the counts in its table open lists that also show those items.</p>
+<p>As of v4.27.0, the Reporting page includes the <a href="../hosting/">hosting</a> reports. Hosting costs grouped by category, owner, provider, or service type are yearly figures, with each service's cost per billing term scaled to 12 months. Hosting costs grouped by month, Hosting Renewals, and the Renewal Calendar count each renewal's full cost when it's due instead. Cancelled services are left out.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/reporting.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../segments/" rel="prev">

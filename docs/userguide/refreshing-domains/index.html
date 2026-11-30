@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Refreshing Domains</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="./" aria-current="page">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="./" aria-current="page">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -121,11 +144,11 @@
                 <div class="dm-prose dm-guide-content">
                     <p>DomainMOD can look up a domain's current details and update them for you, either when you click <strong>Refresh</strong> on the domain's edit page (as of v4.25.0), or automatically with the <strong>Refresh Domains</strong> task (as of v4.27.0). The changes a refresh makes are recorded in the <a href="../change-history/">Change History</a>.</p>
 <h2 id="refresh">Refresh</h2>
-<p>On the domain's edit page, click the <strong>Refresh</strong> button near the top, and DomainMOD will look up the domain's current details and update them straight away, listing what changed.</p>
+<p>On the domain's edit page, click the <strong>Refresh</strong> button near the top, and DomainMOD will look up the domain's current details and update them immediately, listing what changed.</p>
 <p>If your registrar account uses a supported registrar API with its API details filled in, DomainMOD uses the API, which can update the expiry date, DNS servers, WHOIS privacy, and auto-renewal status (some registrars' APIs don't report all of these, and anything not reported is left as it is). Otherwise, or if the API can't be used, DomainMOD uses public RDAP and WHOIS data instead, which updates the expiry date and DNS servers, but not WHOIS privacy or auto-renewal. As of v4.27.0, Refresh also checks the transfer lock and registry status using RDAP where it's available, whichever source updates the other details, and looks up the domain's <a href="#live-dns">live DNS</a>.</p>
 <p>To avoid overloading your registrar and the RDAP and WHOIS servers, there's a short wait between refreshes. If you've changed the expiry date, DNS servers, WHOIS privacy, auto-renewal, or notes without saving, DomainMOD asks before a refresh replaces your changes. Read-only users don't see the <strong>Refresh</strong> button.</p>
 <h2 id="automatic-refreshes">Automatic Refreshes</h2>
-<p>The <strong>Refresh Domains</strong> task refreshes your live domains (every domain that isn't Expired or Sold) a few at a time, the same way <strong>Refresh</strong> does, and records its changes in the Change History as Scheduled Refresh. It's off by default, so an administrator needs to enable it in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>, and the <a href="../getting-started/#cron-job">cron job</a> must be set up (Docker installs already run it). See <a href="../administration/#task-scheduler">Task Scheduler</a> for how it checks each domain.</p>
+<p>The <strong>Refresh Domains</strong> task refreshes your live domains (every domain that isn't Expired or Sold) a few at a time, the same way <strong>Refresh</strong> does, and records its changes in the Change History as Scheduled Refresh. As of v5.0.0, it's on by default, and an administrator can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>. An installation upgraded from an earlier version keeps the setting it had, and if the task was off at the upgrade, administrators who aren't read-only see a suggestion on the <a href="../dashboard/#suggestions">Dashboard</a> to turn it on. Either way, the <a href="../getting-started/#cron-job">cron job</a> must be set up (Docker installs already run it). See <a href="../administration/#task-scheduler">Task Scheduler</a> for how it checks each domain.</p>
 <p>Each live domain's <strong>Change History</strong> section shows its automatic check status, such as when it was last checked and when its next check is due.</p>
 <h2 id="registry-status-and-transfer-lock">Registry Status and Transfer Lock</h2>
 <p>As of v4.27.0, Refresh reads each domain's registry status codes from RDAP, along with its transfer lock: <strong>Locked</strong>, <strong>Not Locked</strong>, <strong>Unknown</strong> (the registry didn't report a clear status, or RDAP isn't available for the TLD), <strong>Couldn't Check</strong> (no status could be read yet), or <strong>Not Checked</strong>. Domains added with the Domain Queue's RDAP import get them too. Some country-code registries don't use transfer locks.</p>
@@ -141,9 +164,9 @@
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
                         <span class="dm-guide-pager-title">Bulk Updater</span>
                     </a>
-                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../watch-list/" rel="next">
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../subdomains/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                        <span class="dm-guide-pager-title">Watch List</span>
+                        <span class="dm-guide-pager-title">Subdomains</span>
                     </a>
                 </nav>
             </div>

@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Dashboard</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="./" aria-current="page">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="./" aria-current="page">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -110,6 +133,8 @@
                     <ul class="dm-guide-toc-list" role="list">
     <li><a href="#the-dashboard-page">The Dashboard Page</a>
     </li>
+    <li><a href="#suggestions">Suggestions</a>
+    </li>
     <li><a href="#the-getting-started-checklist">The Getting Started Checklist</a>
     </li>
 </ul>
@@ -118,21 +143,29 @@
                     <p>The Dashboard is the first page you see after signing in. It gives you an overview of your domains, hosting services, and SSL certificates, and what needs your attention.</p>
 <h2 id="the-dashboard-page">The Dashboard Page</h2>
 <ul>
-<li><strong>Totals</strong>: how many domains, hosting services, SSL certificates, and sold domains you have.</li>
-<li><strong>Needs Attention</strong>: anything at risk, such as domains expiring soon with auto-renewal off, or hosting renewals waiting to be confirmed.</li>
+<li><strong>Totals</strong>: how many domains, subdomains, hosting services, SSL certificates, and sold domains you have.</li>
+<li><strong>Needs Attention</strong>: what needs looking at, such as at-risk domains and SSL certificates, hosting renewals waiting to be confirmed, and any domains, SSL certificates, or hosting services that have no fee, since they're left out of every cost total until they have one. The at-risk lines say what they're made of, such as how many are overdue or due within 3 days.</li>
 <li><strong>Coming Up</strong>: the renewals due in the next 7 and 30 days, and within the <strong>Expiration Days to Display</strong> setting in <strong>Administration</strong> -&gt; <strong>System Settings</strong> (60 by default), including overdue ones.</li>
 <li><strong>Pending</strong>: how many domains, hosting services, and SSL certificates have each Pending status.</li>
 <li><strong>Renewal Costs, Next 12 Months</strong>: a chart of what your renewals will cost each month. Click <strong>Show the figures</strong> to see them as a table.</li>
 </ul>
-<p>Each number links to the list or report behind it. Administrators also see a warning here when the <a href="../administration/#task-scheduler">Task Scheduler</a> has stopped running.</p>
+<p>Each number links to the list or report behind it. Administrators also see a warning here when the <a href="../administration/#task-scheduler">Task Scheduler</a> has stopped running, and administrators who aren't read-only see one when some users' MFA secrets are encrypted but no <a href="../security/#for-administrators">MFA key</a> is set.</p>
+<h2 id="suggestions">Suggestions</h2>
+<p>As of v5.0.0, administrators who aren't read-only see the Dashboard's tips gathered in the <strong>Suggestions</strong> card, under any warnings, with a line for each tip. Click a tip to go where you act on it, click <strong>More</strong> under it to read the whole tip, or click <strong>Hide</strong> to hide it for good, for every administrator. Each tip also goes away once it's dealt with, and the card shows only while it has a tip. The tips are:</p>
+<ul>
+<li><strong>Turn on Refresh Domains</strong>: if <strong>Refresh Domains</strong> was off when your installation was upgraded to v5.0.0. It links to the Task Scheduler, and goes away for good once the task is on.</li>
+<li><strong>Turn on Find Missing SSL Certificates</strong>: on an installation upgraded to v5.0.0, while the new <a href="../ssl-queue/#finding-missing-ssl-certificates">Find Missing SSL Certificates</a> task is off. It links to the Task Scheduler, and goes away for good once the task is on.</li>
+<li><strong>Set an MFA key</strong>: while no <a href="../security/#for-administrators">MFA key</a> is set and no MFA secret is encrypted. It links to <strong>Administration</strong> -&gt; <strong>MFA Key</strong>.</li>
+<li><strong>Add the API Secret to Dynadot accounts</strong>: while a Dynadot registrar account has an API Key but no API Secret, since that account still uses Dynadot's legacy API, which Dynadot plans to retire, likely in mid to late 2027. It links to <strong>Registrar Accounts</strong>, and goes away once every Dynadot account with an API Key has its API Secret. The Domain Queue's <a href="../domain-queue/#apinotes">API Notes</a> say where to find it.</li>
+</ul>
 <h2 id="the-getting-started-checklist">The Getting Started Checklist</h2>
 <p>On a new installation, the Dashboard shows a Getting Started checklist, which walks you through adding your registrar, your registrar account, your fees, and your domains. Administrators also get a step for setting up the <a href="../getting-started/#cron-job">cron job</a>. Each step ticks itself off as you go, and the checklist goes away once you've added your first domain, hosting service, or SSL certificate.</p>
 <p>If you'd rather not see it, click <strong>Hide this checklist</strong>. You can turn it back on in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/dashboard.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../database-encryption/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../migrating/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">Encrypted Database Connections</span>
+                        <span class="dm-guide-pager-title">Migrating</span>
                     </a>
                     <a class="dm-guide-pager-link dm-guide-pager-next" href="../creating-assets/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
@@ -144,6 +177,8 @@
     <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
     <ul class="dm-guide-toc-list" role="list">
     <li><a href="#the-dashboard-page">The Dashboard Page</a>
+    </li>
+    <li><a href="#suggestions">Suggestions</a>
     </li>
     <li><a href="#the-getting-started-checklist">The Getting Started Checklist</a>
     </li>

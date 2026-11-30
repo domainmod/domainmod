@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Adding Domains</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="./" aria-current="page">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="./" aria-current="page">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -115,6 +138,8 @@
     <li><a href="#bulk-updater">Bulk Updater</a>
     </li>
     <li><a href="#manually">Manually</a>
+    </li>
+    <li><a href="#the-domains-list">The Domains List</a>
     </li>
 </ul>
                 </details>
@@ -157,9 +182,11 @@
 <p>That's it, your domain has been added to DomainMOD!</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>If this is the first time you've added a domain from this registrar with this TLD you will need to enter the fees associated with this registrar/TLD combination. After adding the domain you will be presented with a notice that will walk you through how to add the new fee. Until the fee is added, the domain is hidden from the Domains list, and you can find the fees still to add in the <strong>Missing Fees</strong> section of <strong>Assets</strong> -&gt; <strong>Domain Fees</strong> (<strong>Assets</strong> -&gt; <strong>SSL Fees</strong> for SSL certificates).</p>
-<p><strong>UPDATE:</strong> As of v4.23.0, if you don't care about keeping track of fees, you can now set all missing fees to 0 with the click of a button.</p>
+<p>As of v5.0.0, if this registrar has no fee yet for the domain's TLD, the domain is added without one, and the notice after you add it links to adding the fee. Until the fee is added, the domain stays in the Domains list, saved without a cost, with <strong>No fee</strong> in the <strong>Fee</strong> column, and it's left out of cost totals. You can find the fees still to add in the <strong>Missing Fees</strong> section of <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>Domains</strong> (or <strong>SSL Certificates</strong>, for SSL certificates).</p>
+<p>If you don't care about keeping track of fees, an administrator who isn't read-only can use <strong>Set All Missing Fees to 0</strong> in that <strong>Missing Fees</strong> section. It gives each item without a fee the fee that already exists for its registrar and TLD (or provider and type) when there is one, so an item can get a real cost, and adds a fee of 0 only where none exists.</p>
 </div>
+<h2 id="the-domains-list">The Domains List</h2>
+<p>Click <strong>Domains</strong> on the main menu to see your domains. As of v5.0.0, besides filters such as <strong>Registrar</strong>, <strong>TLD</strong>, and <strong>Status</strong>, you can filter it by <strong>Auto-Renewal</strong>, <strong>WHOIS Privacy</strong>, <strong>SSL Certificate</strong> (whether the domain has a live certificate), and <strong>Refresh Status</strong> (<strong>OK</strong>, <strong>Failing</strong>, or <strong>Never Refreshed</strong>). The list shows the <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong> of the domains your filters match, and the <strong>Icons</strong> legend under it says what each status icon means. <strong>Raw List</strong> opens their names as a plain list you can copy, and <strong>Changes</strong> opens the domains' <a href="../change-history/">Change History</a>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/adding-domains.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../creating-assets/" rel="prev">
@@ -182,6 +209,8 @@
     <li><a href="#bulk-updater">Bulk Updater</a>
     </li>
     <li><a href="#manually">Manually</a>
+    </li>
+    <li><a href="#the-domains-list">The Domains List</a>
     </li>
 </ul>
 </aside>

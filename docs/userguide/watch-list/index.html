@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Watch List</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="./" aria-current="page">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="./" aria-current="page">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -163,7 +186,7 @@
 <li><strong>Pending delete</strong>: the domain is about to be deleted, and usually can't be restored</li>
 <li><strong>Not registered</strong>: the registry returned no record for the domain. It may be available, or it may be reserved, blocked, or offered at a premium price, so check with a registrar.</li>
 </ul>
-<p>A change into or out of <strong>Not registered</strong> is only recorded once a second lookup, about 15 minutes later, agrees with the first. Until then, the stage is <strong>Checking</strong> (for a new domain) or <strong>Checking again</strong>, and the domain's edit page says when the second lookup is due. The exception is a newly added or unarchived domain whose first RDAP answer says it isn't registered, which shows as <strong>Not registered</strong> straight away.</p>
+<p>A change into or out of <strong>Not registered</strong> is only recorded once a second lookup, about 15 minutes later, agrees with the first. Until then, the stage is <strong>Checking</strong> (for a new domain) or <strong>Checking again</strong>, and the domain's edit page says when the second lookup is due. The exception is a newly added or unarchived domain whose first RDAP answer says it isn't registered, which shows as <strong>Not registered</strong> immediately.</p>
 <h2 id="how-often-domains-are-checked">How Often Domains Are Checked</h2>
 <p>Registered domains are checked weekly while they're far from expiry, and daily in the last 60 days before they expire. Domains in the other stages are checked daily, and up to 50 domains that are close to dropping are checked every few hours. Failed checks are tried again less often each time, and a domain whose RDAP or WHOIS server is busy or limiting requests waits an hour.</p>
 <h2 id="the-drop-estimate">The Drop Estimate</h2>
@@ -174,13 +197,13 @@
 </div>
 <h2 id="the-watch-list-page">The Watch List Page</h2>
 <p>The list shows each domain's <strong>Stage</strong>, <strong>Expiry</strong> date, <strong>Registered</strong> date, <strong>Estimated Drop</strong>, <strong>Registrar</strong>, <strong>Reason</strong>, <strong>Added By</strong>, <strong>Last Checked</strong>, and <strong>Next Check</strong>. "(not updated)" beside a <strong>Last Checked</strong> time means the latest check didn't get an answer, so the details are from an earlier one.</p>
-<p>You can filter the list by <strong>Stage</strong>, <strong>Reason</strong>, <strong>TLD</strong>, <strong>Estimated Drop</strong> (Next 7 days, Next 30 days, or Any estimate), <strong>Added By</strong>, and whether it's <strong>Archived</strong>. To change several domains at once, tick them, choose <strong>Archive</strong>, <strong>Unarchive</strong>, <strong>Change the reason</strong>, or <strong>Delete</strong> from the <strong>With the selected domains</strong> menu, then click <strong>Apply</strong>. <strong>Export</strong> downloads the list as a CSV file, and <strong>Changes</strong> opens the watched domains' <a href="../change-history/">Change History</a>.</p>
+<p>You can filter the list by <strong>Stage</strong>, <strong>Reason</strong>, <strong>TLD</strong>, <strong>Estimated Drop</strong> (Next 7 days, Next 30 days, or Any estimate), <strong>Added By</strong>, and whether it's <strong>Archived</strong>, and, as of v5.0.0, by <strong>Keyword Search</strong>, <strong>Expiring Between</strong>, and <strong>Registrar</strong>. To change several domains at once, tick them, choose <strong>Archive</strong>, <strong>Unarchive</strong>, <strong>Change the reason</strong>, or <strong>Delete</strong> from the <strong>With the selected domains</strong> menu, then click <strong>Apply</strong>. <strong>Export</strong> downloads the list as a CSV file, and <strong>Changes</strong> opens the watched domains' <a href="../change-history/">Change History</a>.</p>
 <h2 id="a-watched-domains-page">A Watched Domain's Page</h2>
 <p>Click a domain to open its page, where you can:</p>
 <ul>
 <li>change its <strong>Reason</strong> and <strong>Notes</strong></li>
 <li>see its current state, including its registry statuses and registration date</li>
-<li>click <strong>Check Now</strong> to look it up straight away (within 10 minutes of the last check, it shows that check's details instead)</li>
+<li>click <strong>Check Now</strong> to look it up now (within 10 minutes of its last successful check, it shows that check's details instead, and when it can't be checked yet, such as before a change's second lookup is due, it says when it can be)</li>
 <li><strong>Archive</strong> it, which stops the checks and keeps the entry and its history, or <strong>Unarchive</strong> it, which starts watching it again from scratch</li>
 <li><strong>Delete</strong> it (its earlier changes stay in the Change History)</li>
 <li>view its public RDAP record</li>
@@ -191,9 +214,9 @@
 <p>The Watch List is on by default. If you don't use it, an administrator can turn off <strong>Use the Watch List</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Watch List</strong>, then click <strong>Update Watch List Setting</strong>. This hides it from every user and stops its checks. Your watched domains are kept, so turning it back on brings everything back.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/watch-list.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../refreshing-domains/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../subdomains/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">Refreshing Domains</span>
+                        <span class="dm-guide-pager-title">Subdomains</span>
                     </a>
                     <a class="dm-guide-pager-link dm-guide-pager-next" href="../hosting/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>

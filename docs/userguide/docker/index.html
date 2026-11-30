@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light" data-base-url="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running With Docker - DomainMOD User Guide</title>
+<link rel="canonical" href="https://domainmod.org/docs/userguide/docker/">
+<script src="../js/colour-mode.js"></script>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../vendor/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="../vendor/bootstrap-icons/1.13.2/bootstrap-icons.min.css">
+<link rel="stylesheet" href="../fonts/source-sans-3/source-sans-3.css">
+<link rel="stylesheet" href="../css/domainmod-tokens.css">
+<link rel="stylesheet" href="../css/guide.css">
+<link rel="shortcut icon" href="../img/favicon.ico">
+</head>
+<body class="dm-body dm-guide"><a class="dm-skip" href="#dm-guide-main">Skip to main content</a>
+
+<header class="dm-header sticky-lg-top">
+    <nav class="navbar navbar-expand-lg" aria-label="Main">
+        <div class="container-xl">
+            <a class="navbar-brand" href="https://domainmod.org/">
+                <span class="dm-logo dm-logo--filter"><img class="dm-logo-image" src="../img/logo.png" width="264" height="40" alt="DomainMOD home"><img class="dm-logo-icon" src="../img/logo.png" width="264" height="40" alt=""></span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dm-menu" aria-controls="dm-menu" aria-expanded="false">
+                <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
+            </button>
+            <div class="collapse navbar-collapse" id="dm-menu">
+                <ul class="navbar-nav mx-lg-auto">
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/download/">Download</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/docs/" aria-current="true">Docs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/support/">Support</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/news/">News</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/about/">About</a></li>
+                </ul>
+                <div class="d-flex align-items-center gap-2 py-2 py-lg-0">
+                    <div class="dropdown">
+                        <button class="btn btn-link dm-mode dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                            <i class="bi bi-circle-half" aria-hidden="true"></i><span class="visually-hidden">Color Mode</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-start dropdown-menu-lg-end">
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="light" aria-pressed="false"><i class="bi bi-sun-fill" aria-hidden="true"></i>Light<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="dark" aria-pressed="false"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i>Dark<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="auto" aria-pressed="false"><i class="bi bi-circle-half" aria-hidden="true"></i>Auto<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                        </ul>
+                    </div>
+                    <a class="btn btn-outline-primary dm-pill" href="https://demo.domainmod.org">Try the Demo</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>
+<main id="main">
+    <div class="dm-page-header">
+        <div class="container-xl">
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <h1 class="dm-page-title">Running With Docker</h1>
+        </div>
+    </div>
+
+    <div class="container-xl dm-page">
+        <div class="dm-guide-layout dm-guide-layout--toc">
+            <nav class="dm-guide-side" aria-label="User Guide">
+                <form class="dm-guide-search" action="../search.html" method="get" role="search">
+    <label class="visually-hidden" for="dm-guide-search-input">Search the User Guide</label>
+    <input class="form-control" type="search" name="q" id="dm-guide-search-input" placeholder="Search the guide" autocomplete="off">
+    <button class="btn dm-guide-search-button" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Search</span></button>
+</form>
+                <button class="btn dm-guide-pages-toggle d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#dm-guide-pages" aria-controls="dm-guide-pages" aria-expanded="false">
+                    <span><i class="bi bi-journal-text" aria-hidden="true"></i> Pages in This Guide</span><i class="bi bi-chevron-down dm-guide-pages-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="collapse d-lg-block" id="dm-guide-pages">
+                    <ul class="dm-guide-nav" role="list">
+    <li><a href="..">Home</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="./" aria-current="page">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
+</ul>
+                </div>
+            </nav>
+
+            <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
+                    <summary>On This Page</summary>
+                    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#what-you-need">What You Need</a>
+    </li>
+    <li><a href="#install-in-three-steps">Install in Three Steps</a>
+    </li>
+    <li><a href="#first-run">First Run</a>
+    </li>
+    <li><a href="#keeping-your-data">Keeping Your Data</a>
+    </li>
+    <li><a href="#upgrading">Upgrading</a>
+    </li>
+    <li><a href="#settings">Settings</a>
+        <ul role="list">
+            <li><a href="#encrypted-database-connections">Encrypted Database Connections</a></li>
+        </ul>
+    </li>
+    <li><a href="#unraid">Unraid</a>
+    </li>
+    <li><a href="#more-detail">More Detail</a>
+    </li>
+</ul>
+                </details>
+                <div class="dm-prose dm-guide-content">
+                    <p>Get it running in three steps with our official Docker image and Docker Compose.</p>
+<h2 id="what-you-need"><a name="need"></a>What You Need</h2>
+<p>All you need is a server or computer with Docker, Docker Compose, and curl. With our official image, you get:</p>
+<ul>
+<li>Easy updates with two Docker Compose commands</li>
+<li>The Task Scheduler, with no cron job to set up</li>
+<li>PHP, a web server, and every extension it needs</li>
+<li>Every locale for the translations</li>
+<li>A settings file from your environment</li>
+<li>Folder permissions set up for you, including the temp folder</li>
+</ul>
+<p>The Compose file runs DomainMOD with a MariaDB database. MariaDB's image has no 32-bit ARM (armv7) build, so on a 32-bit ARM system, use a MariaDB or MySQL image that has one, and change the <code>db</code> service's settings and healthcheck to match that image.</p>
+<h2 id="install-in-three-steps"><a name="install"></a>Install in Three Steps</h2>
+<p>Run these on your server, one step at a time. The first step makes a new folder named domainmod and moves into it, so the other two run there.</p>
+<ol>
+<li>
+<p><strong>Get the files</strong></p>
+<pre><code>mkdir domainmod &amp;&amp; cd domainmod &amp;&amp;
+curl -fsSLO https://raw.githubusercontent.com/domainmod/docker-source/master/docker-compose.yml &amp;&amp;
+curl -fsSLO https://raw.githubusercontent.com/domainmod/docker-source/master/.env.example &amp;&amp;
+cp .env.example .env &amp;&amp; chmod 600 .env
+</code></pre>
+</li>
+<li>
+<p><strong>Set two passwords</strong></p>
+<p>Open <code>.env</code> and give these two settings a password each, using letters and numbers only:</p>
+<ul>
+<li><code>DOMAINMOD_PASSWORD</code></li>
+<li><code>MARIADB_ROOT_PASSWORD</code></li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p><code>openssl rand -hex 24</code> makes a strong one</p>
+</div>
+<p>Then set the MFA key, which encrypts each user's MFA secret and every saved credential: run <code>openssl rand -hex 32</code>, and put its output after <code>DOMAINMOD_SECRET_KEY=</code> on that line in <code>.env</code>. Set it when you install. To change it later, follow <a href="../security/#changing-the-key">Changing the Key</a>, with <code>DOMAINMOD_PREVIOUS_SECRET_KEY</code> for the old one.</p>
+</li>
+<li>
+<p><strong>Start it</strong></p>
+<pre><code>docker compose pull
+docker compose up --wait
+</code></pre>
+</li>
+</ol>
+<h2 id="first-run"><a name="first-run"></a>First Run</h2>
+<p><code>docker compose up --wait</code> finishes once both containers are running and healthy. Then open <code>http://your-server:8080</code> in your browser, with your server's address in place of <code>your-server</code> (and the port you chose, if you set <code>DOMAINMOD_PORT</code>).</p>
+<p>Run the installer before you do anything else. Until it's finished, anyone who can reach that port could set up DomainMOD and choose the administrator's username and password.</p>
+<p>Once you've signed in, <strong>Administration</strong> -&gt; <strong>MFA Key</strong> shows the MFA key as "Set (key ID …)". Note that ID. It should stay the same after every update or redeployment, which shows the app is using the key in <code>.env</code>. Run Docker Compose from a clean shell: a <code>DOMAINMOD_SECRET_KEY</code> exported in your shell overrides <code>.env</code> for that one deployment, and a later one would switch keys.</p>
+<p>If <code>docker compose up --wait</code> reports an error instead, <code>docker compose ps</code> and <code>docker compose logs</code> show what went wrong.</p>
+<h2 id="keeping-your-data"><a name="data"></a>Keeping Your Data</h2>
+<p>All of DomainMOD's data, including your domains, settings, and users, is in the MariaDB database, so the database volume (<code>db</code> in the Compose file) is the one to keep and back up. You can also back up the database from inside DomainMOD, in <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong> (see <a href="../backup-restore/">Backup &amp; Restore</a>).</p>
+<p>Keep a copy of your <code>.env</code> file too. It holds the database passwords, and the MFA key if you've set one, which aren't in the database or its backups. MariaDB only reads its passwords from <code>.env</code> the first time it starts, so to change one later, change it in MariaDB first, then in <code>.env</code>, and then run <code>docker compose up --wait</code> to create the containers again with the new value.</p>
+<div class="admonition danger">
+<p class="admonition-title">Warning</p>
+<p><strong>Never run <code>docker compose down -v</code>.</strong> The <code>-v</code> removes the volumes as well, including the database volume with all your data.</p>
+</div>
+<h2 id="upgrading"><a name="upgrading"></a>Upgrading</h2>
+<p>Back up your database first, in <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong>. The Compose file uses the <code>latest</code> image, so if you've changed it to a version tag, change that tag to the new version, or back to <code>latest</code>. The <code>4</code> and <code>4.27</code> tags stay on 4.27.0, so if your Compose file or <code>docker run</code> command names either of them, change it to <code>5.0.0</code> for this release, or to <code>5</code>, <code>5.0</code>, or <code>latest</code>, which also pick up later releases.</p>
+<p>Then, in the folder with your Compose file, pull the new image and create the DomainMOD container again from it. These commands update only the <code>app</code> service, so the database keeps running as it is:</p>
+<pre><code>docker compose pull app &amp;&amp; docker compose up -d --no-deps app
+</code></pre>
+<p>Restarting the same container doesn't upgrade it, since it has to be created again from the new image.</p>
+<p>If you run the image another way, such as with <code>docker run</code>, pull the new image with <code>docker pull domainmod/domainmod:latest</code>, then stop and remove the container and create it again with the same settings. If your container uses a version tag instead of <code>latest</code>, use the new version's tag for both.</p>
+<p>Then sign in. If DomainMOD asks you to upgrade the database, click <strong>Upgrade Database</strong>. In DomainMOD 4.27.0 and later, <strong>Administration</strong> -&gt; <strong>Upgrade</strong> shows the Docker upgrade steps too.</p>
+<h2 id="settings"><a name="settings"></a>Settings</h2>
+<p>The Compose file reads its settings from <code>.env</code>. As of v5.0.0, single sign-on needs none of them, since it's set up on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong> (see <a href="../single-sign-on/">Single Sign-On</a>). Apart from the two passwords, every setting is optional, so you only need to change what you want to:</p>
+<p><strong><code>DOMAINMOD_PORT</code></strong><br />
+The port DomainMOD answers on, on the host (8080 unless you change it).</p>
+<p><strong><code>TZ</code></strong><br />
+The containers' time zone, as a name from the <a href="https://en.wikipedia.org/wiki/List_of_tz_database_time_zones">tz database</a>, such as <code>Europe/London</code> (<code>Etc/UTC</code> unless you change it).</p>
+<p><strong><code>PUID</code> and <code>PGID</code></strong><br />
+The user and group IDs that own DomainMOD's files and run its Task Scheduler (1000 unless you change them). The defaults suit the Compose file's own volume. If you mount a host folder at <code>/var/www/html</code> instead, start with an empty folder, and use the IDs of the host user who should own the files, which <code>id your-username</code> shows. Pick IDs that no other user or group in the container already has (group 100 is fine).</p>
+<p><strong><code>DOMAINMOD_SECRET_KEY</code></strong><br />
+Recommended. A long random value that encrypts each user's MFA secret and every saved credential, which you can make with <code>openssl rand -hex 32</code>. Keep it somewhere safe, since it isn't in DomainMOD's backups, and use the same value whenever you create the container again or restore a backup on a new server. <code>docker compose config</code> and <code>docker inspect</code> show it, and so does the environment of any command run with <code>docker compose exec</code> or <code>docker exec</code>, so don't share their output as it is. If you're reusing a key that has a <code>$</code> in it, put the key in single quotes in <code>.env</code>, but not in a file you pass to <code>docker run --env-file</code>, which keeps quotes as part of the value.</p>
+<p>An existing install that has never had a key (<strong>Administration</strong> -&gt; <strong>MFA Key</strong> shows "Not set") can set one at any time: set it in <code>.env</code> (or your container's settings), create the container again, and each user's secret is encrypted the next time they enter a correct code. If that page shows "Not set, but … encrypted" instead, such as after a redeployment that left the key out or a restore onto a container without it, put the original key back in <code>.env</code> and create the container again before anyone signs in, since a new key won't open those secrets. No other administrator can reset the MFA of the account with the username admin, so if the original key encrypted its secret and can't be put back, its recovery codes are its only way back in. If you don't use the Compose file, set the key in your container's settings, and with <code>docker run</code>, pass it with <code>--env-file</code> rather than <code>-e</code>, which would put the key in your shell's history.</p>
+<p><strong><code>DOMAINMOD_PREVIOUS_SECRET_KEY</code></strong><br />
+Only while changing the key: the old key, so values encrypted with it can still be read until they're encrypted again with the new one (see <a href="../security/#changing-the-key">Changing the Key</a>). Remove it once <strong>Administration</strong> -&gt; <strong>MFA Key</strong> says it can come out. If your <code>docker-compose.yml</code> is from before v5.0.0, add <code>DOMAINMOD_PREVIOUS_SECRET_KEY: ${DOMAINMOD_PREVIOUS_SECRET_KEY:-}</code> under its <code>environment:</code> first, or the container won't get the old key. Like <code>DOMAINMOD_SECRET_KEY</code>, it's kept out of the Task Scheduler's environment file and out of the web server's and the Task Scheduler's processes once the configuration is written, but Docker itself still keeps it in the container's settings.</p>
+<p><strong><code>DOMAINMOD_WEB_ROOT</code></strong><br />
+Set this only if DomainMOD runs in a subfolder behind a reverse proxy, such as <code>/domainmod</code>. Behind a proxy that handles HTTPS, the proxy has to set <code>X-Forwarded-Proto</code> itself, replacing any value it's sent (see <a href="../security/#for-administrators">Security and MFA</a>).</p>
+<p><strong><code>DOMAINMOD_DATABASE</code> and <code>DOMAINMOD_USER</code></strong><br />
+The database's name and user (both <code>domainmod</code> unless you change them). The database container creates both the first time it starts, so set them before then. Use letters, numbers, and underscores only, and don't use <code>root</code> as the user.</p>
+<h3 id="encrypted-database-connections">Encrypted Database Connections</h3>
+<p>DomainMOD can encrypt the connection to its database and check the database server's certificate. To set it up, add these to the app service's <code>environment</code> section in the Compose file:</p>
+<p><strong><code>DOMAINMOD_DB_SSL_MODE</code></strong><br />
+<code>auto</code> (the default when it isn't set), <code>verify</code>, or <code>off</code>.</p>
+<p><strong><code>DOMAINMOD_DB_SSL_CA</code></strong><br />
+For <code>verify</code>, the path inside the container to the CA certificate that signed the database server's certificate. Mount that file into the container where its <code>domainmod</code> user can read it. When it isn't set, the system's trusted CAs are used.</p>
+<p>See <a href="../database-encryption/">Encrypted Database Connections</a> for details.</p>
+<h2 id="unraid"><a name="unraid"></a>Unraid</h2>
+<p>An Unraid template is in the <a href="https://github.com/domainmod/docker-source/tree/master/templates/unraid">templates folder</a> of the image's source on GitHub. It runs the DomainMOD image on its own, so set up a MariaDB container first, then enter that database's details in the template.</p>
+<h2 id="more-detail"><a name="more"></a>More Detail</h2>
+<ul>
+<li><a href="https://hub.docker.com/r/domainmod/domainmod">DomainMOD on Docker Hub</a>: the image and its version tags</li>
+<li><a href="https://github.com/domainmod/docker-source">The image's source on GitHub</a>: the Dockerfile, the Compose file, and the full README</li>
+<li><a href="../first-run/">First Run</a>: what to set up once you've signed in</li>
+</ul>
+                </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/docker.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
+                <nav class="dm-guide-pager" aria-label="Previous and next pages">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../getting-started/" rel="prev">
+                        <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
+                        <span class="dm-guide-pager-title">Getting Started</span>
+                    </a>
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../first-run/" rel="next">
+                        <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                        <span class="dm-guide-pager-title">First Run</span>
+                    </a>
+                </nav>
+            </div>
+            <aside class="dm-guide-toc" aria-label="On this page">
+    <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
+    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#what-you-need">What You Need</a>
+    </li>
+    <li><a href="#install-in-three-steps">Install in Three Steps</a>
+    </li>
+    <li><a href="#first-run">First Run</a>
+    </li>
+    <li><a href="#keeping-your-data">Keeping Your Data</a>
+    </li>
+    <li><a href="#upgrading">Upgrading</a>
+    </li>
+    <li><a href="#settings">Settings</a>
+        <ul role="list">
+            <li><a href="#encrypted-database-connections">Encrypted Database Connections</a></li>
+        </ul>
+    </li>
+    <li><a href="#unraid">Unraid</a>
+    </li>
+    <li><a href="#more-detail">More Detail</a>
+    </li>
+</ul>
+</aside>
+        </div>
+    </div>
+</main>
+
+<footer class="dm-footer">
+    <div class="container-xl">
+        <div class="row g-4">
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Product</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/download/">Download</a></li>
+                    <li><a href="https://domainmod.org/docker/">Install with Docker</a></li>
+                    <li><a href="https://domainmod.org/upgrade/">Upgrade</a></li>
+                    <li><a href="https://demo.domainmod.org">Live Demo</a></li>
+                    <li><a href="https://domainmod.org/changelog/">Changelog</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Docs</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/docs/userguide/">User Guide</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/getting-started/">Getting Started</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/upgrading/">Upgrading</a></li>
+                    <li><a href="https://domainmod.org/readme/">README</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/faq/">FAQ</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Community</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/support/">Support Portal</a></li>
+                    <li><a href="https://github.com/domainmod/domainmod">GitHub</a></li>
+                    <li><a href="https://domainmod.org/subscribe/">Subscribe</a></li>
+                    <li><a href="https://domainmod.org/rss/">RSS</a></li>
+                    <li><a href="https://domainmod.org/contribute/">Contribute</a></li>
+                    <li><a href="https://domainmod.org/contributing/">Contributing</a></li>
+                    <li><a href="https://domainmod.org/conduct/">Code of Conduct</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Legal</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/privacy/">Privacy</a></li>
+                    <li><a href="https://domainmod.org/terms/">Terms</a></li>
+                    <li><a href="https://domainmod.org/LICENSE">License</a></li>
+                    <li><a href="https://domainmod.org/security.txt">Security</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
+            <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
+                <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
+                <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
+                <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+<script src="../vendor/bootstrap/5.3.8/js/bootstrap.bundle.min.js"></script>
+<script src="../js/guide.js"></script>
+</body>
+</html>

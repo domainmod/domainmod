@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Segments</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="./" aria-current="page">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="./" aria-current="page">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -123,7 +146,7 @@
 <h2 id="adding-a-segment">Adding a Segment</h2>
 <ol>
 <li>
-<p>Click <strong>Segments</strong> on the main menu.</p>
+<p>Click <strong>Assets</strong> on the main menu, then click <strong>Segments</strong>. As of v5.0.0, Segments is under <strong>Assets</strong> -&gt; <strong>Domains</strong> instead of on the main menu.</p>
 </li>
 <li>
 <p>Click the <strong>Add Segment</strong> button.</p>
@@ -145,12 +168,13 @@
 <p>On the Domains page, click <strong>Filters</strong>, choose a segment from the <strong>Segment</strong> menu, and click <strong>Apply filters</strong>. The list then shows only the domains in the segment, and you can use the other filters with it, such as <strong>Registrar</strong> or <strong>Status</strong>. A summary above the list shows:</p>
 <ul>
 <li><strong>Domains in Segment</strong>: how many domains the segment has</li>
-<li><strong>Matching Domains</strong>: how many of them are on the list, and their <strong>Total Cost</strong></li>
+<li><strong>Matching Domains</strong>: how many of them are on the list, and their <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong></li>
 <li><strong>Matching But Inactive Domains</strong>: domains that are in DomainMOD but are Expired or Sold</li>
 <li><strong>Matching But Filtered Domains</strong>: active domains that the list's other filters leave out</li>
 <li><strong>Missing Domains</strong>: domains that aren't in DomainMOD at all</li>
 </ul>
 <p>The last three are only shown when they have any domains, and each one's <strong>View</strong> link lists them, with an <strong>Export Results</strong> button that downloads them as a CSV file. The segment is shown above the list with the other filters in use, where you can remove it.</p>
+<p>As of v5.0.0, you can also click the <strong>Segments</strong> button beside <strong>Filters</strong> on the Domains page and choose a segment. It applies the segment and keeps your other filters. The <strong>Manage Segments</strong> link under the <strong>Segment</strong> filter opens the Segments page.</p>
 <h2 id="exporting">Exporting</h2>
 <ul>
 <li>On the Segments page, the <strong>Export</strong> button downloads every segment and its domains as a CSV file, and the <strong>Export</strong> link beside a segment downloads just that one.</li>

@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Bulk Updater</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="./" aria-current="page">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="./" aria-current="page">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -112,14 +135,18 @@
     </li>
     <li><a href="#finding-domains">Finding Domains</a>
     </li>
-    <li><a href="#changing-the-hosting-service">Changing the Hosting Service</a>
+    <li><a href="#changing-hosting-services">Changing Hosting Services</a>
+    </li>
+    <li><a href="#deleting-domains">Deleting Domains</a>
+    </li>
+    <li><a href="#ssl-certificates">SSL Certificates</a>
     </li>
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
-                    <p>The Bulk Updater allows you add or modify multiple domains at the same time, whether it's a couple dozen or a couple thousand, all with a few clicks. Using the Bulk Updater is simple, it's just like adding or modifying a single domain, but instead of supplying one domain you supply a list of domains, and the Bulk Updater does the rest.</p>
+                    <p>The Bulk Updater allows you to add or modify multiple domains at the same time, whether it's a couple dozen or a couple thousand, all with a few clicks. Using the Bulk Updater is simple. It's just like adding or modifying a single domain, but instead of supplying one domain you supply a list of domains, and the Bulk Updater does the rest. As of v5.0.0, it can update SSL certificates too (see <a href="#ssl-certificates">SSL Certificates</a>).</p>
 <h2 id="usage">Usage</h2>
-<p>For this example we're going to use the Bulk Updater to add domains. However, it can also be used to renew domains, change the status of the domains, change the category, DNS profile, and hosting service of the domains, and so on.</p>
+<p>For this example we're going to use the Bulk Updater to add domains. However, it can also be used to renew domains, change the status of the domains, change the category, DNS profile, and hosting services of the domains, and so on.</p>
 <p><strong>Adding Domains Using The Bulk Updater</strong></p>
 <ol>
 <li>
@@ -141,8 +168,52 @@
 <p>That's all there is to it, you've just added some domains in bulk!</p>
 <h2 id="finding-domains">Finding Domains</h2>
 <p>As of v4.27.0, every action except <strong>Add Domains</strong> has a <strong>Find a domain to add to the list</strong> box above the list of domains. For <strong>Update Custom Domain Field</strong>, the box is on the second step, with the list. Type part of a domain name, then pick it from the results, which show each domain's status, to add it to the list as a new line. You can still type or paste domains straight into the list.</p>
-<h2 id="changing-the-hosting-service">Changing the Hosting Service</h2>
-<p>As of v4.27.0, the <strong>Change Hosting Service</strong> action links every domain on the list to the <a href="../hosting/">hosting service</a> you choose. Choose <strong>None</strong> to remove their links. Cancelled services aren't offered. <strong>Add Domains</strong> also has an optional <strong>Hosting Service</strong> menu.</p>
+<h2 id="changing-hosting-services">Changing Hosting Services</h2>
+<p>As of v5.0.0, a domain can be linked to up to 10 <a href="../hosting/">hosting services</a>, and three actions change them:</p>
+<ul>
+<li><strong>Add a Hosting Service</strong> links every domain on the list to the service you choose, and keeps their other services. Use it to keep the services the domains already have.</li>
+<li><strong>Remove a Hosting Service</strong> removes the service you choose from every domain on the list, and keeps their other services. Cancelled services can be removed too.</li>
+<li><strong>Change Hosting Services</strong> gives every domain on the list exactly the services you choose, replacing the ones they had. Leave the menu empty to remove them all.</li>
+</ul>
+<p>Cancelled services can't be added. <strong>Change Hosting Services</strong> lists them, but nothing is changed if you choose one that a domain on the list doesn't already have. Nothing is changed if adding a service would leave a domain with more than 10. <strong>Add Domains</strong> also has an optional <strong>Hosting Services</strong> menu.</p>
+<h2 id="deleting-domains">Deleting Domains</h2>
+<p>As of v5.0.0, <strong>Delete Domains</strong> asks you to confirm first. After you click <strong>Delete Domains</strong>, nothing is deleted yet: a confirmation lists the domains and says how many will be deleted, and, when there are any, how many subdomains will be deleted with them and how many linked SSL certificates will be kept without a domain. Click the red <strong>Delete</strong> button (such as <strong>Delete 3 Domains</strong>) to delete them, or <strong>Cancel</strong> to go back with your list. If those counts change before you confirm, such as when a subdomain is added, nothing is deleted and a fresh confirmation shows, for you to check again. If a domain on the list has been deleted meanwhile, the form shows again, saying which one.</p>
+<h2 id="ssl-certificates">SSL Certificates</h2>
+<p>As of v5.0.0, the <strong>Domains</strong> / <strong>SSL Certificates</strong> switch at the top of the Bulk Updater page opens the SSL Certificates Bulk Updater, which changes many SSL certificates at the same time.</p>
+<ol>
+<li>
+<p>Click on <strong>Bulk Updater</strong> on the main menu, then <strong>SSL Certificates</strong>.</p>
+</li>
+<li>
+<p>Choose the action, then click <strong>Next Step</strong>. For <strong>Update Custom SSL Field</strong>, choose the field too, and click <strong>Next Step</strong> again.</p>
+</li>
+<li>
+<p>Paste the list of SSL certificates to update, one per line, and fill in the action's details, such as the new category or expiry date. Most actions also let you add a note, which goes at the top of each certificate's notes.</p>
+</li>
+<li>
+<p>Click <strong>Preview</strong>. Nothing is changed yet. The preview lists every certificate that matched, with the line that matched it, and the lines that matched nothing.</p>
+</li>
+<li>
+<p>Check the preview, then click <strong>Apply</strong>, or <strong>Go Back</strong> to change the list or the details. When deleting, the preview is your confirmation: click the red <strong>Delete</strong> button (such as <strong>Delete 3 SSL Certificates</strong>), or <strong>Cancel</strong>. When nothing on the list matched (or, for <strong>Refresh from Each Site</strong>, nothing can be checked), only <strong>Go Back</strong> (<strong>Cancel</strong> when deleting) is offered.</p>
+</li>
+</ol>
+<p><strong>How lines match:</strong> a line matches every certificate whose <strong>Host / Label</strong> is the line, and every certificate linked to a domain whose name is the line. Matching ignores case, and a hostname matches whether it's typed in Unicode or punycode. A line has to match exactly: a domain never matches its subdomains, so <code>example.com</code> matches <code>www.example.com</code> only when that certificate is linked to the domain example.com.</p>
+<p><strong>Limits:</strong> a list can have up to 1,000 different lines and 100 KB of text, with each line up to 255 characters, and a list can match up to 1,000 certificates. A longer list, or one that matches more certificates, is refused, so split it, or use names that match fewer certificates, and update each part on its own.</p>
+<p><strong>The preview:</strong> a preview can be applied once, within 30 minutes. Apply changes only the certificates the preview listed, so a certificate that starts to match afterward isn't touched. If any of them, or what you chose (such as the category or account), has changed since the preview in a way that matters to the action, nothing is changed and a fresh preview shows, for you to check and apply again (or, if the form no longer passes its checks, such as a list that now goes over a limit, the form shows why). If what you chose has been deleted, you're asked to choose again.</p>
+<p><strong>Actions:</strong></p>
+<ul>
+<li><strong>Add a Note:</strong> adds the note at the top of each certificate's notes.</li>
+<li><strong>Renew SSL Certificates:</strong> sets the new expiry date, marks the certificates Active, and adds a dated renewal line to their notes.</li>
+<li><strong>Mark as Active</strong>, <strong>Mark as Pending (Registration)</strong>, <strong>Mark as Pending (Renewal)</strong>, <strong>Mark as Pending (Other)</strong>, and <strong>Mark as Expired:</strong> change the status.</li>
+<li><strong>Change Category</strong>, <strong>Change IP Address</strong>, and <strong>Change Expiry Date</strong>.</li>
+<li><strong>Change SSL Provider Account:</strong> changes the account, and with it the SSL provider and owner, and works out each certificate's fee again from the new provider and its type.</li>
+<li><strong>Change Certificate Type:</strong> changes the type, and works out each certificate's fee again from its provider and the new type. When an account or type change leaves any certificates without a fee, DomainMOD says how many, since a certificate without a fee is saved without a cost and left out of cost totals until its fee is added. A certificate that keeps its provider and type keeps its fee.</li>
+<li><strong>Update Custom SSL Field:</strong> choose the field, then enter its new value.</li>
+<li><strong>Refresh from Each Site:</strong> makes the eligible certificates due for the <strong>Refresh SSL Certificates</strong> task, which reads them at its next runs (see <a href="../ssl-queue/#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>).</li>
+<li><strong>Delete SSL Certificates:</strong> deletes the certificates, with their custom field data. It can't be undone.</li>
+</ul>
+<p>Every change except <strong>Refresh from Each Site</strong> is recorded in the <a href="../change-history/">Change History</a> as a Bulk Updater change.</p>
+<p>As of v5.0.0, a category, IP address, or SSL provider account that an SSL certificate uses can't be deleted, so certificates don't end up pointing at one that's gone.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/bulk-updater.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../domain-queue/" rel="prev">
@@ -162,7 +233,11 @@
     </li>
     <li><a href="#finding-domains">Finding Domains</a>
     </li>
-    <li><a href="#changing-the-hosting-service">Changing the Hosting Service</a>
+    <li><a href="#changing-hosting-services">Changing Hosting Services</a>
+    </li>
+    <li><a href="#deleting-domains">Deleting Domains</a>
+    </li>
+    <li><a href="#ssl-certificates">SSL Certificates</a>
     </li>
 </ul>
 </aside>

@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Getting Started</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="./" aria-current="page">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="./" aria-current="page">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -134,6 +157,7 @@ Support: <a href="https://domainmod.org/support/">https://domainmod.org/support/
 Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/source/</a></p>
 <h2 id="about">About</h2>
 <p>DomainMOD is a free, open source, self-hosted application for managing your domains, hosting services, SSL certificates, and other internet assets in one place. DomainMOD also includes a Data Warehouse framework that allows you to import your web server data so that you can view, export, and report on your live data. Currently the Data Warehouse only supports web servers running WHM/cPanel.</p>
+<p>As of v5.0.0, people can also sign in through your organization's identity provider with single sign-on (OpenID Connect), such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, alongside DomainMOD's own passwords and MFA. See <a href="../single-sign-on/">Single Sign-On</a>.</p>
 <h2 id="live-demo">Live Demo</h2>
 <p>Not sure if DomainMOD is what you're looking for? Don't want to take the time to install it only to find out that it's not? We hate when that happens ourselves, which is why we've set up a live demo so you don't waste your time.</p>
 <p>So go ahead, take the live demo for a test drive before you install: <a href="https://demo.domainmod.org">https://demo.domainmod.org</a></p>
@@ -145,7 +169,7 @@ Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/sourc
 <h2 id="downloading">Downloading</h2>
 <p>There are currently four options for downloading DomainMOD.</p>
 <p><span id="docker"></span><strong>Option #1 -- Using Docker</strong></p>
-<p>Please see our official DomainMOD container on Docker Hub for more information: <a href="https://hub.docker.com/r/domainmod/domainmod">https://hub.docker.com/r/domainmod/domainmod</a></p>
+<p>Run our official DomainMOD image with Docker Compose. <a href="../docker/">Running With Docker</a> shows how to install it in three steps, keep your data safe, upgrade, and change its settings.</p>
 <p><span id="zip"></span><strong>Option #2 -- Downloading a .zip file</strong>  </p>
 <p>Visit the following URL to download DomainMOD in a .zip file: <a href="https://domainmod.org/download/">https://domainmod.org/download/</a></p>
 <p><span id="git"></span><strong>Option #3 -- Using Git</strong>  </p>
@@ -155,9 +179,9 @@ Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/sourc
 <p><span id="softaculous"></span><strong>Option #4 -- Installing via Softaculous</strong>  </p>
 <p>Softaculous is the web hosting industry's leading software auto-installer, and it has helped millions of users install applications with a few clicks of a mouse. Softaculous easily integrates into the leading control panels like cPanel, Plesk, DirectAdmin, InterWorx, H-Sphere, and more. Check your hosting control panel or contact your web host if you're not sure if they offer Softaculous.</p>
 <p>To install DomainMOD simply open Softaculous, use the search feature to find DomainMOD, and then click the "Install Now" button. After you answer a few questions about your installation Softaculous will do the rest.</p>
-<p>More Information: <a href="http://www.softaculous.com/softaculous/apps/others/DomainMOD/">http://www.softaculous.com/softaculous/apps/others/DomainMOD/</a></p>
+<p>More Information: <a href="https://www.softaculous.com/softaculous/apps/others/DomainMOD/">https://www.softaculous.com/softaculous/apps/others/DomainMOD/</a></p>
 <h2 id="installing">Installing</h2>
-<p>If you installed DomainMOD using Docker or Softaculous in the previous step you can ignore the rest of this <em>Installing</em> section, as you should already have DomainMOD up-and-running.</p>
+<p>If you installed DomainMOD using Softaculous in the previous step, you can ignore the rest of this <em>Installing</em> section, as you should already have DomainMOD up and running. If you used Docker, run the installer as described in <a href="../docker/#first-run">First Run</a>, and then you can ignore the rest of this section too.</p>
 <p>If you downloaded the .zip file in the previous step, you will now need to upload the archive to your web server and then unpack it into the folder where you wish to install (or unpack it and then upload it, whichever you prefer).</p>
 <p>If you used Git to retrieve the source code in the previous step, just change to the directory where you ran the git command and your files are already waiting for you in a folder called /domainmod/. Feel free to rename this folder to whatever you want.</p>
 <p><strong>Installation Steps</strong></p>
@@ -166,7 +190,7 @@ Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/sourc
 <p>Create a MySQL database that will be used to store DomainMOD's data.</p>
 </li>
 <li>
-<p>In the '_includes' folder, copy config.SAMPLE.inc.php to config.inc.php and then update config.inc.php to reflect your web server's settings (including the recommended <code>$secret_key</code> for MFA).</p>
+<p>In the '_includes' folder, copy config.SAMPLE.inc.php to config.inc.php and then update config.inc.php to reflect your web server's settings (including the recommended <code>$secret_key</code>, which encrypts MFA secrets and saved credentials).</p>
 </li>
 <li>
 <p>Make sure the web server can write to the 'temp' folder and the files in it, or restores are turned off. If your cron job runs as a different user, give both users write access to the folder.</p>
@@ -179,11 +203,12 @@ Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/sourc
 </li>
 </ol>
 <p><strong>The Secret Key</strong><br />
-<code>$secret_key</code> is a long random value that DomainMOD uses to encrypt each user's MFA secret. It's best to set it when you install, before anyone turns on MFA. See <a href="../security/#for-administrators">Security and MFA</a> for details.</p>
+<code>$secret_key</code> is a long random value that DomainMOD uses to encrypt each user's MFA secret and, as of v5.0.0, every saved credential (such as registrar API keys and passwords). It's best to set it when you install, before anyone turns on MFA or saves a credential. If no key is set yet and the database has no MFA secrets, the installer's last step helps you make one: over HTTPS, it suggests a key and the line to add to config.inc.php, and otherwise it gives a command that makes one on your server. See <a href="../security/#for-administrators">Security and MFA</a> for details.</p>
 <p><strong>The 'temp' Folder</strong><br />
 DomainMOD keeps its restore lock and its lookup caches in the 'temp' folder, and restores are turned off until the web server can write to the folder and its restore.lock file. For example, if your web server runs PHP as www-data, run <code>sudo chown -R www-data temp</code> from the folder you installed DomainMOD in, and set up the cron job to run as www-data too.</p>
 <p><strong>The Installer</strong><br />
-On <strong>Administrator Account</strong>, choose the username and password you'll sign in with. The password needs at least 8 characters and no more than 72 bytes: letters, numbers, and symbols on a standard English keyboard take one byte each, and characters such as <code>é</code> take more. On <strong>Ready to Install</strong>, check your choices and click <strong>Install DomainMOD</strong>.</p>
+The installer has seven steps: <strong>Language</strong>, <strong>Software Requirements</strong>, <strong>Currency</strong>, <strong>Time Zone</strong>, <strong>Administrator Account</strong>, <strong>System Email</strong>, and <strong>Ready to Install</strong>. <strong>Software Requirements</strong> checks your server's PHP version, extensions, and settings, and its database version. The currency and time zone you pick are saved as your own, which you can change later in your user settings, and the system email address is used for the emails DomainMOD sends, such as expiration emails.</p>
+<p>On <strong>Administrator Account</strong>, choose the username and password you'll sign in with. The password needs at least 8 characters and no more than 72 bytes: letters, numbers, and symbols on a standard English keyboard take one byte each, and characters such as <code>é</code> take more. On <strong>Ready to Install</strong>, check your choices and click <strong>Install DomainMOD</strong>.</p>
 <h2 id="cron-job">Cron Job</h2>
 <p>DomainMOD includes a Task Scheduler that allows you to run various system jobs at specified times, which helps keep your DomainMOD installation up-to-date and running smoothly, as well as notifies you of important information, such as emailing you to let you know about upcoming domain, hosting service, and SSL certificate renewals.</p>
 <p>The Task Scheduler is very powerful, and it enables features that you otherwise wouldn't be able to use, but in order for it to function you need to schedule the below cron job to run on your web server. Once the cron job is set up to run, the Task Scheduler will be live.</p>
@@ -243,9 +268,9 @@ On <strong>Administrator Account</strong>, choose the username and password you'
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
                         <span class="dm-guide-pager-title">Home</span>
                     </a>
-                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../first-run/" rel="next">
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../docker/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                        <span class="dm-guide-pager-title">First Run</span>
+                        <span class="dm-guide-pager-title">Running With Docker</span>
                     </a>
                 </nav>
             </div>

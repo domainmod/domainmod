@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Upgrading</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="./" aria-current="page">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="./" aria-current="page">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -109,12 +132,22 @@
                 <div class="dm-prose dm-guide-content">
                     <div class="admonition danger">
 <p class="admonition-title">Warning</p>
-<p>Before upgrading it's <strong>strongly</strong> recommended that you backup your DomainMOD installation directory and database. If something goes wrong during the upgrade there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your previous version. </p>
+<p>Before upgrading it's <strong>strongly</strong> recommended that you back up your DomainMOD installation directory and database. If something goes wrong during the upgrade there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your previous version. </p>
 <p>The Backup &amp; Restore instructions can be found <a href="../backup-restore/">here</a>.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Upgrading From v4 to v5.0.0</p>
+<p>v5.0.0 is a bigger release, not a harder upgrade. You upgrade to it the same way as any other release: back up, put the new files in place using your install method below, then sign in as an administrator who isn't read-only and click <strong>Upgrade Database</strong>. Your data, settings, and users carry over, and the server requirements are the same as v4.27.0's. A few things are new:</p>
+<ul>
+<li>The Docker <code>4</code> and <code>4.27</code> tags stay on v4.27.0, so if you use either, change it to <code>5.0.0</code>, or to <code>5</code>, <code>5.0</code>, or <code>latest</code> to pick up later releases too (see <a href="../docker/#upgrading">Running With Docker</a>).</li>
+<li>The upgrade adds the <strong>Refresh SSL Certificates</strong> task, turned on. It checks your live and recently expired SSL certificates against the certificates their sites serve and updates their expiry dates (see <a href="../administration/#task-scheduler">Task Scheduler</a>). You can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</li>
+<li>If <code>$secret_key</code> is set, the upgrade also encrypts your saved credentials (see After Upgrading, below).</li>
+<li>Single sign-on is new and optional. Nothing changes for your users until an administrator sets it up, and it needs HTTPS (see <a href="../single-sign-on/">Single Sign-On</a> for what to set up).</li>
+</ul>
 </div>
 <p>As of v4.27.0, administrators can open <strong>Administration</strong> -&gt; <strong>Upgrade</strong> to see the installed and latest versions, check for a new version with <strong>Check Now</strong>, and get the upgrade steps for the way DomainMOD was installed (Docker, Git, zip file, or Softaculous), with buttons to copy each command. If it detects the wrong installation method, choose yours under <strong>Not right? Choose yours</strong> and click <strong>Show Steps</strong>, or set <code>$install_type</code> in <code>/_includes/config.inc.php</code>. The steps for each method are also below.</p>
 <p><strong>Option #1 -- Docker Install</strong><br />
-If you installed DomainMOD using Docker, please see our official DomainMOD container on Docker Hub for upgrade information: <a href="https://hub.docker.com/r/domainmod/domainmod">https://hub.docker.com/r/domainmod/domainmod</a></p>
+If you installed DomainMOD using Docker, pull the new image and create the container again. <a href="../docker/#upgrading">Running With Docker</a> has the commands.</p>
 <p><strong>Option #2 -- .zip File Install</strong><br />
 If you installed DomainMOD by downloading the .zip file, visit the following URL to download the most up-to-date version: <a href="https://domainmod.org/download/">https://domainmod.org/download/</a></p>
 <p>Once the download completes, upload and unpack the new archive overtop of where you installed the previous version (or unpack it and then upload it, whichever you prefer).</p>
@@ -129,6 +162,7 @@ If you installed DomainMOD using Softaculous you're just a few clicks away from 
 <p class="admonition-title">After Upgrading</p>
 <p>Unless you upgraded using Docker, restart PHP so the updated translation files are loaded (restart PHP-FPM if your server uses it, otherwise restart your web server). Otherwise some text may display incorrectly until it restarts. If you can't restart it yourself, your web hosting provider should be able to do it for you.</p>
 <p>As of v4.27.0, the web server needs to be able to write to the 'temp' folder and the files in it (see the <a href="../getting-started/#installing">Installation Steps</a>). If it can't, DomainMOD shows a warning and turns off restores until it can.</p>
+<p>We recommend adding <code>$secret_key</code> to config.inc.php with a long random value, so DomainMOD encrypts each user's MFA secret (as of v4.27.0) and every saved credential (as of v5.0.0). Docker installs use the <code>DOMAINMOD_SECRET_KEY</code> variable. If the key is set when you upgrade to v5.0.0, the upgrade encrypts the credentials already saved. Otherwise, they're encrypted once a key is set, by the daily System Cleanup task or right away with <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Encrypt Saved Credentials</strong>. MFA secrets saved before the key was set are encrypted by the System Cleanup task or Encrypt Saved Credentials too (not by the upgrade), or the next time each user signs in with a code from their authenticator app. Keep the key safe, since it isn't in DomainMOD's backups, and use the same value when you move or restore your installation. If it's lost, the saved credentials it encrypted have to be entered again, and users whose MFA secrets it encrypted need a recovery code or an administrator's reset to sign in. To change it, see <a href="../security/#changing-the-key">Changing the Key</a>.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Web Hosting Providers in v4.27.0</p>

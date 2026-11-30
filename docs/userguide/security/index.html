@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Security and MFA</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="./" aria-current="page">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="./" aria-current="page">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -115,6 +138,10 @@
     <li><a href="#forgotten-passwords">Forgotten Passwords</a>
     </li>
     <li><a href="#for-administrators">For Administrators</a>
+    </li>
+    <li><a href="#encrypting-saved-credentials">Encrypting Saved Credentials</a>
+    </li>
+    <li><a href="#what-domainmod-sends">What DomainMOD Sends</a>
     </li>
 </ul>
                 </details>
@@ -148,21 +175,56 @@
 <p class="admonition-title">Note</p>
 <p>The codes depend on the time, so your server's clock needs to be correct. If a code is refused during setup because the clock is a few minutes off, DomainMOD may say so.</p>
 </div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>As of v5.0.0, people can also sign in through your organization's identity provider (see <a href="../single-sign-on/">Single Sign-On</a>). A single sign-on sign-in skips DomainMOD's own MFA, so <strong>Require MFA for All Users</strong> applies to password sign-ins only.</p>
+</div>
 <h2 id="forgotten-passwords">Forgotten Passwords</h2>
-<p>On the sign-in page, click <strong>Forgot your password?</strong>, enter your username or email address, and click <strong>Reset Password</strong>. As of v4.24.0, DomainMOD emails you a link that works once and expires after an hour. Open it and click <strong>Reset Password</strong>, and a new password is emailed to you.</p>
+<p>On the sign-in page, click <strong>Forgot your password?</strong>, enter your username or email address, and click <strong>Reset Password</strong>. As of v4.24.0, DomainMOD emails you a link that works once and expires after an hour. Open it and click <strong>Reset Password</strong>, and a new password is emailed to you. As of v5.0.0, no link is sent to a user who can't sign in with a password, and a link already sent stops working if they can't by the time they use it (see <a href="../single-sign-on/">Single Sign-On</a>).</p>
 <h2 id="for-administrators">For Administrators</h2>
-<p><strong>Requiring MFA:</strong> In <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Set Up MFA</strong>, turn on <strong>Require MFA for All Users</strong>, then click <strong>Update MFA Setting</strong>. You need MFA on for your own account first. Users who don't have it on are signed out, and until they set it up, they can only change their password and set up MFA.</p>
-<p><strong>Resetting a user's MFA:</strong> If a user loses their authenticator app and their recovery codes, open <strong>Administration</strong> -&gt; <strong>Users</strong>, edit the user, tick <strong>Reset this user's MFA</strong>, and click <strong>Reset MFA</strong>. Their other sessions are signed out, and they set it up again at their next sign-in (or under <strong>Settings</strong> if MFA isn't required). Another administrator can't reset the account with the username admin, so keep its recovery codes especially safe. The Users list shows who has MFA on, and users are emailed when their MFA is turned on, turned off, or reset.</p>
-<p><strong>Encrypting MFA secrets:</strong> By default, each user's MFA secret is stored in the database without encryption, so a database backup includes it. To encrypt them, set <code>$secret_key</code> in <code>/_includes/config.inc.php</code> to a long random value (<code>openssl rand -hex 32</code> or <code>php -r 'echo bin2hex(random_bytes(32)), "\n";'</code> makes one), ideally when you install, before anyone turns on MFA, as described in <code>config.SAMPLE.inc.php</code> (Docker installs use the <code>DOMAINMOD_SECRET_KEY</code> variable). Secrets saved before the key was set are encrypted the next time each user signs in with a code from their authenticator app. The key isn't in DomainMOD's backups, so keep it safe and use the same value when you move or restore your installation. If it's lost or changed, users with MFA on need a recovery code or an administrator's reset to sign in. <strong>Set Up MFA</strong> shows whether a key is set.</p>
+<p><strong>Requiring MFA:</strong> In <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Set Up MFA</strong>, turn on <strong>Require MFA for All Users</strong>, then click <strong>Update MFA Setting</strong>. You need MFA on for your own account first. As of v5.0.0, it applies to password sign-ins only. Users with password sign-in who don't have MFA on are signed out, single sign-on sessions included, and after a password sign-in they can only change their password and set up MFA until they've set it up. A sign-in through the provider skips DomainMOD's MFA, so they can still sign in that way without setting it up, and users without password sign-in aren't affected at all. Make sure your provider requires MFA (see <a href="../single-sign-on/">Single Sign-On</a>).</p>
+<p><strong>Resetting a user's MFA:</strong> If a user loses their authenticator app and their recovery codes, open <strong>Administration</strong> -&gt; <strong>Users</strong>, edit the user, tick <strong>Reset this user's MFA</strong>, and click <strong>Reset MFA</strong>. Their other sessions are signed out, and they set it up again at their next password sign-in (or under <strong>Settings</strong> if MFA isn't required). A user without password sign-in doesn't use DomainMOD's MFA, so if they lose their authenticator, reset it at your identity provider instead. Another administrator can't reset the account with the username admin, so keep its recovery codes especially safe. The Users list shows who has MFA on, and users are emailed when their MFA is turned on, turned off, or reset.</p>
+<p><strong>Encrypting MFA secrets:</strong> By default, each user's MFA secret is stored in the database without encryption, so a database backup includes it. To encrypt them, set an MFA key: <code>$secret_key</code> in <code>/_includes/config.inc.php</code> (Docker installs use the <code>DOMAINMOD_SECRET_KEY</code> variable), set to a long random value. <strong>Administration</strong> -&gt; <strong>MFA Key</strong> shows whether a key is set, its key ID, and how many users' secrets it can't read. While no key is set, it suggests one to administrators who aren't read-only, and so does the installer's last step. The installer suggests one only for a database with no MFA secrets yet, and the MFA Key page only when no secret is encrypted with a key that isn't set. Both show a key only over HTTPS. Otherwise, they give a command that makes one on your server (<code>openssl rand -hex 32</code>). Set the key once, ideally when you install, before anyone turns on MFA or saves a credential. As of v5.0.0, it can be changed without locking anyone out, as long as the old key is kept as the previous key for a while (see <a href="#changing-the-key">Changing the Key</a>). Secrets saved before the key was set are encrypted the next time each user enters a correct code from their authenticator app, at sign-in or on the Security page.</p>
+<p>The key isn't in DomainMOD's backups, so store it safely, apart from them, labelled with its key ID, and note which key each backup you keep needs. Use the same key when you move or restore your installation. If it's lost, users whose MFA secrets it encrypted need a recovery code or an administrator's reset to sign in, and the saved credentials it encrypted have to be entered again. The MFA Key page shows how many users' secrets the key can't read, and the Dashboard warns when values are encrypted and no key is set. DomainMOD reads with the current key and the previous one, so if your data holds secrets from more keys than that, the users whose secrets neither key opens need a recovery code or a reset.</p>
+<p><strong>Behind a reverse proxy:</strong> <strong>Remember This Device</strong> and the suggested MFA key count a request as HTTPS when your proxy sends <code>X-Forwarded-Proto: https</code> and the Full DomainMOD URL in <strong>Administration</strong> -&gt; <strong>System Settings</strong> is an https address. The proxy has to set that header itself, replacing any value it's sent, and DomainMOD's own plain HTTP port should only be reachable by the proxy. The installer has no Full DomainMOD URL yet, so behind a proxy it gives the command instead of a key.</p>
+<h2 id="encrypting-saved-credentials">Encrypting Saved Credentials</h2>
+<p>As of v5.0.0, the MFA key also encrypts every credential you save: registrar and SSL provider account passwords, registrar API keys, API secrets, and account IDs, the Data Warehouse servers' API tokens and remote access keys, the SMTP password, and the single sign-on client secret. Usernames, email addresses, reseller IDs, and API app names aren't secrets on their own, so they're stored as they are.</p>
+<p><strong>Setting a key:</strong> With a key set, each credential is encrypted when it's saved. The upgrade to v5.0.0 encrypts the ones already saved if a key is set at the time. If you set one later, the <strong>System Cleanup</strong> task encrypts them once a day, or you can run <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Encrypt Saved Credentials</strong> right away. Without a key, credentials are stored as before, and the Dashboard suggests setting one. Once anything is encrypted, DomainMOD refuses to save a credential or set up a user's MFA while the key is missing (such as after a Docker redeployment that left out <code>DOMAINMOD_SECRET_KEY</code>), rather than storing it unencrypted, and the Dashboard says to put that key back. Users who have to set up MFA to sign in can't finish until it's back. Don't make a new key then, since it won't open the saved values, unless the original key is lost for good: then set a new one, enter the saved credentials again, and users whose MFA secrets it can't read need a recovery code or an administrator's reset.</p>
+<p><strong>Values that can't be read:</strong> A saved value the key can't read, such as after restoring a backup from an installation with a different key, has a line under its field on its edit page saying it can't be read with this installation's key. Enter it again or remove it. Until then, the Domain Queue marks that account's domains as failed instead of retrying them, a refresh uses public RDAP and WHOIS data, the Data Warehouse isn't rebuilt, and email isn't sent through an SMTP server that needs a password. <strong>Administration</strong> -&gt; <strong>MFA Key</strong> counts the values each key opens, the ones no configured key opens (with the key ID they need), and the ones that aren't encrypted.</p>
+<p><a name="changing-the-key"></a><strong>Changing the key:</strong> Put the old key in <code>$previous_secret_key</code> (<code>DOMAINMOD_PREVIOUS_SECRET_KEY</code> for Docker) and the new one in <code>$secret_key</code>. If a previous key is still set from an earlier change, wait until <strong>Administration</strong> -&gt; <strong>MFA Key</strong> says it can come out (step 2 below) before you replace it, since values that still need it can't be read once it's gone. DomainMOD then reads values with either key, and new values are encrypted with the new one. To retire the old key:</p>
+<ol>
+<li>Restart the web server, and PHP-FPM if your server uses it (or recreate the container on Docker), wait until <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong> shows no task still running from before the change, and run <strong>Encrypt Saved Credentials</strong>.</li>
+<li>Check that <strong>Administration</strong> -&gt; <strong>MFA Key</strong> shows no value on the previous key and none that's unreadable or damaged. It then says the previous key can come out of the configuration.</li>
+<li>Take a new backup, then remove the previous key from the configuration, and restart again (or recreate the container).</li>
+</ol>
+<p>Backups taken before the change still need the old key, and so do backups taken after it until step 1 has finished. Keep a copy of each old key, labelled with its key ID, with the record of the backups that use it, but not in the same place as the backups, and discard it only once the last of those backups is deleted.</p>
+<p><strong>Use This Key Again:</strong> DomainMOD records the ID of each key it has used, never the key itself, and never goes back to an older key on its own, so a process still running with the old key can't take over again. To go back to a key this installation used before on purpose, set it and run <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Use This Key Again</strong>.</p>
+<p><strong>Stop Encrypting:</strong> To stop using the key, run <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Stop Encrypting</strong> while the key is still set. It stores every saved credential and MFA secret without encryption again, and then the key can be removed. If any can't be read, or have characters (such as emoji) that can't be stored without encryption, it changes nothing and lists them. Keep the key until Stop Encrypting reports that encryption was stopped. While the key is still set, <strong>Use This Key Again</strong> turns encryption back on for new values, and <strong>Encrypt Saved Credentials</strong> encrypts the saved ones again.</p>
+<h2 id="what-domainmod-sends">What DomainMOD Sends</h2>
+<p>Your portfolio stays in your own self-hosted database. DomainMOD only contacts an outside service when a feature needs it, and this list covers each one.</p>
+<ul>
+<li><strong>Your registrars' APIs:</strong> when DomainMOD supports a registrar's API and the registrar account has its API details filled in, the Domain Queue, the <strong>Refresh</strong> button, and the <strong>Refresh Domains</strong> task send that account's credentials to the registrar's API, to list the account's domains or to look up each domain by name.</li>
+<li><strong>RDAP and WHOIS:</strong> for domains without an API, the same features send each domain name to its registry's RDAP server (and to the registrar's RDAP server when the registry's record links to it), or to its WHOIS server when the TLD has no RDAP server. A refresh does the same when the registrar's API doesn't return a domain's details, and the <strong>Check Watch List</strong> task and each watched domain's <strong>Check Now</strong> button use RDAP and WHOIS for every lookup they make, since the Watch List only uses public data. When the <strong>Refresh</strong> button or the <strong>Refresh Domains</strong> task uses a registrar's API, it also sends the domain name to its registry's RDAP server (and to the registrar's RDAP server when the registry's record has no statuses and links to it), to read the domain's statuses, such as its transfer lock. To find those servers, DomainMOD downloads IANA's list of RDAP servers about once a week, and asks IANA's root zone database for a TLD's WHOIS server, sending only the TLD.</li>
+<li><strong>Live DNS:</strong> at the end of a refresh, DomainMOD looks up each domain's name servers, addresses, and mail servers, and when the Domain Queue adds a domain, it looks up the domain's IP address and that address's reverse DNS name, all through your server's own DNS resolver.</li>
+<li><strong>SSL certificates:</strong> the SSL Queue, the Domain Queue's SSL certificate import, each certificate's <strong>Refresh</strong> button, and the <strong>Refresh SSL Certificates</strong> and <strong>Find Missing SSL Certificates</strong> tasks look up each site's address through your server's own DNS resolver, connect to it on port 443, giving its hostname in the TLS handshake as a browser does, and read the certificate it serves. Nothing else is sent.</li>
+<li><strong>Currency rates:</strong> the <strong>Update Conversion Rates</strong> task, and any page that needs a rate it doesn't have yet, fetch exchange rates from the Free Currency Rates API through cdn.jsdelivr.net, sending only the currency code.</li>
+<li><strong>New versions:</strong> the <strong>Check For New Version</strong> task, each sign-in while that task is on, and the <strong>Check Now</strong> button on <strong>Administration</strong> -&gt; <strong>Upgrade</strong> read DomainMOD's version.txt file from GitHub (raw.githubusercontent.com). Nothing else is sent. As of v5.0.0, turning the task off stops the sign-in check too. With the task off, DomainMOD checks GitHub for a new version only when you press <strong>Check Now</strong> or run the task yourself with <strong>Run Now</strong> in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</li>
+<li><strong>Installation and upgrade notices:</strong> after an installation or upgrade, the next sign-in tells domainmod.org, sending only the event, the version (the old and new ones for an upgrade), and the installation type (such as Docker). DomainMOD deletes its own record of each notice just before sending it, and doesn't send it again if domainmod.org can't be reached. The v5.0.0 upgrade also deletes the records earlier versions kept after sending, and removes the IP address, user agent, and language from any still waiting to be sent. For each notice, domainmod.org keeps the event, the versions, the installation type, and when it recorded the notice, but no IP address. To limit floods of fake notices, it also adds a scrambled network tag, made with a key that changes daily, and normally deletes the tag within about three hours (later only if the hourly cleanup fails). Separately, it counts notices per country, worked out from the connection, with nothing else stored alongside the count.</li>
+<li><strong>Email:</strong> expiration emails (which list your upcoming renewals), password resets, and MFA notices go through the SMTP server set in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, or through your server's own mail system when none is set.</li>
+<li><strong>Single sign-on:</strong> as of v5.0.0, while it's set up (see <a href="../single-sign-on/">Single Sign-On</a>), DomainMOD fetches your identity provider's discovery document and signing keys, sends people there to sign in, and sends the provider's token endpoint the sign-in's code, its PKCE verifier, the <strong>Redirect URI</strong>, and DomainMOD's client ID and secret. <strong>Test</strong> on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong> fetches the discovery document and keys too, even before single sign-on is saved. With <strong>Also Sign Out of Okta</strong> (with your provider's name) on, clicking <strong>Logout</strong> in a single sign-on session sends the user's browser to the provider's sign-out address, when it has one, with their ID token and the sign-out return address.</li>
+<li><strong>Data Warehouse:</strong> each build connects to the WHM servers you've added, using the credentials you saved for them, and reads their accounts, DNS zones, and records.</li>
+<li><strong>Remote IP Address:</strong> on <strong>Administration</strong> -&gt; <strong>System Information</strong>, clicking <strong>Look up</strong> asks ipify (api.ipify.org) for your server's public IP address. It's never looked up otherwise.</li>
+</ul>
+<p>As of v5.0.0, <strong>Refresh Domains</strong> and <strong>Refresh SSL Certificates</strong> are on by default in new installations, and the upgrade to v5.0.0 turns on <strong>Refresh SSL Certificates</strong> as well. <strong>Find Missing SSL Certificates</strong> stays off until you turn it on. You can turn off any task in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/security.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../migrating/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../administration/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">Migrating</span>
+                        <span class="dm-guide-pager-title">Administration</span>
                     </a>
-                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../database-encryption/" rel="next">
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../single-sign-on/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                        <span class="dm-guide-pager-title">Encrypted Database Connections</span>
+                        <span class="dm-guide-pager-title">Single Sign-On</span>
                     </a>
                 </nav>
             </div>
@@ -176,6 +238,10 @@
     <li><a href="#forgotten-passwords">Forgotten Passwords</a>
     </li>
     <li><a href="#for-administrators">For Administrators</a>
+    </li>
+    <li><a href="#encrypting-saved-credentials">Encrypting Saved Credentials</a>
+    </li>
+    <li><a href="#what-domainmod-sends">What DomainMOD Sends</a>
     </li>
 </ul>
 </aside>

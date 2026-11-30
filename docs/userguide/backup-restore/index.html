@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Backup &amp; Restore</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="./" aria-current="page">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="./" aria-current="page">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -117,8 +140,12 @@
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
-                    <p>As of v4.14, DomainMOD has a Backup &amp; Restore utility. This feature enables you to perform complete backups and restores of your DomainMOD database. This allows you to export your entire system in a single file so that it can easily be backed up and/or restored, which is helpful if you want to perform regular backups of your data, you need to move DomainMOD to a new server, or you want to change your installation method.</p>
-<p>This process backs up the data saved in your database. If you also want to save your database connection information, you should back up your /_includes/config.inc.php file.</p>
+                    <p>As of v4.14, DomainMOD has a Backup &amp; Restore utility. This feature enables you to perform complete backups and restores of your DomainMOD database. This allows you to export your entire system in a single file so that it can easily be backed up and/or restored, which is helpful if you want to back up your data regularly, move DomainMOD to a new server, or change your installation method.</p>
+<p>This process backs up the data saved in your database. It doesn't include settings stored outside the database, such as your database connection information and any MFA keys in use, which are in your /_includes/config.inc.php file (for Docker installs, in your .env file, Compose file, or container settings). Back them up too and keep them somewhere private, but not in the same place as your database backups.</p>
+<p>A backup includes your saved registrar passwords, API keys, and Data Warehouse server tokens as they're stored, so keep your backup files private. With an MFA key set, they're encrypted (see <a href="../security/#encrypting-saved-credentials">Encrypting Saved Credentials</a>), apart from values that haven't been encrypted yet, such as ones saved before the key was set, ones a restore brought back unencrypted, and ones that <strong>Stop Encrypting</strong> stored without encryption or that were saved after it. While encryption is on, the daily <strong>System Cleanup</strong> task encrypts them, or you can run <strong>Encrypt Saved Credentials</strong> right away. <strong>Backup &amp; Restore</strong> says when some are stored without encryption, and <strong>Administration</strong> -&gt; <strong>MFA Key</strong> counts the encrypted ones.</p>
+<p>Backups don't include the MFA key that encrypts users' MFA secrets and saved credentials, so keep the key with your backups' records, but not in the same place as the backups. When a key is set, <strong>Backup &amp; Restore</strong> shows its key ID and how many values each key opens. As of v5.0.0, each backup also lists the key IDs its values need, and a restore says which of them this installation doesn't have. Keep every key a backup you keep needs, labelled with its ID. For a backup from before v5.0.0, or one whose restore reports values with an unverified key ID or MFA secrets with an unknown key, keep every key the installation (or any installation its data was restored from) used before the backup was taken.</p>
+<p>A restore never changes which key the installation uses. After a restore, DomainMOD says how many users' MFA secrets and saved credentials can't be read with its key, and what to do about them (see <a href="../security/#for-administrators">Security and MFA</a>).</p>
+<p>As of v5.0.0, a <strong>Before You Back Up</strong> checklist at the top of <strong>Backup &amp; Restore</strong> shows what to have in hand before you rely on a backup, worked out from your data each time the page loads. It shows whether an MFA key is set to protect MFA secrets and saved credentials, and its key ID when it is. It also shows how many active users with MFA haven't confirmed saving their recovery codes or have none left, naming the account with the username admin if it's one of them, since no one else can reset its MFA. Last come a reminder to keep backups private and the version a restore needs. Items that are done have a green check, and items to deal with have a warning.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Backups are created in PHP's temporary folder, which must be outside your web root, and are deleted as soon as they've been sent to your browser. Restores are refused if PHP's upload folder (upload_tmp_dir) is inside your web root. If you're unsure how to check this, your web hosting provider should be able to assist you.</p>
@@ -133,7 +160,7 @@
 <p>Navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
 </li>
 <li>
-<p>In the <strong>Backup</strong> section, click the <strong>Backup Entire Database</strong> button</p>
+<p>In the <strong>Back Up</strong> section, click the <strong>Back Up Entire Database</strong> button</p>
 </li>
 <li>
 <p>At this point you will be prompted to download the file domainmod-backup.sql, which contains a copy of your entire database</p>
@@ -143,6 +170,11 @@
 <div class="admonition danger">
 <p class="admonition-title">Warning</p>
 <p>Before restoring your DomainMOD database, ensure that you're restoring a database that is of the same version as the software that you're restoring it to. For example, if you were using DomainMOD v4.14 when you backed up your database, you must restore that database to an installation of DomainMOD v4.14.  </p>
+</div>
+<p>On v5.0.0 and later, before you restore a backup that needs a key this installation doesn't have (see above for which keys a backup needs), set that key as the previous key, keeping the current key as it is (or as the current key if this installation has none), then restart as <a href="../security/#changing-the-key">Changing the Key</a> describes, so the running installation uses it. The values that key encrypted can then be read as soon as the restore finishes, so those users can sign in with their authenticator app. If a backup needs more than one missing key, see <a href="../security/#for-administrators">Security and MFA</a>. If a previous key is already set, check on <strong>Administration</strong> -&gt; <strong>MFA Key</strong> whether it still opens any saved values, and whether the backup lists its key ID, before you replace it. A backup from before v5.0.0, or one that counts values with an unknown key, can also need keys it doesn't list (see above).</p>
+<div class="admonition note">
+<p class="admonition-title">Restoring on v4.27.0</p>
+<p>v4.27.0 has no previous key. After the restore finishes and before anyone signs in again, set the backup's key as the current key and restart as <a href="../security/#changing-the-key">Changing the Key</a> describes. Only one key can be set, so users whose MFA secrets need another key will need a recovery code or an administrator's reset. Another administrator can't reset the account with the username admin, so if it needs another key, set that key instead, or keep ready a recovery code it still had unused when the backup was made.</p>
 </div>
 <p>To restore your DomainMOD database:</p>
 <ol>
@@ -159,7 +191,7 @@
 <p>Click the <strong>Restore Entire Database</strong> button</p>
 </li>
 <li>
-<p>Once the restore is complete, you will automatically be logged out of DomainMOD. You should now be able to log in using the accounts that you just restored.</p>
+<p>Once the restore is complete, you're signed out of DomainMOD, and can then sign in with the accounts in the restored data.</p>
 </li>
 </ol>
 <p>As of v4.27.0, restores need DomainMOD's temp folder to be writable by the web server. When you restore a backup, the <a href="../change-history/#restores">Change History</a> becomes the backup's own.</p>
@@ -172,7 +204,7 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
 <h2 id="migrating">Migrating</h2>
 <div class="admonition danger">
 <p class="admonition-title">Warning</p>
-<p>Before migrating it's <strong>strongly</strong> recommended that you backup your DomainMOD installation directory and database. If something goes wrong during the migration process there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your data. </p>
+<p>Before migrating it's <strong>strongly</strong> recommended that you back up your DomainMOD installation directory and database. If something goes wrong during the migration process there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your data. </p>
 <p>The Backup &amp; Restore instructions can be found <a href="./">here</a>.</p>
 </div>
 <p>To migrate your DomainMOD installation from one server to another:</p>
@@ -181,10 +213,10 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
 <p>[Old Server] <a href="https://domainmod.org/docs/userguide/upgrading/">Upgrade to the newest version of DomainMOD</a></p>
 </li>
 <li>
-<p>[Old Server] Export a copy of your DomainMOD database using the above <strong>Backup</strong> feature</p>
+<p>[Old Server] Export a copy of your DomainMOD database using the above <strong>Backup</strong> feature, and note your MFA key (<code>$secret_key</code> in config.inc.php, or <code>DOMAINMOD_SECRET_KEY</code> for Docker) if you've set one, and your previous key (<code>$previous_secret_key</code>, or <code>DOMAINMOD_PREVIOUS_SECRET_KEY</code> for Docker) if one is set. Keep them with the backup's records, but not in the same file or place.</p>
 </li>
 <li>
-<p>[New Server] <a href="https://domainmod.org/docs/userguide/getting-started/#downloading">Download and install the newest version of DomainMOD</a></p>
+<p>[New Server] <a href="https://domainmod.org/docs/userguide/getting-started/#downloading">Download and install the newest version of DomainMOD</a>, with the same MFA key (and the same previous key, if you noted one), so the saved credentials and MFA secrets in the backup can be read</p>
 </li>
 <li>
 <p>[New Server] Login to DomainMOD and navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
@@ -204,9 +236,9 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
 </ol>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/backup-restore.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../administration/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../database-encryption/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">Administration</span>
+                        <span class="dm-guide-pager-title">Encrypted Database Connections</span>
                     </a>
                     <a class="dm-guide-pager-link dm-guide-pager-next" href="../data-warehouse/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>

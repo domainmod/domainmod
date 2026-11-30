@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">Change History</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="./" aria-current="page">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="./" aria-current="page">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -108,6 +131,12 @@
             <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
                     <summary>On This Page</summary>
                     <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#whats-recorded">What's Recorded</a>
+        <ul role="list">
+            <li><a href="#passwords-and-other-secrets">Passwords and Other Secrets</a></li>
+            <li><a href="#administrators-only">Administrators Only</a></li>
+        </ul>
+    </li>
     <li><a href="#viewing-changes">Viewing Changes</a>
     </li>
     <li><a href="#filters">Filters</a>
@@ -118,36 +147,56 @@
     </li>
     <li><a href="#how-long-changes-are-kept">How Long Changes Are Kept</a>
     </li>
+    <li><a href="#clearing-the-change-history">Clearing the Change History</a>
+    </li>
     <li><a href="#restores">Restores</a>
     </li>
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
-                    <p>As of v4.27.0, DomainMOD keeps a change log (or audit trail) of the changes made to your domains, <a href="../hosting/">hosting services</a>, SSL certificates, and <a href="../watch-list/">watched domains</a>: what changed, the old and new values, when the change happened, who made it, and what made it. Changes are recorded from the add and edit pages, Refresh and the scheduled <a href="../administration/#task-scheduler">Refresh Domains</a> task, the Bulk Updater, the CSV Importer, the Domain Queue and SSL Queue, Mark Renewed on a hosting service, asset and fee changes, deleted custom fields, maintenance, and database upgrades.</p>
+                    <p>As of v4.27.0, DomainMOD keeps a change log (or audit trail) of the changes made to your domains, <a href="../hosting/">hosting services</a>, SSL certificates, and <a href="../watch-list/">watched domains</a>: what changed, the old and new values, when the change happened, who made it, and what made it. Changes are recorded from the add and edit pages, Refresh and the scheduled <a href="../administration/#task-scheduler">Refresh Domains</a> and (as of v5.0.0) <a href="../ssl-queue/#refreshing-an-ssl-certificate">Refresh SSL Certificates</a> tasks, the Bulk Updater, the CSV Importer, the Domain Queue and SSL Queue, Mark Renewed on a hosting service, asset and fee changes, deleted custom fields, maintenance, and database upgrades.</p>
+<p>As of v5.0.0, it works as a full audit trail, and also records subdomains, your assets (registrars and their accounts, hosting providers and their accounts, SSL providers and their accounts, owners, categories, DNS profiles, IP addresses, fees, SSL types, and hosting service types), your <a href="../segments/">segments</a>, and, for administrators, custom field definitions, System Settings and System Defaults, users, each user's settings, the Task Scheduler's tasks, and administration actions (see <a href="#whats-recorded">What's Recorded</a>).</p>
 <p>The history starts when DomainMOD is installed, or when an administrator runs <strong>Upgrade Database</strong> for v4.27.0, so changes made before then aren't listed.</p>
+<h2 id="whats-recorded">What's Recorded</h2>
+<p>As of v5.0.0:</p>
+<ul>
+<li><strong>Assets</strong>: adding, changing, and deleting a registrar, registrar account, hosting provider, hosting account, SSL provider, SSL provider account, owner, category, DNS profile, IP address, domain fee, hosting fee, SSL fee, SSL type, or hosting service type, including the assets the Domain Queue, SSL Queue, CSV Importer, and Refresh add for you. When a change to an asset also changes your domains, hosting services, or SSL certificates (such as a fee change that moves their costs), both are listed under the same action.</li>
+<li><strong>Segments</strong>: adding, changing, and deleting a segment. A change to a segment's domains is one row that says how many domains were removed and added, and names up to 50 of each.</li>
+<li><strong>For administrators only</strong>: custom field definitions, System Settings and System Defaults (including the debugging switch), users and their roles, each user's profile, defaults, and display settings, password changes and MFA changes (MFA turned on or off, an authenticator replaced, recovery codes regenerated, and remembered devices forgotten), the Task Scheduler's tasks (including <strong>Enable All</strong> and <strong>Disable All</strong>), each database upgrade's version, and <strong>Clear Debug Log</strong>, <strong>Clear Queues</strong>, <strong>Clear Queue Processing</strong>, a completed backup, and <a href="#clearing-the-change-history">Clear Change History</a>.</li>
+<li><strong>Scheduled tasks</strong>: the changes a task makes to anything above, such as the domains Refresh Domains updates, the certificates the SSL Queue adds, and the unused fees the daily System Cleanup deletes.</li>
+</ul>
+<p>Some things aren't recorded: a task's own bookkeeping (when it last ran, how long it took, and when it runs next), the <a href="../data-warehouse/">Data Warehouse</a>, currency conversion rate updates, the entries in the Domain Queue and SSL Queue (each queue keeps its own history, and what it adds is recorded when it's added), the <strong>Color Mode</strong> menu in the header and <strong>Hide this checklist</strong> on the Dashboard (Display Settings, which saves the same preferences, is recorded), and sign-ins and sign-outs.</p>
+<h3 id="passwords-and-other-secrets">Passwords and Other Secrets</h3>
+<p>Passwords, API keys, API secrets, API app names, reseller IDs, an OVH account's consumer key, the SMTP password, and the notes on registrar, hosting, and SSL provider accounts are never recorded. When one changes, the history only says it changed, with "(changed)" in place of its values, and a snapshot of an added or deleted account leaves them out. Other notes and URLs are recorded as they're written, so keep credentials in an account's own password and API fields, never in notes or URLs. Usernames and email addresses are recorded, as the lists already show them.</p>
+<h3 id="administrators-only">Administrators Only</h3>
+<p>Changes to custom field definitions, settings, users, user settings, and tasks, and the administration actions, are shown only to administrators, in the list, its export, and its counts. Whether someone is an administrator is checked on every page, so an administrator whose access is removed stops seeing those changes on their next page.</p>
 <h2 id="viewing-changes">Viewing Changes</h2>
 <p>Click <strong>Change History</strong> on the main menu. Every user can see it, including read-only users. The newest changes come first, with these columns: <strong>When</strong>, <strong>Item</strong>, <strong>Type</strong>, <strong>What Changed</strong>, <strong>From</strong>, <strong>To</strong>, <strong>Source</strong>, <strong>By</strong>, and <strong>Note</strong>. Changes that DomainMOD made itself, such as a scheduled refresh, show DomainMOD in the <strong>By</strong> column.</p>
 <p>When one action changed several things, such as a Bulk Updater action, its <strong>Source</strong> shows a link such as "25 changes to 25 items", which lists every change it made.</p>
-<p>The Reporting page's <strong>Recent Domain Changes</strong> tile opens the list with the last 30 days of domain changes.</p>
+<p>As of v5.0.0, the <strong>Changes</strong> button on the Domains, Subdomains, Hosting, SSL Certificates, and Watch List pages opens the Change History filtered to that type of item.</p>
 <h2 id="filters">Filters</h2>
 <p>The list shows the last 30 days to start with. You can narrow it down with these filters, then click <strong>Apply filters</strong>:</p>
 <ul>
-<li><strong>Type</strong>: Domain, Hosting Service, SSL Certificate, or Watched Domain</li>
-<li><strong>Item Name</strong>: part of a domain, hosting service, or certificate name</li>
-<li><strong>Source</strong>: where the change came from, such as Add or Edit Page, Bulk Updater, Refresh, or Scheduled Refresh</li>
+<li><strong>Type</strong>: one type, from the menu's groups: <strong>Items</strong> (Domain, Subdomain, Hosting Service, SSL Certificate, or Watched Domain), <strong>Assets</strong>, <strong>Segments</strong>, and, for administrators, <strong>Custom Fields</strong> and <strong>Settings and Users</strong> (System Settings, a user, a user's settings, a task, or Administration)</li>
+<li><strong>Item Name</strong>: part of a domain, hosting service, certificate, or asset name</li>
+<li><strong>Source</strong>: where the change came from, such as Add or Edit Page, Bulk Updater, Refresh, Scheduled Refresh, Asset Change, or Segment (and for administrators, Administration and Account)</li>
 <li><strong>By</strong>: a user, or DomainMOD</li>
-<li><strong>What Changed</strong>: a field, such as Expiry Date or DNS Profile, or one of your custom fields</li>
+<li><strong>Change Type</strong>: Added, Changed, or Deleted</li>
+<li><strong>What Changed</strong>: a field, such as Expiry Date or DNS Profile, or one of your custom fields (once a type is chosen, its own fields)</li>
 <li><strong>Date</strong>: Today, Last 7 Days, Last 30 Days, Last 90 Days, All Time, or a Custom Range</li>
 </ul>
 <p>Each filter in use is shown above the list, where you can remove it, and <strong>Clear filters</strong> removes them all.</p>
 <h2 id="exporting">Exporting</h2>
 <p>Click <strong>Export</strong> to download the changes the list is showing, with your filters applied, as a CSV file. The export also includes each item's ID, the stored values, and, for an added or deleted item, a snapshot of its values, so a deleted item's details can be recovered (a very large item's snapshot may be shortened or leave some fields out).</p>
 <h2 id="on-the-edit-pages">On the Edit Pages</h2>
-<p>The domain, hosting service, SSL certificate, and watched domain edit pages each have a <strong>Change History</strong> section with that item's recent changes, and a link to see all of them on the Change History page. On a live domain's page (one that isn't Expired or Sold), the section also shows the domain's automatic check status, such as when it was last checked and when its next check is due.</p>
+<p>The domain, subdomain, hosting service, SSL certificate, and watched domain edit pages each have a <strong>Change History</strong> section with that item's recent changes, and a link to see all of them on the Change History page. As of v5.0.0, so do the edit pages for your assets and segments, and, for administrators, the custom field and user edit pages. On a live domain's page (one that isn't Expired or Sold), the section also shows the domain's automatic check status, such as when it was last checked and when its next check is due. As of v5.0.0, an SSL certificate's page shows its automatic check status there too (see <a href="../ssl-queue/#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>).</p>
 <h2 id="how-long-changes-are-kept">How Long Changes Are Kept</h2>
 <p>Administrators can set how long changes are kept in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Change History</strong>: 1, 2, 3, 5, or 10 years, or forever. The default is 3 years. Older changes are removed by the daily System Cleanup task. The change history is included in backups, so a shorter time keeps them smaller, and <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong> shows how much of the database it takes up.</p>
+<h2 id="clearing-the-change-history">Clearing the Change History</h2>
+<p>As of v5.0.0, an administrator can clear the Change History by hand in <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Clear Change History</strong>: <strong>Everything</strong>, or <strong>Everything before</strong> a date. Clearing permanently deletes the changes for every user, and the only way to get them back is to <a href="../backup-restore/#restore">restore a backup</a>, so make a backup first. The page shows about how many changes <strong>Everything</strong> would remove, and you type the word shown to confirm.</p>
+<p>Each clear is recorded first, and its records are never removed, by a later clear or by the retention setting, so administrators can always see who cleared the history and when, about how many changes it set out to remove, and, once it finishes, how many it removed. Once a clear finishes, everyone sees a note above the list saying the Change History was cleared on that date (or that older changes were). A very large history may not finish clearing in one go: the page then says how many changes were removed. Running it again starts a new clear with the choices you make then: to carry on with a dated clear, choose <strong>Everything before</strong> and the same date again, and <strong>Everything</strong> clears every change recorded by the time it starts.</p>
 <h2 id="restores">Restores</h2>
-<p>When you <a href="../backup-restore/#restore">restore a backup</a>, the Change History becomes the backup's own, and the Change History page shows a note such as "This database was restored from a backup on 2027-01-15", since changes made between the backup and the restore aren't shown. The changes recorded before the restore are removed if the backup has no change history (such as one from before v4.27.0), was incomplete, or came from a newer version of DomainMOD. They're also removed if the restore didn't finish or its result couldn't be verified. The page says why, and the Refresh Domains task is turned off, so an administrator should enable it again in the Task Scheduler if it was in use, once a complete backup has been restored if the database may be partly restored.</p>
+<p>When you <a href="../backup-restore/#restore">restore a backup</a>, the Change History becomes the backup's own, and the Change History page shows a note such as "This database was restored from a backup on 2027-01-15", since changes made between the backup and the restore aren't shown. The changes recorded before the restore are removed if the backup has no change history (such as one from before v4.27.0), was incomplete, or came from a newer version of DomainMOD. They're also removed if the restore didn't finish or its result couldn't be verified. The page says why, and the Refresh Domains and Find Missing SSL Certificates tasks are turned off, so an administrator should enable them again in the Task Scheduler if they were in use, once a complete backup has been restored if the database may be partly restored. Certificates that Find Missing SSL Certificates had added to the SSL Queue, and that were still waiting or had failed, are removed from the queue too. This doesn't turn off Refresh SSL Certificates, but its schedule starts again, and every certificate it reads is due at its next run, so check its setting in the Task Scheduler too.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/change-history.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../ssl-queue/" rel="prev">
@@ -163,6 +212,12 @@
             <aside class="dm-guide-toc" aria-label="On this page">
     <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
     <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#whats-recorded">What's Recorded</a>
+        <ul role="list">
+            <li><a href="#passwords-and-other-secrets">Passwords and Other Secrets</a></li>
+            <li><a href="#administrators-only">Administrators Only</a></li>
+        </ul>
+    </li>
     <li><a href="#viewing-changes">Viewing Changes</a>
     </li>
     <li><a href="#filters">Filters</a>
@@ -172,6 +227,8 @@
     <li><a href="#on-the-edit-pages">On the Edit Pages</a>
     </li>
     <li><a href="#how-long-changes-are-kept">How Long Changes Are Kept</a>
+    </li>
+    <li><a href="#clearing-the-change-history">Clearing the Change History</a>
     </li>
     <li><a href="#restores">Restores</a>
     </li>

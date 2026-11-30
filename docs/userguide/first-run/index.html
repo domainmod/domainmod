@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">First Run</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="./" aria-current="page">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="../ssl-queue/">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="./" aria-current="page">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -108,7 +131,9 @@
             <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
                     <summary>On This Page</summary>
                     <ul class="dm-guide-toc-list" role="list">
-    <li><a href="#login">Login</a>
+    <li><a href="#sign-in">Sign In</a>
+    </li>
+    <li><a href="#check-your-settings">Check Your Settings</a>
     </li>
     <li><a href="#assets">Assets</a>
     </li>
@@ -118,6 +143,8 @@
     </li>
     <li><a href="#add-a-domain-registrar-account">Add A Domain Registrar Account</a>
     </li>
+    <li><a href="#domain-fees">Domain Fees</a>
+    </li>
     <li><a href="#start-adding-domains">Start Adding Domains</a>
     </li>
 </ul>
@@ -125,12 +152,27 @@
                 <div class="dm-prose dm-guide-content">
                     <p>If you've just finished installing DomainMOD and are wondering how to start using it, this section is for you. We'll walk you through the first few steps you need to take with a new installation, and after completing the steps below you'll be ready to start adding your domains.</p>
 <p>If you haven't installed DomainMOD yet, please see the <a href="../getting-started/">Getting Started</a> section.</p>
-<h2 id="login">Login</h2>
-<p>The first thing you need to do is log in to your new DomainMOD installation using the administrator username and password you chose during installation.</p>
+<h2 id="sign-in"><a name="login"></a>Sign In</h2>
+<p>The first thing you need to do is sign in to your new DomainMOD installation using the administrator username and password you chose during installation.</p>
+<p>As of v5.0.0, once <a href="../single-sign-on/">single sign-on</a> is set up, the sign-in page also shows a button with your provider's name, such as <strong>Sign In With Okta</strong>.</p>
 <p>The admin account that gets created during installation has full control of your DomainMOD installation, so you should store the password in a safe place.</p>
+<p>Once you've signed in, the Dashboard shows a <a href="../dashboard/#the-getting-started-checklist">Getting Started checklist</a> that walks you through the main steps on this page. It checks off the setup steps as you complete them, and goes away once you've added your first domain, hosting service, or SSL certificate.</p>
+<h2 id="check-your-settings">Check Your Settings</h2>
+<p>Before you add anything, take a minute to check a few settings:</p>
+<ul>
+<li>
+<p><strong>Your own settings:</strong> in <strong>Settings</strong> -&gt; <strong>User Profile</strong>, check your currency and time zone. The installer subscribes you to the expiration email, which reminds you about upcoming renewals, so turn it off there if you'd rather not get it. See <a href="../user-settings/">User Settings</a>.</p>
+</li>
+<li>
+<p><strong>System Settings:</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, check the system email address, set up an SMTP server if your web server can't send email itself, and set <strong>Expiration Days to Display</strong>, the number of days of upcoming renewals the expiration email covers.</p>
+</li>
+<li>
+<p><strong>Task Scheduler:</strong> once your <a href="../getting-started/#cron-job">cron job</a> is running, look through the tasks in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>. <strong>Refresh Domains</strong> is on by default, and it checks your live domains' details, such as their expiry dates and DNS servers, and updates them when it finds changes. Turn it off there if you'd rather DomainMOD didn't contact registries and registrars on a schedule. <strong>Refresh SSL Certificates</strong> is on by default too, and keeps your SSL certificates' expiry dates current. <strong>Find Missing SSL Certificates</strong>, which adds your domains' SSL certificates that aren't in DomainMOD yet, is off until you turn it on. See the <a href="../administration/#task-scheduler">Task Scheduler</a> section.</p>
+</li>
+</ul>
 <h2 id="assets">Assets</h2>
-<p>After you've logged in you'll need to add a couple pieces of information to the system before you can start adding your domains. We'll refer to these pieces of information as Assets, and they're the building blocks of DomainMOD. Assets include things like the domain registrars that you use, your domain registrar accounts, the categories you want to use for grouping similar domains, and so on.</p>
-<p>Since every domain must have an owner and belong to a domain registrar and domain registrar account, these are the first Assets that you'll need to add to DomainMOD. The easiest way to proceed with the next steps is to think of one of your domain registrar accounts and use its details as you walk through the below sections. </p>
+<p>After you've signed in, you'll need to add a couple of pieces of information to the system before you can start adding your domains. We'll refer to these pieces of information as Assets, and they're the building blocks of DomainMOD. Assets include things like the domain registrars that you use, your domain registrar accounts, the categories you want to use for grouping similar domains, and so on.</p>
+<p>Since every domain must have an owner and belong to a domain registrar and domain registrar account, these are the first Assets that you'll need to add to DomainMOD. The easiest way to proceed with the next steps is to think of one of your domain registrar accounts and use its details as you walk through the below sections. If you'll be adding your domains with the Domain Queue without an API, using RDAP or WHOIS, it can add your registrars and registrar accounts for you instead (see <a href="#start-adding-domains">Start Adding Domains</a>).</p>
 <h2 id="add-an-owner">Add An Owner</h2>
 <p>Although recommended, adding an owner at this stage is optional. If you don't add one now you can use the default owner, "[no owner]" for the remaining steps on this page, and you can then go back later and edit the default owner.</p>
 <p>The owner should be whoever owns the registrar account that you're going to add, whether it's an individual's name or a company name. </p>
@@ -197,13 +239,16 @@
 <p>Click the <strong>Add Registrar Account</strong> button.</p>
 </li>
 </ol>
+<h2 id="domain-fees">Domain Fees</h2>
+<p>Each domain's cost comes from its registrar's fee for its TLD. Fees are optional: a domain whose TLD has no fee at its registrar stays in the Domains list, shows <strong>No fee</strong> in the <strong>Fee</strong> column, and is left out of cost totals until you add one. The line under the list's totals says how many domains have no fee, and the fees still to add are listed in the <strong>Missing Fees</strong> section of <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>Domains</strong>. If you don't want to track costs, an administrator who isn't read-only can use <strong>Set All Missing Fees to 0</strong> there, under the table. It gives each domain without a fee its registrar's existing fee for the TLD when there is one, and adds a fee of 0 only where none exists.</p>
 <h2 id="start-adding-domains">Start Adding Domains</h2>
-<p>Congratulations, you've now added all of the required Assets to DomainMOD and you're ready to <a href="../adding-domains/">start adding your domains</a>!</p>
+<p>Congratulations, once you've added these Assets (or chosen to let the Domain Queue add them), you're ready to <a href="../adding-domains/">start adding your domains</a>!</p>
+<p>If your registrar has an API that DomainMOD supports, the <a href="../domain-queue/">Domain Queue</a> is usually the fastest way to add them, since it looks up each domain's details for you. It can also <a href="../domain-queue/#rdap">add domains without an API</a>, using public RDAP data (or WHOIS where there's no RDAP), and add their registrars and registrar accounts for you. The Domain Queue is processed by the Task Scheduler, so make sure your <a href="../getting-started/#cron-job">cron job</a> is running first (if you installed DomainMOD using Docker, it already is). To track your hosting services as well, add their providers and accounts as described in <a href="../creating-assets/">Creating Assets</a>, then see <a href="../hosting/">Hosting</a>. For SSL certificates, the <a href="../ssl-queue/">SSL Queue</a> reads each site's certificate and can add its provider and account for you.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/first-run.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../getting-started/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../docker/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">Getting Started</span>
+                        <span class="dm-guide-pager-title">Running With Docker</span>
                     </a>
                     <a class="dm-guide-pager-link dm-guide-pager-next" href="../upgrading/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
@@ -214,7 +259,9 @@
             <aside class="dm-guide-toc" aria-label="On this page">
     <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
     <ul class="dm-guide-toc-list" role="list">
-    <li><a href="#login">Login</a>
+    <li><a href="#sign-in">Sign In</a>
+    </li>
+    <li><a href="#check-your-settings">Check Your Settings</a>
     </li>
     <li><a href="#assets">Assets</a>
     </li>
@@ -223,6 +270,8 @@
     <li><a href="#add-a-domain-registrar">Add A Domain Registrar</a>
     </li>
     <li><a href="#add-a-domain-registrar-account">Add A Domain Registrar Account</a>
+    </li>
+    <li><a href="#domain-fees">Domain Fees</a>
     </li>
     <li><a href="#start-adding-domains">Start Adding Domains</a>
     </li>

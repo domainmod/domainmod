@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 4.27.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
             <h1 class="dm-page-title">SSL Queue</h1>
         </div>
     </div>
@@ -73,34 +73,57 @@
                 <div class="collapse d-lg-block" id="dm-guide-pages">
                     <ul class="dm-guide-nav" role="list">
     <li><a href="..">Home</a></li>
-    <li><a href="../getting-started/">Getting Started</a></li>
-    <li><a href="../first-run/">First Run</a></li>
-    <li><a href="../upgrading/">Upgrading</a></li>
-    <li><a href="../migrating/">Migrating</a></li>
-    <li><a href="../security/">Security and MFA</a></li>
-    <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
-    <li><a href="../dashboard/">Dashboard</a></li>
-    <li><a href="../creating-assets/">Creating Assets</a></li>
-    <li><a href="../adding-domains/">Adding Domains</a></li>
-    <li><a href="../csv-importer/">CSV Importer</a></li>
-    <li><a href="../domain-queue/">Domain Queue</a></li>
-    <li><a href="../bulk-updater/">Bulk Updater</a></li>
-    <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
-    <li><a href="../watch-list/">Watch List</a></li>
-    <li><a href="../hosting/">Hosting</a></li>
-    <li><a href="./" aria-current="page">SSL Queue</a></li>
-    <li><a href="../change-history/">Change History</a></li>
-    <li><a href="../segments/">Segments</a></li>
-    <li><a href="../reporting/">Reporting</a></li>
-    <li><a href="../user-settings/">User Settings</a></li>
-    <li><a href="../administration/">Administration</a></li>
-    <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
-    <li><a href="../data-warehouse/">Data Warehouse</a></li>
-    <li><a href="../faq/">Frequently Asked Questions</a></li>
-    <li><a href="../troubleshooting/">Troubleshooting</a></li>
-    <li><a href="../support/">Support</a></li>
-    <li><a href="../contributing/">Contributing</a></li>
-    <li><a href="../conduct/">Code of Conduct</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="./" aria-current="page">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
 </ul>
                 </div>
             </nav>
@@ -112,6 +135,8 @@
     </li>
     <li><a href="#the-import-queue">The Import Queue</a>
     </li>
+    <li><a href="#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>
+    </li>
     <li><a href="#adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</a>
     </li>
     <li><a href="#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>
@@ -119,7 +144,7 @@
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
-                    <p>As of v4.27.0, the SSL Queue imports your SSL certificates for you. Paste a list of hostnames, and DomainMOD connects to each site, reads the certificate it serves, and adds it as an SSL certificate with its expiry date and issuer. New certificates are linked to their domain when DomainMOD has just one record of that domain.</p>
+                    <p>As of v4.27.0, the SSL Queue imports your SSL certificates for you. Paste a list of hostnames, and DomainMOD connects to each site, reads the certificate it serves, and adds it as an SSL certificate with its expiry date and issuer. New certificates are linked to their domain when DomainMOD has just one record of that domain. As of v5.0.0, a new certificate for a <a href="../subdomains/">subdomain</a> you track is linked to that subdomain.</p>
 <div class="admonition warning">
 <p class="admonition-title">Requirement</p>
 <p>The SSL Queue is processed by the <strong>SSL Queue Processing</strong> task, so you must set up the <a href="../getting-started/#cron-job">cron job</a> that comes with DomainMOD (Docker installs already run it).</p>
@@ -149,12 +174,22 @@
 <p>For each hostname, the SSL Queue shows its status, such as <strong>Pending</strong>, <strong>Processing</strong>, <strong>Retrying</strong>, <strong>Waiting for the Domain</strong>, <strong>Imported</strong>, or <strong>Failed</strong>, with the reason when there is one. An imported certificate that has expired or isn't trusted gets an <strong>Expired</strong> or <strong>Not trusted</strong> badge. A hostname is tried up to three times before it fails. Use <strong>Retry Failed</strong> to put failed hostnames back in the queue (a hostname whose chosen account or other setting has since been deleted has to be added again instead), <strong>Clear Completed</strong> to remove the finished ones, and <strong>Export</strong> to download the list.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>A new certificate needs a fee for its SSL provider and type, like any other SSL certificate. Until the fee is added, it's hidden from the SSL Certificates list (see <strong>Missing Fees</strong> in <strong>Assets</strong> -&gt; <strong>SSL Fees</strong>).</p>
+<p>A new certificate gets its fee from its SSL provider and type, like any other SSL certificate. If they have no fee yet, it's saved without a cost, shows <strong>No fee</strong> in the SSL Certificates list, and is left out of cost totals (see <strong>Missing Fees</strong> in <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>SSL Certificates</strong>).</p>
 </div>
+<h2 id="finding-missing-ssl-certificates">Finding Missing SSL Certificates</h2>
+<p>As of v5.0.0, the <strong>Find Missing SSL Certificates</strong> task can add the SSL certificates you haven't added yet. It's off by default, and an administrator can turn it on in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong> once <strong>SSL Queue Processing</strong> is on and DomainMOD has at least one SSL certificate type, owner, category, and IP address (see <a href="../administration/#task-scheduler">Task Scheduler</a>).</p>
+<p>Each run checks up to 25 live domains (domains that aren't Expired or Sold) that have no live SSL certificate in DomainMOD, starting with the ones it hasn't checked before. It reads the certificate served at the domain's own name, such as example.com, and then at its www name, such as www.example.com, if the first gives no certificate that's within its dates and covers that name. Live subdomains of live domains that have no live SSL certificate linked to them are checked too, within the same 25, but only at the subdomain's own name. The certificate it finds goes into the SSL Queue under the name that served it. A domain whose certificate went into the queue isn't checked again for 7 days (once the certificate is imported, the domain has a live certificate and drops off the list), one whose certificate turned out to be in DomainMOD already waits 30 days from when it was queued, and one with no certificate, or whose check failed, waits 30 days.</p>
+<p>The SSL Queue then reads the site again before it saves the certificate, as it does for a hostname you paste. The task's rows show <strong>Task Scheduler</strong> in the Import Queue's <strong>Added By</strong> column, and each one stays with the domain it was found for, including after <strong>Retry Failed</strong>. Each certificate gets the owner, category, and IP address of its domain. Its SSL provider and account are matched to its issuer, as <strong>Match each certificate's issuer (recommended)</strong> does for the hostnames you paste, and its type is the <strong>Default SSL Type</strong> set in <strong>Administration</strong> -&gt; <strong>System Defaults</strong>. The import is recorded in the <a href="../change-history/">Change History</a> with the source <strong>SSL Queue: Find Missing SSL Certificates</strong>.</p>
+<p>A row isn't imported if, by the time the SSL Queue gets to it, its domain has been deleted (<strong>The domain no longer exists.</strong>), is no longer live (<strong>The domain is no longer live.</strong>), or has a live SSL certificate (<strong>The domain already has a live SSL certificate.</strong>), or if the certificate has expired (<strong>The certificate wasn't imported because it has expired.</strong>). If every certificate in DomainMOD with that hostname is Expired, and none of them holds the certificate the site serves now, the new certificate is added as a new record, and the expired ones are kept as they are. A certificate whose fingerprint is saved on a record in DomainMOD, even an Expired one, is never added again, and a live record with the same hostname, linked to another domain or to none, counts as already in DomainMOD, so the row finishes as <strong>Already in DomainMOD</strong> and that record is left as it is.</p>
 <h2 id="adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</h2>
 <p>First <a href="../creating-assets/#add-an-ssl-provider">add an SSL provider and an SSL provider account</a>, if you haven't already. Then click <strong>SSL Certificates</strong> on the main menu, and click the <strong>Add SSL Certificate</strong> button. Enter the certificate's <strong>Host / Label</strong>, such as example.com, and fill in its details. As of v4.27.0, a certificate doesn't need a domain: set <strong>Domain</strong> to <strong>None</strong> for one that isn't for a domain in DomainMOD. When you delete a domain, its SSL certificates are kept without a domain.</p>
 <h2 id="refreshing-an-ssl-certificate">Refreshing an SSL Certificate</h2>
 <p>As of v4.27.0, an SSL certificate's edit page has a <strong>Refresh</strong> button near the top. It reads the certificate the site serves now, and updates the expiry date and status when they've changed, with a note saying what changed. A pending status is kept, and the SSL provider, account, type, and fee aren't changed. Refresh needs the certificate's <strong>Host / Label</strong> to be the hostname it's installed on, such as example.com, and part of the certificate's domain, if it has one.</p>
+<p>As of v5.0.0, the <strong>Refresh SSL Certificates</strong> task does the same in the background, a few certificates at a time, and records its changes in the <a href="../change-history/">Change History</a> as Scheduled Refresh. It reads every live certificate, and each one marked Expired whose expiry date is no more than 30 days ago, or still to come. Each is checked about once a week, and daily from 30 days before its expiry date. It's on by default, and an administrator can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong> (see <a href="../administration/#task-scheduler">Task Scheduler</a>). For it to run on its own, the <a href="../getting-started/#cron-job">cron job</a> must be set up (Docker installs already run it).</p>
+<p>To have the task check certain certificates soon, use the Bulk Updater's <strong>Refresh from Each Site</strong> action (see <a href="../bulk-updater/#ssl-certificates">SSL Certificates</a>). The action doesn't check them itself. It makes them due, so the task reads them at its next runs, a few at a time, as long as they still qualify then, rather than waiting for their next scheduled check. It can queue the certificates the task reads: live ones, and Expired ones whose stored expiry date is on or after the date 30 days ago (in UTC). Each one's <strong>Host / Label</strong> has to be a hostname, and for a certificate linked to a domain, that domain or one of its subdomains. The preview says which certificates won't be checked, and why. It's offered while <strong>Refresh SSL Certificates</strong> is on. The task reads them when the cron job runs it, or when an administrator uses <strong>Run Now</strong> in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</p>
+<p>Each certificate's <strong>Change History</strong> section starts with its automatic check status, such as when it was last checked (by the task or by <strong>Refresh</strong>) and when its next check is due, or why the last check failed and when it'll be tried again. Before its first check, the status says it hasn't been checked automatically yet, and while the task is off, it says automatic checks are off. A certificate the task doesn't check, such as one that expired more than 30 days ago, has no status.</p>
+<p>On the SSL Certificates list, the <strong>Refresh Status</strong> filter finds the certificates whose last check (automatic, or a <strong>Refresh</strong>) worked (<strong>OK</strong>) or failed (<strong>Failing</strong>), and the ones that haven't been checked yet (<strong>Never Refreshed</strong>). From v5.0.0 on, a certificate the SSL Queue adds counts as checked when it's added. As of v5.0.0, its <strong>Site Lookup</strong> filter finds them by what the last successful read of the site's certificate found (<strong>Trusted</strong>, <strong>Not Trusted</strong>, or <strong>Expired</strong>), and the ones with no saved result (<strong>No Result</strong>).</p>
+<p>The SSL Certificates list shows the <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong> of the certificates your filters match. <strong>Raw List</strong> opens their names as a plain list you can copy, and <strong>Changes</strong> opens the certificates' <a href="../change-history/">Change History</a>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/ssl-queue.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../hosting/" rel="prev">
@@ -173,6 +208,8 @@
     <li><a href="#adding-ssl-certificates-automatically">Adding SSL Certificates Automatically</a>
     </li>
     <li><a href="#the-import-queue">The Import Queue</a>
+    </li>
+    <li><a href="#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>
     </li>
     <li><a href="#adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</a>
     </li>

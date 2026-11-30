@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light" data-base-url="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Single Sign-On - DomainMOD User Guide</title>
+<link rel="canonical" href="https://domainmod.org/docs/userguide/single-sign-on/">
+<script src="../js/colour-mode.js"></script>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../vendor/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="../vendor/bootstrap-icons/1.13.2/bootstrap-icons.min.css">
+<link rel="stylesheet" href="../fonts/source-sans-3/source-sans-3.css">
+<link rel="stylesheet" href="../css/domainmod-tokens.css">
+<link rel="stylesheet" href="../css/guide.css">
+<link rel="shortcut icon" href="../img/favicon.ico">
+</head>
+<body class="dm-body dm-guide"><a class="dm-skip" href="#dm-guide-main">Skip to main content</a>
+
+<header class="dm-header sticky-lg-top">
+    <nav class="navbar navbar-expand-lg" aria-label="Main">
+        <div class="container-xl">
+            <a class="navbar-brand" href="https://domainmod.org/">
+                <span class="dm-logo dm-logo--filter"><img class="dm-logo-image" src="../img/logo.png" width="264" height="40" alt="DomainMOD home"><img class="dm-logo-icon" src="../img/logo.png" width="264" height="40" alt=""></span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dm-menu" aria-controls="dm-menu" aria-expanded="false">
+                <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
+            </button>
+            <div class="collapse navbar-collapse" id="dm-menu">
+                <ul class="navbar-nav mx-lg-auto">
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/download/">Download</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/docs/" aria-current="true">Docs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/support/">Support</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/news/">News</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/about/">About</a></li>
+                </ul>
+                <div class="d-flex align-items-center gap-2 py-2 py-lg-0">
+                    <div class="dropdown">
+                        <button class="btn btn-link dm-mode dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                            <i class="bi bi-circle-half" aria-hidden="true"></i><span class="visually-hidden">Color Mode</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-start dropdown-menu-lg-end">
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="light" aria-pressed="false"><i class="bi bi-sun-fill" aria-hidden="true"></i>Light<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="dark" aria-pressed="false"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i>Dark<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="auto" aria-pressed="false"><i class="bi bi-circle-half" aria-hidden="true"></i>Auto<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                        </ul>
+                    </div>
+                    <a class="btn btn-outline-primary dm-pill" href="https://demo.domainmod.org">Try the Demo</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>
+<main id="main">
+    <div class="dm-page-header">
+        <div class="container-xl">
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <h1 class="dm-page-title">Single Sign-On</h1>
+        </div>
+    </div>
+
+    <div class="container-xl dm-page">
+        <div class="dm-guide-layout dm-guide-layout--toc">
+            <nav class="dm-guide-side" aria-label="User Guide">
+                <form class="dm-guide-search" action="../search.html" method="get" role="search">
+    <label class="visually-hidden" for="dm-guide-search-input">Search the User Guide</label>
+    <input class="form-control" type="search" name="q" id="dm-guide-search-input" placeholder="Search the guide" autocomplete="off">
+    <button class="btn dm-guide-search-button" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Search</span></button>
+</form>
+                <button class="btn dm-guide-pages-toggle d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#dm-guide-pages" aria-controls="dm-guide-pages" aria-expanded="false">
+                    <span><i class="bi bi-journal-text" aria-hidden="true"></i> Pages in This Guide</span><i class="bi bi-chevron-down dm-guide-pages-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="collapse d-lg-block" id="dm-guide-pages">
+                    <ul class="dm-guide-nav" role="list">
+    <li><a href="..">Home</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="./" aria-current="page">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
+</ul>
+                </div>
+            </nav>
+
+            <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
+                    <summary>On This Page</summary>
+                    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#what-you-need-first">What You Need First</a>
+    </li>
+    <li><a href="#setting-it-up">Setting It Up</a>
+    </li>
+    <li><a href="#who-can-sign-in">Who Can Sign In</a>
+    </li>
+    <li><a href="#roles-from-groups">Roles From Groups</a>
+    </li>
+    <li><a href="#password-sign-in-and-the-break-glass-account">Password Sign-In and the Break-Glass Account</a>
+    </li>
+    <li><a href="#sessions-and-signing-out">Sessions and Signing Out</a>
+    </li>
+    <li><a href="#okta">Okta</a>
+    </li>
+    <li><a href="#microsoft-entra-id">Microsoft Entra ID</a>
+    </li>
+    <li><a href="#google-workspace">Google Workspace</a>
+    </li>
+    <li><a href="#keycloak">Keycloak</a>
+    </li>
+    <li><a href="#authentik">Authentik</a>
+    </li>
+    <li><a href="#ldap-and-active-directory">LDAP and Active Directory</a>
+    </li>
+    <li><a href="#logging">Logging</a>
+    </li>
+</ul>
+                </details>
+                <div class="dm-prose dm-guide-content">
+                    <p>As of v5.0.0, people can sign in to DomainMOD through your organization's identity provider, such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, using OpenID Connect. Signing in with a password keeps working alongside it, so nothing changes for anyone until you turn single sign-on on.</p>
+<p>DomainMOD works with one provider at a time. Everything is set on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, so there's nothing to add to <code>config.inc.php</code>, and nothing extra to set for Docker.</p>
+<h2 id="what-you-need-first">What You Need First</h2>
+<ul>
+<li><strong>HTTPS.</strong> Single sign-on only works while the <strong>Full DomainMOD URL</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong> is this installation's <code>https://</code> address, including its folder when DomainMOD isn't at the top of the site (such as <code>https://example.com/domains</code>), with no query or <code>#</code> part, and HTTPS is forced with <code>$force_https = 1;</code> in <code>helpers/top.php</code>, so the session cookie is always marked Secure. If either stops being true, single sign-on stops working, and users with password sign-in sign in with a password.</li>
+<li><strong>One address.</strong> The browser has to reach DomainMOD at the Full DomainMOD URL's own host and port, since that's where your provider sends it back. Keep every DomainMOD address off plain HTTP (redirect it to HTTPS).</li>
+<li><strong>A writable temp folder.</strong> DomainMOD's <code>temp</code> folder has to be writable by the web server.</li>
+<li><strong>MFA at the provider.</strong> A single sign-on sign-in skips DomainMOD's own MFA, since the provider handles the second step, so make sure your provider requires MFA.</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><strong>Behind a reverse proxy:</strong> the proxy has to pass on the public <code>Host</code> header, with its port when it isn't 443, and set <code>X-Forwarded-Proto</code> itself, replacing any value it's sent. DomainMOD's own plain HTTP port should only be reachable by the proxy. The Single Sign-On page's <strong>Test</strong> warns when the page was opened at a different host or port than the Full DomainMOD URL.</p>
+</div>
+<h2 id="setting-it-up">Setting It Up</h2>
+<ol>
+<li>
+<p>In your provider, register DomainMOD as a web application (a confidential OpenID Connect client that uses the authorization code flow). Copy the <strong>Redirect URI</strong> shown on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, such as <code>https://domainmod.example.com/sso/callback.php</code>, into its allowed redirect addresses. DomainMOD always uses PKCE with S256, so turn it on where the provider offers it. A provider that only allows <code>plain</code> won't work. ID tokens have to be signed with RS256 (most providers' default), RS384, RS512, ES256, or ES384, with RSA keys of at least 2,048 bits, and for RS384 or RS512, the provider's published signing key has to name the algorithm.</p>
+</li>
+<li>
+<p>On <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, enter a <strong>Provider Name</strong> (shown on the sign-in button, such as Okta), the <strong>Issuer URL</strong> (exactly as the provider's discovery document gives it, including any trailing slash), the <strong>Client ID</strong>, and the <strong>Client Secret</strong> from your provider. Most providers take the secret as <strong>Client Secret Basic</strong>, which is the default. If yours only takes <strong>Client Secret Post</strong>, choose it under <strong>Send the Client Secret With</strong> (the provider's discovery document has to list it).</p>
+</li>
+<li>
+<p>Click <strong>Test</strong>. DomainMOD fetches the provider's discovery document and signing keys and says what it found. It never saves anything, and never shows the secret, so the <strong>Client Secret</strong> field is empty again afterwards. Test doesn't sign anyone in or use the secret.</p>
+</li>
+<li>
+<p>Enter the <strong>Client Secret</strong> again, turn on <strong>Use Single Sign-On</strong>, and click <strong>Save</strong>.</p>
+</li>
+<li>
+<p>If your own account isn't linked yet, link it from <strong>Settings</strong> -&gt; <strong>Security</strong> (see <a href="#who-can-sign-in">Who Can Sign In</a>), then sign in through the provider once, in another browser or a private window, before you rely on it (such as before setting Password Sign-In to <strong>Administrators Only</strong>).</p>
+</li>
+</ol>
+<p>The sign-in page then shows a <strong>Sign In With Okta</strong> button (with your provider's name) above the password form. Once an MFA key is set, the client secret is saved encrypted with it, like your other saved credentials (see <a href="../security/#encrypting-saved-credentials">Encrypting Saved Credentials</a>).</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Every claim DomainMOD reads (the email address, its verification, names, and groups) has to be in the <strong>ID token</strong>, since DomainMOD doesn't call the provider's userinfo endpoint. The steps below say how for each provider.</p>
+</div>
+<h2 id="who-can-sign-in">Who Can Sign In</h2>
+<p>DomainMOD finds a person by the provider's own ID for them, never by their name or email, and each DomainMOD user can be linked to one account at the provider. Links belong to the <strong>Issuer URL</strong>, so changing it leaves linked users unable to sign in through the provider until they're linked again, and the old links work again if you change it back. Some providers give each app registration its own user IDs, so changing the <strong>Client ID</strong> can mean linking users again too, after you click <strong>Unlink</strong> for each of them on <strong>Administration</strong> -&gt; <strong>Users</strong>, because their old links still belong to the same Issuer URL. The account with the username admin unlinks its own, since nobody else can edit it. A Save that changes either one needs the <strong>Client Secret</strong> entered again, even if it hasn't changed, unless <strong>Use Single Sign-On</strong> is off and you tick <strong>Remove the saved value</strong> under it instead. A person is linked in one of four ways:</p>
+<ul>
+<li><strong>From the Security page.</strong> While signed in with a password, and while Password Sign-In lets them sign in with one (an administrator, or anyone when it's set to <strong>Everyone</strong>), a user with <strong>Single Sign-On Allowed?</strong> on goes to <strong>Settings</strong> -&gt; <strong>Security</strong>, enters their <strong>Current Password</strong> under <strong>Single Sign-On</strong>, clicks <strong>Continue</strong>, then <strong>Link Your Okta Account</strong> (with your provider's name), and signs in at the provider. DomainMOD then shows which account came back and asks them to confirm with <strong>Link the Account</strong>. They have ten minutes at the provider and five more to confirm, and if either runs out, they start again from the Security page.</li>
+<li><strong>With a link code.</strong> On <strong>Administration</strong> -&gt; <strong>Users</strong>, open the user and click <strong>Make Link Code</strong>. DomainMOD shows an address once, which works once, for up to 24 hours. It stops working sooner when a Save changes the <strong>Issuer URL</strong> or <strong>Client ID</strong>, when a <strong>Roles From Groups</strong> change resets the user's roles, when a backup is restored, or when anything changes the user's MFA or sign-in access, such as turning their MFA on or off, an MFA reset, a change to either of their switches on <strong>Administration</strong> -&gt; <strong>Users</strong>, deactivating them, or saving <strong>Require MFA for All Users</strong> on while they have password sign-in and no MFA. Make a new one then. A new code replaces the previous one, so only the newest address works. Give it to the user yourself, such as by email or chat, and only to them, since whoever uses it first links their provider account to this user. They open it (signing out first if they're signed in to DomainMOD as someone else), click <strong>Sign In With Okta</strong> there, sign in at the provider, and confirm with <strong>Link the Account</strong>, with the same ten and five minutes (if either runs out, they open the address again). From then on, they sign in with the sign-in page's <strong>Sign In With</strong> button (signing out first, if they're still signed in). It works for users without a password, and while only administrators can sign in with a password. <strong>Make Link Code</strong> works only for an active user with <strong>Single Sign-On Allowed?</strong> on and no linked account, so to replace a link, click <strong>Unlink</strong> first.</li>
+<li><strong>By email, on their first sign-in,</strong> when <strong>Link Accounts by Email</strong> is on: you add the user on <strong>Administration</strong> -&gt; <strong>Users</strong> with their work email address, and their first sign-in links them. Only a user who has never signed in (a correct password counts, even if they never finished MFA), was never linked, and has <strong>Single Sign-On Allowed?</strong> on can be linked this way, never an administrator, and only when exactly one active user has the address, the provider says it's verified, and its domain is in <strong>Allowed Email Domains</strong>. Users who already existed when DomainMOD was upgraded to v5.0.0 count as having signed in, so link them from the Security page or with a link code instead. Turn it on only when your provider really verifies addresses and people can't change their own email without verifying it again. Microsoft Entra ID's email is never used for this.</li>
+<li><strong>By creating the user,</strong> when <strong>Create Users on First Sign-In</strong> is on. It needs <strong>Roles From Groups</strong>, so only people in one of the three groups are created, whatever their email domain (<strong>Allowed Email Domains</strong> isn't checked here). Google Workspace sends no groups, so for it leave <strong>Roles From Groups</strong> off and <strong>Create Users on First Sign-In</strong> on. DomainMOD then creates anyone with a verified address in an allowed domain as a read-only user. The ID token needs an email address of up to 100 characters that no DomainMOD user already has. Otherwise, the person is told to ask you to add them, so add the user yourself and link them. New users are read-only unless their group says otherwise, and they sign in only through the provider.</li>
+</ul>
+<p>Someone the provider says is fine but who isn't linked, can't be linked by email, and can't be created is refused with "Ask your administrator to give you access." So is a linked user who isn't active, has <strong>Single Sign-On Allowed?</strong> off, or, with <strong>Roles From Groups</strong> on, isn't in any of its groups, so check those before linking them again.</p>
+<h2 id="roles-from-groups">Roles From Groups</h2>
+<p>Roles are set in DomainMOD by default. With <strong>Roles From Groups</strong> on, you name the <strong>Groups Claim</strong> (such as <code>groups</code>, or <code>roles</code> for Entra ID app roles) and up to three groups: an <strong>Administrator Group</strong>, a <strong>Read-Write Group</strong>, and a <strong>Read-Only Group</strong>. Each sign-in through the provider then needs the person to be in one of them, and sets the roles of a user without password sign-in from their groups. Group names have to match the values in the token exactly, including case. Someone in more than one gets the most access any of them gives. Someone in none of them, or whose token has no groups claim, is refused. Linking an account doesn't check groups, so someone linked from the Security page or with a link code is still refused at sign-in until they're in one.</p>
+<p>Users with <strong>Password Sign-In?</strong> on keep the roles you set on <strong>Administration</strong> -&gt; <strong>Users</strong>, whatever their groups, even if they only ever sign in through the provider. Turning <strong>Roles From Groups</strong> on or off, or changing the claim or a group while it's on, sets every user without password sign-in to read-only and not an administrator, so no roles are left over from the provider. While it's on, each of their sign-ins through the provider sets their roles from their groups again, so roles you set by hand for them don't last. With it off, set their roles on <strong>Administration</strong> -&gt; <strong>Users</strong>.</p>
+<h2 id="password-sign-in-and-the-break-glass-account">Password Sign-In and the Break-Glass Account</h2>
+<ul>
+<li><strong>For each user:</strong> <strong>Administration</strong> -&gt; <strong>Users</strong> has a <strong>Password Sign-In?</strong> switch. Users created by single sign-on start with it off. You can turn it off for a linked user once they've signed in through the provider since the issuer, the client ID, the <strong>Roles From Groups</strong> settings, or <strong>Require the Provider to Report MFA</strong> last changed, while <strong>Single Sign-On Allowed?</strong> is on for them and single sign-on is working, so check they can sign in through the provider first. Turning it on again resets their password, emails it to the address on the form, and sets them to read-only and not an administrator unless you choose other roles in the same save. You can't change your own account's Password Sign-In (another administrator can). Only the account with the username admin can edit itself, so its Password Sign-In can't be turned off.</li>
+<li><strong>Single Sign-On Allowed:</strong> turning <strong>Single Sign-On Allowed?</strong> off for a user, on <strong>Administration</strong> -&gt; <strong>Users</strong>, refuses every single sign-on sign-in and link for them. The same page shows the user's linked account for the current <strong>Issuer URL</strong>, with <strong>Unlink</strong>, which removes only that link and signs the user out of all their DomainMOD sessions.</li>
+<li><strong>For everyone:</strong> <strong>Administration</strong> -&gt; <strong>System Settings</strong> -&gt; <strong>Password Sign-In</strong> can be <strong>Everyone</strong> (the default) or <strong>Administrators Only</strong>. With Administrators Only, the sign-in page shows only the single sign-on button, with a <strong>Sign in with a password</strong> link that shows the password form, and only administrators get through it. It has no effect unless single sign-on is on and working. When it isn't (it's turned off, its stored keys are more than 24 hours old or can't be used, the temp folder isn't writable, or the client secret can't be read), every user with password sign-in can sign in with a password.</li>
+<li><strong>Break-glass:</strong> DomainMOD always keeps at least one active administrator who isn't read-only, signs in with a password, and has signed in with a password at least once, and refuses any change that would remove the last one. Users who already existed when DomainMOD was upgraded to v5.0.0 count as having signed in with a password, so check that the administrators you keep for this really can. That administrator can always sign in with a password (and MFA, once they've set it up), whatever the provider is doing, so make sure they set up MFA. Keep two such administrators, keep their MFA recovery codes and the MFA key somewhere safe (a restore without the key needs a recovery code), and check that DomainMOD's email works, since a reset password is sent by email.</li>
+</ul>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><strong>If your provider goes down:</strong> with Administrators Only, users who aren't administrators can't sign in until the provider is back, unless they have password sign-in. They can use the password form once 24 hours have passed since DomainMOD last fetched the provider's keys (then everyone gets the form), which can be sooner than 24 hours into the outage, or once an administrator sets Password Sign-In back to <strong>Everyone</strong> and clicks <strong>Update Password Sign-In Setting</strong>. Setting it to <strong>Everyone</strong> is quicker, and it also works when the provider's keys can still be fetched, but its sign-in fails. Users without password sign-in, administrators included, wait for the provider. Administrators with password sign-in can still sign in with a password.</p>
+</div>
+<h2 id="sessions-and-signing-out">Sessions and Signing Out</h2>
+<p>A single sign-on session ends after <strong>Session Length</strong> (1 to 24 hours, 12 by default), and the next sign-in checks the person again, so someone the provider removes, or whose groups no longer give them access, loses single sign-on access within that time. If they also have password sign-in, turn off <strong>Active Account?</strong> for them on <strong>Administration</strong> -&gt; <strong>Users</strong> too. It also ends when single sign-on is turned off, its settings are saved, or a backup is restored. A restore also cancels every link code that hasn't been used, so make new ones afterwards. If the restore says single sign-on was turned off, set it up again on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, and link users again.</p>
+<p>Signing out ends DomainMOD's session only. With <strong>Also Sign Out of Okta</strong> (with your provider's name) on, signing out of a single sign-on session with DomainMOD's <strong>Logout</strong> also sends the browser to the provider to sign out there, when the provider's discovery document gives a sign-out address (<code>end_session_endpoint</code>). If the provider can't be reached then, its own session may stay open. Without one, only DomainMOD's session ends. Register the <strong>Sign-Out Return Address</strong> shown on the Single Sign-On page with your provider first.</p>
+<h2 id="okta">Okta</h2>
+<ol>
+<li>In the Okta Admin Console, go to <strong>Applications</strong> -&gt; <strong>Create App Integration</strong>, choose <strong>OIDC - OpenID Connect</strong> and <strong>Web Application</strong>, and enter the Redirect URI.</li>
+<li>Under <strong>Client Credentials</strong>, turn on <strong>Require PKCE as additional verification</strong>.</li>
+<li>For groups, add a claim named <code>groups</code> to the ID token (on the authorization server's <strong>Claims</strong> tab, included in the ID token <strong>Always</strong>, or the app's <strong>Sign On</strong> tab), with a filter that matches the groups you use. With the org authorization server, also add <code>groups</code> to <strong>Extra Scopes</strong>.</li>
+<li>The issuer is <code>https://&lt;your org&gt;.okta.com</code> for the org authorization server, or <code>https://&lt;your org&gt;.okta.com/oauth2/default</code> for the default custom one. Use the one your app's tokens come from.</li>
+<li>Require MFA in the app's sign-on policy. Okta can report it in the <code>amr</code> claim, so <strong>Require the Provider to Report MFA</strong> can be turned on. DomainMOD then refuses any sign-in whose <code>amr</code> doesn't include <code>mfa</code>, so check that a sign-in still works after turning it on.</li>
+</ol>
+<h2 id="microsoft-entra-id">Microsoft Entra ID</h2>
+<ol>
+<li>In <strong>App registrations</strong>, register a new application (single tenant), with a <strong>Web</strong> redirect URI.</li>
+<li>Under <strong>Certificates &amp; secrets</strong>, make a client secret.</li>
+<li>For roles, define <strong>App roles</strong> and assign them to users, then use <code>roles</code> as the <strong>Groups Claim</strong>, and enter each role's <strong>Value</strong> (not its display name) in DomainMOD's group fields. Entra ID replaces a long <code>groups</code> claim with a pointer, which DomainMOD refuses, so app roles are the better choice. Remove the app's groups claim under <strong>Token configuration</strong> when you use them, since a token with the pointer is refused even then.</li>
+<li>Without <strong>Roles From Groups</strong>, turn on <strong>Assignment required</strong> on the enterprise application, so only assigned users can sign in. It doesn't apply to the tenant's Global Administrators, so app roles are the way to keep them out.</li>
+<li>To create users on first sign-in, add the <code>email</code> and <code>xms_edov</code> optional claims to the ID token. <code>xms_edov</code> has to be true, which means Microsoft has verified the owner of the email's domain. Without them, users are added by an administrator.</li>
+<li>The issuer is <code>https://login.microsoftonline.com/&lt;tenant id&gt;/v2.0</code>. The multi-tenant <code>common</code> issuer isn't accepted. Require MFA with Conditional Access. Leave <strong>Require the Provider to Report MFA</strong> off, since Entra ID doesn't send <code>amr</code> in these tokens.</li>
+</ol>
+<h2 id="google-workspace">Google Workspace</h2>
+<ol>
+<li>In the Google Cloud console, create an <strong>OAuth client ID</strong> of type <strong>Web application</strong>, with the Redirect URI.</li>
+<li>The issuer is <code>https://accounts.google.com</code>. Google never sends groups, so set roles in DomainMOD (or create users as read-only, see above).</li>
+<li>Put your Workspace domain in <strong>Allowed Email Domains</strong>, plus any other domain your users' addresses use. Both the address's domain and the Workspace domain Google reports have to be listed, so only Workspace accounts in your domains can be linked by email or created.</li>
+<li>Require 2-Step Verification in the Admin console, and leave <strong>Require the Provider to Report MFA</strong> off.</li>
+</ol>
+<h2 id="keycloak">Keycloak</h2>
+<ol>
+<li>In your realm, create a client with <strong>Client authentication</strong> on and <strong>Standard flow</strong> only, with the Redirect URI and, for signing out, the Sign-Out Return Address as a valid post-logout redirect URI.</li>
+<li>Under the client's <strong>Advanced</strong> settings, set <strong>Proof Key for Code Exchange Code Challenge Method</strong> to <code>S256</code>.</li>
+<li>For groups, add a <strong>Group Membership</strong> mapper to the client (claim <code>groups</code>, <strong>Full group path</strong> on, <strong>Add to ID token</strong> on), and enter each group in DomainMOD with its full path, such as <code>/IT/DomainMOD Admins</code>, since two groups in different places can share a name.</li>
+<li>The issuer is <code>https://&lt;host&gt;/realms/&lt;realm&gt;</code>. Require MFA in the realm's browser flow, so every user needs a second factor and one without it has to set it up, not only those who already have one. The OTP and WebAuthn policies only configure the authenticator.</li>
+</ol>
+<h2 id="authentik">Authentik</h2>
+<ol>
+<li>Create an <strong>OAuth2/OpenID Provider</strong> with the Redirect URI, then an application that uses it.</li>
+<li>Choose an RSA <strong>Signing Key</strong> for the provider, so tokens are signed with RS256 (Authentik uses HS256 without one, which DomainMOD refuses).</li>
+<li>Turn on <strong>Include claims in id_token</strong>, so the groups and email reach the ID token.</li>
+<li>Keep <strong>Subject mode</strong> on its hashed user ID default, never the email or username, which can be given to someone else.</li>
+<li>Since 2025.10, Authentik's default email mapping sends <code>email_verified</code> as false. Use Authentik's own email verification rather than mapping it to always be true, or leave <strong>Link Accounts by Email</strong> off.</li>
+<li>The issuer is <code>https://&lt;host&gt;/application/o/&lt;app slug&gt;/</code>, with the trailing slash. Require MFA in the authentication flow, with an <strong>Authenticator Validation</strong> stage that makes a user without an authenticator set one up (or denies them) rather than skipping it.</li>
+</ol>
+<h2 id="ldap-and-active-directory">LDAP and Active Directory</h2>
+<p>DomainMOD doesn't connect to a directory itself. Keycloak and Authentik can sit in front of an LDAP or Active Directory server (Keycloak's <strong>User federation</strong>, Authentik's <strong>LDAP Sources</strong>) and offer it over OpenID Connect, and Microsoft Entra ID syncs on-premises Active Directory, so people sign in with their directory accounts through any of them.</p>
+<h2 id="logging">Logging</h2>
+<p>With debugging on, sign-ins, refusals (and why), links, and new users go to the Debug Log, never with a token, code, or secret. DomainMOD records <code>sso/callback.php</code> and <code>sso/link.php</code> without their queries. Your web server and any proxy log the full address, so consider logging those two paths without their queries too.</p>
+                </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/single-sign-on.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
+                <nav class="dm-guide-pager" aria-label="Previous and next pages">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../security/" rel="prev">
+                        <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
+                        <span class="dm-guide-pager-title">Security and MFA</span>
+                    </a>
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../database-encryption/" rel="next">
+                        <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                        <span class="dm-guide-pager-title">Encrypted Database Connections</span>
+                    </a>
+                </nav>
+            </div>
+            <aside class="dm-guide-toc" aria-label="On this page">
+    <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
+    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#what-you-need-first">What You Need First</a>
+    </li>
+    <li><a href="#setting-it-up">Setting It Up</a>
+    </li>
+    <li><a href="#who-can-sign-in">Who Can Sign In</a>
+    </li>
+    <li><a href="#roles-from-groups">Roles From Groups</a>
+    </li>
+    <li><a href="#password-sign-in-and-the-break-glass-account">Password Sign-In and the Break-Glass Account</a>
+    </li>
+    <li><a href="#sessions-and-signing-out">Sessions and Signing Out</a>
+    </li>
+    <li><a href="#okta">Okta</a>
+    </li>
+    <li><a href="#microsoft-entra-id">Microsoft Entra ID</a>
+    </li>
+    <li><a href="#google-workspace">Google Workspace</a>
+    </li>
+    <li><a href="#keycloak">Keycloak</a>
+    </li>
+    <li><a href="#authentik">Authentik</a>
+    </li>
+    <li><a href="#ldap-and-active-directory">LDAP and Active Directory</a>
+    </li>
+    <li><a href="#logging">Logging</a>
+    </li>
+</ul>
+</aside>
+        </div>
+    </div>
+</main>
+
+<footer class="dm-footer">
+    <div class="container-xl">
+        <div class="row g-4">
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Product</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/download/">Download</a></li>
+                    <li><a href="https://domainmod.org/docker/">Install with Docker</a></li>
+                    <li><a href="https://domainmod.org/upgrade/">Upgrade</a></li>
+                    <li><a href="https://demo.domainmod.org">Live Demo</a></li>
+                    <li><a href="https://domainmod.org/changelog/">Changelog</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Docs</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/docs/userguide/">User Guide</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/getting-started/">Getting Started</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/upgrading/">Upgrading</a></li>
+                    <li><a href="https://domainmod.org/readme/">README</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/faq/">FAQ</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Community</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/support/">Support Portal</a></li>
+                    <li><a href="https://github.com/domainmod/domainmod">GitHub</a></li>
+                    <li><a href="https://domainmod.org/subscribe/">Subscribe</a></li>
+                    <li><a href="https://domainmod.org/rss/">RSS</a></li>
+                    <li><a href="https://domainmod.org/contribute/">Contribute</a></li>
+                    <li><a href="https://domainmod.org/contributing/">Contributing</a></li>
+                    <li><a href="https://domainmod.org/conduct/">Code of Conduct</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Legal</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/privacy/">Privacy</a></li>
+                    <li><a href="https://domainmod.org/terms/">Terms</a></li>
+                    <li><a href="https://domainmod.org/LICENSE">License</a></li>
+                    <li><a href="https://domainmod.org/security.txt">Security</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
+            <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
+                <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
+                <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
+                <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+<script src="../vendor/bootstrap/5.3.8/js/bootstrap.bundle.min.js"></script>
+<script src="../js/guide.js"></script>
+</body>
+</html>
