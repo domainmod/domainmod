@@ -1,5 +1,65 @@
 DomainMOD CHANGELOG
 ===================
+v5.0.0      2026-11-29
+- Added single sign-on (OpenID Connect)
+- Added subdomains
+- Added support for several hosting services per domain
+- Added encryption for saved credentials
+- Added an MFA Key page to Administration
+- Added a Bulk Updater for SSL certificates
+- Added a Refresh SSL Certificates task to the Task Scheduler
+- Added a Find Missing SSL Certificates task to the Task Scheduler
+- Added an All Costs report
+- Added Potential Savings to SSL Price Comparison
+- Added percentages to the cost reports and charts
+- Added yearly and monthly totals to the Domains and SSL Certificates lists
+- Added Average Monthly Cost to the Hosting Services list
+- Added filters to the Domains, Hosting Services, and SSL Certificates lists, the Watch List, and the Change History
+- Added a Segments menu to the Domains list
+- Added a Changes button to the Domains, Hosting Services, and SSL Certificates lists and the Watch List
+- Added icon legends to the Domains, Hosting Services, and SSL Certificates lists
+- Added the Raw List to the Hosting Services and SSL Certificates lists
+- Added a Suggestions card to the Dashboard
+- Added a backup checklist to Backup & Restore
+- Added a confirmation before the Bulk Updater deletes anything
+- Added a warning for Dynadot accounts still using API3
+- Updated the Change History to be a full audit trail
+- Updated fees to be optional for domains and SSL certificates
+- Updated the Reporting page
+- Updated the Dashboard
+- Updated the tables for consistent styling, sorting, and left alignment
+- Updated the filters to appear in the same order on every list
+- Updated the Task Scheduler page
+- Updated the Upgrade page's Git and Docker steps
+- Updated the Feedback page
+- Updated the menu icons
+- Updated new installations to turn on Refresh Domains
+- Updated the installation and upgrade notice to send less information
+- Updated Remember This Device to work behind an HTTPS proxy
+- Updated the Hosting Providers list to leave out providers with no live services
+- Fixed pages accepting changes from a user whose role had just been changed
+- Fixed database backups being downloadable from a plain link
+- Fixed demo mode depending on the request's host name
+- Fixed the Data Warehouse servers export including saved credentials
+- Fixed the CSV Importer saving asset names and notes without escaping them
+- Fixed GoDaddy imports stopping at 1,000 domains
+- Fixed exports showing HTML codes in place of characters such as ampersands
+- Fixed saves going through after a related record was deleted
+- Fixed renewals giving the wrong expiry date to a domain stored more than once
+- Fixed other browser tabs waiting during backups, exports, and slow lookups
+- Fixed the Dashboard running out of memory on large installations
+- Fixed Change History backups failing to restore on smaller servers
+- Fixed the scheduled exchange rate update failing when another request added a rate
+- Fixed OVH consumer keys being shown on the edit page and kept after a registrar's API changed
+- Fixed sign-in messages and emails appearing in the wrong language
+- Fixed sign-in checking for a new version while that task was off
+- Fixed a dismissed Task Scheduler warning coming back
+- Fixed crafted links causing errors
+- Fixed right-to-left display issues
+- Fixed low contrast on outline buttons in dark mode
+- Fixed accessibility issues
+- Removed the missing fees banner
+
 v4.27.0     2026-11-22
 - Added a Hosting section
 - Added a Change History
