@@ -174,7 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
                     $token = $two_factor->rememberDevice($context, $now, $state['full_url'])['token'];
                 }
                 if (is_string($token)) {
-                    setcookie(DomainMOD\TwoFactor::deviceCookieName(), $token, array(
+                    setcookie(DomainMOD\TwoFactor::deviceCookieName($context['user_id']), $token, array(
                         'expires' => $now + DomainMOD\TwoFactor::REMEMBER_DAYS * 86400,
                         'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true,
                         'samesite' => 'Lax'));

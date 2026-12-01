@@ -572,13 +572,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$changing_password) {
 
     } elseif ($action === 'forget_devices') {
 
-        if ($two_factor->forgetDevices($user_id, $session_hash, $state['stamp'], $_SESSION) === false) {
+        // The user's own cookie goes, and the old shared one only if it held one of their devices (see
+        // forgetDevicesWithCookies()), so other users' cookies stay
+        $forgotten = $two_factor->forgetDevicesWithCookies($user_id, $session_hash, $state['stamp'], $_SESSION, $_COOKIE, $now);
+        if ($forgotten === false) {
             $_SESSION['s_message_danger'] .= _('Your account changed while this was being saved. Please try again.') . '<BR>';
             header('Location: index.php');
             exit;
         }
-        setcookie(DomainMOD\TwoFactor::deviceCookieName(), '', array('expires' => 1,
-            'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
+        foreach ($forgotten['delete'] as $device_cookie) {
+            setcookie($device_cookie, '', array('expires' => 1,
+                'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
+        }
         // The delete only runs while the account still matches the session, so it says so if any are left
         if ($two_factor->countDevices($user_id, $state['stamp'], $now) === 0) {
             $_SESSION['s_message_success'] .= _('Every remembered device has been forgotten.') . '<BR>';

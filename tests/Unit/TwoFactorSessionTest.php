@@ -282,11 +282,15 @@ class TwoFactorSessionTest extends TestCase
 
     public function testADeviceIsOnlyAcceptedForItsUserStampAndPassword()
     {
-        $db = new FakeWriteDatabase(array('SELECT u.two_factor_stamp' => 'the stamp'));
+        $db = new FakeWriteDatabase(array('SELECT u.two_factor_stamp' => array('stamp' => 'the stamp', 'expires' => (string) (self::NOW + 86400))));
         $token = str_repeat('ab', 32);
 
-        $this->assertSame('the stamp', $this->twoFactor($db)->findDevice(7, 'the hash', $token, self::NOW));
+        $expires = null;
+        $this->assertSame('the stamp', $this->twoFactor($db)->findDevice(7, 'the hash', $token, self::NOW, $expires));
+        // The device's expiry, so a cookie moved to the user's own name never outlasts its row
+        $this->assertSame(self::NOW + 86400, $expires);
         $lookup = $db->executedWith('FROM user_remembered_devices')[0];
+        $this->assertStringContainsString('SELECT u.two_factor_stamp AS stamp, d.expires', $lookup['sql']);
         foreach (array('d.token_hash = :token_hash', 'd.user_id = :user_id', "u.active = '1'", 'u.`password` = :password_hash',
                      "u.two_factor_secret != ''", 'd.stamp = u.two_factor_stamp', 'd.expires > :now') as $condition) {
             $this->assertStringContainsString($condition, $lookup['sql']);
@@ -295,14 +299,16 @@ class TwoFactorSessionTest extends TestCase
         $this->assertSame(7, $lookup['values']['user_id']);
 
         // Not a token at all: no lookup
-        $db = new FakeWriteDatabase(array('SELECT u.two_factor_stamp' => 'the stamp'));
+        $db = new FakeWriteDatabase(array('SELECT u.two_factor_stamp' => array('stamp' => 'the stamp', 'expires' => self::NOW + 86400)));
         $this->assertFalse($this->twoFactor($db)->findDevice(7, 'the hash', 'not a token', self::NOW));
         $this->assertFalse($this->twoFactor($db)->findDevice(7, 'the hash', array($token), self::NOW));
         $this->assertSame(array(), $db->log);
 
-        // No matching row
+        // No matching row: the expiry is left alone
         $db = new FakeWriteDatabase(array('SELECT u.two_factor_stamp' => false));
-        $this->assertFalse($this->twoFactor($db)->findDevice(7, 'the hash', $token, self::NOW));
+        $expires = 'unset';
+        $this->assertFalse($this->twoFactor($db)->findDevice(7, 'the hash', $token, self::NOW, $expires));
+        $this->assertSame('unset', $expires);
     }
 
     public function testForgettingDevicesMatchesTheSession()

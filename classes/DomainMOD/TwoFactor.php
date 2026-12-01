@@ -1167,8 +1167,22 @@ class TwoFactor
         }
     }
 
-    // The remembered-device cookie: always Secure (it's only used over HTTPS), with the install's own path
-    public static function deviceCookieName()
+    /*
+     * A user's remembered-device cookie: one per user, so users who share a browser don't replace each other's, always
+     * Secure (it's only used over HTTPS), with the install's own path. The name is a hash of the path and the user ID,
+     * so it shows no username or plain user ID, and two installs on one host never share a name for the same user ID.
+     * $path is the install's cookie path (deviceCookiePath() when null).
+     */
+    public static function deviceCookieName($user_id, $path = null)
+    {
+        return '__Secure-domainmod-device-' . substr(hash('sha256', 'domainmod-device|' . ($path ?? self::deviceCookiePath()) . '|' . (int) $user_id), 0, 16);
+    }
+
+    /*
+     * The one cookie name that 4.27.0 and 5.0.0 used for every user. Nothing writes it any more: the sign-in only moves
+     * a valid token from it to the user's own cookie, and Forget All Devices clears it when the token was the user's.
+     */
+    public static function oldDeviceCookieName()
     {
         return '__Secure-domainmod-device';
     }
@@ -1264,15 +1278,15 @@ class TwoFactor
     /*
      * The user's current stamp if $token is one of their remembered devices: not expired, remembered under their
      * current stamp, for an active account that still has the password just checked and two-factor sign-in on.
-     * Otherwise false.
+     * Otherwise false. On a match, $expires gets the device's expiry time.
      */
-    public function findDevice($user_id, $password_hash, $token, $now)
+    public function findDevice($user_id, $password_hash, $token, $now, &$expires = null)
     {
         $token_hash = $this->deviceTokenHash($token);
         if ($token_hash === false) return false;
 
         $stmt = $this->pdo->prepare("
-            SELECT u.two_factor_stamp
+            SELECT u.two_factor_stamp AS stamp, d.expires
             FROM user_remembered_devices AS d, users AS u
             WHERE d.token_hash = :token_hash
               AND d.user_id = :user_id
@@ -1287,10 +1301,54 @@ class TwoFactor
         $stmt->bindValue('password_hash', (string) $password_hash, \PDO::PARAM_STR);
         $stmt->bindValue('now', (int) $now, \PDO::PARAM_INT);
         $stmt->execute();
-        $stamp = $stmt->fetchColumn();
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         $stmt->closeCursor();
 
-        return is_string($stamp) && $stamp !== '' ? $stamp : false;
+        if (!is_array($row) || !is_string($row['stamp'] ?? null) || $row['stamp'] === '') return false;
+        $expires = (int) $row['expires'];
+        return $row['stamp'];
+    }
+
+    /*
+     * The sign-in's remembered-device check, after a right password, given the user's state and the request's cookies.
+     * Other users' cookies are never read or touched. When the user has their own cookie, only it is checked, and on a
+     * miss (or a secret that can't be decrypted, which needs a recovery code) only it is deleted. A user with no cookie
+     * of their own falls back to the old shared cookie (see oldDeviceCookieName()): a token that's theirs moves to their
+     * own cookie, with the device's expiry, and the old cookie goes. One that isn't theirs, or whose lookup fails, stays,
+     * since it may be another user's. Returns the stamp (false when the code step is still needed), and the cookies to
+     * set (name => array(token, expires)) and to delete.
+     */
+    public function signInDevice($state, $user_id, $password_hash, array $cookies, $now)
+    {
+        $result = array('stamp' => false, 'set' => array(), 'delete' => array());
+        if (!$this->isOn($state) || !self::canRememberDevices($state['full_url'])) return $result;
+
+        $own_cookie = self::deviceCookieName($user_id);
+        $old_cookie = self::oldDeviceCookieName();
+        if (!isset($cookies[$own_cookie]) && !isset($cookies[$old_cookie])) return $result;
+        $readable = $this->decodeSecret($state['secret'], $user_id) !== false;
+
+        if (isset($cookies[$own_cookie])) {
+
+            if ($readable) $result['stamp'] = $this->findDevice($user_id, $password_hash, $cookies[$own_cookie], $now);
+            if ($result['stamp'] === false) $result['delete'][] = $own_cookie;
+
+        } elseif (isset($cookies[$old_cookie]) && $readable) {
+
+            $expires = 0;
+            try {
+                $result['stamp'] = $this->findDevice($user_id, $password_hash, $cookies[$old_cookie], $now, $expires);
+            } catch (\Throwable $e) {
+                $result['stamp'] = false;
+            }
+            if ($result['stamp'] !== false) {
+                $result['set'][$own_cookie] = array($cookies[$old_cookie], $expires);
+                $result['delete'][] = $old_cookie;
+            }
+
+        }
+
+        return $result;
     }
 
     // How many remembered devices the user's sign-in would still accept
@@ -1354,6 +1412,32 @@ class TwoFactor
             throw $e;
 
         }
+    }
+
+    /*
+     * Forget All Devices with the cookies it clears: the user's own, and the old shared one (see oldDeviceCookieName())
+     * only when its token was one of the user's devices before the delete. One that wasn't, or whose lookup fails, may
+     * be another user's, so it stays. Returns false when forgetDevices() refuses (and every cookie stays), otherwise
+     * array('removed' => how many it removed, 'delete' => the cookies to delete).
+     */
+    public function forgetDevicesWithCookies($user_id, $password_hash, $stamp, ?array $session, array $cookies, $now)
+    {
+        $old_cookie = self::oldDeviceCookieName();
+        $old_is_theirs = false;
+        if (isset($cookies[$old_cookie])) {
+            try {
+                $old_is_theirs = $this->findDevice($user_id, $password_hash, $cookies[$old_cookie], $now) !== false;
+            } catch (\Throwable $e) {
+                $old_is_theirs = false;
+            }
+        }
+
+        $removed = $this->forgetDevices($user_id, $password_hash, $stamp, $session);
+        if ($removed === false) return false;
+
+        $delete = array(self::deviceCookieName($user_id));
+        if ($old_is_theirs) $delete[] = $old_cookie;
+        return array('removed' => $removed, 'delete' => $delete);
     }
 
     /*

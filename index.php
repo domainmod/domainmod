@@ -156,18 +156,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
             $two_factor_state = false;
         }
 
-        $device_cookie = DomainMOD\TwoFactor::deviceCookieName();
         $device_stamp = false;
-        if ($two_factor_available && $two_factor->isOn($two_factor_state) && DomainMOD\TwoFactor::canRememberDevices($two_factor_state['full_url'])
-            && isset($_COOKIE[$device_cookie])) {
+        if ($two_factor_available && $two_factor->isOn($two_factor_state) && DomainMOD\TwoFactor::canRememberDevices($two_factor_state['full_url'])) {
 
-            // A remembered device skips the code, unless the secret can't be decrypted (that needs a recovery code)
-            if ($two_factor->decodeSecret($two_factor_state['secret'], $user_id) !== false) {
-                $device_stamp = $two_factor->findDevice($user_id, $stored_hash, $_COOKIE[$device_cookie], $now);
-            }
-            if ($device_stamp === false) {
+            // A remembered device skips the code, unless the secret can't be decrypted (that needs a recovery code). Each
+            // user has their own cookie, so users who share a browser keep theirs. The old shared cookie is only checked
+            // when the user has none, and only goes once it's moved to theirs (see signInDevice()).
+            $device = $two_factor->signInDevice($two_factor_state, $user_id, $stored_hash, $_COOKIE, $now);
+            $device_stamp = $device['stamp'];
+            foreach ($device['delete'] as $device_cookie) {
                 setcookie($device_cookie, '', array('expires' => 1, 'path' => DomainMOD\TwoFactor::deviceCookiePath(),
                     'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
+            }
+            foreach ($device['set'] as $device_cookie => $device_token) {
+                setcookie($device_cookie, $device_token[0], array('expires' => $device_token[1],
+                    'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
             }
 
         }
