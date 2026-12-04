@@ -45,11 +45,22 @@ class RecordingStatement extends \PDOStatement
         return true;
     }
 
+    // A variable bound by reference, as in PDO: its value when the statement runs is the one used
+    public function bindParam(string|int $param, mixed &$var, int $type = \PDO::PARAM_STR, int $maxLength = 0,
+                              mixed $driverOptions = null): bool
+    {
+        $this->bound[ltrim((string) $param, ':')] = &$var;
+        return true;
+    }
+
     public function execute(?array $params = null): bool
     {
         // As in PDO, values passed here replace any bound before, for this run and the ones after it
         if ($params !== null) $this->bound = $params;
-        $this->rows = array_values($this->recording_pdo->answer($this->sql, $this->bound));
+        // The values as they are now, so a variable bound by reference that changes later doesn't change what was recorded
+        $values = array();
+        foreach ($this->bound as $name => $value) $values[$name] = $value;
+        $this->rows = array_values($this->recording_pdo->answer($this->sql, $values));
         $this->row_count = count($this->rows);
         return true;
     }

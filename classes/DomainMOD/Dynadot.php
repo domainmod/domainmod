@@ -74,6 +74,7 @@ class Dynadot
     protected $listing = false; // whether the request being sent belongs to a list
     protected $stopped = false; // whether a deadline stopped a request during the current call
     protected $pending_fallback = null; // a list refusal to report once its api3 request leaves
+    protected $last_api_refused = false; // whether apiCall()'s last request was refused (see OutboundGuard)
 
     public function __construct()
     {
@@ -99,6 +100,7 @@ class Dynadot
     {
         $handle = HttpClient::init($full_url);
         $result = HttpClient::exec($handle, 'Dynadot API');
+        $this->last_api_refused = HttpClient::refusal($handle) !== null;
         return $result;
     }
 
@@ -280,6 +282,8 @@ class Dynadot
         $api_url = $this->getApiUrl($api_key, 'domainlist', '');
         self::$last_list_sent = true;
         $api_results = $this->apiCall($api_url);
+        // A refused request never left, so the Domain Queue doesn't stamp the account's last attempt for it
+        if ($this->last_api_refused) self::$last_list_sent = false;
         return $this->parseLegacyDomainList(array(0, $api_results), $api_key);
     }
 
@@ -517,12 +521,13 @@ class Dynadot
 
         }
 
-        $handle = HttpClient::init($url);
-        if ($headers) curl_setopt($handle, CURLOPT_HTTPHEADER, $headers);
-
         try {
 
+            // The effective deadline is set before init(), so the destination lookup init() makes for a guarded request
+            // (see OutboundGuard) keeps to it too, and a request with less than 5 seconds left starts no lookup
             if ($effective !== null) HttpClient::setDeadline($effective);
+            $handle = HttpClient::init($url);
+            if ($headers) curl_setopt($handle, CURLOPT_HTTPHEADER, $headers);
             return $this->send($handle, $effective, $paced);
 
         } finally {
@@ -536,9 +541,26 @@ class Dynadot
         }
     }
 
-    // The last check before a request leaves: with less than a second to go, nothing is sent (null)
+    /*
+     * The last check before a request leaves: with less than a second to go, nothing is sent (null). A request
+     * OutboundGuard refused is never marked as sent: a timeout refusal (too little time left to look the host up) is a
+     * deadline stop (null), and any other is a failed request. A refusal during the transfer (the connected-address
+     * check) puts the list's sent and fallback markers and the pacing time back to what they were before the request.
+     */
     protected function send($handle, $deadline, $paced)
     {
+        $refusal = HttpClient::refusal($handle);
+        if ($refusal !== null) {
+
+            HttpClient::logRefusal($handle, 'Dynadot API');
+            if ($refusal->reason === 'timeout') {
+                $this->stopped = true;
+                return null;
+            }
+            return array(0, false);
+
+        }
+
         if ($deadline !== null && $deadline - $this->now() < 1) {
 
             $this->stopped = true;
@@ -546,11 +568,15 @@ class Dynadot
 
         }
 
+        $before = array(self::$last_list_sent, self::$last_rest_call, self::$last_list_fell_back);
         if ($this->listing) self::$last_list_sent = true;
         if ($this->pending_fallback !== null) self::$last_list_fell_back = $this->pending_fallback;
         if ($paced) self::$last_rest_call = $this->now();
 
-        return $this->transfer($handle);
+        $response = $this->transfer($handle);
+        if (HttpClient::refusal($handle) !== null) list(self::$last_list_sent, self::$last_rest_call, self::$last_list_fell_back) = $before;
+
+        return $response;
     }
 
     // The only place a budgeted request leaves: array($http_code, $body), with $body false when the transfer failed

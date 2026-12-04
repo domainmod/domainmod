@@ -28,8 +28,9 @@ namespace DomainMOD;
  * of characters the database and the exports can't hold safely.
  *
  * fetch() returns array(code, details). The codes are ok, untrusted, expired, name_mismatch, not_yet_valid,
- * bad_certificate, no_dns, not_public, no_connect, no_tls, timeout, local_error, and deferred (a pacing wait that would
- * pass the deadline, so the caller tries again later without counting an attempt).
+ * bad_certificate, no_dns, not_public, blocked (an address in the server's $blocked_ranges), no_connect, no_tls,
+ * timeout, local_error, guard_error (a problem on this server stopped OutboundGuard from checking the address), and
+ * deferred (a pacing wait that would pass the deadline, so the caller tries again later without counting an attempt).
  */
 class SslLookup
 {
@@ -38,7 +39,8 @@ class SslLookup
 
     /*
      * Test-only hooks, null outside tests:
-     * - $test_resolve: callable($ascii_host), returning the host's addresses as an array of strings, used in place of DNS.
+     * - $test_resolve: callable($ascii_host), returning the host's addresses as an array of strings, used in place of DNS
+     *   (it's called once per lookup of a host, and OutboundGuard checks the answer).
      * - $test_fetch: callable($host, $deadline), returning the array(code, details) of one hostname, used in place of
      *   fetchHost(), so fetch()'s hostname sequence still runs around it.
      * - $test_target: callable($address, $ascii_host), returning the "address:port" to connect to, used after the
@@ -69,10 +71,7 @@ class SslLookup
     public static $saved_codes = array('ok', 'untrusted', 'expired');
 
     // The codes a later run tries again
-    public static $retry_codes = array('timeout', 'local_error');
-
-    // Special-purpose IPv6 ranges that can lead into a local network, which Rdap::isPublicAddress() doesn't list
-    public static $denied_ipv6 = array('fec0::/10', '64:ff9b:1::/48', '2001::/23', '2002::/16');
+    public static $retry_codes = array('timeout', 'local_error', 'guard_error');
 
     // The earliest and latest times the database's DATE and DATETIME columns hold (1000-01-01 to 9999-12-31 23:59:59 UTC)
     const MIN_STORED_TIME = -30610224000;
@@ -114,6 +113,10 @@ class SslLookup
             return $www_result;
 
         }
+
+        // A www. name in $blocked_ranges says more than a bare name that failed for good (such as one with no DNS), but a
+        // bare name's retryable result is kept, so the row is still tried again
+        if ($www_result[0] === 'blocked' && !in_array($result[0], self::$retry_codes, true)) return $www_result;
 
         return $result;
     }
@@ -755,81 +758,51 @@ class SslLookup
     }
 
     /*
-     * array(code, address): ok with the first address, no_dns when the name has none, not_public when any address
-     * isn't public, or timeout when the resolver returned after the deadline (whatever it returned).
+     * array(code, address), from OutboundGuard::check() with the PUBLIC rule on port 443, on this lookup's own clock:
+     * ok with the first address, no_dns when the name has none, not_public when any address isn't public, blocked when
+     * one is in the server's $blocked_ranges (the address may well be public), guard_error when a problem on this server
+     * stopped the check (it's retried), or timeout when the resolver returned after the deadline (whatever it returned).
      */
     public function resolve($ascii_host, $deadline)
     {
-        $addresses = array();
-
+        // The whole-answer test hook is asked once per lookup of a host, and its answer split into the A and AAAA ones
+        $previous_hook = OutboundGuard::$test_resolve;
         if (self::$test_resolve !== null) {
-
-            $addresses = (array) call_user_func(self::$test_resolve, $ascii_host);
-
-        } else {
-
-            $ipv4_addresses = @gethostbynamel($ascii_host . '.');
-            if (is_array($ipv4_addresses)) $addresses = $ipv4_addresses;
-
-            // the second query has no timeout of its own either
-            if ($deadline - $this->now() < self::MIN_RESOLVE_TIME) return array('timeout', '');
-
-            $ipv6_records = @dns_get_record($ascii_host . '.', DNS_AAAA);
-
-            if (is_array($ipv6_records)) {
-
-                foreach ($ipv6_records as $record) {
-
-                    if (!empty($record['ipv6'])) $addresses[] = $record['ipv6'];
-
-                }
-
-            }
-
+            $answer = null;
+            OutboundGuard::$test_resolve = function ($host, $type) use (&$answer, $ascii_host) {
+                if ($answer === null) $answer = (array) call_user_func(self::$test_resolve, $ascii_host);
+                return array_values(array_filter($answer, function ($address) use ($type) {
+                    return (strpos((string) $address, ':') !== false) === ($type === 'AAAA');
+                }));
+            };
         }
 
-        if ($this->now() > $deadline) return array('timeout', '');
-        if (!$addresses) return array('no_dns', '');
-
-        foreach ($addresses as $address) {
-
-            if (!$this->isPublicAddress((string) $address)) return array('not_public', '');
-
+        try {
+            $destination = OutboundGuard::check($ascii_host, self::PORT, OutboundGuard::PUBLIC, $deadline, array($this, 'now'));
+        } finally {
+            OutboundGuard::$test_resolve = $previous_hook;
         }
 
-        return array('ok', (string) $addresses[0]);
+        if ($destination->allowed) return array('ok', $destination->firstAddress());
+
+        switch ($destination->reason) {
+            case 'no_dns':
+            case 'timeout':
+            case 'blocked':
+                return array($destination->reason, '');
+            case 'not_allowed':
+                return array('not_public', '');
+            case 'bad_host':
+                return array(filter_var(trim($ascii_host, '[]'), FILTER_VALIDATE_IP) !== false ? 'not_public' : 'no_dns', '');
+        }
+
+        return array($destination->isServerProblem() ? 'guard_error' : 'not_public', '');
     }
 
-    // Rdap::isPublicAddress(), plus the IPv6 ranges it doesn't list that can lead into a local network
+    // Whether an address is public (see OutboundGuard::classify())
     public function isPublicAddress($address)
     {
-        if (!$this->rdap->isPublicAddress($address)) return false;
-
-        $packed = @inet_pton($address);
-        if ($packed === false || strlen($packed) !== 16) return true;
-
-        foreach (self::$denied_ipv6 as $range) {
-
-            if ($this->inRange($packed, $range)) return false;
-
-        }
-
-        return true;
-    }
-
-    protected function inRange($packed, $range)
-    {
-        list($network, $bits) = explode('/', $range);
-        $network_packed = inet_pton($network);
-        if ($network_packed === false || strlen($network_packed) !== strlen($packed)) return false;
-
-        $bytes = intdiv((int) $bits, 8);
-        $remainder = (int) $bits % 8;
-        if (substr($packed, 0, $bytes) !== substr($network_packed, 0, $bytes)) return false;
-        if ($remainder === 0) return true;
-
-        $mask = (0xff << (8 - $remainder)) & 0xff;
-        return (ord($packed[$bytes]) & $mask) === (ord($network_packed[$bytes]) & $mask);
+        return OutboundGuard::isPublicAddress((string) $address);
     }
 
     /*

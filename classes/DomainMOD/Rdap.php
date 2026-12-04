@@ -24,7 +24,8 @@ namespace DomainMOD;
 /*
  * Looks domains up in RDAP (the JSON replacement for WHOIS), using IANA's bootstrap file to find each TLD's server. It
  * has no ties to the Domain Queue, so other features can use it. Every outbound request is HTTPS to a public address
- * (checked, then pinned), size-limited, and bounded by the caller's deadline.
+ * (checked with OutboundGuard's PUBLIC rule, then pinned, and sent directly), size-limited, and bounded by the caller's
+ * deadline.
  */
 class Rdap
 {
@@ -38,10 +39,14 @@ class Rdap
     // time checks before the request, straight after a slow host name lookup, or in its bootstrap download), so a caller
     // can put the domain off instead of counting a failure
     public $deadline_stopped = false;
-    // A documented limit: through a proxy (one named in cURL's environment, even for a host NO_PROXY exempts, or one
-    // that answered a CONNECT), only the registry's own HTTP answer counts as delivered, so a request whose answer never
-    // came counts as not delivered. Its only effect is in the scheduled refresh: one more public attempt (public_next
-    // stays) and no batch slot used, while the lookup is still recorded as a failure.
+    /*
+     * Why the last lookup() ended on a refusal whose cause is on this server, or '' (see OutboundGuard): a libcurl older
+     * than 7.59, a guard option cURL refused, a connected-address abort (pin_mismatch), a $blocked_ranges value that
+     * can't be read (bad_config), or an address in $blocked_ranges (blocked, the operator's own rule). That covers IANA's
+     * bootstrap download too. It's never the domain's failure, so a caller holds or retries the domain instead of
+     * counting one. A destination the address classes refuse (not_allowed) is never local.
+     */
+    public $local_refusal = '';
     // Whether the last lookup()'s request for the domain reached the registry (some of it was sent, or it got an
     // HTTP answer), unlike $domain_request_sent, which is set when the attempt starts: a refused connection or a failed
     // certificate check leaves it false
@@ -50,6 +55,8 @@ class Rdap
     // off when the deadline came (rather than the server failing to answer in its own time)
     public $last_fetch_stopped = false;
     public $last_fetch_cut_short = false;
+    // Why the last fetch() was refused for a cause on this server (see $local_refusal), or ''
+    public $last_fetch_local = '';
 
     // Whether the TLD => server map in memory is a stale cached file kept after a failed refresh (shared, as the map is)
     public static $bootstrap_stale = false;
@@ -62,12 +69,14 @@ class Rdap
     protected static $bootstrap = null;
     /*
      * The bootstrap of one attempt (one domain's refresh, one queue row, or one watched domain) whose download the
-     * caller's deadline cut off: array('map', 'cut_off'). It isn't kept for the rest of the request, so the next attempt
-     * with more time tries the download again, and newAttempt() clears it (see bootstrap()).
+     * caller's deadline cut off, or this server refused (see $local_refusal): array('map', 'cut_off', 'local', the local
+     * refusal's reason or ''). It isn't kept for the rest of the request, so the next attempt tries the download again,
+     * and newAttempt() clears it (see bootstrap()).
      */
     protected static $attempt_bootstrap = null;
     protected static $last_request = array();          // when each RDAP server was last asked
     protected static $failed_registrar_hosts = array(); // registrar servers that failed or limited requests this run
+    protected static $logged_local = array();          // the local refusals already logged in this run, by reason
     // Set while lookup() fetches the domain's own record, so fetch() can mark when that request starts
     protected $tracking_domain_request = false;
 
@@ -108,7 +117,26 @@ class Rdap
      */
     public static function downloadCutOff()
     {
-        return self::$bootstrap === null && is_array(self::$attempt_bootstrap);
+        return self::$bootstrap === null && is_array(self::$attempt_bootstrap) && self::$attempt_bootstrap['local'] === '';
+    }
+
+    // Like bootstrapCutOff(), for a download this server refused (see $local_refusal): true only when no copy serves the
+    // attempt
+    public static function bootstrapLocalRefusal()
+    {
+        return self::downloadLocalRefusal() && !self::$attempt_bootstrap['map'];
+    }
+
+    // Like downloadCutOff(), for a download this server refused: true whenever the attempt's download was refused locally
+    public static function downloadLocalRefusal()
+    {
+        return self::$bootstrap === null && is_array(self::$attempt_bootstrap) && self::$attempt_bootstrap['local'] !== '';
+    }
+
+    // The reason this attempt's bootstrap download was refused locally, or ''
+    public static function downloadLocalReason()
+    {
+        return self::downloadLocalRefusal() ? self::$attempt_bootstrap['local'] : '';
     }
 
     /*
@@ -144,6 +172,7 @@ class Rdap
         $this->domain_request_sent = false;
         $this->deadline_stopped = false;
         $this->domain_request_delivered = false;
+        $this->local_refusal = '';
 
         // registries take the punycode form of the domain (xn--mnchen-3ya.de for münchen.de)
         $ascii_domain = Domain::forApi($domain);
@@ -160,6 +189,7 @@ class Rdap
         if (!$this->bootstrap($deadline)) {
 
             $this->deadline_stopped = self::bootstrapCutOff();
+            if (self::bootstrapLocalRefusal()) $this->local_refusal = self::downloadLocalReason();
             $result['message'] = 'The RDAP bootstrap file is unavailable';
             return $result;
 
@@ -171,6 +201,15 @@ class Rdap
         if ($server === '' && self::downloadCutOff()) {
 
             $this->deadline_stopped = true;
+            $result['message'] = 'The RDAP bootstrap file is unavailable';
+            return $result;
+
+        }
+
+        // Nor does one after a download this server refused (see $local_refusal)
+        if ($server === '' && self::downloadLocalRefusal()) {
+
+            $this->local_refusal = self::downloadLocalReason();
             $result['message'] = 'The RDAP bootstrap file is unavailable';
             return $result;
 
@@ -196,6 +235,8 @@ class Rdap
 
             // Stopped by the deadline before the request for the domain was sent, so nothing was asked of the registry
             if (!$this->domain_request_sent && $this->last_fetch_stopped) $this->deadline_stopped = true;
+            // Refused by this server (see $local_refusal), so the registry isn't to blame
+            if ($this->last_fetch_local !== '') $this->local_refusal = $this->last_fetch_local;
             $result['status'] = $status;
             $result['message'] = $this->statusMessage($status);
             return $result;
@@ -258,10 +299,18 @@ class Rdap
 
             } else {
 
+                // A request this server refused, or the deadline stopped or cut short, says nothing about the registrar,
+                // so a later domain still asks it
+                $not_its_fault = $this->last_fetch_local !== '' || $this->last_fetch_stopped || $this->last_fetch_cut_short;
+
                 // a record for another domain is ignored for everything, and only a server that failed is remembered
-                if ($registrar_status !== 'ok' && $registrar_status !== 'not_found' && !$status_only) {
+                if ($registrar_status !== 'ok' && $registrar_status !== 'not_found' && !$status_only && !$not_its_fault) {
                     self::$failed_registrar_hosts[$related_host] = true;
                 }
+
+                // A local refusal changes the outcome only when the registrar's status codes were needed (the registry's
+                // read was 'none'): otherwise the registry's answer stands, and the refusal is only logged
+                if ($status_read === 'none' && $this->last_fetch_local !== '') $this->local_refusal = $this->last_fetch_local;
 
                 if ($status_read === 'none') $status_read = 'incomplete';
 
@@ -388,6 +437,17 @@ class Rdap
 
                 $cached = $downloaded;
 
+            } elseif ($this->last_fetch_local !== '') {
+
+                /*
+                 * This server refused the download (see $local_refusal), so IANA didn't fail: no hour's wait starts, and
+                 * the refusal is kept only for this attempt, the way a deadline cutoff is. An expired copy on disk still
+                 * serves this attempt.
+                 */
+                self::$bootstrap_stale = (bool) $cached;
+                self::$attempt_bootstrap = array('map' => $cached ?: array(), 'cut_off' => false, 'local' => $this->last_fetch_local);
+                return self::$attempt_bootstrap['map'];
+
             } elseif ($this->last_fetch_stopped || $this->last_fetch_cut_short) {
 
                 /*
@@ -396,7 +456,7 @@ class Rdap
                  * with more time tries again. An expired copy on disk still serves this attempt.
                  */
                 self::$bootstrap_stale = (bool) $cached;
-                self::$attempt_bootstrap = array('map' => $cached ?: array(), 'cut_off' => !$cached);
+                self::$attempt_bootstrap = array('map' => $cached ?: array(), 'cut_off' => !$cached, 'local' => '');
                 return self::$attempt_bootstrap['map'];
 
             } else {
@@ -528,15 +588,18 @@ class Rdap
 
     /*
      * One HTTPS GET with the destination checks: https on port 443, a hostname (not an IP literal) that resolves only
-     * to public addresses, with the checked address pinned so DNS can't swap it; redirects followed by hand (at most
-     * three, each checked the same way); the body capped while it streams. Returns array(status, body), and sets
-     * $redirected when it followed a redirect. Also used by Whois for its HTTPS requests to IANA.
+     * to public addresses (OutboundGuard's PUBLIC rule), with the checked addresses pinned so DNS can't swap them, sent
+     * directly, redirects followed by hand (at most three, each checked the same way), and the body capped while it
+     * streams.
+     * Returns array(status, body), and sets $redirected when it followed a redirect. Also used by Whois for its HTTPS
+     * requests to IANA.
      */
     public function fetch($url, $deadline, $max_bytes, $paced)
     {
         $this->redirected = false;
         $this->last_fetch_stopped = false;
         $this->last_fetch_cut_short = false;
+        $this->last_fetch_local = '';
 
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
 
@@ -549,27 +612,33 @@ class Rdap
 
             }
 
-            $host = strtolower($parts['host']);
+            // The host as the URL's own text has it (parse_url() would turn a control character into _)
+            $url_parts = OutboundGuard::urlParts($url);
+            $host = strtolower((string) ($url_parts[1] ?? ''));
             if (filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) !== false || !$this->isHostname($host)) return array('error', '');
 
             // PHP's resolver has no per-call timeout, so only start it with at least 5 seconds left
             if ($deadline - microtime(true) < 5) return $this->stopped();
 
-            // The test hook answers without the network, so nothing is resolved
-            $address = self::$test_fetch !== null ? '192.0.2.1' : $this->publicAddress($host);
-            // A host name lookup that used up the time is a cutoff, checked before an empty answer counts as a failure
-            if ($address === '' && $deadline - microtime(true) < 1) return $this->stopped();
-            if ($address === '') return array('error', '');
+            // Checked with the test hook too (see OutboundGuard::$test_resolve), as on the real path
+            $destination = OutboundGuard::check($host, 443, OutboundGuard::PUBLIC, $deadline);
+            if (!$destination->allowed) {
+                // Too little time left to look the name up, or a host name lookup that used up the time, is a cutoff,
+                // checked before a refusal counts as a failure
+                if ($destination->reason === 'timeout' || $deadline - microtime(true) < 1) return $this->stopped();
+                if ($destination->local) return $this->refusedLocally($destination);
+                return array('error', '');
+            }
 
             if ($paced) $this->pace($host);
 
             $remaining = $deadline - microtime(true);
             if ($remaining < 1) return $this->stopped();
 
-            // The domain's own request starts here (a redirect it follows is still that request)
-            if ($this->tracking_domain_request) $this->domain_request_sent = true;
-
             if (self::$test_fetch !== null) {
+
+                // The domain's own request starts here (a redirect it follows is still that request)
+                if ($this->tracking_domain_request) $this->domain_request_sent = true;
 
                 list($http_code, $body, $location) = array_pad(array_values((array) call_user_func(self::$test_fetch, $url)), 3, '');
                 $http_code = (int) $http_code;
@@ -592,10 +661,10 @@ class Rdap
             $body = '';
             $too_big = false;
             $location = '';
-            $pinned_address = (strpos($address, ':') !== false) ? '[' . $address . ']' : $address;
 
-            $handle = HttpClient::init($url, (int) max(1, min(10, $remaining)), (int) max(1, min(20, $remaining)));
-            curl_setopt($handle, CURLOPT_RESOLVE, array($host . ':443:' . $pinned_address));
+            // The checked destination is pinned exactly as it is, with no second lookup
+            $handle = HttpClient::init($url, (int) max(1, min(10, $remaining)), (int) max(1, min(20, $remaining)), true,
+                false, OutboundGuard::PUBLIC, $destination);
             curl_setopt($handle, CURLOPT_HTTPHEADER, array('Accept: application/rdap+json, application/json'));
             curl_setopt($handle, CURLOPT_USERAGENT, 'DomainMOD/' . (defined('SOFTWARE_VERSION') ? SOFTWARE_VERSION : ''));
             curl_setopt($handle, CURLOPT_WRITEFUNCTION, function ($curl, $chunk) use (&$body, &$too_big, $max_bytes) {
@@ -618,8 +687,24 @@ class Rdap
 
             });
 
+            // A refusal from init() itself (an older libcurl, or a guard option cURL refused) never counts as a sent request
+            if (HttpClient::refusal($handle) !== null) return $this->refusedLocally(HttpClient::refusal($handle), $handle);
+
+            // The domain's own request starts here, once every check has passed (a redirect it follows is still that
+            // request)
+            if ($this->tracking_domain_request) $this->domain_request_sent = true;
+
             $request_started = microtime(true);
             $curl_result = curl_exec($handle);
+
+            // The connected-address check refuses during curl_exec(), before anything is sent, so it's handled as a
+            // request that was never sent: on the first hop, the domain's request goes back to not sent (and not
+            // delivered)
+            if (HttpClient::refusal($handle) !== null) {
+                if ($hop === 0 && $this->tracking_domain_request) $this->domain_request_sent = false;
+                return $this->refusedLocally(HttpClient::refusal($handle), $handle);
+            }
+
             $http_code = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
             /*
              * A request that timed out when the caller's deadline came, rather than in the server's own time: the timer
@@ -627,16 +712,9 @@ class Rdap
              * shortened to fit the deadline (whole seconds, rounded down), so it's less than its usual 10 or 20 seconds
              */
             $handshake_done = curl_getinfo($handle, CURLINFO_APPCONNECT_TIME) > 0;
-            /*
-             * The request's bytes went out (CURLINFO_REQUEST_SIZE counts what was sent), or it was answered. When a proxy
-             * may be in use (cURL reads one from the environment, or it answered a CONNECT), the size also counts the
-             * CONNECT bytes, so only the registry's own answer through an opened (2xx) tunnel counts, and a request
-             * whose answer never came is taken as not delivered
-             */
-            $proxy_code = (int) curl_getinfo($handle, CURLINFO_HTTP_CONNECTCODE);
-            $proxied = $proxy_code !== 0 || (string) (getenv('https_proxy') ?: getenv('HTTPS_PROXY') ?: getenv('all_proxy') ?: getenv('ALL_PROXY')) !== '';
-            $delivered = !$proxied ? ($http_code > 0 || curl_getinfo($handle, CURLINFO_REQUEST_SIZE) > 0)
-                : (($proxy_code === 0 || ($proxy_code >= 200 && $proxy_code < 300)) && $http_code > 0);
+            // The request's bytes went out (CURLINFO_REQUEST_SIZE counts what was sent), or it was answered. RDAP always
+            // connects directly (see HttpClient), so no proxy's bytes are counted.
+            $delivered = $http_code > 0 || curl_getinfo($handle, CURLINFO_REQUEST_SIZE) > 0;
             if ($this->tracking_domain_request && $delivered) {
                 $this->domain_request_delivered = true;
             }
@@ -688,6 +766,25 @@ class Rdap
     protected function stopped()
     {
         $this->last_fetch_stopped = true;
+        return array('error', '');
+    }
+
+    /*
+     * fetch()'s answer when a request was refused for a cause on this server (see $local_refusal). It's logged once per
+     * run for each reason, since every domain would log it again: through HttpClient::logRefusal() for a refusal
+     * recorded on a cURL handle, otherwise (OutboundGuard::check()'s own) directly.
+     */
+    protected function refusedLocally(OutboundDestination $refusal, $handle = null)
+    {
+        $this->last_fetch_local = $refusal->reason;
+        if (!isset(self::$logged_local[$refusal->reason])) {
+            self::$logged_local[$refusal->reason] = true;
+            if ($handle !== null) {
+                HttpClient::logRefusal($handle, 'RDAP');
+            } else {
+                HttpClient::logDestinationRefusal($refusal, 'RDAP');
+            }
+        }
         return array('error', '');
     }
 
@@ -764,80 +861,16 @@ class Rdap
         return 'https://' . $base_parts['host'] . $path . $query;
     }
 
-    // One public address for the host, or '' if it doesn't resolve or any of its addresses isn't public
+    // One checked public address for the host (OutboundGuard's PUBLIC rule), or '' if it's refused
     public function publicAddress($host)
     {
-        $addresses = array();
-
-        $ipv4_addresses = @gethostbynamel($host . '.');
-        if (is_array($ipv4_addresses)) $addresses = $ipv4_addresses;
-
-        $ipv6_records = @dns_get_record($host . '.', DNS_AAAA);
-
-        if (is_array($ipv6_records)) {
-
-            foreach ($ipv6_records as $record) {
-
-                if (!empty($record['ipv6'])) $addresses[] = $record['ipv6'];
-
-            }
-
-        }
-
-        if (!$addresses) return '';
-
-        foreach ($addresses as $address) {
-
-            if (!$this->isPublicAddress($address)) return '';
-
-        }
-
-        return $addresses[0];
+        return OutboundGuard::check($host, 443, OutboundGuard::PUBLIC)->firstAddress();
     }
 
-    // False for every IANA special-use range listed in the plan, and anything that isn't a valid address
+    // Whether an address is public (see OutboundGuard::classify())
     public function isPublicAddress($address)
     {
-        $packed = @inet_pton($address);
-        if ($packed === false) return false;
-
-        if (strlen($packed) === 16) {
-
-            // IPv4-mapped (::ffff:0:0/96) is checked as the IPv4 address it carries
-            if (substr($packed, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
-
-                return $this->isPublicAddress(inet_ntop(substr($packed, 12)));
-
-            }
-
-            $denied = array('::/128', '::1/128', '64:ff9b::/96', '100::/64', '2001:db8::/32', 'fc00::/7', 'fe80::/10',
-                'ff00::/8');
-
-        } else {
-
-            $denied = array('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
-                '192.0.0.0/24', '192.0.2.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24',
-                '224.0.0.0/3');
-
-        }
-
-        foreach ($denied as $range) {
-
-            list($network, $bits) = explode('/', $range);
-            $network_packed = inet_pton($network);
-            if (strlen($network_packed) !== strlen($packed)) continue;
-
-            $bytes = intdiv((int) $bits, 8);
-            $remainder = (int) $bits % 8;
-            if (substr($packed, 0, $bytes) !== substr($network_packed, 0, $bytes)) continue;
-            if ($remainder === 0) return false;
-
-            $mask = (0xff << (8 - $remainder)) & 0xff;
-            if ((ord($packed[$bytes]) & $mask) === (ord($network_packed[$bytes]) & $mask)) return false;
-
-        }
-
-        return true;
+        return OutboundGuard::isPublicAddress((string) $address);
     }
 
     // An ASCII hostname: LDH labels of 1-63 characters, at most 253 in total, no trailing dot

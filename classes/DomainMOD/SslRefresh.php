@@ -166,7 +166,8 @@ class SslRefresh
      * Reads the site of a certificate whose checks have passed ($before, from getCertificateRow(), and its host, from
      * hostCheck()) and saves what it found through apply(), for the Refresh button and the task alike. The lookup has
      * until $deadline, with no www. attempt. Returns array('kind' (an SslRefreshSchedule kind: SUCCESS, FAILURE,
-     * HOLD_KIND for a lookup put off by the pacing, or NONE for a result that's stale or ran into another request's
+     * HOLD_KIND for a lookup put off by the pacing or stopped by a problem on this server (guard_error, see
+     * OutboundGuard), which counts no failure, or NONE for a result that's stale or ran into another request's
      * write), 'code' (the lookup's, or
      * save_failed), 'details', 'started' (a timestamp), 'saved', 'changed', 'reasons', and 'changes').
      */
@@ -178,7 +179,7 @@ class SslRefresh
         $outcome = array('kind' => SslRefreshSchedule::FAILURE, 'code' => $code, 'details' => $details,
             'started' => $started, 'saved' => false, 'changed' => false, 'reasons' => array(), 'changes' => array());
 
-        if ($code === 'deferred') {
+        if ($code === 'deferred' || $code === 'guard_error') {
             $outcome['kind'] = SslRefreshSchedule::HOLD_KIND;
             return $outcome;
         }

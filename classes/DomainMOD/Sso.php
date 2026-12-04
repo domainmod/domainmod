@@ -617,15 +617,21 @@ class Sso
     /*
      * One request: array('status' => the HTTP status, 'body' => the body, or false). A POST when $post is an array (sent
      * form-encoded). Only an answer with status 200 counts for every caller, since HttpClient::exec() returns an error
-     * page's body too.
+     * page's body too. Every request goes through OutboundGuard's ADMIN_SSO rule (checked, pinned, and sent directly, on
+     * its own host). A refused one comes back as a failed one, with 'refused' => true, and 'local' => true when the cause
+     * is on this server. A URL holding a control character anywhere (a NUL byte would make PHP's cURL functions throw) is
+     * refused before cURL sees it.
      */
     public static function fetch($url, $label, $post = null, array $headers = array())
     {
+        if (!is_string($url) || preg_match('/[\x00-\x20\x7f]/', $url)) {
+            return array('status' => 0, 'body' => false, 'refused' => true, 'local' => false);
+        }
         if (self::$fetcher !== null) {
             list($status, $body) = call_user_func(self::$fetcher, $url, $post, $headers);
             return array('status' => (int) $status, 'body' => $body);
         }
-        $handle = HttpClient::init($url, 5, 15);
+        $handle = HttpClient::init($url, 5, 15, true, false, OutboundGuard::ADMIN_SSO);
         curl_setopt($handle, CURLOPT_HTTPHEADER, array_merge(array('Accept: application/json'), $headers));
         curl_setopt($handle, CURLOPT_MAXFILESIZE, self::FETCH_MAX);
         // CURLOPT_MAXFILESIZE only stops an answer of unknown length (chunked) from libcurl 8.4.0 on, so the transfer is
@@ -638,8 +644,44 @@ class Sso
             curl_setopt($handle, CURLOPT_POSTFIELDS, http_build_query($post, '', '&', PHP_QUERY_RFC1738));
         }
         $body = HttpClient::exec($handle, $label);
+        $refusal = HttpClient::refusal($handle);
+        // A name that doesn't resolve is a request that failed, except with private hosts blocked, where it's refused like
+        // any other, so the page never tells which internal names the server's resolver knows
+        $unresolved = $refusal !== null && in_array($refusal->reason, array('no_dns', 'timeout'), true);
+        if ($unresolved && !OutboundGuard::blocksPrivate()) return array('status' => 0, 'body' => false);
+        if ($refusal !== null) return array('status' => 0, 'body' => false, 'refused' => true, 'local' => $refusal->isServerProblem());
         $status = (int) curl_getinfo($handle, CURLINFO_HTTP_CODE);
         return array('status' => $status, 'body' => $body);
+    }
+
+    // The message for a refused request (see fetch()) at one step: the step's own, or the local-cause one
+    protected static function refusalProblem(array $answer, $step_message)
+    {
+        if (!empty($answer['local'])) return _("Single sign-on couldn't be checked because of a problem on this server. See System Information, or PHP's error log, for the reason.");
+        return $step_message;
+    }
+
+    /*
+     * Checks the token endpoint's destination with OutboundGuard's ADMIN_SSO rule, without a request (it takes a POST
+     * with a code, so it can't be fetched to check it): '' when it's allowed, or the message to show. Its host is read
+     * from the URL's own text, and a URL holding a control character is refused. Whether an allowed endpoint is up is
+     * found only at sign-in.
+     */
+    public static function tokenEndpointProblem($url)
+    {
+        $parts = OutboundGuard::urlParts($url);
+        if ($parts === null || $parts[1] === '' || $parts[2] < 1) {
+            $destination = (new OutboundDestination())->refuse('bad_host');
+        } else {
+            $destination = OutboundGuard::check($parts[1], $parts[2], OutboundGuard::ADMIN_SSO);
+        }
+        if ($destination->allowed) return '';
+        // A name that doesn't resolve may only be down for a while, as at sign-in, except with private hosts blocked,
+        // where it gets the same message as a refused one, so the page never tells which internal names resolve
+        if (in_array($destination->reason, array('no_dns', 'timeout'), true) && !OutboundGuard::blocksPrivate()) return '';
+        $destination->rule = OutboundGuard::ADMIN_SSO;
+        HttpClient::logDestinationRefusal($destination, 'Single Sign-On token request');
+        return self::refusalProblem(array('local' => $destination->isServerProblem()), _("The token endpoint's address isn't allowed on this server."));
     }
 
     // fetch()'s progress callback: non-zero (stop the transfer) once more than FETCH_MAX has been received
@@ -701,6 +743,7 @@ class Sso
         if (!self::isHttpsUrl($issuer)) return $fail(_('The Issuer URL has to be an https:// address.'));
 
         $answer = self::fetch(self::discoveryUrl($issuer), 'Single Sign-On discovery');
+        if (!empty($answer['refused'])) return $fail(self::refusalProblem($answer, _("The discovery document's address isn't allowed on this server.")));
         if ($answer['status'] !== 200 || !is_string($answer['body'])) return $fail(_("The discovery document couldn't be fetched."));
         if (strlen($answer['body']) > self::FETCH_MAX) return $fail(_('The discovery document is too large.'));
         $doc = json_decode($answer['body'], true);
@@ -708,11 +751,16 @@ class Sso
         if ($problem !== '') return $fail($problem);
 
         $answer = self::fetch($doc['jwks_uri'], 'Single Sign-On keys');
+        if (!empty($answer['refused'])) return $fail(self::refusalProblem($answer, _("The address of the provider's signing keys isn't allowed on this server.")));
         if ($answer['status'] !== 200 || !is_string($answer['body'])) return $fail(_("The provider's signing keys couldn't be fetched."));
         if (strlen($answer['body']) > self::FETCH_MAX) return $fail(_("The provider's key set is too large."));
         $jwks = json_decode($answer['body'], true);
         $keys = SsoToken::usableKeys($jwks);
         if ($keys === array()) return $fail(_("The provider's key set has no RSA or EC signing key DomainMOD can use, so every sign-in would fail."));
+
+        // A provider whose token endpoint is refused is never saved with single sign-on on, or shown as working by Test
+        $problem = self::tokenEndpointProblem((string) $doc['token_endpoint']);
+        if ($problem !== '') return $fail($problem);
 
         // Stored as ASCII (characters beyond it escaped as \u sequences), since the database connection is utf8, which
         // can't carry characters that need four bytes, even into the utf8mb4 columns

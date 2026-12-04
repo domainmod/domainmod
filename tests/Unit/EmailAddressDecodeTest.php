@@ -26,6 +26,7 @@ use DomainMOD\Format;
 use DomainMOD\Log;
 use DomainMOD\Sanitize;
 use DomainMOD\Smtp;
+use DomainMOD\Tests\Support\PublicResolver;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPUnit\Framework\TestCase;
 
@@ -45,6 +46,13 @@ class EmailAddressDecodeTest extends TestCase
     {
         if (!defined('SOFTWARE_TITLE')) define('SOFTWARE_TITLE', 'DomainMOD');
         if (!defined('EMAIL_ENCODING_TYPE')) define('EMAIL_ENCODING_TYPE', 'UTF-8');
+        // The SMTP server's name goes through OutboundGuard, with an address of its own, so nothing is resolved
+        PublicResolver::install(array('dev-mail' => array('10.1.2.3')));
+    }
+
+    protected function tearDown(): void
+    {
+        PublicResolver::uninstall();
     }
 
     // An address as it's stored
@@ -56,7 +64,9 @@ class EmailAddressDecodeTest extends TestCase
     // A PHPMailer that builds the whole message but never hands it to mail() or an SMTP server.
     private function fakeMailer()
     {
-        $mail = $this->getMockBuilder(PHPMailer::class)->onlyMethods(array('postSend'))->getMock();
+        $mail = $this->getMockBuilder(PHPMailer::class)->onlyMethods(array('postSend', 'smtpConnect'))->getMock();
+        // Smtp connects first, to a checked address, so the connection is stubbed too
+        $mail->method('smtpConnect')->willReturn(true);
         $mail->method('postSend')->willReturn(true);
         return $mail;
     }

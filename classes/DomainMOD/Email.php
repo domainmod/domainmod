@@ -55,12 +55,19 @@ class Email
     }
 
     // Returns whether the email was handed off successfully (to the SMTP server, or to PHP's mail())
+    // Why the last send() through SMTP failed (see Smtp::$last_failure): 'not_allowed', 'local', or ''
+    public $last_failure = '';
+
     public function send($email_title, $to_address, $subject, $message_html, $message_text)
     {
+        $this->last_failure = '';
+
         if ($this->use_smtp == '1') {
 
             $smtp = new Smtp();
-            return $smtp->send($email_title, $to_address, $this->from_address, $subject, $message_html, $message_text);
+            $sent = $smtp->send($email_title, $to_address, $this->from_address, $subject, $message_html, $message_text);
+            $this->last_failure = $smtp->last_failure;
+            return $sent;
 
         } else {
 

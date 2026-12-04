@@ -537,11 +537,11 @@ class LiveDns
         return inet_ntop(inet_pton($address));
     }
 
-    // Whether an address is outside every special-use range Rdap knows (an IPv4-mapped IPv6 address is judged by the
-    // IPv4 address it carries), for the edit page's "(not a public address)" mark
+    // Whether an address is public by OutboundGuard's list, the one every outbound request uses (an IPv4-mapped IPv6
+    // address is judged by the IPv4 address it carries), for the edit page's "(not a public address)" mark
     public static function isPublicAddress($address)
     {
-        return self::rdap()->isPublicAddress($address);
+        return OutboundGuard::isPublicAddress((string) $address);
     }
 
     protected static function rdap()

@@ -530,7 +530,9 @@ class SslFind
         $this->checked_subdomains++;
         list($code) = $this->lookup->fetch($host, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
 
-        if ($code === 'deferred') {
+        // A lookup put off, or one a problem on this server stopped (guard_error, see OutboundGuard), holds the subdomain
+        // rather than counting as a check
+        if ($code === 'deferred' || $code === 'guard_error') {
             $this->writeSubdomainStatus($subdomain, $revision, array('hold_until' => self::stamp(time() + self::HOLD)), false);
             $summary['held']++;
             return $summary;
@@ -760,7 +762,8 @@ class SslFind
 
     /*
      * The lookup rule: the bare name first. A certificate within its dates (ok or untrusted) is queued under it. A lookup
-     * put off (by the pacing between connections to one address) holds the domain. Otherwise its www. name ($www, '' when
+     * put off (by the pacing between connections to one address), or stopped by a problem on this server (guard_error,
+     * see OutboundGuard), holds the domain. Otherwise its www. name ($www, '' when
      * it wouldn't fit) is read when enough of the run's time is left. Returns array('found', host), array('hold'), or
      * array('none', result): expired when either name served an expired certificate, or else the bare name's code.
      */
@@ -768,7 +771,7 @@ class SslFind
     {
         list($code) = $this->lookup->fetch($host, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
         if ($code === 'ok' || $code === 'untrusted') return array('found', $host);
-        if ($code === 'deferred') return array('hold');
+        if ($code === 'deferred' || $code === 'guard_error') return array('hold');
 
         $result = $code === 'expired' ? 'expired' : $code;
         if ($www === '') return array('none', $result);
@@ -777,7 +780,7 @@ class SslFind
 
         list($www_code) = $this->lookup->fetch($www, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
         if ($www_code === 'ok' || $www_code === 'untrusted') return array('found', $www);
-        if ($www_code === 'deferred') return array('hold');
+        if ($www_code === 'deferred' || $www_code === 'guard_error') return array('hold');
 
         return array('none', $www_code === 'expired' ? 'expired' : $result);
     }

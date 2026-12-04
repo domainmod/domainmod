@@ -198,8 +198,9 @@ if (DEMO_INSTALLATION == false) {
                 $log_message = sprintf('[%s]' . _('Build Data Warehouse'), DomainMOD\Format::toUpper(_('End')));
                 $log->notice($log_message);
 
-                // A build stopped by credentials that can't be read says why (see DomainMOD\DwBuild::openCredentials())
-                if ($dw_result['status'] === 'unreadable') {
+                // A build stopped by credentials that can't be read says why (see DomainMOD\DwBuild::openCredentials()), and
+                // so does one that skipped or stopped servers whose destinations weren't allowed (see DomainMOD\OutboundGuard)
+                if ($dw_result['status'] === 'unreadable' || $dw_result['status'] === 'refused') {
                     $_SESSION['s_message_danger'] .= $dw_result['message'] . '<BR>';
                 } else {
                     $_SESSION['s_message_success'] .= _('Data Warehouse Rebuilt') . '<BR>';

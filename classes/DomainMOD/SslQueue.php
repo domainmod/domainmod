@@ -53,8 +53,8 @@ class SslQueue
     const LOCK_WAIT = 10;          // seconds to wait for the SSL Queue's named lock
 
     // The result codes that are retried, and the ones that fail a row straight away
-    public static $retry_codes = array('timeout', 'save_failed', 'local_error');
-    public static $failure_codes = array('no_dns', 'not_public', 'no_connect', 'no_tls', 'name_mismatch', 'not_yet_valid',
+    public static $retry_codes = array('timeout', 'save_failed', 'local_error', 'guard_error');
+    public static $failure_codes = array('no_dns', 'not_public', 'blocked', 'no_connect', 'no_tls', 'name_mismatch', 'not_yet_valid',
         'bad_certificate', 'stale_choice', 'name_too_long', 'restore_cancelled');
 
     // A row's owner_id, cat_id, or ip_id that takes the domain's own when the certificate is saved (see savedChoices())
@@ -159,6 +159,10 @@ class SslQueue
             $message = _("This hostname doesn't resolve.");
         } elseif ($code === 'not_public') {
             $message = _("This hostname resolves to an address that isn't public, so it can't be checked.");
+        } elseif ($code === 'blocked') {
+            $message = _("This hostname resolves to an address this server isn't allowed to reach, so it can't be checked.");
+        } elseif ($code === 'guard_error') {
+            $message = _("This server couldn't make the lookup. See System Information, or PHP's error log, for the reason.");
         } elseif ($code === 'no_connect') {
             $message = _('Nothing answered on port 443.');
         } elseif ($code === 'no_tls') {
@@ -202,12 +206,14 @@ class SslQueue
      * The columns to write to a claimed row after a lookup result that isn't a success: a pacing deferral puts it back
      * as it was before the claim (attempts, message, and the claim's last_attempt kept), domain_changed (its domain was
      * deleted or renamed during the lookup) puts it back the same way without its domain, so its next claim finds its
-     * domain again, a retryable code counts an attempt and fails the row on the third, and any other code fails it
-     * straight away. Every result clears the claim.
+     * domain again, a problem on this server (guard_error, see OutboundGuard) puts it back with its message but no attempt
+     * counted, so a configuration fixed later doesn't leave rows failed, a retryable code counts an attempt and fails the
+     * row on the third, and any other code fails it straight away. Every result clears the claim.
      */
     public static function afterResult($row, $code)
     {
         if ($code === 'deferred') return array('processing' => 0);
+        if ($code === 'guard_error') return array('processing' => 0, 'message' => $code);
         if ($code === 'domain_changed') return array('processing' => 0, 'domain_id' => 0, 'domain_name' => '');
 
         if (in_array($code, self::$retry_codes, true)) {
@@ -989,6 +995,8 @@ class SslQueue
         if ($state === 'pending') {
 
             $label = _('Pending');
+            // A row a problem on this server put back (see afterResult()) says why it's still waiting
+            if ((string) $row->message === 'guard_error') $detail = $this->getMessage('guard_error');
 
         } elseif ($state === 'waiting') {
 

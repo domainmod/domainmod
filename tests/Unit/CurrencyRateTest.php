@@ -25,6 +25,7 @@ use DomainMOD\Conversion;
 use DomainMOD\CurrencyRate;
 use DomainMOD\Database;
 use DomainMOD\HttpClient;
+use DomainMOD\OutboundGuard;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Tests\Support\RecordingPdo;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -33,10 +34,11 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * Conversion rate lookups used GJClasses\Currency, which fetched with no time limit (and, through cURL, no certificate
- * checks). CurrencyRate builds the same address and reads the same answer for each of its six sources, but fetches
- * through HttpClient with a 5-second connect and 10-second total limit, reads only a 200 answer, and reports a lookup
- * the overall deadline stopped before it was sent as NOT_SENT rather than as a failed one. No test uses the network:
- * the requests that really run go to sockets on 127.0.0.1.
+ * checks). CurrencyRate fetches through HttpClient with a 5-second connect and 10-second total limit, reads only a 200
+ * answer, and reports a lookup the overall deadline stopped before it was sent as NOT_SENT rather than as a failed one.
+ * Every stored source is read as the Free Currency Rates API (the only one System Settings offers), so the older
+ * sources' addresses, two of them plain http://, are never requested, and a destination OutboundGuard refuses is a
+ * failed lookup. No test uses the network: the requests that really run go to sockets on 127.0.0.1.
  */
 class CurrencyRateTest extends TestCase
 {
@@ -55,6 +57,7 @@ class CurrencyRateTest extends TestCase
     protected function tearDown(): void
     {
         HttpClient::clearDeadline();
+        OutboundGuard::reset();
         self::setDatabase(null);
     }
 
@@ -63,64 +66,84 @@ class CurrencyRateTest extends TestCase
         (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, $value);
     }
 
-    // Each source's address as GJClasses\Currency builds it, whether it's plain HTTP, an answer, and the rate in it
+    const FCRA = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/cad.json';
+    const FCRA_ANSWER = '{"date":"2026-11-28","cad":{"usd":0.7312,"eur":0.66}}';
+
+    // Every source a settings row can hold: the one System Settings offers, the five older ones, and one it never knew
     public static function sources()
     {
-        return array(
-            'era' => array('era', 'http://api.exchangeratesapi.io/v1/convert?access_key=' . self::KEY . '&from=CAD&to=USD', true,
-                '{"success":true,"rates":{"USD":0.7312}}', 0.7312),
-            'er-a' => array('er-a', 'https://v6.exchangerate-api.com/v6/' . self::KEY . '/pair/CAD/USD', false,
-                '{"result":"success","conversion_rate":0.7312}', 0.7312),
-            'fcra' => array('fcra', 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/cad.json', false,
-                '{"date":"2026-11-28","cad":{"usd":0.7312,"eur":0.66}}', 0.7312),
-            'fixer' => array('fixer', 'http://data.fixer.io/api/convert?access_key=' . self::KEY . '&from=CAD&to=USD', true,
-                '{"success":true,"rates":{"USD":"0.7312"}}', '0.7312'),
-            'interzoid' => array('interzoid', 'https://api.interzoid.com/convertcurrency?license=' . self::KEY . '&from=CAD&to=USD&amount=1', false,
-                '{"Converted":0.7312,"Code":"Success"}', 0.7312),
-            'erh' => array('erh', 'https://api.exchangerate.host/convert?from=CAD&to=USD', false,
-                '{"success":true,"info":{"rate":0.7312}}', 0.7312),
-        );
+        return array('fcra' => array('fcra'), 'era' => array('era'), 'er-a' => array('er-a'), 'fixer' => array('fixer'),
+            'interzoid' => array('interzoid'), 'erh' => array('erh'), 'unknown' => array('nowhere'));
     }
 
     #[DataProvider('sources')]
-    public function testEachSourceHasGjClassesAddress($source, $url, $allow_http)
+    public function testEverySourceGetsTheFreeCurrencyRatesAddress($source)
     {
-        $this->assertSame(array($url, $allow_http), (new CurrencyRate($source, self::KEY))->address('CAD', 'USD'));
-
-        // The address is the one GJClasses\Currency builds: its fixed part is in that file as written here
-        $vendor = file_get_contents(dirname(__DIR__, 2) . '/vendor/chetcuti/gjclasses/src/GJClasses/Currency.php');
-        $fixed = strtok(str_replace(self::KEY, "\n", $url), "\n");
-        $fixed = preg_replace('/(from=|currencies\/|pair\/)[A-Za-z]{3}.*$/', '$1', $fixed);
-        $this->assertStringContainsString("'" . $fixed, $vendor);
-    }
-
-    public function testOnlyEraAndFixerArePlainHttp()
-    {
-        foreach (self::sources() as $source => $row) {
-            list(, $url, $allow_http) = $row;
-            $this->assertSame(in_array($source, array('era', 'fixer'), true), $allow_http, $source);
-            $this->assertSame($allow_http ? 'http://' : 'https://', substr($url, 0, $allow_http ? 7 : 8), $source);
-        }
+        $this->assertSame(self::FCRA, (new CurrencyRate($source, self::KEY))->address('CAD', 'USD'));
     }
 
     #[DataProvider('sources')]
-    public function testEachSourcesAnswerIsReadWhereGjClassesReadsIt($source, $url, $allow_http, $body, $rate)
+    public function testEverySourceReadsTheFreeCurrencyRatesAnswer($source)
     {
-        $this->assertSame($rate, CurrencyRate::readRate($source, $body, 'CAD', 'USD'));
-        $this->assertFalse(CurrencyRate::readRate($source, '{"unexpected":true}', 'CAD', 'USD'));
+        $this->assertSame(0.7312, CurrencyRate::readRate($source, self::FCRA_ANSWER, 'CAD', 'USD'));
+        $this->assertFalse(CurrencyRate::readRate($source, '{"success":true,"info":{"rate":0.7312}}', 'CAD', 'USD'));
         $this->assertFalse(CurrencyRate::readRate($source, 'not json', 'CAD', 'USD'));
     }
 
+    // No request allows plain HTTP: no http:// address is left, and the handle is made with HttpClient's HTTPS-only default
+    public function testNoRequestAllowsPlainHttp()
+    {
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/CurrencyRate.php');
+        $this->assertNotFalse($source);
+        $this->assertStringNotContainsString("'http://", $source);
+        $this->assertMatchesRegularExpression('/HttpClient::init\(\$url, self::CONNECT_TIMEOUT, self::TIMEOUT\)/', $source);
+        $this->assertDoesNotMatchRegularExpression('/allow_http/', $source);
+    }
+
     #[DataProvider('sources')]
-    public function testALookupFetchesTheAddressAndReadsA200Answer($source, $url, $allow_http, $body, $rate)
+    public function testALookupFetchesTheAddressAndReadsA200Answer($source)
     {
         $lookup = new ScriptedCurrencyRate($source, self::KEY);
-        $lookup->body = $body;
+        $lookup->body = self::FCRA_ANSWER;
 
-        $this->assertSame($rate, $lookup->getConvRate('CAD', 'USD'));
-        $this->assertSame(array(array($url, $allow_http)), $lookup->fetched);
+        $this->assertSame(0.7312, $lookup->getConvRate('CAD', 'USD'));
+        $this->assertSame(array(self::FCRA), $lookup->fetched);
         // Each lookup has its own 5-second connect and 10-second total limit
         $this->assertSame(array(5, 10), $lookup->timeouts);
+    }
+
+    // With $blocked_ranges set, the fixed host is checked: a refusal is a failed lookup, never NOT_SENT, so a blocked
+    // source isn't retried on every page load, even when the lookup used up the time it needs
+    #[RunInSeparateProcess]
+    public function testARefusedRequestIsAFailedLookupEvenWithTooLittleTimeLeft()
+    {
+        define('DEBUG_MODE', 1); // the refusal is logged, which reads the debug setting
+        OutboundGuard::configure(null, null, array('203.0.113.0/24'));
+        HttpClient::setDeadline(microtime(true) + 30);
+        OutboundGuard::$test_resolve = function ($host, $type) {
+            // the lookup leaves less than CurrencyRate's minimum time
+            HttpClient::setDeadline(microtime(true) + 0.5);
+            return $type === 'A' ? array('203.0.113.9') : false;
+        };
+        $lookup = new ScriptedCurrencyRate('fcra');
+        $lookup->body = self::FCRA_ANSWER;
+
+        $this->assertFalse($lookup->getConvRate('CAD', 'USD'));
+        $this->assertSame(0, $lookup->transfers);
+    }
+
+    // Too little time left to look the host up is a timeout refusal, which stays NOT_SENT, as a deadline stop is
+    #[RunInSeparateProcess]
+    public function testATimeoutRefusalIsNotSent()
+    {
+        define('DEBUG_MODE', 1); // the refusal is logged, which reads the debug setting
+        OutboundGuard::configure(null, null, array('203.0.113.0/24'));
+        HttpClient::setDeadline(microtime(true) + 2);
+        $lookup = new ScriptedCurrencyRate('fcra');
+        $lookup->body = self::FCRA_ANSWER;
+
+        $this->assertSame(CurrencyRate::NOT_SENT, $lookup->getConvRate('CAD', 'USD'));
+        $this->assertSame(0, $lookup->transfers);
     }
 
     public static function notOk()
@@ -132,30 +155,25 @@ class CurrencyRateTest extends TestCase
     #[DataProvider('notOk')]
     public function testAnAnswerThatIsNot200IsAFailedLookupEvenWhenItLooksLikeARate($status)
     {
-        $lookup = new ScriptedCurrencyRate('erh');
-        $lookup->body = '{"success":true,"info":{"rate":0.7312}}';
+        $lookup = new ScriptedCurrencyRate('fcra');
+        $lookup->body = self::FCRA_ANSWER;
         $lookup->status = $status;
 
         $this->assertFalse($lookup->getConvRate('CAD', 'USD'));
     }
 
-    public function testTheSameCurrencyAndAnUnknownSourceSendNothing()
+    public function testTheSameCurrencySendsNothing()
     {
-        $lookup = new ScriptedCurrencyRate('erh');
+        $lookup = new ScriptedCurrencyRate('fcra');
         $this->assertSame(1.0, $lookup->getConvRate('USD', 'USD'));
-
-        $unknown = new ScriptedCurrencyRate('nowhere');
-        $this->assertFalse($unknown->getConvRate('CAD', 'USD'));
-
         $this->assertSame(array(), $lookup->fetched);
-        $this->assertSame(array(), $unknown->fetched);
     }
 
     public function testNoLookupStartsWithLessThanOneSecondLeft()
     {
         HttpClient::setDeadline(microtime(true) + 0.5);
-        $lookup = new ScriptedCurrencyRate('erh');
-        $lookup->body = '{"info":{"rate":0.7312}}';
+        $lookup = new ScriptedCurrencyRate('fcra');
+        $lookup->body = self::FCRA_ANSWER;
 
         $this->assertSame(CurrencyRate::NOT_SENT, $lookup->getConvRate('CAD', 'USD'));
         $this->assertSame(0, $lookup->transfers);
@@ -168,7 +186,7 @@ class CurrencyRateTest extends TestCase
     {
         define('DEBUG_MODE', 1);
         HttpClient::setDeadline(microtime(true) + 5);
-        $lookup = new LateCurrencyRate('erh');
+        $lookup = new LateCurrencyRate('fcra');
         $lookup->port = self::closedPort();
 
         $this->assertSame(CurrencyRate::NOT_SENT, $lookup->getConvRate('CAD', 'USD'));
@@ -181,14 +199,14 @@ class CurrencyRateTest extends TestCase
     {
         define('DEBUG_MODE', 1);
         // A request that really runs (to a closed port) and fails is a failed lookup, and leaves lastWasSent() true
-        $first = new LocalCurrencyRate('erh');
+        $first = new LocalCurrencyRate('fcra');
         $first->port = self::closedPort();
         $this->assertFalse($first->getConvRate('CAD', 'USD'));
         $this->assertTrue(HttpClient::lastWasSent());
 
         // The next exec() resets it, so a request the deadline then stops is still reported as not sent
         HttpClient::setDeadline(microtime(true) + 5);
-        $second = new LateCurrencyRate('erh');
+        $second = new LateCurrencyRate('fcra');
         $second->port = self::closedPort();
         $this->assertSame(CurrencyRate::NOT_SENT, $second->getConvRate('CAD', 'USD'));
     }
@@ -204,7 +222,7 @@ class CurrencyRateTest extends TestCase
         $port = (int) substr(strrchr(stream_socket_get_name($server, false), ':'), 1);
 
         HttpClient::setDeadline(microtime(true) + 1.5);
-        $lookup = new LocalCurrencyRate('era');
+        $lookup = new LocalCurrencyRate('fcra');
         $lookup->port = $port;
         $started = microtime(true);
 
@@ -228,12 +246,12 @@ class CurrencyRateTest extends TestCase
         $lookup->port = self::closedPort();
         $this->assertFalse($lookup->getConvRate('CAD', 'USD'));
 
-        // The failure was logged, without the address or the key
+        // The failure was logged, without the address or the key, and no key is ever put in the address
         $logged = $this->pdo->statementsWith('INSERT INTO `log`');
         $this->assertNotEmpty($logged);
         $this->assertStringNotContainsString(self::KEY, serialize($this->pdo->log));
-        $this->assertStringContainsString('127.0.0.1', $lookup->fetched[0][0]); // the key was in the address sent
-        $this->assertStringContainsString(self::KEY, $lookup->fetched[0][0]);
+        $this->assertStringContainsString('127.0.0.1', $lookup->fetched[0]);
+        $this->assertStringNotContainsString(self::KEY, $lookup->fetched[0]);
     }
 
     // A port on 127.0.0.1 that nothing listens on
@@ -256,10 +274,10 @@ class ScriptedCurrencyRate extends CurrencyRate
     public $transfers = 0;
     public $timeouts = null;
 
-    protected function fetch($url, $allow_http)
+    protected function fetch($url)
     {
-        $this->fetched[] = array($url, $allow_http);
-        return parent::fetch($url, $allow_http);
+        $this->fetched[] = $url;
+        return parent::fetch($url);
     }
 
     protected function transfer($handle)
@@ -283,15 +301,13 @@ class LocalCurrencyRate extends CurrencyRate
 
     public function address($from_currency, $to_currency)
     {
-        list($url) = parent::address($from_currency, $to_currency);
-        $url = preg_replace('#^https?://[^/]+#', 'http://127.0.0.1:' . $this->port, $url);
-        return array($url, true);
+        return preg_replace('#^https://[^/]+#', 'https://127.0.0.1:' . $this->port, parent::address($from_currency, $to_currency));
     }
 
-    protected function fetch($url, $allow_http)
+    protected function fetch($url)
     {
-        $this->fetched[] = array($url, $allow_http);
-        return parent::fetch($url, $allow_http);
+        $this->fetched[] = $url;
+        return parent::fetch($url);
     }
 }
 

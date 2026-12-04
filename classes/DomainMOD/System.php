@@ -1151,10 +1151,17 @@ class System
         }
     }
 
+    /*
+     * A file from a fixed host (the version check, the install and upgrade notices, and ipify), or false or '' when it
+     * can't be had. With private hosts allowed and no $blocked_ranges, one transport is chosen as before (PHP streams when
+     * allow_url_fopen and OpenSSL are available, otherwise cURL, with no second try through the other). Otherwise only
+     * cURL is used, since a stream can't be pinned (see OutboundGuard), and a server without cURL gets no file. Neither
+     * follows a redirect, and only a 200 answer counts.
+     */
     public function getFileContents($file_title, $log_severity, $filename)
     {
 
-        if (ini_get('allow_url_fopen') && extension_loaded('openssl')) {
+        if (!OutboundGuard::guardsFixed() && ini_get('allow_url_fopen') && extension_loaded('openssl')) {
 
             $file_contents = $this->getFileContFopen($filename);
 
@@ -1177,17 +1184,33 @@ class System
 
     public function getFileContFopen($filename)
     {
-        // PHP reads HTTP options from the 'http' key for https:// URLs too. The timeout is per read, not a total limit.
+        // PHP reads HTTP options from the 'http' key for https:// URLs too. The timeout is per read, not a total limit. A
+        // redirect isn't followed, so a fixed host can't bounce the request elsewhere.
         $context = stream_context_create(array(
-            'http' => array('header' => "Connection: close\r\n", 'timeout' => 15),
+            'http' => array('header' => "Connection: close\r\n", 'timeout' => 15, 'follow_location' => 0),
             'ssl' => HttpClient::streamSslOptions()));
-        return file_get_contents($filename, false, $context);
+        $stream = fopen($filename, 'r', false, $context);
+        if ($stream === false) return false;
+        $contents = stream_get_contents($stream);
+        $meta = stream_get_meta_data($stream);
+        fclose($stream);
+        if ($contents === false) return false;
+
+        // Only a 200 answer counts (a redirect's body, or an error page's, isn't the file). The stream's own headers are
+        // read, which every supported PHP has.
+        $headers = $meta['wrapper_data'] ?? array();
+        $status_line = is_array($headers) ? (string) ($headers[0] ?? '') : '';
+        return preg_match('#^HTTP/\S+\s+200\b#', $status_line) ? $contents : false;
     }
 
     public function getFileContCurl($filename)
     {
         $handle = HttpClient::init($filename, 10, 15);
-        return HttpClient::exec($handle, 'Remote file');
+        $contents = HttpClient::exec($handle, 'Remote file');
+        if ($contents === false) return false;
+
+        // Only a 200 answer counts (with redirects off, cURL hands back a redirect's body as if it were the file)
+        return (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE) === 200 ? $contents : false;
     }
 
     public function getIpRemotely()

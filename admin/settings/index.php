@@ -259,6 +259,9 @@ $new_smtp_server = isset($_POST['new_smtp_server']) ? $sanitize->text($_POST['ne
 // TLS, SSL, or none (empty), for a server such as a local relay that has no encryption.
 $new_smtp_protocol = in_array($_POST['new_smtp_protocol'] ?? '', array('tls', 'ssl', ''), true) ? ($_POST['new_smtp_protocol'] ?? '') : 'tls';
 $new_smtp_port = (int) ($_POST['new_smtp_port'] ?? 0);
+// The port as typed, checked as text (so 587.5 isn't read as 587), and shown again as typed after a failed save
+$new_smtp_port_text = is_scalar($_POST['new_smtp_port'] ?? null) ? (string) $_POST['new_smtp_port'] : '';
+$new_smtp_server_text = is_string($_POST['new_smtp_server'] ?? null) ? $_POST['new_smtp_server'] : '';
 $new_smtp_email_address = isset($_POST['new_smtp_email_address']) ? $sanitize->text($_POST['new_smtp_email_address']) : '';
 $new_smtp_username = isset($_POST['new_smtp_username']) ? $sanitize->text($_POST['new_smtp_username']) : '';
 $new_smtp_password = isset($_POST['new_smtp_password']) ? $sanitize->text($_POST['new_smtp_password']) : '';
@@ -270,8 +273,105 @@ $new_local_php_log = (int) ($_POST['new_local_php_log'] ?? 0);
 // A username and password are never sent without encryption, so signing in needs TLS or SSL.
 $smtp_sign_in_unencrypted = $new_smtp_protocol === '' && ($new_smtp_username !== '' || $new_smtp_password !== '');
 
+/*
+ * The SMTP server's checks (see DomainMOD\OutboundGuard), before the save starts, since a lookup can wait on DNS:
+ * - The port's format, on every save: digits only, from 1 to 65535, or blank or 0 for 25. An unchanged port an earlier
+ *   version saved out of range passes on a save where the address and port checks don't run.
+ * - A new or changed server that isn't blank must be a single host (no list, protocol prefix, or port), whether SMTP is
+ *   on or off. Clearing it is always allowed.
+ * - The address and port checks run only when SMTP is on after the save and the server, the port, or the SMTP setting
+ *   itself is changing. A server saved before 5.01.0 as a list (or with a prefix or port) and left unchanged is refused
+ *   with private hosts blocked, and otherwise checked entry by entry, as sending does, so a list that sends today can
+ *   still be saved.
+ */
+$smtp_ok = true;
+$smtp_warning = '';
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    $saved_smtp = $pdo->query("
+        SELECT use_smtp, smtp_server, smtp_port
+        FROM settings
+        ORDER BY id
+        LIMIT 1")->fetch();
+    $smtp_server_changed = !$saved_smtp || $new_smtp_server !== (string) $saved_smtp->smtp_server;
+    $smtp_port_changed = !$saved_smtp || $new_smtp_port_text !== (string) $saved_smtp->smtp_port;
+    $use_smtp_changed = !$saved_smtp || $new_use_smtp !== (int) $saved_smtp->use_smtp;
+    // An unchanged server is judged without spaces around it, as sending trims it (a new one is checked as typed)
+    if (!$smtp_server_changed) $new_smtp_server_text = trim($new_smtp_server_text);
+    $smtp_checks_run = $new_use_smtp === 1 && $new_smtp_server_text !== ''
+        && ($smtp_server_changed || $smtp_port_changed || $use_smtp_changed);
+    $smtp_old_form = DomainMOD\Smtp::isOldForm($new_smtp_server_text);
+    $smtp_port = DomainMOD\OutboundGuard::portFromText($new_smtp_port_text, true);
+
+    if (($smtp_port_changed || $smtp_checks_run) && $smtp_port === null) {
+        $form->addFieldError('new_smtp_port', _('Enter a port from 1 to 65535, or leave it blank for port 25.'));
+        $smtp_ok = false;
+    }
+
+    if ($smtp_checks_run && DomainMOD\OutboundGuard::settings()['ranges_error'] !== '') {
+
+        // The guard's configuration comes first, so a problem on this server isn't reported as the field's
+        $_SESSION['s_message_danger'] .= sprintf(_("%s can't check destinations right now because of a problem on this server. See System Information, or PHP's error log, for the reason."), SOFTWARE_TITLE) . '<BR>';
+        $smtp_ok = false;
+
+    } elseif ($new_smtp_server_text !== '' && $smtp_old_form && ($smtp_server_changed || ($smtp_checks_run && DomainMOD\OutboundGuard::blocksPrivate()))) {
+
+        $form->addFieldError('new_smtp_server', _('Enter a single host name or IP address. Use the separate fields for the protocol and port.'));
+        $smtp_ok = false;
+
+    } elseif ($smtp_checks_run && $smtp_old_form) {
+
+        // An unchanged list: saved when at least one entry can be used, as sending skips the others
+        $smtp_usable = false;
+        foreach (DomainMOD\Smtp::entries($new_smtp_server_text, $new_smtp_port_text) as $smtp_entry) {
+            if (!$smtp_entry['valid']) continue;
+            // An entry that takes the port field's port, when that isn't valid, is checked on its host alone, so only the
+            // port's own error shows for it
+            $smtp_entry_port = ($smtp_entry['port'] >= 1 && $smtp_entry['port'] <= 65535) ? $smtp_entry['port']
+                : DomainMOD\OutboundGuard::hostOnlyPort($smtp_entry['host'], DomainMOD\OutboundGuard::ADMIN_SMTP);
+            $smtp_destination = DomainMOD\OutboundGuard::check($smtp_entry['host'], $smtp_entry_port, DomainMOD\OutboundGuard::ADMIN_SMTP);
+            $smtp_unresolved = in_array($smtp_destination->reason, array('no_dns', 'timeout'), true);
+            if ($smtp_destination->allowed || $smtp_unresolved) $smtp_usable = true;
+            if ($smtp_unresolved) $smtp_warning = sprintf(_("%s couldn't look up this host name. The setting was saved, but check the host name before it's used."), SOFTWARE_TITLE);
+        }
+        if (!$smtp_usable) {
+            $form->addFieldError('new_smtp_server', _("This destination isn't allowed. Enter a different host name or IP address."));
+            $smtp_ok = false;
+        }
+
+    } elseif ($smtp_checks_run) {
+
+        // Checked even when the port isn't valid (on the host alone), so a refused address shows beside the port's error
+        $smtp_check = DomainMOD\OutboundGuard::saveCheck($new_smtp_server_text, $smtp_port, DomainMOD\OutboundGuard::ADMIN_SMTP, 255);
+        if ($smtp_check['host_error'] !== '') $form->addFieldError('new_smtp_server', $smtp_check['host_error']);
+        if ($smtp_check['port_error'] !== '') $form->addFieldError('new_smtp_port', $smtp_check['port_error']);
+        if ($smtp_check['page_error'] !== '') $_SESSION['s_message_danger'] .= $smtp_check['page_error'] . '<BR>';
+        $smtp_ok = $smtp_ok && $smtp_check['host_error'] === '' && $smtp_check['port_error'] === '' && $smtp_check['page_error'] === '';
+        // The host as it was checked (lowercase ASCII, any trailing dot kept), which has no character to escape
+        if ($smtp_ok) $new_smtp_server = $smtp_check['host'];
+        $smtp_warning = $smtp_check['warning'];
+
+    } elseif ($new_smtp_server_text !== '' && $smtp_server_changed && !$smtp_old_form) {
+
+        // Saved in the same normalized form the checks store, held to the column's length
+        list($smtp_host_problem, $smtp_host) = DomainMOD\OutboundGuard::normalizeHost($new_smtp_server_text, true);
+        if ($smtp_host_problem !== '') {
+            // not a host name or IP address at all (such as one with a path in it), which couldn't be turned on later
+            $form->addFieldError('new_smtp_server', _('Enter a single host name or IP address. Use the separate fields for the protocol and port.'));
+            $smtp_ok = false;
+        } elseif (strlen($smtp_host) > 255) {
+            $form->addFieldError('new_smtp_server', sprintf(_('Enter a host name of at most %d characters.'), 255));
+            $smtp_ok = false;
+        } else {
+            $new_smtp_server = $smtp_host;
+        }
+
+    }
+
+}
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_full_url != '' && $new_expiration_days !== 0 &&
-    !$smtp_sign_in_unencrypted) {
+    !$smtp_sign_in_unencrypted && $smtp_ok) {
 
     // An empty SMTP Password field keeps the saved password, so the column is only set when one is typed or its
     // Remove box is ticked
@@ -360,6 +460,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
     $_SESSION['s_system_local_php_log'] = $new_local_php_log;
 
     $_SESSION['s_message_success'] .= _('The System Settings were updated.') . '<BR>';
+    if ($smtp_warning !== '') $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . $smtp_warning . '<BR>';
 
     header("Location: index.php");
     exit;
@@ -375,6 +476,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
         // A typed password isn't put back in the field, so it has to be typed again
         if ($new_smtp_password !== '' && !$smtp_sign_in_unencrypted) $form->addFieldError('new_smtp_password', _('Enter the new value again'));
         if ($new_smtp_password !== '' && $smtp_sign_in_unencrypted) $form->addFieldError('new_smtp_password', _('Choose TLS or SSL and enter the new value again, or leave it blank.'));
+        // The port is shown again as typed (the field escapes it)
+        $new_smtp_port = $new_smtp_port_text;
 
     } else {
 

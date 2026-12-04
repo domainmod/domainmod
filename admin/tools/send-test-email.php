@@ -49,6 +49,14 @@ if ($email_sent ?? false) { // set by send-test-email.inc.php
 
     $_SESSION['s_message_success'] .= _("Test Email Sent!") . "<BR>";
 
+} elseif (($email_failure ?? '') === 'not_allowed') {
+
+    $_SESSION['s_message_danger'] .= sprintf(_("%s couldn't send the test email because the SMTP server's address or port isn't allowed. Check SMTP Server and SMTP Server Port in Administration -> System Settings."), SOFTWARE_TITLE) . "<BR>";
+
+} elseif (($email_failure ?? '') === 'local') {
+
+    $_SESSION['s_message_danger'] .= sprintf(_("%s couldn't send the test email because of a problem on this server. See System Information, or PHP's error log, for the reason."), SOFTWARE_TITLE) . "<BR>";
+
 } else {
 
     $_SESSION['s_message_danger'] .= _("The test email couldn't be sent. Please check your email settings and try again.") . "<BR>";

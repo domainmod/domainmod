@@ -45,8 +45,14 @@ $pdo = $deeb->cnxx;
 
 $new_name = isset($_POST['new_name']) ? $sanitize->text($_POST['new_name']) : '';
 $new_host = isset($_POST['new_host']) ? $sanitize->text($_POST['new_host']) : '';
-$new_protocol = is_string($_POST['new_protocol'] ?? null) ? $_POST['new_protocol'] : '';
-$new_port = (int) ($_POST['new_port'] ?? 0);
+$new_host_text = is_string($_POST['new_host'] ?? null) ? $_POST['new_host'] : '';
+// https in any case, or http, saved in lowercase (see DomainMOD\DwBuild::protocolFor())
+$new_protocol = is_string($_POST['new_protocol'] ?? null) ? strtolower($_POST['new_protocol']) : '';
+// The port as typed, checked as text, and shown again as typed after a failed save
+$new_port_text = is_scalar($_POST['new_port'] ?? null) ? (string) $_POST['new_port'] : '';
+$new_port = (int) (DomainMOD\OutboundGuard::portFromText($new_port_text) ?? 0);
+// A new server's port starts at WHM's secure port, as its protocol starts at https
+if ($_SERVER['REQUEST_METHOD'] != 'POST') $new_port = 2087;
 $new_username = isset($_POST['new_username']) ? $sanitize->text($_POST['new_username']): '';
 $new_api_token = isset($_POST['new_api_token']) ? $sanitize->text($_POST['new_api_token']) : '';
 $new_hash = isset($_POST['new_hash']) ? $sanitize->text($_POST['new_hash']) : '';
@@ -56,8 +62,40 @@ $new_verify_ssl = $_SERVER['REQUEST_METHOD'] == 'POST' ? (int) ($_POST['new_veri
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
+    /*
+     * The host and port are checked before the save starts (see DomainMOD\OutboundGuard::saveCheck()), on the raw
+     * submitted text, so a port of 2087.5 isn't read as 2087, and the host is stored as it was checked. The host is
+     * checked even when the port or protocol isn't valid, so a refused address is always shown beside their errors. Any
+     * problem stops the save. A host that doesn't resolve is saved, with a warning once the save has succeeded.
+     */
+    $destination_ok = true;
+    $destination_warning = '';
+    $port_valid = DomainMOD\OutboundGuard::portFromText($new_port_text) !== null;
+    if ($new_port_text !== '' && !$port_valid) {
+        $form->addFieldError('new_port', _('Enter a port from 1 to 65535.'));
+        $destination_ok = false;
+    }
+    if ($new_protocol !== '' && DomainMOD\DwBuild::protocolFor($new_protocol) === '') {
+        $form->addFieldError('new_protocol', _('Choose the secured (https) or unsecured (http) protocol.'));
+        $destination_ok = false;
+    }
+    if ($new_host_text !== '') {
+        $destination_check = DomainMOD\OutboundGuard::saveCheck($new_host_text, $port_valid ? $new_port : null,
+            DomainMOD\OutboundGuard::ADMIN_DW, 100);
+        if ($destination_check['host_error'] !== '') $form->addFieldError('new_host', $destination_check['host_error']);
+        if ($destination_check['port_error'] !== '') $form->addFieldError('new_port', $destination_check['port_error']);
+        if ($destination_check['page_error'] !== '') {
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . $destination_check['page_error'] . '<BR>';
+        }
+        $destination_ok = $destination_ok && $destination_check['host_error'] === '' && $destination_check['port_error'] === ''
+            && $destination_check['page_error'] === '';
+        // The host as it was checked (lowercase ASCII, any trailing dot kept), which has no character to escape
+        if ($destination_ok) $new_host = $destination_check['host'];
+        $destination_warning = $destination_check['warning'];
+    }
+
     $credential_error = '';
-    if ($new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
+    if ($destination_ok && $new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
     ) {
 
         /*
@@ -109,12 +147,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     }
 
-    if ($credential_error === '' && $new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
+    if ($destination_ok && $credential_error === '' && $new_name != "" && $new_host != "" && $new_protocol != "" && $new_port !== 0 && $new_username != "" && ($new_api_token != "" || $new_hash != "")
     ) {
 
         $_SESSION['s_message_success'] .= sprintf(_('Server %s (%s) added'), $new_name, $new_host) . '<BR>';
         $http_warning = DomainMOD\DwServers::httpWarning($new_protocol, $new_name);
         if ($http_warning !== '') $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . $http_warning . '<BR>';
+        if ($destination_warning !== '') $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . $destination_warning . '<BR>';
 
         header("Location: servers.php");
         exit;
@@ -124,7 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         if ($new_name == "") $form->addFieldError('new_name', _('Enter a display name for the server'));
         if ($new_host == "") $form->addFieldError('new_host', _('Enter the hostname'));
         if ($new_protocol == "") $form->addFieldError('new_protocol', _('Enter the protocol'));
-        if ($new_port === 0) $form->addFieldError('new_port', _('Enter the port'));
+        if ($new_port_text === '') $form->addFieldError('new_port', _('Enter the port'));
         if ($new_username == "") { $form->addFieldError('new_username', _('Enter the username')); }
         if ($new_api_token == "" && $new_hash == "") { $form->addFieldError(array('new_api_token', 'new_hash'), _('Enter either the API token or remote access key/hash')); }
 
@@ -158,7 +197,7 @@ echo $form->showDropdownTop('new_protocol', _('Protocol') . ' (5)', _('Enter the
 echo $form->showDropdownOption('https', _('Secured (https)'), $new_protocol);
 echo $form->showDropdownOption('http', _('Unsecured (http)'), $new_protocol);
 echo $form->showDropdownBottom('', 'new_protocol');
-echo $form->showInputText('new_port', _('Port') . ' (5)', _('Enter the port that you connect to (usually 2086 or 2087).'), $new_port, '5', '', '1', '', '');
+echo $form->showInputText('new_port', _('Port') . ' (5)', _('Enter the port that you connect to (usually 2086 or 2087).'), $_SERVER['REQUEST_METHOD'] == 'POST' ? $new_port_text : $new_port, '5', '', '1', '', '');
 echo $form->showSwitch(_('Verify SSL Certificate') . '?', _("Leave this on unless your server uses a self-signed certificate and you connect over a network you trust. When it's on, the server's SSL certificate must be valid for the host name you entered."), 'new_verify_ssl', $new_verify_ssl, '<div class="domainmod-span-all mb-3">', '</div>');
 echo $layout->formSection(_('Server'), 'server', ob_get_clean());
 

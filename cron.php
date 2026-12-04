@@ -222,8 +222,9 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
                     $dw_result = $dw->buildResult();
                     $schedule->finishTask($row->id, $started);
                     // A build stopped by credentials that can't be read is recorded as the run's result, so it's never
-                    // lost (see DomainMOD\DwBuild::openCredentials())
-                    if ($dw_result['status'] === 'unreadable') {
+                    // lost (see DomainMOD\DwBuild::openCredentials()), and so is one that skipped or stopped servers whose
+                    // destinations weren't allowed (see DomainMOD\OutboundGuard)
+                    if ($dw_result['status'] === 'unreadable' || $dw_result['status'] === 'refused') {
                         $log->warning(html_entity_decode($dw_result['message'], ENT_QUOTES, 'UTF-8'));
                         error_log('DomainMOD: ' . html_entity_decode($dw_result['message'], ENT_QUOTES, 'UTF-8'));
                     }

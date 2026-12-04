@@ -97,3 +97,5 @@ $message_text .= "\n---\n\n";
 $message_text .= _("You've received this notification because someone requested a test email be sent from your account.") . "\n\n";
 
 $email_sent = $email->send(_('DomainMOD Test Email'), $to_address, $subject, $message_html, $message_text);
+// Why it failed, for the page's message (see DomainMOD\Smtp::$last_failure)
+$email_failure = $email->last_failure;

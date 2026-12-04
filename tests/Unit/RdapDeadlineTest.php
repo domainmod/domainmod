@@ -23,6 +23,7 @@ namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Rdap;
 use DomainMOD\Whois;
+use DomainMOD\Tests\Support\PublicResolver;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -41,12 +42,15 @@ class RdapDeadlineTest extends TestCase
         define('DIR_TEMP', sys_get_temp_dir() . '/domainmod-rdap-deadline-' . getmypid());
         @mkdir(DIR_TEMP);
         $this->clean();
+        // The played answers' hosts go through OutboundGuard, as on the real path, with a public address each
+        PublicResolver::install();
     }
 
     protected function tearDown(): void
     {
         Rdap::$test_fetch = null;
         Whois::$test_resolve = null;
+        PublicResolver::uninstall();
         $this->clean();
         @rmdir(DIR_TEMP);
     }

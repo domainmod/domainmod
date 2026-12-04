@@ -40,3 +40,10 @@ define('SECRET_KEY', isset($secret_key) ? trim((string) $secret_key) : '');
 // Optional previous key, kept while values encrypted with it are still read (see config.SAMPLE.inc.php). Older config
 // files don't have one.
 define('PREVIOUS_SECRET_KEY', isset($previous_secret_key) ? trim((string) $previous_secret_key) : '');
+// Optional outbound request settings (see config.SAMPLE.inc.php and DomainMOD\OutboundGuard). Older config files don't
+// have them: a missing $private_hosts means 'allow', with no exceptions or blocked ranges. The values are kept as given,
+// and DomainMOD\OutboundGuard reads them, so a value that isn't valid is reported on System Information rather than
+// quietly dropped.
+define('PRIVATE_HOSTS', isset($private_hosts) ? (is_string($private_hosts) ? $private_hosts : 'unrecognized') : null);
+define('PRIVATE_HOST_EXCEPTIONS', isset($private_host_exceptions) ? (is_array($private_host_exceptions) || is_scalar($private_host_exceptions) ? $private_host_exceptions : false) : null);
+define('BLOCKED_RANGES', isset($blocked_ranges) ? (is_array($blocked_ranges) || is_scalar($blocked_ranges) ? $blocked_ranges : false) : null);

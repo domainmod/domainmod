@@ -904,7 +904,8 @@ class DomainQueue
             $whois_found = false;
             $whois_server = '';
 
-            if ($server === '' && $ascii_domain !== '' && $rdap->hasBootstrap($started + $budget)) {
+            // (a bootstrap download this server refused isn't a TLD without RDAP: the lookup below releases the row)
+            if ($server === '' && $ascii_domain !== '' && $rdap->hasBootstrap($started + $budget) && !Rdap::downloadLocalRefusal()) {
 
                 list($whois_found, $whois_server) = $whois->serverFor($ascii_domain, $started + $budget);
 
@@ -958,10 +959,10 @@ class DomainQueue
                 $status_source = 'rdap';
                 $lookup = $rdap->lookup($row->domain, min(microtime(true) + 30, $started + $budget));
 
-                if ($rdap->deadline_stopped) {
+                if ($rdap->deadline_stopped || $rdap->local_refusal !== '') {
 
-                    // the budget ran out before the registry was asked, so the server isn't skipped, and a WHOIS count
-                    // the row already has is kept
+                    // the budget ran out before the registry was asked, or this server refused the lookup (see
+                    // Rdap::$local_refusal), so the server isn't skipped, and a WHOIS count the row already has is kept
                     $failures = $this->getWhoisFailures($row->id);
                     $this->releaseRdapRow($row->id, $failures > 0 ? 'retry_whois_error|' . $failures : 'retry_error');
                     continue;
@@ -1005,10 +1006,10 @@ class DomainQueue
                     $whois_deadline = min(microtime(true) + 30, $started + $budget);
                     $lookup = $whois->lookup($row->domain, $whois_deadline);
 
-                    if ($whois->deadline_stopped) {
+                    if ($whois->deadline_stopped || $whois->local_refusal !== '') {
 
-                        // the budget ran out before the query was sent: the row waits for the next run with its count
-                        // as it was, and the server isn't skipped or charged for it
+                        // the budget ran out before the query was sent, or this server refused it: the row waits for the
+                        // next run with its count as it was, and the server isn't skipped or charged for it
                         $whois_queries[$whois_server]--;
                         $this->releaseRdapRow($row->id, 'retry_whois_error|' . $failures);
                         continue;
@@ -1902,8 +1903,10 @@ class DomainQueue
         $live_ip = $ascii_domain !== '' ? gethostbyname($ascii_domain . '.') : '';
 
         // If the domain doesn't resolve assign an IP and rDNS of 0.0.0.0 (gethostbyname() returns the name it was
-        // given when it can't resolve it)
-        if (filter_var($live_ip, FILTER_VALIDATE_IP) === false) {
+        // given when it can't resolve it). With private hosts blocked (see OutboundGuard), an address that isn't public
+        // is stored the same way, so no reverse DNS query is made for an internal address.
+        if (filter_var($live_ip, FILTER_VALIDATE_IP) === false
+            || (OutboundGuard::blocksPrivate() && !OutboundGuard::isPublicAddress($live_ip))) {
 
             $live_ip = '0.0.0.0';
             $rdns = '0.0.0.0';

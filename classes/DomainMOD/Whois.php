@@ -45,6 +45,13 @@ class Whois
     // Whether the last serverFor() couldn't ask IANA because the caller's deadline cut the request off (before or after
     // it was sent), which starts no wait and caches nothing, so a later caller with more time asks again
     public $discovery_cut_off = false;
+    /*
+     * Why the last lookup() (or serverFor()) ended on a refusal whose cause is on this server, or '', as
+     * Rdap::$local_refusal says for RDAP: the IANA lookup's HTTPS request, or the WHOIS server's address in
+     * $blocked_ranges or refused because $blocked_ranges can't be read. Never the domain's failure, so a caller holds or
+     * retries the domain, and a local refusal at IANA writes no whois-servers.failed marker.
+     */
+    public $local_refusal = '';
     // Whether the last lookup() wrote its query to the TLD's WHOIS server in full (so the server was really asked, even
     // if it then closed the connection without a reply)
     public $query_written = false;
@@ -52,6 +59,7 @@ class Whois
     // State shared by every Whois object in this PHP process (one cron run or page load)
     protected static $servers = null;      // TLD => WHOIS server ('' for none) and when it was looked up
     protected static $last_request = array();
+    protected static $logged_local = array(); // the local refusals already logged in this run, by reason
 
     // Test-only hook: when set, it returns the address and port to connect to for a WHOIS server, such as
     // '172.22.0.4:4304' (see the test harness)
@@ -84,6 +92,7 @@ class Whois
         $this->domain_request_sent = false;
         $this->deadline_stopped = false;
         $this->query_written = false;
+        $this->local_refusal = '';
 
         $ascii_domain = Domain::forApi($domain);
 
@@ -135,6 +144,7 @@ class Whois
     {
         $deadline = $deadline ?? (microtime(true) + 30);
         $this->discovery_cut_off = false;
+        $this->local_refusal = '';
         $tld = strtolower(substr(strrchr('.' . $ascii_domain, '.'), 1));
         if ($tld === '' || !$this->rdap->isHostname($tld)) return array(true, '');
 
@@ -169,6 +179,14 @@ class Whois
         if ($status !== 'ok' && ($this->rdap->last_fetch_stopped || $this->rdap->last_fetch_cut_short)) {
 
             $this->discovery_cut_off = true;
+            return array(false, '');
+
+        }
+
+        // This server refused the request (see $local_refusal), so IANA didn't fail: no wait starts and nothing is cached
+        if ($status !== 'ok' && $this->rdap->last_fetch_local !== '') {
+
+            $this->local_refusal = $this->rdap->last_fetch_local;
             return array(false, '');
 
         }
@@ -239,10 +257,23 @@ class Whois
 
             // PHP's resolver has no per-call timeout, so only start it with at least 5 seconds left
             if ($deadline - microtime(true) < 5) return array('error', '', false, true);
-            $address = $this->rdap->publicAddress($server);
-            // A host name lookup that used up the time is a cutoff, checked before an empty answer counts as a failure
-            if ($address === '' && $deadline - microtime(true) < 1) return array('error', '', false, true);
-            $target = ($address === '') ? '' : ((strpos($address, ':') !== false) ? '[' . $address . ']' : $address) . ':' . self::PORT;
+            $destination = OutboundGuard::check($server, self::PORT, OutboundGuard::PUBLIC, $deadline);
+            // Too little time left to look the name up (a timeout refusal), or a host name lookup that used up the time,
+            // is a cutoff, checked before a refusal counts as a failure
+            if (!$destination->allowed && ($destination->reason === 'timeout' || $deadline - microtime(true) < 1)) {
+                return array('error', '', false, true);
+            }
+            // A refusal whose cause is on this server isn't the WHOIS server's failure (see $local_refusal)
+            if (!$destination->allowed && $destination->local) {
+                $this->local_refusal = $destination->reason;
+                if (!isset(self::$logged_local[$destination->reason])) {
+                    self::$logged_local[$destination->reason] = true;
+                    HttpClient::logDestinationRefusal($destination, 'WHOIS');
+                }
+                return array('error', '', false, false);
+            }
+            // The connection goes to the first checked address, so DNS can't swap it
+            $target = $destination->allowed ? $destination->firstAddress(true) . ':' . self::PORT : '';
 
         }
 

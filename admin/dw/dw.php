@@ -112,12 +112,16 @@ if ($has_servers == 1) {
 
     /*
      * The status of the last full build ($is_full_build) or of one server's build: 'successful', 'building', 'cleanup'
-     * (the full build, once no server is waiting), 'pending' (a server waiting its turn), 'never' (never built), or ''
-     * when nothing applies
+     * (the full build, once no server is waiting), 'pending' (a server waiting its turn), 'never' (never built),
+     * 'skipped' and 'stopped' (a server whose destination was refused before any request for it started, or partway),
+     * 'incomplete' (a full build that skipped or stopped a server), or '' when nothing applies
      */
     $build_status = function ($start, $end, $status, $ever_built, $is_full_build) use ($is_building, $servers_left) {
         $started = !DomainMOD\Time::isUnset($start);
         $ended = !DomainMOD\Time::isUnset($end);
+        if (!$is_full_build && $status == 2) return 'skipped';
+        if (!$is_full_build && $status == 3) return 'stopped';
+        if ($is_full_build && $status == 2 && $ended) return 'incomplete';
         if (!$started) {
             if ($is_full_build) return $ever_built == 0 ? 'never' : '';
             return $ever_built == 1 || $is_building ? 'pending' : 'never';
@@ -133,7 +137,10 @@ if ($has_servers == 1) {
         'building' => array(_('Building') . '...', 'info'),
         'cleanup' => array(_('Cleanup') . '...', 'info'),
         'pending' => array(_('Pending'), 'secondary'),
-        'never' => array(_('Never Built'), 'secondary'));
+        'never' => array(_('Never Built'), 'secondary'),
+        'skipped' => array(_('Skipped'), 'warning'),
+        'stopped' => array(_('Stopped'), 'warning'),
+        'incomplete' => array(_('Incomplete'), 'warning'));
 
     // A build's time in seconds as "45s" or "2m 5s", or "-" when it has none
     $build_time = function ($seconds) {

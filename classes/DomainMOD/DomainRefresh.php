@@ -823,8 +823,8 @@ class DomainRefresh
      * DomainRefreshSchedule kind), result (the code for last_result), source, started (when the lookup started, a
      * timestamp, or 0), busy (whether its server should be skipped for the rest of the run), whois_server (the WHOIS
      * server a query was made to, or ''), and public_done (whether the public attempt ended: its request for the domain
-     * was sent, or the answer was definite without one). A lookup the deadline stopped before it asked anyone is put off
-     * (deferred), and never counts as a failed status check.
+     * was sent, or the answer was definite without one). A lookup the deadline stopped before it asked anyone, or one
+     * this server refused (see Rdap::$local_refusal), is put off (deferred), and never counts as a failed status check.
      */
     protected function fetchPublicData($row, $deadline)
     {
@@ -840,7 +840,11 @@ class DomainRefresh
         $rdap = $this->rdap();
         $lookup = $rdap->lookup($row->domain, $deadline);
 
-        if ($rdap->deadline_stopped) return array('', null, _('The RDAP lookup failed. Please try again later.'), '', array('started' => 0) + $result);
+        // A local refusal after the registry was asked (such as on a redirect it gave) still counts the request as sent
+        if ($rdap->deadline_stopped || $rdap->local_refusal !== '') {
+            return array('', null, _('The RDAP lookup failed. Please try again later.'), '',
+                array('started' => 0, 'sent' => $rdap->domain_request_delivered) + $result);
+        }
 
         if (!in_array($lookup['status'], array('ok', 'no_server'), true)) $this->failed_started = $started;
         $result['source'] = 'rdap';
@@ -875,8 +879,8 @@ class DomainRefresh
         $failure = array('kind' => DomainRefreshSchedule::FAILURE) + $result;
         list($found, $server) = $whois->serverFor(Domain::forApi($row->domain), $deadline);
 
-        // The deadline cut off the question to IANA, so nothing failed
-        if (!$found && $whois->discovery_cut_off) {
+        // The deadline cut off the question to IANA, or this server refused it, so nothing failed
+        if (!$found && ($whois->discovery_cut_off || $whois->local_refusal !== '')) {
             return array('', null, $this->tldMessage(_("The WHOIS server for .%s domains couldn't be found. Please try again later."), $row->tld), '',
                 array('kind' => DomainRefreshSchedule::DEFERRED, 'result' => DomainRefreshSchedule::DEFERRED, 'started' => 0) + $result);
         }
@@ -898,8 +902,9 @@ class DomainRefresh
         $failure = array('kind' => DomainRefreshSchedule::FAILURE) + $result;
         $lookup = $whois->lookup($row->domain, $deadline);
 
-        // A query the deadline stopped wasn't sent, so it doesn't count toward the server's share either
-        if ($whois->deadline_stopped) {
+        // A query the deadline stopped, or this server refused, wasn't sent, so it doesn't count toward the server's
+        // share either
+        if ($whois->deadline_stopped || $whois->local_refusal !== '') {
             return array('', null, _('The WHOIS lookup failed. Please try again later.'), $whois_line,
                 array('kind' => DomainRefreshSchedule::DEFERRED, 'result' => DomainRefreshSchedule::DEFERRED, 'started' => 0,
                     'whois_server' => '') + $result);
@@ -955,13 +960,17 @@ class DomainRefresh
 
         } else {
 
-            // Without IANA's bootstrap (it can't be had, or the deadline cut its download off, even with an expired
-            // copy that doesn't name the TLD), nothing was asked of any registry, so the domain waits for a later run
-            if (!$rdap->hasBootstrap($deadline) || Rdap::downloadCutOff()) return $result;
+            // Without IANA's bootstrap (it can't be had, or the deadline cut its download off, or this server refused it,
+            // even with an expired copy that doesn't name the TLD), nothing was asked of any registry, so the domain
+            // waits for a later run
+            if (!$rdap->hasBootstrap($deadline) || Rdap::downloadCutOff() || Rdap::downloadLocalRefusal()) return $result;
 
             $whois = $this->whois();
             list($found, $whois_server) = $whois->serverFor($ascii_domain, $deadline);
-            if (!$found) return $whois->discovery_cut_off ? $result : array('source' => 'whois', 'result' => 'whois_server_unknown') + $failure;
+            if (!$found) {
+                return ($whois->discovery_cut_off || $whois->local_refusal !== '') ? $result
+                    : array('source' => 'whois', 'result' => 'whois_server_unknown') + $failure;
+            }
             if ($whois_server === '') return array('source' => 'whois', 'result' => 'no_source', 'public_done' => !Rdap::$bootstrap_stale) + $failure;
             if (($run->whois_counts[$whois_server] ?? 0) >= DomainQueue::WHOIS_PER_SERVER) {
                 return array('kind' => DomainRefreshSchedule::BUSY, 'result' => DomainRefreshSchedule::BUSY) + $result;
@@ -1067,7 +1076,7 @@ class DomainRefresh
             $started = gmdate('Y-m-d H:i:s');
             $lookup = $rdap->lookup($row->domain, $deadline, true);
 
-            if ($rdap->deadline_stopped) return null;
+            if ($rdap->deadline_stopped || $rdap->local_refusal !== '') return null;
             if ($run !== null && $key !== '' && ($lookup['status'] ?? '') === 'rate_limited') $run->busy[$key] = true;
 
             if (($lookup['status'] ?? '') === 'no_server') return array('read' => 'whois', 'codes' => array(), 'started' => $started);

@@ -128,6 +128,60 @@ if (isset($_SESSION['s_remote_ip_lookup'])) {
 $domainmod_rows = array(
     array(_('Version'), '<bdi dir="ltr">' . $esc(SOFTWARE_VERSION) . ' (<em>' . $esc($_SESSION['s_system_db_version']) . '</em>)</bdi>'));
 if ($mfa_key_row !== null) $domainmod_rows[] = $mfa_key_row;
+
+/*
+ * Where outbound requests may go (see DomainMOD\OutboundGuard and config.SAMPLE.inc.php): the mode, and with private
+ * hosts blocked, how many exceptions each feature has, plus how many blocked ranges are set (never the hosts or ranges
+ * themselves). The notes say why when a setting can't be used, when this server can't make guarded requests, and when
+ * the SMTP server is still saved in the old form. The settings' names are left-to-right code, so they're isolated.
+ */
+$outbound = DomainMOD\OutboundGuard::settings();
+$code = function ($text) { return '<bdi dir="ltr"><code>' . htmlspecialchars($text, ENT_QUOTES, 'UTF-8') . '</code></bdi>'; };
+$outbound_notes = array();
+if (!$outbound['mode_recognized']) {
+    $outbound_notes[] = sprintf(_("The %s value in config.inc.php wasn't recognized, so private hosts are blocked. Use 'allow' or 'block'."), $code('$private_hosts'));
+}
+if (!$outbound['exceptions_valid']) {
+    $outbound_notes[] = sprintf(_("The %s value in config.inc.php isn't in the expected shape, so no exception applies. See config.SAMPLE.inc.php for an example."), $code('$private_host_exceptions'));
+}
+if ($outbound['ranges_error'] !== '') {
+    $outbound_notes[] = sprintf(_("The %s value in config.inc.php can't be read, so every request %s makes itself fails until it's fixed. It has to be a list of IPv4 or IPv6 ranges, such as %s."), $code('$blocked_ranges'), SOFTWARE_TITLE, $code("array('203.0.113.0/24')"));
+}
+if (DomainMOD\OutboundGuard::curlTooOld()) {
+    $outbound_notes[] = sprintf(_("This server's libcurl is older than version %s, so the requests %s checks through it fail: RDAP lookups, Data Warehouse builds, single sign-on, and, with private hosts blocked or blocked ranges set, its requests to the hosts in its code. Update libcurl."), $layout->ltr('7.59'), SOFTWARE_TITLE);
+}
+if (!DomainMOD\OutboundGuard::streamSocketsAvailable()) {
+    $outbound_notes[] = sprintf(_("PHP's %s function is disabled on this server, so email can't be sent through an SMTP server that uses TLS or SSL."), $code('stream_socket_client()'));
+}
+$outbound_failure = DomainMOD\OutboundGuard::lastLocalFailure();
+if ($outbound_failure !== null) {
+    $outbound_when = (new DomainMOD\Time())->toUserTimezone(gmdate('Y-m-d H:i:s', $outbound_failure['time']), 'Y-m-d H:i');
+    if ($outbound_failure['cause'] === 'pin_mismatch') {
+        $outbound_notes[] = sprintf(_("On %s, a request was stopped because the address cURL connected to wasn't one %s had checked."), $layout->ltr($outbound_when), SOFTWARE_TITLE);
+    } else {
+        $outbound_notes[] = sprintf(_("On %s, a request was stopped because cURL refused the %s option it needs."), $layout->ltr($outbound_when), $code($outbound_failure['option']));
+    }
+}
+try {
+    $outbound_smtp_server = (string) $pdo->query("
+        SELECT smtp_server
+        FROM settings
+        ORDER BY id
+        LIMIT 1")->fetchColumn();
+} catch (Throwable $e) {
+    $outbound_smtp_server = '';
+}
+if (DomainMOD\Smtp::isOldForm($outbound_smtp_server)) {
+    $outbound_notes[] = _('The SMTP server is saved as a list, or with a protocol or port in it. Change it to a single host name or IP address in Administration -> System Settings.');
+}
+$domainmod_rows[] = array(_('Outbound Requests'),
+    $esc($outbound['mode'] === 'block' ? _('Private Hosts Blocked') : _('Private Hosts Allowed')), implode(' ', $outbound_notes));
+if ($outbound['mode'] === 'block') {
+    $domainmod_rows[] = array(_('SMTP Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['smtp']))));
+    $domainmod_rows[] = array(_('Data Warehouse Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['dw']))));
+    $domainmod_rows[] = array(_('Single Sign-On Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['sso']))));
+}
+$domainmod_rows[] = array(_('Blocked Ranges'), $layout->ltr(number_format(count($outbound['ranges']))));
 $info_groups = array(
     array(SOFTWARE_TITLE, $domainmod_rows),
     array(_('Web Server'), array(

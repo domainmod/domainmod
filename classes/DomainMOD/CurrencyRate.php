@@ -22,14 +22,17 @@
 namespace DomainMOD;
 
 /*
- * One conversion rate lookup from the currency converter chosen in System Settings. It builds the same address and
- * reads the same answer as GJClasses\Currency does for each of its six sources, but fetches through HttpClient, so the
- * lookup has a 5-second connect timeout and a 10-second total, verified certificates, no redirects, and plain HTTP only
- * for the two sources whose addresses are http:// (era and fixer). It also keeps to any overall HttpClient deadline the
- * caller has set (Conversion sets one). An answer is read only when its HTTP status is 200.
+ * One conversion rate lookup from the Free Currency Rates API (fcra), the only converter System Settings offers. Any
+ * other stored source (one of the five older ones, from a restore or an edit) is treated as fcra, since those never gave
+ * a rate without an API key, which DomainMOD doesn't pass, so their addresses (two of them plain http://) are never
+ * requested. It fetches through HttpClient, so the lookup has a 5-second connect timeout and a 10-second total,
+ * verified certificates, HTTPS only, and no redirects, and goes through OutboundGuard as a fixed host. It also keeps to
+ * any overall HttpClient deadline the caller has set (Conversion sets one). An answer is read only when its HTTP status
+ * is 200.
  *
- * getConvRate() gives a rate, false for a failed lookup, or NOT_SENT when the overall deadline stopped the request
- * before it left, so the caller can try that pair again on the next page load rather than marking it as failed.
+ * getConvRate() gives a rate, false for a failed lookup (a refused destination among them), or NOT_SENT when the
+ * overall deadline stopped the request before it left, so the caller can try that pair again on the next page load
+ * rather than marking it as failed.
  */
 class CurrencyRate
 {
@@ -55,92 +58,47 @@ class CurrencyRate
 
         if ($from_currency == $to_currency) return 1.0;
 
-        $address = $this->address($from_currency, $to_currency);
-        if ($address === null) return false; // a source GJClasses\Currency doesn't know never gives a rate
-
-        list($url, $allow_http) = $address;
-        $body = $this->fetch($url, $allow_http);
+        $body = $this->fetch($this->address($from_currency, $to_currency));
         if ($body === false || $body === self::NOT_SENT) return $body;
 
         return self::readRate($this->source, $body, $from_currency, $to_currency);
     }
 
-    // The request address for the source, and whether it's plain HTTP, as array($url, $allow_http), or null for a
-    // source GJClasses\Currency doesn't know. The addresses are exactly the ones it builds.
+    // The request address: the Free Currency Rates API's, whatever the stored source (see the class comment)
     public function address($from_currency, $to_currency)
     {
-        switch ($this->source) {
-
-            case 'era':
-                return array('http://api.exchangeratesapi.io/v1/convert?access_key=' . $this->api_key . '&from=' . $from_currency . '&to=' . $to_currency, true);
-
-            case 'er-a':
-                return array('https://v6.exchangerate-api.com/v6/' . $this->api_key . '/pair/' . $from_currency . '/' . $to_currency, false);
-
-            case 'fcra':
-                return array('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/' . strtolower($from_currency) . '.json', false);
-
-            case 'fixer':
-                return array('http://data.fixer.io/api/convert?access_key=' . $this->api_key . '&from=' . $from_currency . '&to=' . $to_currency, true);
-
-            case 'interzoid':
-                return array('https://api.interzoid.com/convertcurrency?license=' . $this->api_key . '&from=' . $from_currency . '&to=' . $to_currency . '&amount=1', false);
-
-            case 'erh':
-                return array('https://api.exchangerate.host/convert?from=' . $from_currency . '&to=' . $to_currency, false);
-
-        }
-
-        return null;
+        return 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/' . strtolower($from_currency) . '.json';
     }
 
-    // The rate in a source's answer, read from the same place GJClasses\Currency reads it, or false when the answer
-    // doesn't have one there. Whether it's a usable rate is left to Conversion::validRate(), as before.
+    // The rate in the Free Currency Rates API's answer, whatever the stored source, or false when the answer doesn't have
+    // one. Whether it's a usable rate is left to Conversion::validRate(), as before.
     public static function readRate($source, $body, $from_currency, $to_currency)
     {
         $json = json_decode((string) $body, true);
-
-        switch ($source) {
-
-            case 'era':
-            case 'fixer':
-                $rate = $json['rates'][$to_currency] ?? null;
-                break;
-
-            case 'er-a':
-                $rate = $json['conversion_rate'] ?? null;
-                break;
-
-            case 'fcra':
-                $rate = $json[strtolower($from_currency)][strtolower($to_currency)] ?? null;
-                break;
-
-            case 'interzoid':
-                $rate = $json['Converted'] ?? null;
-                break;
-
-            case 'erh':
-                $rate = $json['info']['rate'] ?? null;
-                break;
-
-            default:
-                $rate = null;
-
-        }
+        $rate = $json[strtolower($from_currency)][strtolower($to_currency)] ?? null;
 
         return is_scalar($rate) ? $rate : false;
     }
 
     /*
      * Fetches the address and returns the body of a 200 answer, false for a failed lookup (no answer, a timeout, a
-     * redirect, or an error status), or NOT_SENT when nothing was sent. The last check before the request leaves comes
-     * after HttpClient::init() has set the handle up, as Dynadot::send() makes it: with less than MIN_SECONDS left
-     * before the overall deadline, exec() isn't called. HttpClient::exec() can still return false without sending when
-     * the deadline passes between that check and the request, so lastWasSent() is read right after it returns false.
+     * redirect, an error status, or a refused destination), or NOT_SENT when nothing was sent. The last check before the
+     * request leaves comes after HttpClient::init() has set the handle up, as Dynadot::send() makes it: with less than
+     * MIN_SECONDS left before the overall deadline, exec() isn't called. HttpClient::exec() can still return false
+     * without sending when the deadline passes between that check and the request, so lastWasSent() is read right after
+     * it returns false. A refusal (read right after init(), before the time check, since the lookup can use up the time
+     * and still refuse, and again after a failed transfer) is a failed lookup, so a blocked source isn't retried on every
+     * page load, except a timeout refusal (too little time left to look the host up), which is NOT_SENT.
      */
-    protected function fetch($url, $allow_http)
+    protected function fetch($url)
     {
-        $handle = HttpClient::init($url, self::CONNECT_TIMEOUT, self::TIMEOUT, true, $allow_http);
+        $handle = HttpClient::init($url, self::CONNECT_TIMEOUT, self::TIMEOUT);
+
+        $refusal = HttpClient::refusal($handle);
+        if ($refusal !== null) {
+            HttpClient::logRefusal($handle, self::LABEL);
+            return $refusal->reason === 'timeout' ? self::NOT_SENT : false;
+        }
 
         $remaining = HttpClient::remaining();
         if ($remaining !== null && $remaining < self::MIN_SECONDS) return self::NOT_SENT;
@@ -149,6 +107,8 @@ class CurrencyRate
 
         if ($body === false) {
 
+            $refusal = HttpClient::refusal($handle);
+            if ($refusal !== null) return $refusal->reason === 'timeout' ? self::NOT_SENT : false;
             if (!HttpClient::lastWasSent()) return self::NOT_SENT;
             $this->timed_out = $this->errorNumber($handle) === 28;
             return false;

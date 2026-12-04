@@ -226,7 +226,7 @@ class LiveDnsTest extends TestCase
 
     public function testAddressesOutsidePublicRangesAreStoredAndMatched()
     {
-        foreach (array('192.168.1.10' => false, '::ffff:192.168.1.10' => false, 'fec0::1' => true, '::ffff:8.8.8.8' => true) as $address => $public) {
+        foreach (array('192.168.1.10' => false, '::ffff:192.168.1.10' => false, 'fec0::1' => false, '2606:4700::1' => true, '::ffff:8.8.8.8' => true) as $address => $public) {
 
             $v6 = strpos($address, ':') !== false;
             $r = (new R())->install()->answer('example.com.', $v6 ? 'AAAA' : 'A',

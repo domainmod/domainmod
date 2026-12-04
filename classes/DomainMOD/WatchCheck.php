@@ -94,6 +94,8 @@ class WatchCheck
 
     // Whether a save in this run met another request's write (errors 1020 and 1213, see hadConflict())
     protected $had_conflict = false;
+    // The local refusals already logged in this run, by reason (see localAnswer())
+    protected $logged_local = array();
 
     // Test hook: when set, a callable returning the current time (a Unix timestamp, possibly fractional)
     public $clock = null;
@@ -499,11 +501,14 @@ class WatchCheck
     }
 
     /*
-     * One lookup, as an answer for decide(): kind (record, none, incomplete, rate_limited, failure, no_source, or
+     * One lookup, as an answer for decide(): kind (record, none, incomplete, rate_limited, failure, no_source, local, or
      * skipped), source (rdap or whois), result (a short code for the entry's last_result), request_sent (whether the
      * request for the domain itself started), started (when the lookup started, a Unix time), and for a record the
      * details. RDAP comes first, then WHOIS only when the TLD has no RDAP server. $state holds the run's per-server
      * counts and the servers that failed or limited requests (skipped for the rest of the run).
+     *
+     * local is a lookup or discovery step this server refused (see Rdap::$local_refusal), never the domain's failure:
+     * local_reason holds the reason, and the server's share is given back when nothing at all was sent for the domain.
      */
     public function lookup(array $row, $deadline, array &$state)
     {
@@ -520,14 +525,18 @@ class WatchCheck
         $rdap = $this->rdap();
 
         // Without IANA's bootstrap file nothing can be looked up yet: a failure, but never a definite "no source". A
-        // download the deadline cut off failed nothing, so the entry is simply left for a later run
+        // download the deadline cut off failed nothing, so the entry is simply left for a later run, and one this
+        // server refused is held
         if (!$rdap->hasBootstrap($deadline)) {
+            if (Rdap::bootstrapLocalRefusal()) return $this->localAnswer('rdap', Rdap::downloadLocalReason(), $answer);
             return Rdap::bootstrapCutOff() ? $answer : array('kind' => 'failure', 'source' => 'rdap', 'result' => 'no_bootstrap') + $answer;
         }
 
         $server = $rdap->serverFor($ascii, $deadline);
         // An expired copy that doesn't name the TLD, after a cut-off download, can't say the TLD has no RDAP server
         if ($server === '' && Rdap::downloadCutOff()) return $answer;
+        // Nor can one after a download this server refused, which is never taken as a TLD without RDAP
+        if ($server === '' && Rdap::downloadLocalRefusal()) return $this->localAnswer('rdap', Rdap::downloadLocalReason(), $answer);
         if ($server !== '') {
             $key = 'rdap:' . strtolower((string) parse_url($server, PHP_URL_HOST));
             if (isset($state['failed'][$key])) return array('result' => 'server_failed') + $answer;
@@ -545,6 +554,12 @@ class WatchCheck
                 return $answer;
             }
             $answer['request_sent'] = $rdap->domain_request_sent;
+            // Refused by this server: the share comes back only when nothing at all was sent for the domain (a refusal
+            // after the registry answered the first hop, or on the registrar referral, keeps it used)
+            if ($rdap->local_refusal !== '') {
+                if (!$rdap->domain_request_sent) $state['servers'][$key]--;
+                return $this->localAnswer('rdap', $rdap->local_refusal, $answer);
+            }
             return $this->fromRdap($lookup, $answer, $state, $key);
         }
 
@@ -553,6 +568,7 @@ class WatchCheck
         $stale = Rdap::$bootstrap_stale;
         $whois = $this->whois();
         list($found, $whois_server) = $whois->serverFor($ascii, $deadline);
+        if (!$found && $whois->local_refusal !== '') return $this->localAnswer('whois', $whois->local_refusal, $answer);
         if (!$found) return $whois->discovery_cut_off ? $answer : array('kind' => 'failure', 'source' => 'whois', 'result' => 'no_whois_info') + $answer;
         if ($whois_server === '') {
             return array('kind' => $stale ? 'failure' : 'no_source', 'source' => 'whois',
@@ -573,7 +589,24 @@ class WatchCheck
             return $answer;
         }
         $answer['request_sent'] = $whois->domain_request_sent;
+        if ($whois->local_refusal !== '') {
+            if (!$whois->domain_request_sent) $state['servers'][$key]--;
+            return $this->localAnswer('whois', $whois->local_refusal, $answer);
+        }
         return $this->fromWhois($lookup, $answer, $state, $key);
+    }
+
+    /*
+     * The answer for a lookup or discovery step this server refused (see lookup()), logged once per run. It's never
+     * counted as a failed lookup, and the TLD's server isn't paused or marked as failing.
+     */
+    protected function localAnswer($source, $reason, array $answer)
+    {
+        if (!isset($this->logged_local[$reason])) {
+            $this->logged_local[$reason] = true;
+            $this->log->warning('A Watch List check was held, since this server refused its lookup', array('Reason' => $reason));
+        }
+        return array('kind' => 'local', 'source' => $source, 'result' => 'local', 'local_reason' => (string) $reason) + $answer;
     }
 
     // An RDAP lookup's result as an answer (see lookup()), read by its status first and its status read only after that
@@ -658,6 +691,13 @@ class WatchCheck
             'last_result' => substr((string) $answer['result'], 0, 30));
         $clear_pending = array('pending_stage' => '', 'pending_source' => '', 'pending_since' => self::UNSET_TIME);
         $confirmed = false;
+
+        // A lookup this server refused is held, before anything else (a pending confirmation included): its status read,
+        // failure count, and any pending change stay as they are
+        if ($kind === 'local') {
+            $u['hold_until'] = self::stamp($now + self::HOLD);
+            return array('update' => $u, 'records' => array(), 'outcome' => 'local');
+        }
 
         if ($row['pending_stage'] !== '') {
             $same_source = $source === $row['pending_source'];
@@ -1049,6 +1089,12 @@ class WatchCheck
         }
 
         $now = $this->now();
+        // A held entry waits, even one awaiting a confirmation (a lookup this server refused holds it too), so the hold's
+        // end comes before any earlier confirmation time
+        if (self::time($row['hold_until']) > $now) {
+            return array('info', sprintf(_("This domain can't be checked again until %s."),
+                $time->toUserTimezone($row['hold_until'], 'Y-m-d H:i')));
+        }
         if ($row['pending_stage'] !== '') {
             $confirm_at = self::time($row['last_attempt']) + self::CONFIRM_GAP;
             if ($now < $confirm_at) {
@@ -1056,10 +1102,6 @@ class WatchCheck
                     $time->toUserTimezone(self::stamp($confirm_at), 'Y-m-d H:i')));
             }
         } else {
-            if (self::time($row['hold_until']) > $now) {
-                return array('info', sprintf(_("This domain can't be checked again until %s."),
-                    $time->toUserTimezone($row['hold_until'], 'Y-m-d H:i')));
-            }
             if ((int) $row['has_baseline'] === 1 && $now - self::time($row['last_success']) < self::CHECK_NOW_GAP) {
                 return array('info', sprintf(_('This domain was checked at %s, so these details are up to date.'),
                     $time->toUserTimezone($row['last_success'], 'Y-m-d H:i')));
@@ -1121,6 +1163,12 @@ class WatchCheck
                 return array('warning', _("The confirming check didn't get an answer. It will be tried again."));
             case 'given_up':
                 return array('warning', _("The confirming check didn't get an answer for six hours, so the change wasn't recorded. Checks go on as before."));
+            case 'local':
+                // An address in $blocked_ranges is the operator's rule, not a problem on this server
+                if (($answer['local_reason'] ?? '') === 'blocked') {
+                    return array('danger', _("The registry's server, or IANA's, is at an address this server isn't allowed to reach."));
+                }
+                return array('danger', sprintf(_("%s couldn't complete the lookup because of a problem on this server. Turn on Debugging Mode in Administration -> System Settings to record the reason in the Debug Log."), SOFTWARE_TITLE));
             case 'held':
                 return $answer['kind'] === 'incomplete'
                     ? array('warning', _("The registry statuses couldn't be read in full. Please try again in an hour."))

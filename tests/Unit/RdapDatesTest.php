@@ -23,6 +23,7 @@ namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Rdap;
 use DomainMOD\Whois;
+use DomainMOD\Tests\Support\PublicResolver;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -44,11 +45,14 @@ class RdapDatesTest extends TestCase
         @mkdir(DIR_TEMP);
         @unlink(DIR_TEMP . '/rdap-dns.json');
         @unlink(DIR_TEMP . '/rdap-dns.failed');
+        // The played answers' hosts go through OutboundGuard, as on the real path, with a public address each
+        PublicResolver::install();
     }
 
     protected function tearDown(): void
     {
         Rdap::$test_fetch = null;
+        PublicResolver::uninstall();
         @unlink(DIR_TEMP . '/rdap-dns.json');
         @unlink(DIR_TEMP . '/rdap-dns.failed');
         @rmdir(DIR_TEMP);

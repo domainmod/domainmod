@@ -109,7 +109,8 @@ class DwZones
         return $stmt->fetchAll();
     }
 
-    // Returns false if any zone's records couldn't be retrieved
+    // Returns false if any zone's records couldn't be retrieved. A request whose destination is refused (see
+    // DwBuild::lastRefusal()) stops the server's requests: what it imported before stays.
     public function processEachZone($result_zones, $server_id, $protocol, $host, $port, $username, $api_token, $hash, $verify_ssl = 1)
     {
         $all_retrieved = true;
@@ -121,6 +122,7 @@ class DwZones
 
             $api_call = $records->getApiCall($row_zones->domain);
             $api_results = $build->apiCall($api_call, $host, $protocol, $port, $username, $api_token, $hash, $verify_ssl);
+            if (DwBuild::lastRefusal() !== null) return false;
             if (!$records->insertRecords($api_results, $server_id, $row_zones->id, $row_zones->domain)) {
                 $all_retrieved = false;
             }

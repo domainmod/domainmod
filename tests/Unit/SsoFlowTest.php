@@ -25,6 +25,7 @@ use DomainMOD\Sso;
 use DomainMOD\Tests\Support\RecordingPdo;
 use DomainMOD\Tests\Support\SsoFixtures;
 use DomainMOD\Tests\Support\TestJwk;
+use DomainMOD\Tests\Support\PublicResolver;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
@@ -46,6 +47,8 @@ class SsoFlowTest extends TestCase
         define('DIR_TEMP', $this->temp);
         define('WEB_ROOT', '/dm');
         define('DEBUG_MODE', 0);
+        // The token endpoint's destination is checked without a request, so its host gets a public address
+        PublicResolver::install();
         define('SOFTWARE_TITLE', 'DomainMOD');
         $GLOBALS['force_https'] = 1;
         $_SESSION = array();
@@ -56,6 +59,7 @@ class SsoFlowTest extends TestCase
     protected function tearDown(): void
     {
         Sso::$fetcher = null;
+        PublicResolver::uninstall();
         $_SESSION = array();
         $this->removeTemp();
     }
