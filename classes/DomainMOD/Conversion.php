@@ -262,7 +262,7 @@ class Conversion
 
             if ($skipped === 0) {
 
-                $result_message = _('Conversion Rates updated') . '<BR>';
+                $result_message = _('Conversion Rates updated.') . '<BR>';
 
             } else {
 

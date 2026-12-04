@@ -40,7 +40,7 @@ if (isset($domainmod_page_actions_buffer) && ob_get_level() === $domainmod_page_
     <footer class="app-footer">
         <!-- To the right -->
         <div class="float-end d-none d-sm-inline">
-            Version <?php echo SOFTWARE_VERSION; ?>
+            <?php echo sprintf(htmlspecialchars(_('Version %s'), ENT_QUOTES, 'UTF-8'), $layout->ltr(SOFTWARE_VERSION)); ?>
         </div>
         <!-- Default to the left -->
         <?php echo sprintf(_('%s%s%s is open source software released under the %sGNU/GPL License%s.'), '<a href="http://domainmod.org">', SOFTWARE_TITLE, '</a>', '<a href="http://www.gnu.org/licenses/">', '</a>'); ?>

@@ -418,36 +418,31 @@ class SslRefreshDueTest extends TestCase
         }
     }
 
-    // The table is the same in the update block (its draft until the version bump) and, once its held change lands,
-    // install/go.php, and the task is on in both
+    // The table is the same in the committed 5.0.0 update block and install/go.php, and the task is on in both
     public function testTheTableMatchesTheUpdateAndTheInstaller()
     {
         $table = preg_replace('/\s+/', ' ', trim(SslRefresh::tableSql()));
         $this->assertStringContainsString('PRIMARY KEY (`ssl_id`), KEY `next_due` (`next_due`)', $table);
-        $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
-        $block = is_file($draft) ? (string) file_get_contents($draft) : ($start !== false ? substr($updates, $start) : '');
-        if ($block !== '') {
-            $flat = preg_replace('/\s+/', ' ', $block);
-            $this->assertStringContainsString($table, $flat);
-            $this->assertLessThan(strpos($flat, '$pdo->beginTransaction();'), strpos($flat, 'DROP TABLE IF EXISTS `ssl_refresh_status`'));
-            $this->assertStringContainsString("'ssl-refresh', '125', '0', '1'", $flat);
-            $this->assertStringContainsString('DomainMOD\\SslRefresh::TASK_DESCRIPTION', $block);
-            $this->assertResetsTheTask($flat);
-        }
-        // The update file holds the same table and reset once the 5.0.0 block is in it (the dev preview, and the
-        // version bump)
-        if ($start !== false) {
-            $inserted = preg_replace('/\s+/', ' ', substr($updates, $start));
-            $this->assertStringContainsString($table, $inserted);
-            $this->assertResetsTheTask($inserted);
-        }
+        $this->assertNotFalse($start, 'The 4.27.0 to 5.0.0 update block is missing');
+        // Just that block, up to the next update's comment when there is one
+        $end = strpos($updates, '// upgrade database from', $start);
+        $block = $end === false ? substr($updates, $start) : substr($updates, $start, $end - $start);
+        $flat = preg_replace('/\s+/', ' ', $block);
+        $this->assertStringContainsString($table, $flat);
+        $drop = strpos($flat, 'DROP TABLE IF EXISTS `ssl_refresh_status`');
+        $transaction = strpos($flat, '$pdo->beginTransaction();');
+        $this->assertNotFalse($drop);
+        $this->assertNotFalse($transaction);
+        $this->assertLessThan($transaction, $drop);
+        $this->assertStringContainsString("'ssl-refresh', '125', '0', '1'", $flat);
+        $this->assertStringContainsString('DomainMOD\\SslRefresh::TASK_DESCRIPTION', $block);
+        $this->assertResetsTheTask($flat);
         $install = preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/install/go.php'));
-        if (strpos($install, '`ssl_refresh_status`') !== false) {
-            $this->assertStringContainsString($table, $install);
-            $this->assertStringContainsString("'ssl-refresh', '125', '0', '1'", $install);
-        }
+        $this->assertStringContainsString('`ssl_refresh_status`', $install);
+        $this->assertStringContainsString($table, $install);
+        $this->assertStringContainsString("'ssl-refresh', '125', '0', '1'", $install);
     }
 
     // The restore's clean-up. Below 5.0.0 it does nothing. From 5.0.0 a missing or incomplete table is created again,

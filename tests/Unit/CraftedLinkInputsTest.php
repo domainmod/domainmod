@@ -155,6 +155,19 @@ class CraftedLinkInputsTest extends TestCase
         }
     }
 
+    // Run Now reads the task's ID only from a string of digits, with 0 otherwise, so a missing ID doesn't raise an
+    // undefined-key warning (the cast was applied before the fallback until 5.01.0) and ?id[]=5 doesn't run task 1
+    public function testRunNowReadsTheTaskIdOnlyFromDigits()
+    {
+        $code = self::statement('admin/scheduler/run.php', '/^\$id = .*;$/m');
+
+        $this->assertSame(5, self::valueAfter($code, '_GET', array('id' => '5'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => 'abc'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => '5abc'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => array('5')), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_GET', array(), 'id', array()));
+    }
+
     // The part of $file that $pattern matches
     private static function statement($file, $pattern)
     {

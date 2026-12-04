@@ -35,7 +35,6 @@ $login = new DomainMOD\Login();
 $user = new DomainMOD\User();
 $time = new DomainMOD\Time();
 $form = new DomainMOD\Form();
-$format = new DomainMOD\Format();
 
 require_once DIR_INC . '/head.inc.php';
 require_once DIR_INC . '/config-demo.inc.php';
@@ -289,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
     } else {
 
         $log_message = 'Unable to login';
-        $log_extra = array('Username' => $new_username, 'Password' => $format->obfusc($new_password));
+        $log_extra = array('Username' => $new_username);
         $log->warning($log_message, $log_extra);
 
         $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';

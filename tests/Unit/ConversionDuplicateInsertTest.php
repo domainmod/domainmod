@@ -94,7 +94,7 @@ class ConversionDuplicateInsertTest extends TestCase
             $pdo->exec("INSERT INTO currency_conversions (currency_id, user_id, `conversion`) VALUES (" . (int) $extra['Currency ID'] . ", 5, '0.5')");
         });
 
-        $this->assertSame('Conversion Rates updated<BR>', $conversion->updateRates('USD', 5));
+        $this->assertSame('Conversion Rates updated.<BR>', $conversion->updateRates('USD', 5));
         $this->assertSame(array(1 => '1', 2 => '1.37'), $this->rates($pdo));
     }
 

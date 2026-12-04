@@ -28,7 +28,7 @@
     <main id="main" data-domainmod-focus-home>
     <BR><BR><BR>
     <div class="login-logo">
-        <span class="domainmod-login-logo"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="DomainMOD Logo" class="domainmod-login-logo-image"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="" class="domainmod-login-logo-icon"></span>
+        <span class="domainmod-login-logo"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="<?php echo htmlspecialchars(_('DomainMOD Logo'), ENT_QUOTES, 'UTF-8'); ?>" class="domainmod-login-logo-image"><img src="<?php echo $web_root; ?>/images/logo-lg.png" alt="" class="domainmod-login-logo-icon"></span>
     </div>
     <!-- /.login-logo -->
     <BR>

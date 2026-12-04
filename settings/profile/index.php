@@ -293,7 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
                     ? _("Your currency wasn't changed, because its conversion rates took too long to look up. Try the change again in Settings -> User Profile.")
                     : _("Your currency wasn't changed, because its conversion rates couldn't be looked up. Try the change again in Settings -> User Profile.")) . '<BR>';
             } elseif ($currency_changing) {
-                $_SESSION['s_message_success'] .= _('Conversion Rates updated') . '<BR>';
+                $_SESSION['s_message_success'] .= _('Conversion Rates updated.') . '<BR>';
             }
             $_SESSION['s_message_success'] .= _('Your profile was updated.') . '<BR>';
 

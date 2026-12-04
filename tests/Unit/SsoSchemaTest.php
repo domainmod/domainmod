@@ -27,8 +27,7 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * Single sign-on's tables (see .data/plans/SSO-PLAN.local.md, "Database"): Sso::tableSql() has every column the restore
- * checks, and install/go.php creates the same tables (once the version bump has applied
- * .data/release/v5.0.0/held/sso-install-go.patch, and in that held patch while it's waiting)
+ * checks, and install/go.php creates the same tables.
  */
 class SsoSchemaTest extends TestCase
 {
@@ -54,22 +53,35 @@ class SsoSchemaTest extends TestCase
         foreach ($tables as $sql) $this->assertStringContainsString('ENGINE=InnoDB', $sql);
     }
 
+    // The committed 5.0.0 update block makes the tables and columns (through upgradeSchema(), which uses tableSql())
+    // before its transaction, seeds the provider's row inside it, and resets the availability check
+    public function testTheUpdateCreatesTheTables()
+    {
+        $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
+        $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
+        $this->assertNotFalse($start, 'The 4.27.0 to 5.0.0 update block is missing');
+        $end = strpos($updates, '// upgrade database from', $start);
+        $block = $end === false ? substr($updates, $start) : substr($updates, $start, $end - $start);
+        $schema = strpos($block, 'DomainMOD\\Sso::upgradeSchema($pdo);');
+        $transaction = strpos($block, '$pdo->beginTransaction();');
+        $seed = strpos($block, 'DomainMOD\\Sso::seedProvider($pdo, $time->stamp());');
+        $this->assertNotFalse($schema);
+        $this->assertNotFalse($transaction);
+        $commit = strpos($block, 'if ($pdo->InTransaction()) $pdo->commit();');
+        $this->assertNotFalse($seed);
+        $this->assertNotFalse($commit);
+        $this->assertLessThan($transaction, $schema);
+        $this->assertGreaterThan($transaction, $seed);
+        $this->assertLessThan($commit, $seed);
+        $this->assertStringContainsString('DomainMOD\\Sso::forgetAvailability();', $block);
+    }
+
     public function testTheInstallerCreatesTheSameTables()
     {
-        // The installer's single sign-on parts: install/go.php once they're in it, otherwise the held patch's added
-        // lines (without their leading +), while it's waiting
         $installer = file_get_contents(DIR_ROOT . '/install/go.php');
-        $held = DIR_ROOT . '/.data/release/v5.0.0/held/sso-install-go.patch';
-        if (strpos($installer, 'CREATE TABLE IF NOT EXISTS `sso_providers`') === false && is_readable($held)) {
-            $installer = implode("\n", array_map(function ($line) { return substr($line, 1); },
-                array_filter(explode("\n", file_get_contents($held)), function ($line) { return strpos($line, '+') === 0 && strpos($line, '+++') !== 0; })));
-        } elseif (strpos($installer, 'CREATE TABLE IF NOT EXISTS `sso_providers`') === false) {
-            // (with neither the bump nor the held patch, there's nothing to compare yet)
-            $this->assertTrue(true);
-            return;
-        }
+        $this->assertNotFalse($installer);
 
-        // Both tables, as the update creates them (a patch saved with colour codes has no + lines at all)
+        // Both tables, as the update creates them
         foreach (Sso::tableSql() as $table => $sql) {
             $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS `' . $table . '`', $installer, $table);
             $this->assertSame($this->body($sql, $table), $this->body($installer, $table), $table);
