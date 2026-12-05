@@ -1009,7 +1009,9 @@ class Scheduler
      * Disables every active task, for Disable All on the Task Scheduler page, or enables every inactive one, for Enable
      * All, which includes the tasks that are off on a new install. Each task is changed as Disable or Enable changes it
      * (update.php), once its lock is taken without waiting, so a running task is left as it is, and it can't overwrite
-     * the change when it finishes (see finishTask()). Returns how many tasks were changed and how many were running.
+     * the change when it finishes (see finishTask()). Returns how many tasks were changed and how many were running,
+     * and for Enable All, whether it turned on Find Missing SSL Certificates (ssl_find_enabled, see
+     * SslFind::timeLimitWarning()).
      * Each task's change is its own Change History action (administrators only), captured and compared inside the
      * task's lock and its own transaction, named for the page's button (Enable All or Disable All), by $user_id (the
      * signed-in user when it's null).
@@ -1037,6 +1039,7 @@ class Scheduler
         $changed = 0;
         $running = 0;
         $skipped = 0;
+        $ssl_find_enabled = false;
 
         foreach ($ids as $task_id) {
 
@@ -1087,7 +1090,10 @@ class Scheduler
                     $history_before = $history_op->capture('task', array($task_id), array('active'));
                     $stmt->bindValue('id', $task_id, \PDO::PARAM_INT);
                     $stmt->execute();
-                    if ($stmt->rowCount() > 0) $changed++;
+                    if ($stmt->rowCount() > 0) {
+                        $changed++;
+                        if ($enable && ($task->slug ?? '') === 'ssl-find') $ssl_find_enabled = true;
+                    }
                     $history_op->compare($history_before);
                     $history_op->finish();
                     $pdo->commit();
@@ -1104,7 +1110,9 @@ class Scheduler
 
         }
 
-        return array('changed' => $changed, 'running' => $running, 'skipped' => $skipped);
+        $counts = array('changed' => $changed, 'running' => $running, 'skipped' => $skipped);
+        if ($enable) $counts['ssl_find_enabled'] = $ssl_find_enabled;
+        return $counts;
     }
 
     /*
@@ -1389,11 +1397,11 @@ class Scheduler
                 <span class="fw-semibold" id="<?php echo $name_id; ?>"><?php echo $esc($name); ?></span>
                 <div class="small text-body-secondary"><?php echo $esc(self::taskText($slug, 'description', $task->description)); ?></div><?php
                 // Find Missing SSL Certificates says why it can't run, or that cron.php leaves it out for PHP's time
-                // limit (see SslFind)
+                // limit (see SslFind), except in the row Run Now sends back with its own time limit message
                 if ($slug === 'ssl-find' && $find_reason !== '') { ?>
                     <p class="text-body-secondary small mb-0"><?php echo $find_reason; ?></p><?php
-                } elseif ($slug === 'ssl-find' && SslFind::timeLimitNoted()) { ?>
-                    <p class="text-body-secondary small mb-0"><?php echo $esc(_("PHP's time limit is too short for this task to run reliably.")); ?></p><?php
+                } elseif ($slug === 'ssl-find' && SslFind::timeLimitNoted() && !SslFind::$run_now_too_short) { ?>
+                    <p class="text-body-secondary small mb-0"><?php echo $esc(SslFind::timeLimitNote()); ?></p><?php
                 } ?>
 
             </div></th>

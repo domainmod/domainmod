@@ -23,6 +23,7 @@ namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Layout;
 use DomainMOD\Scheduler;
+use DomainMOD\SslFind;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Tests\Support\RecordingPdo;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -65,7 +66,7 @@ class SchedulerChangeAllTest extends TestCase
         $pdo = $this->pdo(array(4, 5));
         $counts = $this->scheduler($pdo)->enableAll();
 
-        $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0), $counts);
+        $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0, 'ssl_find_enabled' => false), $counts);
         $this->assertStringContainsString("WHERE active = '0'", $pdo->statementsWith('WHERE active =')[0]['sql']);
         $updates = $pdo->statementsWith('UPDATE scheduler');
         $this->assertSame(array(4, 5), array_column(array_column($updates, 'params'), 'id'));
@@ -85,7 +86,7 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array(1, 2, 3), array(), array(2));
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0), $counts, $method);
+            $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0) + $this->enableShape($method), $counts, $method);
             $this->assertCount(3, $pdo->statementsWith('RELEASE_LOCK'));
         }
     }
@@ -98,7 +99,7 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array(1, 2, 3), array(2));
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 2, 'running' => 1, 'skipped' => 0), $counts, $method);
+            $this->assertSame(array('changed' => 2, 'running' => 1, 'skipped' => 0) + $this->enableShape($method), $counts, $method);
             $this->assertSame(array(1, 3), array_column(array_column($pdo->statementsWith('UPDATE scheduler'), 'params'), 'id'));
             $released = array_column(array_column($pdo->statementsWith('RELEASE_LOCK'), 'params'), 'lock_name');
             $this->assertCount(2, $released);
@@ -114,10 +115,37 @@ class SchedulerChangeAllTest extends TestCase
             $pdo = $this->pdo(array());
             $counts = $this->scheduler($pdo)->$method();
 
-            $this->assertSame(array('changed' => 0, 'running' => 0, 'skipped' => 0), $counts, $method);
+            $this->assertSame(array('changed' => 0, 'running' => 0, 'skipped' => 0) + $this->enableShape($method), $counts, $method);
             $this->assertSame(array(), $pdo->statementsWith('UPDATE scheduler'));
             $this->assertSame(array(), $pdo->statementsWith('GET_LOCK'));
         }
+    }
+
+    // Enable All says whether it turned on Find Missing SSL Certificates (task 7 here), so update.php warns about cron's
+    // time limit only then: not when it was already on (changed elsewhere), its lock was busy, or it couldn't run yet
+    public function testEnableAllSaysWhetherItTurnedOnFindMissingSslCertificates()
+    {
+        $enable = function (array $running = array(), array $update = array(), $ready = true) {
+            $pdo = $this->pdo(array(1, 7), $running, $update);
+            $reflection = new \ReflectionProperty(SslFind::class, 'ready');
+            $reflection->setValue(null, array(spl_object_id($pdo) => $ready));
+            return $this->scheduler($pdo)->enableAll();
+        };
+
+        $this->assertSame(array('changed' => 2, 'running' => 0, 'skipped' => 0, 'ssl_find_enabled' => true), $enable());
+        $this->assertSame(array('changed' => 1, 'running' => 0, 'skipped' => 0, 'ssl_find_enabled' => false), $enable(array(), array(7)));
+        $this->assertSame(array('changed' => 1, 'running' => 1, 'skipped' => 0, 'ssl_find_enabled' => false), $enable(array(7)));
+        $this->assertSame(array('changed' => 1, 'running' => 0, 'skipped' => 1, 'ssl_find_enabled' => false), $enable(array(), array(), false));
+        // another task changed elsewhere doesn't count against it
+        $this->assertSame(array('changed' => 1, 'running' => 0, 'skipped' => 0, 'ssl_find_enabled' => true), $enable(array(), array(1)));
+        // Disable All's counts stay as they were
+        $this->assertArrayNotHasKey('ssl_find_enabled', $this->scheduler($this->pdo(array(1, 7)))->disableAll());
+    }
+
+    // The extra count Enable All returns, false when it didn't turn on Find Missing SSL Certificates
+    private function enableShape($method)
+    {
+        return $method === 'enableAll' ? array('ssl_find_enabled' => false) : array();
     }
 
     // A failed update still releases the task's lock
@@ -289,7 +317,7 @@ class SchedulerChangeAllTest extends TestCase
 
     // A database with these tasks to change, where the tasks in $running hold their locks, and the tasks in $update were
     // changed by someone else after they were read (or every update throws $update). Task 4 runs daily at 07:00 New
-    // York time, and every other task every 5 minutes in UTC.
+    // York time, and every other task every 5 minutes in UTC. Task 7 is Find Missing SSL Certificates.
     private function pdo(array $ids, array $running = array(), $update = array())
     {
         $rows = array_map(function ($id) {
@@ -301,7 +329,8 @@ class SchedulerChangeAllTest extends TestCase
             'WHERE id = :task_id' => function ($sql, $params) {
                 return $params['task_id'] === 4
                     ? array(array('id' => 4, 'expression' => '0 7 * * *', 'timezone' => 'America/New_York'))
-                    : array(array('id' => $params['task_id'], 'expression' => '*/5 * * * *', 'timezone' => 'UTC'));
+                    : array(array('id' => $params['task_id'], 'expression' => '*/5 * * * *', 'timezone' => 'UTC',
+                        'slug' => $params['task_id'] === 7 ? 'ssl-find' : 'cleanup'));
             },
             'GET_LOCK' => function ($sql, $params) use ($running) {
                 $id = (int) substr($params['lock_name'], strrpos($params['lock_name'], '_') + 1);

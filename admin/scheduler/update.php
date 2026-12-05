@@ -68,6 +68,12 @@ if ($a == 'da' || $a == 'ea') {
     }
     list($type, $text) = DomainMOD\Scheduler::changeAllMessage($enable, $counts['changed'], $counts['running'], $counts['skipped']);
     $_SESSION['s_message_' . $type] = ($_SESSION['s_message_' . $type] ?? '') . $text . '<BR>';
+    // Once Enable All has turned on Find Missing SSL Certificates, it warns when cron.php's last run had a time limit
+    // too short for it (see DomainMOD\SslFind::timeLimitWarning())
+    $find_warning = $enable && !empty($counts['ssl_find_enabled']) ? DomainMOD\SslFind::timeLimitWarning($pdo) : '';
+    if ($find_warning !== '') {
+        $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . htmlspecialchars($find_warning, ENT_QUOTES, 'UTF-8') . '<BR>';
+    }
     header("Location: index.php");
     exit;
 
@@ -177,6 +183,14 @@ if ($a == 'u') {
         if (($task->slug ?? '') === DomainMOD\SslFindSuggestion::TASK_SLUG) DomainMOD\SslFindSuggestion::clear($pdo);
 
         $message = _('Task Enabled') . '<BR>';
+
+        // Turning on Find Missing SSL Certificates warns when cron.php's last run had a time limit too short for it, but
+        // only when this request turned it on, and never stops it being turned on, since a command-line cron set up
+        // later would work (see DomainMOD\SslFind::timeLimitWarning())
+        $find_warning = ($task->slug ?? '') === 'ssl-find' && (int) $task->active === 0 ? DomainMOD\SslFind::timeLimitWarning($pdo) : '';
+        if ($find_warning !== '') {
+            $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . htmlspecialchars($find_warning, ENT_QUOTES, 'UTF-8') . '<BR>';
+        }
 
     }
 

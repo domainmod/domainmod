@@ -29,6 +29,7 @@ use DomainMOD\SslFind;
 use DomainMOD\SslList;
 use DomainMOD\SslLookup;
 use DomainMOD\SslQueue;
+use DomainMOD\Subdomains;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Tests\Support\RecordingPdo;
 use PHPUnit\Framework\TestCase;
@@ -58,7 +59,13 @@ class SslFindTest extends TestCase
     {
         @unlink(domainmod_restore_path('result'));
         @unlink(DIR_TEMP . '/' . SslFind::TIME_LIMIT_FLAG);
+        @unlink(DIR_TEMP . '/' . SslFind::CRON_LIMIT_FILE);
+        @unlink(DIR_TEMP . '/' . SslFind::LAST_GROUP_FILE);
+        @unlink(DIR_TEMP . '/other-file');
+        foreach (glob(DIR_TEMP . '/' . SslFind::CRON_LIMIT_FILE . '.*.tmp') ?: array() as $temp) @unlink($temp);
+        Subdomains::forgetAvailability();
         SslLookup::$test_fetch = null;
+        SslLookup::$test_clock = null;
         SslFind::resetReady();
         SslQueue::resetBoundColumns();
     }
@@ -221,6 +228,324 @@ class SslFindTest extends TestCase
         $this->assertTrue(SslFind::timeLimitNoted());
         SslFind::noteTimeLimit(false);
         $this->assertFalse(SslFind::timeLimitNoted());
+
+        // the messages' figures come from the rules: a scheduled run's, and Run Now's after its reserve and start
+        $this->assertSame(54, SslFind::minimumTimeLimit(SslFind::FIND_DOMAIN_TIME));
+        $this->assertSame(34, SslFind::minimumTimeLimit(SslFind::FIND_SUBDOMAIN_TIME));
+        $this->assertSame(30, SslFind::minimumRunNowLimit(SslFind::FIND_SHORT_DOMAIN_TIME));
+        $this->assertSame(22, SslFind::minimumRunNowLimit(SslFind::FIND_SUBDOMAIN_TIME));
+        // Run Now's shorter start is two of SslLookup's shortest lookups, each with its handover
+        $this->assertEquals(2 * (SslLookup::MIN_LOOKUP_TIME + SslFind::FIND_HANDOVER), SslFind::FIND_SHORT_DOMAIN_TIME);
+    }
+
+    // A task whose domain lookups need $domain_time (Run Now's FIND_SHORT_DOMAIN_TIME, or a scheduled run's
+    // FIND_DOMAIN_TIME), with a clock the fake lookups can move on
+    private function timedTask(array $domains, array $codes, $domain_time)
+    {
+        $task = $this->task($domains, $codes);
+        (new \ReflectionProperty(SslFind::class, 'domain_time'))->setValue($task, $domain_time);
+        SslLookup::$test_clock = function () use ($task) {
+            return $task->now();
+        };
+        return $task;
+    }
+
+    // Fake lookups that each use up their whole deadline ($overrun seconds past it, when given), recording the time
+    // left and the time given to each host: array(host, seconds it was given, seconds left after it to the run's
+    // deadline)
+    private function slowLookups(StubSslFind $task, array $codes, $deadline, &$given, $overrun = 0)
+    {
+        SslLookup::$test_fetch = function ($host, $lookup_deadline) use ($task, $codes, $deadline, &$given, $overrun) {
+            $task->fetched[] = $host;
+            $given[] = array($host, $lookup_deadline - $task->now(), $deadline - $lookup_deadline);
+            $task->clock = $lookup_deadline + $overrun;
+            return array($codes[$host] ?? 'no_connect', array('host' => $host));
+        };
+    }
+
+    private function lookUp(StubSslFind $task, $host, $www, $deadline)
+    {
+        return (new \ReflectionMethod($task, 'lookUp'))->invoke($task, $host, $www, $deadline);
+    }
+
+    // Run Now can start a domain with FIND_SHORT_DOMAIN_TIME left, and a scheduled run still needs FIND_DOMAIN_TIME
+    public function testRunNowStartsADomainWithItsShorterTime()
+    {
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_SHORT_DOMAIN_TIME);
+        $this->assertSame(1, $this->runTask($task, SslFind::FIND_SHORT_DOMAIN_TIME + 0.4)['checked']);
+        $this->assertFalse($task->tooShort());
+
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_SHORT_DOMAIN_TIME);
+        $this->assertSame(0, $this->runTask($task, SslFind::FIND_SHORT_DOMAIN_TIME - 0.5)['checked']);
+        $this->assertTrue($task->tooShort());
+        $this->assertSame(array(), $task->fetched);
+
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_DOMAIN_TIME);
+        $this->assertSame(0, $this->runTask($task, 22)['checked']);
+        $this->assertTrue($task->tooShort());
+    }
+
+    // In Run Now, the bare name's lookup ends early enough to leave its www. name MIN_LOOKUP_TIME and the handover, so
+    // www. is still read when the bare name uses all of its time, and with enough time left it gets the full DEADLINE
+    public function testRunNowLeavesTheWwwNameItsTime()
+    {
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_SHORT_DOMAIN_TIME);
+        $task->clock = 1000.0;
+        $deadline = 1000.0 + SslFind::FIND_SHORT_DOMAIN_TIME + 0.1;
+        $given = array();
+        $this->slowLookups($task, array('a.com' => 'no_connect', 'www.a.com' => 'no_connect'), $deadline, $given);
+        $this->assertSame(array('none', 'no_connect'), $this->lookUp($task, 'a.com', 'www.a.com', $deadline));
+        $this->assertSame(array('a.com', 'www.a.com'), $task->fetched);
+        $this->assertGreaterThanOrEqual(SslLookup::MIN_LOOKUP_TIME + SslFind::FIND_HANDOVER, $given[0][1]);
+        $this->assertGreaterThanOrEqual(SslLookup::MIN_LOOKUP_TIME + SslFind::FIND_HANDOVER - 0.000001, $given[0][2]);
+        $this->assertGreaterThanOrEqual(SslLookup::MIN_LOOKUP_TIME + SslFind::FIND_HANDOVER - 0.000001, $given[1][1]);
+
+        // with 40 seconds left, the bare name gets the full DEADLINE
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_SHORT_DOMAIN_TIME);
+        $task->clock = 1000.0;
+        $given = array();
+        $this->slowLookups($task, array(), 1040.0, $given);
+        $this->lookUp($task, 'a.com', 'www.a.com', 1040.0);
+        $this->assertEqualsWithDelta(SslLookup::DEADLINE, $given[0][1], 0.000001);
+
+        // a bare name that overruns its deadline leaves too little for www., so the domain is held
+        $task = $this->timedTask(array(1 => 'a.com'), array(), SslFind::FIND_SHORT_DOMAIN_TIME);
+        $task->clock = 1000.0;
+        $given = array();
+        $this->slowLookups($task, array('a.com' => 'no_connect'), $deadline, $given, 0.5);
+        $this->assertSame(array('hold'), $this->lookUp($task, 'a.com', 'www.a.com', $deadline));
+        $this->assertSame(array('a.com'), $task->fetched);
+    }
+
+    // In Run Now, a timeout from a lookup given less than DEADLINE never becomes the domain's result: with no
+    // certificate on either name it holds the domain, while a certificate on www. is still queued, and other results
+    // from a shortened lookup are recorded as usual
+    public function testRunNowHoldsADomainItsShorterLookupsTimedOut()
+    {
+        $run = function (array $codes) {
+            $task = $this->timedTask(array(1 => 'a.com'), $codes, SslFind::FIND_SHORT_DOMAIN_TIME);
+            $given = array();
+            $deadline = microtime(true) + SslFind::FIND_SHORT_DOMAIN_TIME + 0.4;
+            $this->slowLookups($task, $codes, $deadline, $given);
+            $summary = (new \ReflectionMethod($task, 'findEach'))->invoke($task, array(1), $deadline, array('type_id' => 1),
+                array('checked' => 0, 'found' => 0, 'held' => 0));
+            return array($task, $summary);
+        };
+
+        // the bare name timed out, then www. has one: queued under www.
+        list($task, $summary) = $run(array('a.com' => 'timeout', 'www.a.com' => 'ok'));
+        $this->assertSame(array('checked' => 1, 'found' => 1, 'held' => 0), $summary);
+        $this->assertSame(array(array('www.a.com', 1, 'a.com')), $task->queue->added);
+
+        // a shortened timeout and no certificate (an expired one doesn't count): held for an hour, nothing recorded
+        foreach (array(array('a.com' => 'timeout', 'www.a.com' => 'no_connect'), array('a.com' => 'timeout', 'www.a.com' => 'expired'),
+                     array('a.com' => 'no_connect', 'www.a.com' => 'timeout')) as $codes) {
+            list($task, $summary) = $run($codes);
+            $this->assertSame(array('checked' => 1, 'found' => 0, 'held' => 1), $summary, json_encode($codes));
+            $this->assertSame(array(array(1, 'hold', 1)), $this->writes($task), json_encode($codes));
+        }
+
+        // other results of shortened lookups are recorded for FIND_RECHECK_DAYS
+        list($task, $summary) = $run(array('a.com' => 'no_dns', 'www.a.com' => 'no_dns'));
+        $this->assertSame(array('checked' => 1, 'found' => 0, 'held' => 0), $summary);
+        $this->assertSame(array(array(1, 'no_dns', 30)), $this->writes($task));
+    }
+
+    // A scheduled run keeps today's rule near the boundary: www. is tried with 10.4 seconds left, and its timeout leaves
+    // the bare name's result to be recorded, with no hold
+    public function testAScheduledRunKeepsItsLookupRule()
+    {
+        $task = $this->task(array(1 => 'a.com'), array('a.com' => 'no_connect', 'www.a.com' => 'timeout'));
+        $given = array();
+        SslLookup::$test_fetch = function ($host, $deadline) use ($task, &$given) {
+            $task->fetched[] = $host;
+            $given[] = $deadline - microtime(true);
+            return array($host === 'a.com' ? 'no_connect' : 'timeout', array('host' => $host));
+        };
+        $this->assertSame(array('none', 'no_connect'), $this->lookUp($task, 'a.com', 'www.a.com', microtime(true) + 10.4));
+        $this->assertSame(array('a.com', 'www.a.com'), $task->fetched);
+        $this->assertLessThan(SslLookup::DEADLINE, $given[1]);
+        $this->assertSame(0, $task->clock_reads);
+    }
+
+    // run() picks the domain time for Run Now and for a scheduled run, and the mixed loop uses it too
+    public function testRunPicksTheDomainTime()
+    {
+        $task = $this->runnableTask(array(4 => 'd.com'), array(9));
+        $task->run(true);
+        $this->assertSame(SslFind::FIND_SHORT_DOMAIN_TIME, (new \ReflectionProperty(SslFind::class, 'domain_time'))->getValue($task));
+        $task->run();
+        $this->assertSame(SslFind::FIND_DOMAIN_TIME, (new \ReflectionProperty(SslFind::class, 'domain_time'))->getValue($task));
+
+        // domains and subdomains due, with the domain going first: Run Now's 22 seconds check the domain
+        file_put_contents(DIR_TEMP . '/' . SslFind::LAST_GROUP_FILE, 's');
+        $task = $this->runnableTask(array(4 => 'd.com'), array(9));
+        $task->budget = 22;
+        $summary = $task->run(true);
+        $this->assertSame(array('d.com', 'www.d.com'), $task->fetched);
+        $this->assertSame(1, $summary['checked']);
+        $this->assertFalse($task->tooShort());
+    }
+
+    // A Run Now too short with nothing due says nothing is due (no time limit message), while a scheduled run in the
+    // same state is still too short, since cron.php's note and turn read it. With something due, Run Now's message
+    // gives the figure for what was due.
+    public function testRunNowsTimeLimitMessage()
+    {
+        $task = $this->runnableTask(array(), array());
+        $task->budget = 20;
+        $this->assertSame(array('checked' => 0, 'found' => 0, 'held' => 0), $task->run(true));
+        $this->assertFalse($task->tooShort());
+        $task->run();
+        $this->assertTrue($task->tooShort());
+
+        // domains due: Run Now needs a 30-second limit
+        $task = $this->runnableTask(array(4 => 'd.com'), array());
+        $task->budget = 20;
+        $task->run(true);
+        $this->assertTrue($task->tooShort());
+        $this->assertSame("PHP's time limit (max_execution_time) is too short for this task, so nothing was checked. Raise it to at least 30 seconds, then try again.",
+            $task->tooShortMessage(20));
+        $this->assertSame("This task ran out of time before its first lookup, so nothing was checked. Try again, or raise PHP's time limit (max_execution_time) if this keeps happening.",
+            $task->tooShortMessage(30));
+        $this->assertSame('This task ran out of time before its first lookup, so nothing was checked. Try again in a few minutes.',
+            $task->tooShortMessage(0));
+
+        // only subdomains due: 22 seconds, and with domains due too, a domain's 30
+        $task = $this->runnableTask(array(), array(9));
+        $task->budget = 10;
+        $task->run(true);
+        $this->assertTrue($task->tooShort());
+        $this->assertStringContainsString('at least 22 seconds', $task->tooShortMessage(20));
+        $task = $this->runnableTask(array(4 => 'd.com'), array(9));
+        $task->budget = 10;
+        $task->run(true);
+        $this->assertStringContainsString('at least 30 seconds', $task->tooShortMessage(20));
+    }
+
+    // A StubSslFind that run() can run: these domains (id => name) and subdomain ids are due, the task can run, and the
+    // queue has its choices
+    private function runnableTask(array $domains, array $subdomain_ids)
+    {
+        $pdo = new RecordingPdo(array(
+            'LEFT JOIN ssl_find_status' => array(array_map(function ($id) {
+                return array('id' => $id);
+            }, array_keys($domains))),
+            'LEFT JOIN ssl_find_subdomain_status' => array(array_map(function ($id) {
+                return array('id' => $id);
+            }, $subdomain_ids))));
+        (new \ReflectionProperty(Subdomains::class, 'available'))->setValue(null, array(spl_object_id($pdo) => true));
+        $task = $this->task($domains);
+        $task->deeb = (object) array('cnxx' => $pdo);
+        return $task;
+    }
+
+    // budget() gives Run Now at least FIND_SHORT_DOMAIN_TIME with PHP's default 30-second limit, half a second in
+    public function testRunNowsBudgetFitsADomainInThirtySeconds()
+    {
+        $task = $this->task(array());
+        $started = microtime(true);
+        $saved = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
+        $_SERVER['REQUEST_TIME_FLOAT'] = $started - 0.5;
+        try {
+            $this->assertGreaterThanOrEqual(SslFind::FIND_SHORT_DOMAIN_TIME, $task->budgetFor($started, true, 30));
+            $this->assertLessThan(SslFind::FIND_DOMAIN_TIME, $task->budgetFor($started, true, 30));
+        } finally {
+            $_SERVER['REQUEST_TIME_FLOAT'] = $saved;
+        }
+    }
+
+    // cron.php's recorded time limit, and the warning when the task is turned on
+    public function testTheCronTimeLimitRecordAndTheTurnOnWarning()
+    {
+        $path = DIR_TEMP . '/' . SslFind::CRON_LIMIT_FILE;
+        $this->assertNull(SslFind::cronTimeLimit());
+        SslFind::noteCronTimeLimit(30);
+        $this->assertSame(30, SslFind::cronTimeLimit());
+        SslFind::noteCronTimeLimit(0);
+        $this->assertSame(0, SslFind::cronTimeLimit());
+        foreach (array('', 'abc') as $bad) {
+            file_put_contents($path, $bad);
+            $this->assertNull(SslFind::cronTimeLimit(), $bad);
+        }
+        SslFind::noteCronTimeLimit(30);
+        touch($path, time() - Scheduler::CRON_STALE_SECONDS - 60);
+        $this->assertNull(SslFind::cronTimeLimit());
+        // a link left at the record's name is replaced, not followed, and no temporary file is left behind
+        $other = DIR_TEMP . '/other-file';
+        file_put_contents($other, 'keep');
+        @unlink($path);
+        symlink($other, $path);
+        SslFind::noteCronTimeLimit(30);
+        $this->assertFalse(is_link($path));
+        $this->assertSame('keep', file_get_contents($other));
+        $this->assertSame(30, SslFind::cronTimeLimit());
+        $this->assertSame(array(), glob($path . '.*.tmp'));
+
+        $due = function (array $domain_ids, array $subdomain_ids) {
+            $pdo = new RecordingPdo(array(
+                'LEFT JOIN ssl_find_status' => array(array_map(function ($id) {
+                    return array('id' => $id);
+                }, $domain_ids)),
+                'LEFT JOIN ssl_find_subdomain_status' => array(array_map(function ($id) {
+                    return array('id' => $id);
+                }, $subdomain_ids))));
+            (new \ReflectionProperty(Subdomains::class, 'available'))->setValue(null, array(spl_object_id($pdo) => true));
+            return $pdo;
+        };
+        $domain = 'The last run of cron.php had a time limit (max_execution_time) too short for Find Missing SSL Certificates to run reliably. It needs a limit of at least 54 seconds, or a cron job that runs cron.php from the command line, where PHP has no time limit by default.';
+        $subdomain = str_replace('54 seconds', '34 seconds', $domain);
+
+        // no record, or no limit
+        @unlink($path);
+        $this->assertSame('', SslFind::timeLimitWarning($due(array(1), array())));
+        SslFind::noteCronTimeLimit(0);
+        $this->assertSame('', SslFind::timeLimitWarning($due(array(1), array())));
+
+        SslFind::noteCronTimeLimit(30);
+        $this->assertSame($domain, SslFind::timeLimitWarning($due(array(1), array())));
+        $this->assertSame($subdomain, SslFind::timeLimitWarning($due(array(), array(2))));
+        SslFind::noteCronTimeLimit(35);
+        $this->assertSame('', SslFind::timeLimitWarning($due(array(), array(2))));
+        // nothing due yet: a domain's figure, since new domains become due
+        SslFind::noteCronTimeLimit(40);
+        $this->assertSame($domain, SslFind::timeLimitWarning($due(array(), array())));
+        // a database it can't read never stops the task being turned on
+        $this->assertSame('', SslFind::timeLimitWarning(new RecordingPdo(array('LEFT JOIN ssl_find_status' => new \RuntimeException('lost')))));
+        // with cron.php's flag set, the row's note says it instead
+        SslFind::noteTimeLimit(true);
+        $this->assertSame('', SslFind::timeLimitWarning($due(array(1), array())));
+        SslFind::noteTimeLimit(false);
+
+        foreach (array($domain, $subdomain, SslFind::timeLimitNote()) as $message) {
+            $this->assertStringEndsWith('.', $message);
+        }
+        $this->assertStringContainsString('at least 54 seconds', SslFind::timeLimitNote());
+    }
+
+    // The time limit wiring: cron.php records its limit after recording its run, update.php warns only when Enable
+    // turned the task on from off, or Enable All turned it on, and Run Now's message comes from the run
+    public function testTheTimeLimitWiring()
+    {
+        $cron = file_get_contents(DIR_ROOT . '/cron.php');
+        $recorded = strpos($cron, '$schedule->recordCronRun();');
+        $noted = strpos($cron, 'DomainMOD\\SslFind::noteCronTimeLimit();');
+        $outside_demo = strpos($cron, "} elseif (DEMO_INSTALLATION == false) {");
+        foreach (array($recorded, $noted, $outside_demo) as $found) $this->assertNotFalse($found);
+        $this->assertLessThan($noted, $recorded);
+        $this->assertGreaterThan($outside_demo, $recorded);
+
+        $update = file_get_contents(DIR_ROOT . '/admin/scheduler/update.php');
+        $this->assertStringContainsString("\$find_warning = \$enable && !empty(\$counts['ssl_find_enabled']) ? DomainMOD\\SslFind::timeLimitWarning(\$pdo) : '';", $update);
+        $this->assertStringContainsString("\$find_warning = (\$task->slug ?? '') === 'ssl-find' && (int) \$task->active === 0 ? DomainMOD\\SslFind::timeLimitWarning(\$pdo) : '';", $update);
+        $this->assertSame(2, substr_count($update, "\$_SESSION['s_message_warning'] = (\$_SESSION['s_message_warning'] ?? '') . htmlspecialchars(\$find_warning, ENT_QUOTES, 'UTF-8') . '<BR>';"));
+        // Enable's warning comes after the task is turned on, so it never stops it
+        $enable = substr($update, strpos($update, "} elseif (\$a == 'e') {"));
+        $saved = strpos($enable, "\$history_task_save(\$stmt, array('active'));");
+        $warned = strpos($enable, '$find_warning = (');
+        $this->assertNotFalse($saved);
+        $this->assertNotFalse($warned);
+        $this->assertLessThan($warned, $saved);
     }
 
     // Before the 5.0.0 update, or with a queue table missing its column, the task isn't ready
@@ -687,6 +1012,32 @@ class StubSslFind extends SslFind
     public $fetched = array();
 
     public $delay_reads = 0;
+    // The clock lookUpShort() reads (the real one while it's null), and the run's budget (budget()'s while it's null)
+    public $clock = null;
+    public $clock_reads = 0;
+    public $budget = null;
+
+    public function now()
+    {
+        $this->clock_reads++;
+        return $this->clock ?? microtime(true);
+    }
+
+    public function budget($started, $run_now = false, $max_execution_time = null)
+    {
+        return $this->budget ?? parent::budget($started, $run_now, $max_execution_time);
+    }
+
+    // budget() itself, for its test
+    public function budgetFor($started, $run_now, $max_execution_time)
+    {
+        return parent::budget($started, $run_now, $max_execution_time);
+    }
+
+    protected function canRun(\PDO $pdo)
+    {
+        return true;
+    }
 
     protected function readDomain($domain_id)
     {
@@ -714,6 +1065,12 @@ class StubSslFind extends SslFind
 class StubFindQueue
 {
     public $added = array();
+
+    public function taskChoices()
+    {
+        return array('type_id' => 1);
+    }
+
     protected $answer;
 
     public function __construct($answer)

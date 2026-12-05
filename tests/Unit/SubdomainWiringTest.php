@@ -333,10 +333,16 @@ class SubdomainWiringTest extends TestCase
         $this->assertStringContainsString("\$this->markInvalidDomain(\$row->id, 'is_subdomain');", substr($row, 0, strpos($row, '$this->fetchRegistrarInfo(')));
 
         $run = $this->source('admin/scheduler/run.php');
-        $this->assertStringContainsString('$ssl_find_fits = DomainMOD\\SslFind::fitsDueWork($pdo);', $run);
-        // The "run reliably" warning isn't shown beside the message for a run that checked nothing for lack of time
-        $this->assertStringContainsString('if (!$ssl_find_fits && !$ssl_find->tooShort()) {', $run);
-        $this->assertLessThan(strpos($run, 'if (!$ssl_find_fits && !$ssl_find->tooShort()) {'), strpos($run, '$ssl_find_summary = $ssl_find->run(true);'));
+        // Run Now has no "run reliably" warning (cron.php's time limit is the row's note), and a run too short to check
+        // anything sets the flag that leaves the note out of the row it sends back
+        $this->assertStringNotContainsString('run reliably', $run);
+        $this->assertStringNotContainsString('$ssl_find_fits', $run);
+        // Run Now runs the task with its shorter start (see SslFind::run())
+        $this->assertStringContainsString('$ssl_find_summary = $ssl_find->run(true);', $run);
+        $too_short = strpos($run, 'if ($ssl_find->tooShort()) {');
+        $this->assertNotFalse($too_short);
+        $this->assertLessThan(strpos($run, 'DomainMOD\\SslFind::$run_now_too_short = true;'), $too_short);
+        $this->assertLessThan(strpos($run, 'echo $schedule->taskRow($task, $messages);'), strpos($run, 'DomainMOD\\SslFind::$run_now_too_short = true;'));
         $this->assertStringContainsString("\$ssl_find->checkedMessage(\$ssl_find_summary['checked'], DomainMOD\\Subdomains::isAvailable(\$pdo))", $run);
     }
 
@@ -477,7 +483,7 @@ class SubdomainWiringTest extends TestCase
 
 
     // A save refused for a restore or a change shows the subdomain as it is now, its status and notes included, and Run
-    // Now's too-short message names subdomains too
+    // Now's too-short message comes from the run, which knows whether only subdomains were due
     public function testARefusedSaveShowsTheSubdomainAsItIsNow()
     {
         $edit = $this->source('subdomains/edit.php');
@@ -486,7 +492,7 @@ class SubdomainWiringTest extends TestCase
                      '$new_notes = (string) $row->notes;', '$new_active = (int) $row->active;') as $line) {
             $this->assertStringContainsString($line, $refused, $line);
         }
-        $this->assertStringContainsString("to check a domain or subdomain, so nothing was checked.", $this->source('admin/scheduler/run.php'));
+        $this->assertStringContainsString("htmlspecialchars(\$ssl_find->tooShortMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';", $this->source('admin/scheduler/run.php'));
     }
 
 

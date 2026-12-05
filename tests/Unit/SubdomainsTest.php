@@ -109,7 +109,7 @@ class SubdomainsTest extends TestCase
         $lookup = strpos($method, '$this->lookup->fetch($host');
         $this->assertLessThan($lookup, $check);
         $this->assertLessThan(strrpos(substr($method, 0, $lookup), "\$summary['checked']++;"), $check);
-        $this->assertStringContainsString('if ($deadline - microtime(true) < self::FIND_DOMAIN_TIME) {', $find);
+        $this->assertStringContainsString('if ($deadline - microtime(true) < $this->domain_time) {', $find);
     }
 
     public function testANameSitsUnderItsParentOnlyAtALabelBoundary()

@@ -39,6 +39,15 @@ class SslFind
     protected $too_short = false;
     // How many of the last run()'s checked items were subdomains (see checkedSubdomains())
     protected $checked_subdomains = 0;
+    // The time a domain's lookups need left in the last run(): FIND_SHORT_DOMAIN_TIME for Run Now, otherwise
+    // FIND_DOMAIN_TIME
+    protected $domain_time = self::FIND_DOMAIN_TIME;
+    // The time the last run()'s due work needs, for Run Now's message when it was too short (see tooShortMessage()):
+    // a subdomain's when only subdomains were due, otherwise a domain's
+    protected $due_time = self::FIND_DOMAIN_TIME;
+    // Set by Run Now (run.php) when its run was too short, so the row it sends back leaves out cron.php's time limit
+    // note, and Run Now shows one time limit message (see Scheduler::taskRow())
+    public static $run_now_too_short = false;
 
     const AVAILABLE_FROM = '5.0.0';
     const FIND_BATCH = 25;          // domains a run looks up at most (each can take two lookups)
@@ -53,6 +62,15 @@ class SslFind
     const WAIT_HOLD = 86400;        // seconds a domain waits while its host is in the SSL Queue, or the queue is full
     const PREVIOUS_TASK_TIME = 10;  // seconds allowed for the task before it to finish (see fitsTimeLimit())
     const FIND_SUBDOMAIN_TIME = 15; // seconds a subdomain's lookup needs left (one SslLookup::DEADLINE lookup)
+    const FIND_HANDOVER = 0.5;      // seconds allowed for the clock checks around each of Run Now's shorter lookups
+    // Seconds a domain's lookups need left in Run Now: two SslLookup::MIN_LOOKUP_TIME lookups, each with FIND_HANDOVER
+    // (2 * (10 + 0.5)), so a request with PHP's default 30-second limit can still check one (see lookUpShort())
+    const FIND_SHORT_DOMAIN_TIME = 21;
+    const RUN_NOW_START_TIME = 1;   // seconds Run Now allows for the request's start and the candidate queries
+
+    // The file where cron.php records its own time limit on each run, for the warning when the task is turned on (see
+    // noteCronTimeLimit())
+    const CRON_LIMIT_FILE = 'ssl-find-cron-limit';
 
     // The file that says which group (d for domains, s for subdomains) started the last run, so the next starts with
     // the other (see run())
@@ -277,14 +295,118 @@ class SslFind
         return file_exists(self::flagPath());
     }
 
+    // The smallest time limit, in whole seconds, that fitsTimeLimit() accepts for $needs (54 for a domain, 34 for a
+    // subdomain), so the messages' figures come from the rule itself
+    public static function minimumTimeLimit($needs)
+    {
+        $limit = 1;
+        while (!self::fitsTimeLimit($limit, $needs)) $limit++;
+        return $limit;
+    }
+
     /*
-     * The run's time for lookups: FIND_BUDGET (FIND_RUN_NOW_BUDGET for Run Now), cut down by max_execution_time and by
-     * another task's turn, as SslRefresh::budget() does
+     * The smallest time limit, in whole seconds, that leaves Run Now $needs after budget()'s reserve and
+     * RUN_NOW_START_TIME (30 for a domain's FIND_SHORT_DOMAIN_TIME, 22 for a subdomain's FIND_SUBDOMAIN_TIME)
      */
-    public function budget($started, $run_now = false)
+    public static function minimumRunNowLimit($needs)
+    {
+        $limit = 1;
+        while ($limit - min(60, $limit / 4) < $needs + self::RUN_NOW_START_TIME) $limit++;
+        return $limit;
+    }
+
+    // The task's row's note while cron.php's flag is set (see noteTimeLimit()), with a domain's figure, since the flag
+    // doesn't say which work ran short. Translated, not escaped.
+    public static function timeLimitNote()
+    {
+        $seconds = self::minimumTimeLimit(self::FIND_DOMAIN_TIME);
+        return sprintf(ngettext("PHP's time limit (max_execution_time) was too short for this task's last run from cron.php. It runs reliably with a limit of at least %s second, or when cron.php runs from the command line, where PHP has no time limit by default.",
+            "PHP's time limit (max_execution_time) was too short for this task's last run from cron.php. It runs reliably with a limit of at least %s seconds, or when cron.php runs from the command line, where PHP has no time limit by default.",
+            $seconds), number_format($seconds));
+    }
+
+    // The cron time limit record's file
+    protected static function cronLimitPath()
+    {
+        return DIR_TEMP . '/' . self::CRON_LIMIT_FILE;
+    }
+
+    /*
+     * Records cron.php's own time limit (max_execution_time, 0 for none) on each of its runs, so turning the task on can
+     * warn when cron.php couldn't run it reliably (see timeLimitWarning()). A web request can't know cron's limit, since
+     * a command-line cron has none. Written to a temporary file (0664, since the web server and cron can run as
+     * different users) and renamed into place, as RestoreGeneration::writeFile() does, so a reader never sees half a
+     * value, and a link left at the record's name is replaced rather than followed.
+     */
+    public static function noteCronTimeLimit($max_execution_time = null)
+    {
+        $path = self::cronLimitPath();
+        $value = (string) max(0, $max_execution_time === null ? (int) ini_get('max_execution_time') : (int) $max_execution_time);
+        // A record that can't be written (even with a file function disabled, or no randomness) is left out, and never
+        // stops cron.php's tasks
+        try {
+            $temp = $path . '.' . bin2hex(random_bytes(6)) . '.tmp';
+            if (@file_put_contents($temp, $value) !== strlen($value)) {
+                @unlink($temp);
+                return;
+            }
+            @chmod($temp, 0664);
+            if (!@rename($temp, $path)) @unlink($temp);
+        } catch (\Throwable $e) {
+            try {
+                if (isset($temp)) @unlink($temp);
+            } catch (\Throwable $unlink_error) {
+            }
+        }
+    }
+
+    // cron.php's recorded time limit, or null when there's no record, it can't be read, or it's older than
+    // Scheduler::CRON_STALE_SECONDS (a record that can no longer be written, or one left from an old setup)
+    public static function cronTimeLimit()
+    {
+        $path = self::cronLimitPath();
+        clearstatcache(true, $path);
+        $written = @filemtime($path);
+        if ($written === false || time() - $written > Scheduler::CRON_STALE_SECONDS) return null;
+        $value = @file_get_contents($path);
+        if (!is_string($value) || !ctype_digit($value)) return null;
+        return (int) $value;
+    }
+
+    /*
+     * The warning when the task is turned on (Enable, and Enable All), or '': cron.php's recorded time limit is too
+     * short for the work that's due (a subdomain's FIND_SUBDOMAIN_TIME when only subdomains are due, otherwise a
+     * domain's FIND_DOMAIN_TIME, see dueWorkTime()). '' while cron.php's flag is set (the row's note says it then),
+     * with no fresh record or no limit, when the limit fits, or when the database can't be read, so the warning never
+     * stops the task being turned on. Translated, not escaped.
+     */
+    public static function timeLimitWarning($pdo = null)
+    {
+        if (self::timeLimitNoted()) return '';
+        $limit = self::cronTimeLimit();
+        if ($limit === null || self::fitsTimeLimit($limit)) return '';
+
+        try {
+            $needs = self::dueWorkTime($pdo ?? Database::getInstance()->cnxx);
+        } catch (\Throwable $e) {
+            return '';
+        }
+        if (self::fitsTimeLimit($limit, $needs)) return '';
+
+        $seconds = self::minimumTimeLimit($needs);
+        return sprintf(ngettext('The last run of cron.php had a time limit (max_execution_time) too short for Find Missing SSL Certificates to run reliably. It needs a limit of at least %s second, or a cron job that runs cron.php from the command line, where PHP has no time limit by default.',
+            'The last run of cron.php had a time limit (max_execution_time) too short for Find Missing SSL Certificates to run reliably. It needs a limit of at least %s seconds, or a cron job that runs cron.php from the command line, where PHP has no time limit by default.',
+            $seconds), number_format($seconds));
+    }
+
+    /*
+     * The run's time for lookups: FIND_BUDGET (FIND_RUN_NOW_BUDGET for Run Now), cut down by max_execution_time (this
+     * request's, unless $max_execution_time is given) and by another task's turn, as SslRefresh::budget() does
+     */
+    public function budget($started, $run_now = false, $max_execution_time = null)
     {
         $budget = $run_now ? self::FIND_RUN_NOW_BUDGET : self::FIND_BUDGET;
-        $max_execution_time = (int) ini_get('max_execution_time');
+        $max_execution_time = $max_execution_time === null ? (int) ini_get('max_execution_time') : (int) $max_execution_time;
 
         if ($max_execution_time > 0) {
 
@@ -338,10 +460,17 @@ class SslFind
     {
         if (self::fitsTimeLimit()) return true;
         try {
-            return !self::candidates($pdo, 1) && self::subdomainCandidates($pdo, 1) && self::fitsTimeLimit(null, self::FIND_SUBDOMAIN_TIME);
+            return self::fitsTimeLimit(null, self::dueWorkTime($pdo));
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    // The time the due work needs (see fitsDueWork()): a subdomain's FIND_SUBDOMAIN_TIME when only subdomains are due,
+    // otherwise a domain's FIND_DOMAIN_TIME, including when nothing is due yet, since new domains become due
+    protected static function dueWorkTime(\PDO $pdo)
+    {
+        return !self::candidates($pdo, 1) && self::subdomainCandidates($pdo, 1) ? self::FIND_SUBDOMAIN_TIME : self::FIND_DOMAIN_TIME;
     }
 
     // Whether a scheduled run would have work (for the turns, see Scheduler::turn()): false, without a query, when the
@@ -429,19 +558,21 @@ class SslFind
     }
 
     /*
-     * The task's run (cron.php, and Run Now with $run_now): up to FIND_BATCH domains, each started only with
-     * FIND_DOMAIN_TIME left of the run's budget, so its www. name is never squeezed out. Returns the run's counts:
-     * checked (domains looked up), found (certificates queued), and held (put off).
+     * The task's run (cron.php, and Run Now with $run_now): up to FIND_BATCH domains and subdomains, each domain started
+     * only with a domain's time left of the run's budget (FIND_DOMAIN_TIME, or Run Now's FIND_SHORT_DOMAIN_TIME, see
+     * lookUpShort()), so its www. name has time too (a lookup that leaves too little for it holds the domain). Returns
+     * the run's counts: checked (domains and subdomains checked, a name too long to look up included), found
+     * (certificates queued), and held (put off).
      */
     public function run($run_now = false)
     {
         $summary = array('checked' => 0, 'found' => 0, 'held' => 0);
         $this->too_short = false;
         $this->checked_subdomains = 0;
+        $this->domain_time = $run_now ? self::FIND_SHORT_DOMAIN_TIME : self::FIND_DOMAIN_TIME;
+        $this->due_time = $this->domain_time;
         $pdo = $this->deeb->cnxx;
-        // Checked afresh rather than through isReady()'s cached answer, since SSL Queue Processing may have been
-        // turned off since this request first asked (such as while cron ran an earlier task)
-        if (!self::statusAvailable($pdo) || self::blocker($pdo) !== '') return $summary;
+        if (!$this->canRun($pdo)) return $summary;
 
         $choices = $this->queue->taskChoices();
         if ($choices === null) return $summary;
@@ -450,8 +581,17 @@ class SslFind
         $budget = $this->budget($started, $run_now);
         // A run with subdomains due can start with a subdomain's shorter time
         $subdomain_ids = self::subdomainCandidates($pdo, self::FIND_CANDIDATES);
-        $this->too_short = $budget < ($subdomain_ids ? self::FIND_SUBDOMAIN_TIME : self::FIND_DOMAIN_TIME);
-        if ($this->too_short) return $summary;
+        $this->too_short = $budget < ($subdomain_ids ? self::FIND_SUBDOMAIN_TIME : $this->domain_time);
+        if ($this->too_short) {
+            // Run Now says so only when something is due (otherwise it says nothing is), with the time for what's due.
+            // A scheduled run keeps it, since cron.php's time limit note and its turn read tooShort().
+            if ($run_now) {
+                $domains_due = (bool) self::candidates($pdo, 1);
+                $this->too_short = $domains_due || $subdomain_ids;
+                if (!$domains_due) $this->due_time = self::FIND_SUBDOMAIN_TIME;
+            }
+            return $summary;
+        }
 
         // Domains and subdomains in turn, each started only with its own time left (FIND_DOMAIN_TIME or
         // FIND_SUBDOMAIN_TIME), the group that didn't start the last run going first, so neither can starve the other
@@ -463,7 +603,9 @@ class SslFind
         }
 
         $first = self::firstGroup();
-        $items = self::interleave(self::candidates($pdo, self::FIND_CANDIDATES), $subdomain_ids, $first);
+        $domain_ids = self::candidates($pdo, self::FIND_CANDIDATES);
+        if (!$domain_ids) $this->due_time = self::FIND_SUBDOMAIN_TIME;
+        $items = self::interleave($domain_ids, $subdomain_ids, $first);
         $deadline = $started + $budget;
         // The group recorded as having started the run is the one whose item first did any work (checked or held), so a
         // group passed over for time, here or in its own time check, doesn't count as having had its turn
@@ -472,7 +614,7 @@ class SslFind
             if ($summary['checked'] >= self::FIND_BATCH) break;
             // An item that no longer fits is passed over, so a subdomain's shorter lookup can still use the time a domain
             // can't
-            $needs = $item[0] === 'd' ? self::FIND_DOMAIN_TIME : self::FIND_SUBDOMAIN_TIME;
+            $needs = $item[0] === 'd' ? $this->domain_time : self::FIND_SUBDOMAIN_TIME;
             if ($deadline - microtime(true) < $needs) {
                 if ($summary['checked'] === 0 && $summary['held'] === 0) $this->too_short = true;
                 if ($deadline - microtime(true) < self::FIND_SUBDOMAIN_TIME) break;
@@ -488,6 +630,15 @@ class SslFind
         }
         $this->too_short = $this->too_short && $summary['checked'] === 0 && $summary['held'] === 0;
         return $summary;
+    }
+
+    /*
+     * Whether the task can run now. Checked afresh rather than through isReady()'s cached answer, since SSL Queue
+     * Processing may have been turned off since this request first asked (such as while cron ran an earlier task).
+     */
+    protected function canRun(\PDO $pdo)
+    {
+        return self::statusAvailable($pdo) && self::blocker($pdo) === '';
     }
 
     /*
@@ -651,10 +802,31 @@ class SslFind
     }
 
     // Whether the last run() was left less time than one domain's lookups need by PHP's time limit, so it checked
-    // nothing (Run Now says so, rather than reporting a run)
+    // nothing (Run Now says so, rather than reporting a run, see tooShortMessage())
     public function tooShort()
     {
         return $this->too_short;
+    }
+
+    /*
+     * Run Now's message when the last run() was too short (see tooShort()), with this request's time limit (or
+     * $max_execution_time): a limit below what Run Now needs for the due work (minimumRunNowLimit()) says how high to
+     * raise it, a limit that should have been enough means the database reads used up the margin, and with no limit, a
+     * higher one can't help. Translated, not escaped.
+     */
+    public function tooShortMessage($max_execution_time = null)
+    {
+        $limit = $max_execution_time === null ? (int) ini_get('max_execution_time') : (int) $max_execution_time;
+        $seconds = self::minimumRunNowLimit($this->due_time);
+        if ($limit > 0 && $limit < $seconds) {
+            return sprintf(ngettext("PHP's time limit (max_execution_time) is too short for this task, so nothing was checked. Raise it to at least %s second, then try again.",
+                "PHP's time limit (max_execution_time) is too short for this task, so nothing was checked. Raise it to at least %s seconds, then try again.",
+                $seconds), number_format($seconds));
+        }
+        if ($limit > 0) {
+            return _("This task ran out of time before its first lookup, so nothing was checked. Try again, or raise PHP's time limit (max_execution_time) if this keeps happening.");
+        }
+        return _('This task ran out of time before its first lookup, so nothing was checked. Try again in a few minutes.');
     }
 
     // How many of the last run()'s checked items were subdomains, so Run Now names only what it checked
@@ -687,7 +859,7 @@ class SslFind
         foreach ($domain_ids as $domain_id) {
 
             if ($summary['checked'] >= self::FIND_BATCH) break;
-            if ($deadline - microtime(true) < self::FIND_DOMAIN_TIME) {
+            if ($deadline - microtime(true) < $this->domain_time) {
                 // Out of time before the first domain (the candidate query took the margin) is the same as starting
                 // with too little time
                 if ($summary['checked'] === 0 && $summary['held'] === 0) $this->too_short = true;
@@ -720,7 +892,7 @@ class SslFind
 
             // The reads above take time too, so a domain that would no longer get both of its lookups ends the run here,
             // with nothing recorded for it, rather than being marked as checked without its www. name
-            if ($deadline - microtime(true) < self::FIND_DOMAIN_TIME) {
+            if ($deadline - microtime(true) < $this->domain_time) {
                 if ($summary['checked'] === 0 && $summary['held'] === 0) $this->too_short = true;
                 break;
             }
@@ -769,6 +941,9 @@ class SslFind
      */
     protected function lookUp($host, $www, $deadline)
     {
+        // Run Now's shorter start has its own rule (see lookUpShort()), and scheduled runs keep this one
+        if ($this->domain_time === self::FIND_SHORT_DOMAIN_TIME) return $this->lookUpShort($host, $www, $deadline);
+
         list($code) = $this->lookup->fetch($host, min($deadline, microtime(true) + SslLookup::DEADLINE), false);
         if ($code === 'ok' || $code === 'untrusted') return array('found', $host);
         if ($code === 'deferred' || $code === 'guard_error') return array('hold');
@@ -783,6 +958,48 @@ class SslFind
         if ($www_code === 'deferred' || $www_code === 'guard_error') return array('hold');
 
         return array('none', $www_code === 'expired' ? 'expired' : $result);
+    }
+
+    /*
+     * Run Now's lookup rule (a domain started with FIND_SHORT_DOMAIN_TIME left): the same order and results as
+     * lookUp(), but the bare name's lookup ends early enough to leave its www. name SslLookup::MIN_LOOKUP_TIME and
+     * FIND_HANDOVER, and www. is tried only with MIN_LOOKUP_TIME and half of FIND_HANDOVER left, so SslLookup's own time
+     * check can't turn it into a timeout that was never attempted. With enough time left, the bare name still gets the
+     * full SslLookup::DEADLINE. A timeout from a lookup given less than DEADLINE, with no certificate within its dates
+     * on either name, holds the domain rather than recording it for FIND_RECHECK_DAYS, so a slow DNS answer or server
+     * gets a full lookup from a later scheduled run.
+     */
+    protected function lookUpShort($host, $www, $deadline)
+    {
+        $now = $this->now();
+        $full = $now + SslLookup::DEADLINE;
+        $bare_deadline = min($deadline, $full);
+        if ($www !== '') $bare_deadline = min($bare_deadline, $deadline - SslLookup::MIN_LOOKUP_TIME - self::FIND_HANDOVER);
+        list($code) = $this->lookup->fetch($host, $bare_deadline, false);
+        if ($code === 'ok' || $code === 'untrusted') return array('found', $host);
+        if ($code === 'deferred' || $code === 'guard_error') return array('hold');
+
+        $result = $code === 'expired' ? 'expired' : $code;
+        $cut_short = $code === 'timeout' && $bare_deadline < $full;
+        if ($www === '') return $cut_short ? array('hold') : array('none', $result);
+
+        if ($deadline - $this->now() < SslLookup::MIN_LOOKUP_TIME + self::FIND_HANDOVER / 2) return array('hold');
+
+        $now = $this->now();
+        $full = $now + SslLookup::DEADLINE;
+        $www_deadline = min($deadline, $full);
+        list($www_code) = $this->lookup->fetch($www, $www_deadline, false);
+        if ($www_code === 'ok' || $www_code === 'untrusted') return array('found', $www);
+        if ($www_code === 'deferred' || $www_code === 'guard_error') return array('hold');
+
+        if ($cut_short || ($www_code === 'timeout' && $www_deadline < $full)) return array('hold');
+        return array('none', $www_code === 'expired' ? 'expired' : $result);
+    }
+
+    // The time, as microtime(true) gives it, for lookUpShort() (a test can replace it)
+    protected function now()
+    {
+        return microtime(true);
     }
 
     // The columns a finished check writes: its result, and its next check $days after now (a certificate queued, none,

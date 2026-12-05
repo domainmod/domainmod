@@ -22,6 +22,7 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Scheduler;
+use DomainMOD\SslFind;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Time;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -255,6 +256,31 @@ class SchedulerTableTest extends TestCase
 
         $this->assertStringContainsString('<div data-domainmod-focus><div class="domainmod-message">Done</div></div>', $html);
         $this->assertLessThan(strpos($html, 'id="domainmod-task-3-name"'), strpos($html, 'data-domainmod-focus'));
+    }
+
+    // Find Missing SSL Certificates' row says, escaped, that cron.php's last run had too short a time limit while
+    // cron.php's flag is set, with a domain's figure, and the row Run Now sends back with its own time limit message
+    // leaves it out
+    public function testTheTimeLimitNoteFollowsCronsFlag()
+    {
+        define('DIR_TEMP', sys_get_temp_dir() . '/domainmod-scheduler-table-test-' . bin2hex(random_bytes(4)));
+        mkdir(DIR_TEMP, 0700, true);
+        $note = htmlspecialchars("PHP's time limit (max_execution_time) was too short for this task's last run from cron.php. It runs reliably with a limit of at least 54 seconds, or when cron.php runs from the command line, where PHP has no time limit by default.",
+            ENT_QUOTES, 'UTF-8');
+        $find = array('slug' => 'ssl-find', 'name' => 'Find Missing SSL Certificates');
+        try {
+            $this->assertStringNotContainsString('max_execution_time', $this->row($find));
+            SslFind::noteTimeLimit(true);
+            $this->assertStringContainsString('<p class="text-body-secondary small mb-0">' . $note . '</p>', $this->row($find));
+            // only on its own row
+            $this->assertStringNotContainsString('max_execution_time', $this->row());
+            SslFind::$run_now_too_short = true;
+            $this->assertStringNotContainsString('max_execution_time', $this->row($find));
+        } finally {
+            SslFind::$run_now_too_short = false;
+            SslFind::noteTimeLimit(false);
+            @rmdir(DIR_TEMP);
+        }
     }
 
     // On phones a row header with a data-label stacks like the cells

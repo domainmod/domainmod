@@ -79,6 +79,9 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
 
     // Every run counts, even one with nothing due, so administrators are warned when cron.php stops running.
     $schedule->recordCronRun();
+    // cron.php's own time limit, so turning on Find Missing SSL Certificates can warn when it's too short for the task
+    // (see DomainMOD\SslFind::noteCronTimeLimit())
+    DomainMOD\SslFind::noteCronTimeLimit();
 
     // A task's running flag is only cleared when it isn't really running (see Scheduler::clearStoppedTasks()).
     $schedule->clearStoppedTasks();

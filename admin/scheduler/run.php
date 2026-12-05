@@ -311,18 +311,10 @@ if (DEMO_INSTALLATION == false) {
                 $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('Start')));
                 $log->notice($log_message, $log_extra);
 
-                // With only subdomains due, a subdomain's shorter lookups are what has to fit (see SslFind::fitsDueWork())
-                $ssl_find_fits = DomainMOD\SslFind::fitsDueWork($pdo);
-
                 $ssl_find = new DomainMOD\SslFind();
                 $schedule->isRunning($id);
                 $ssl_find_summary = $ssl_find->run(true);
                 $schedule->finishTask($id, $started);
-
-                // Not when the run checked nothing for lack of time, whose own message below says so
-                if (!$ssl_find_fits && !$ssl_find->tooShort()) {
-                    $_SESSION['s_message_warning'] .= _("PHP's time limit is too short for this task to run reliably.") . '<BR>';
-                }
 
                 $log_message = sprintf('[%s]' . _('Find Missing SSL Certificates'), DomainMOD\Format::toUpper(_('End')));
                 $log->notice($log_message, $ssl_find_summary);
@@ -330,11 +322,10 @@ if (DEMO_INSTALLATION == false) {
                 $ssl_find_next_due = array_sum($ssl_find_summary) === 0 && !$ssl_find->tooShort() ? DomainMOD\SslFind::nextDue($pdo) : false;
                 $ssl_find_task = $ssl_find_next_due !== false ? $schedule->getTask($id) : false;
                 if ($ssl_find->tooShort()) {
-                    // PHP's time limit left the run less time than one domain's (or, from the 5.0.0 update, subdomain's)
-                    // lookups need
-                    $_SESSION['s_message_danger'] .= (DomainMOD\Subdomains::isAvailable($pdo)
-                        ? _("PHP's time limit is too short for this task to check a domain or subdomain, so nothing was checked.")
-                        : _("PHP's time limit is too short for this task to check a domain, so nothing was checked.")) . '<BR>';
+                    // PHP's time limit left the run less time than the due work's lookups need. The row sent back leaves
+                    // out cron.php's time limit note, so Run Now shows one time limit message (see Scheduler::taskRow()).
+                    DomainMOD\SslFind::$run_now_too_short = true;
+                    $_SESSION['s_message_danger'] .= htmlspecialchars($ssl_find->tooShortMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
                 } elseif ($ssl_find_task) {
                     $_SESSION['s_message_success'] .= DomainMOD\SslFind::nothingDueMessage($ssl_find_next_due, $ssl_find_task, $schedule, $pdo);
                 } else {
