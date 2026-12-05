@@ -193,6 +193,8 @@ class SubdomainsTest extends TestCase
             $this->assertTrue(RestoreGeneration::matches($value));
             $this->assertFalse(RestoreGeneration::matches(str_repeat('cd', 16)));
             $this->assertFalse(RestoreGeneration::matches(''));
+            $this->assertFalse(RestoreGeneration::valid($value . "\n"));
+            $this->assertFalse(RestoreGeneration::matches($value . "\n"));
             $this->assertFalse(RestoreGeneration::write('not a generation'));
 
             // A malformed file never reads as a known value: it's replaced with a new random one

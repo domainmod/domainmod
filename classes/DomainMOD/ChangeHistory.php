@@ -63,9 +63,12 @@ class ChangeHistory
     const SOURCE_ACCOUNT = 'account';
     // From 5.0.0, single sign-on's own writes at sign-in: linking by email, creating a user, and roles from groups
     const SOURCE_SSO = 'sso';
+    // From 5.01.0, the Check Redirects task and a domain's Check Now (see RedirectCheck)
+    const SOURCE_REDIRECT_CHECK = 'redirect_check';
 
     const SOURCES = array('user', 'bulk', 'csv_import', 'queue', 'ssl_queue', 'refresh', 'scheduled_refresh', 'asset',
-        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system', 'segment', 'admin', 'account', 'sso');
+        'maintenance', 'custom_field', 'watch_list', 'api', 'upgrade', 'restore', 'system', 'segment', 'admin', 'account', 'sso',
+        'redirect_check');
 
     // The most a stored value holds (a TEXT column), in bytes
     const MAX_VALUE_BYTES = 65535;
@@ -183,7 +186,9 @@ class ChangeHistory
      * The recorded columns of each item type, and how each compares: 'text' as stored, 'long' (notes) by hash and length,
      * 'date' as Y-m-d (an unset date as blank), 'id' and 'int' as whole numbers (an id also keeps the referenced asset's name), 'cost' as a
      * two-decimal amount with its fee's currency, and 'money' (a fee's own amounts, from 5.0.0) as a two-decimal amount
-     * with the row's own currency_id, read in the same capture. A secret is never here: see SECRET. Everything else (fee_id, fee_fixed, tld, the insert-only columns,
+     * with the row's own currency_id, read in the same capture. 'raw' (from 5.01.0, a domain's Redirects To) compares as
+     * 'text' but is stored as plain ASCII rather than HTML-escaped text, so it's shown and exported exactly as stored,
+     * never decoded first (see RAW_FIELDS). A secret is never here: see SECRET. Everything else (fee_id, fee_fixed, tld, the insert-only columns,
      * update_time, and the registry status columns) isn't recorded. A watched domain's check results (its stage, expiry
      * date, registrar, and statuses) are recorded with ChangeHistoryOperation::record() by WatchCheck, not compared.
      */
@@ -191,7 +196,7 @@ class ChangeHistory
         'domain' => array('domain' => 'text', 'account_id' => 'id', 'owner_id' => 'id', 'registrar_id' => 'id',
             'expiry_date' => 'date', 'cat_id' => 'id', 'dns_id' => 'id', 'ip_id' => 'id', 'service_id' => 'id',
             'function' => 'text', 'notes' => 'long', 'autorenew' => 'int', 'privacy' => 'int', 'active' => 'int',
-            'total_cost' => 'cost'),
+            'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int'),
         'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
             'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
@@ -241,7 +246,7 @@ class ChangeHistory
             'default_owner_domains' => 'id', 'default_owner_ssl' => 'id', 'default_owner_hosting' => 'id',
             'default_registrar' => 'id', 'default_registrar_account' => 'id', 'default_ssl_provider_account' => 'id',
             'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
-            'default_hosting_type' => 'id'),
+            'default_hosting_type' => 'id', 'health_checks' => 'text'),
         'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
             'admin' => 'int', 'read_only' => 'int', 'active' => 'int', 'password_sign_in' => 'int', 'sso_allowed' => 'int'),
         // The single sign-on provider's settings (from 5.0.0, see Sso)
@@ -261,6 +266,7 @@ class ChangeHistory
             'display_domain_expiry_date' => 'int', 'display_domain_category' => 'int', 'display_domain_dns' => 'int',
             'display_domain_host' => 'int', 'display_domain_ip' => 'int', 'display_domain_tld' => 'int',
             'display_domain_fee' => 'int', 'display_domain_lock' => 'int', 'display_domain_live_dns' => 'int',
+            'display_domain_health' => 'int',
             'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
             'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
             'display_ssl_ip' => 'int', 'display_ssl_category' => 'int', 'display_ssl_fee' => 'int',
@@ -402,7 +408,15 @@ class ChangeHistory
     // deleted fee cleared to "No fee", see FeeAssign::recordCleared(), db_version is Upgrade::database()'s, and domains is
     // a segment's domain list)
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
-        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services', 'fee_id', 'db_version', 'domains');
+        'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services', 'fee_id', 'db_version', 'domains',
+        'redirect_state', 'redirect_found_http', 'redirect_found_https');
+
+    /*
+     * The fields stored as plain ASCII rather than HTML-escaped text (from 5.01.0, a domain's Redirects To and the
+     * addresses its redirect check found, see RedirectCheck), shown and exported exactly as stored, never decoded, so an
+     * address holding &amp; keeps it. The table search matches them against the term as typed.
+     */
+    const RAW_FIELDS = array('redirect_url', 'redirect_found_http', 'redirect_found_https');
 
     /*
      * The events (ChangeHistoryOperation::event()): changes with no old and new value to compare, each on its own field.
@@ -456,6 +470,20 @@ class ChangeHistory
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
             'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
             'domain_refresh_status',
+            'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
+            'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
+            'languages', 'log', 'owners',
+            'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
+            'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
+            'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
+            'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
+            'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
+        // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck)
+        '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
+            'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
+            'domain_field_data', 'domain_fields', 'domain_hosting_services',
+            'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
+            'domain_redirect_check', 'domain_refresh_status',
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
             'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
             'languages', 'log', 'owners',
@@ -570,6 +598,11 @@ class ChangeHistory
         // From the 5.0.0 update, a domain's hosting services are link rows (DomainHostingLinks), recorded as 'services'
         // by the code that writes them (ChangeHistoryOperation::recordServices()), and domains.service_id is gone
         if ($type === 'domain' && DomainHostingLinks::isAvailable()) unset($fields['service_id']);
+        // A domain's Redirects To and Redirect Type, System Settings' Domain Health switches, and the Health column's
+        // Display Setting come with the 5.01.0 update's columns (DomainHealth), each recorded only while they're there
+        if (in_array($type, array('domain', 'setting', 'user_set'), true) && !DomainHealth::isAvailable()) {
+            unset($fields['redirect_url'], $fields['redirect_type'], $fields['health_checks'], $fields['display_domain_health']);
+        }
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);
         // A user's Password Sign-In and Single Sign-On, and System Settings' Password Sign-In, come with the 5.0.0

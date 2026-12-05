@@ -226,6 +226,17 @@ if (DomainMOD\WatchList::isEnabled()) {
     $watch_count_pending_delete = $watch_list->count($watch_filter['sql'], $watch_filter['params']);
 }
 
+// Live redirect domains whose Redirect check is at Problem (DomainMOD\DomainHealth), counted through the Domains list's
+// own query and filter, so the item's count is what its link lists (only while the Redirect check is on and built)
+$redirect_count_problem = 0;
+if (DomainMOD\DomainHealth::redirectShown($pdo)) {
+    $redirect_list = new DomainMOD\DomainList($pdo, (int) ($_SESSION['s_user_id'] ?? 0),
+        DomainMOD\CustomField::readFilterFields($pdo, 'domain_fields'));
+    $redirect_parts = $redirect_list->filterParts(DomainMOD\DomainList::normalizeState(array('redirect' => 'problem')), '',
+        'YYYY-MM-DD', 'YYYY-MM-DD');
+    $redirect_count_problem = $redirect_list->count(DomainMOD\DomainList::filterSql($redirect_parts));
+}
+
 // Each item: its count, sentence, hint, colour (a Bootstrap colour, for the icon's tint), icon, and link. At Risk counts
 // only domains that might not renew (Reporting::atRiskDomains(), as the At-Risk Domains report lists them), with its
 // own fixed 30 days, and its hint (like the SSL certificates' one) names what the count is made of, by the report's
@@ -276,6 +287,14 @@ if ($watch_count_pending_delete) {
         sprintf(ngettext('%s watched domain is about to drop', '%s watched domains are about to drop', $watch_count_pending_delete), number_format($watch_count_pending_delete)),
         $watch_count_pending_delete === 1 ? _('Its deletion is pending at the registry.') : _('Their deletion is pending at the registry.'),
         'info', 'bi-binoculars', '/watch/?stage=pending_delete');
+}
+if ($redirect_count_problem) {
+    $attention[] = array($redirect_count_problem,
+        sprintf(ngettext("%s redirect isn't working", "%s redirects aren't working", $redirect_count_problem), number_format($redirect_count_problem)),
+        $redirect_count_problem === 1
+            ? _("Its last two counted checks didn't pass.")
+            : _("Their last two counted checks didn't pass."),
+        'warning', 'bi-signpost-split', '/domains/?redirect=problem');
 } ?>
 <div class="row g-4 mt-0">
     <div class="col-xl">

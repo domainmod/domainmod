@@ -216,9 +216,19 @@ if ($export_data === 1 && $history_available) {
                 $snapshot = '';
                 $decoded = json_decode((string) $row->snapshot, true);
                 if (is_array($decoded)) {
-                    array_walk_recursive($decoded, function (&$value) use ($unsanitize) {
-                        if (is_string($value)) $value = $unsanitize->text($value);
-                    });
+                    // A plain ASCII field (DomainMOD\ChangeHistory::RAW_FIELDS, such as Redirects To) is kept exactly as
+                    // stored
+                    foreach ($decoded as $snapshot_key => &$snapshot_value) {
+                        if (in_array((string) $snapshot_key, DomainMOD\ChangeHistory::RAW_FIELDS, true)) continue;
+                        if (is_array($snapshot_value)) {
+                            array_walk_recursive($snapshot_value, function (&$value) use ($unsanitize) {
+                                if (is_string($value)) $value = $unsanitize->text($value);
+                            });
+                        } elseif (is_string($snapshot_value)) {
+                            $snapshot_value = $unsanitize->text($snapshot_value);
+                        }
+                    }
+                    unset($snapshot_value);
                     $snapshot = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
                     // Directional isolates as JSON escapes, since the CSV cell helper strips them from a cell's text
                     $snapshot = str_replace(array("\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"), array('\u2066', '\u2067', '\u2068', '\u2069'), $snapshot);
@@ -239,8 +249,8 @@ if ($export_data === 1 && $history_available) {
                     $cell($field_name),
                     $cell($from),
                     $cell($to),
-                    $cell($list_columns->plain($row->old_value)),
-                    $cell($list_columns->plain($row->new_value)),
+                    $cell($list_columns->plainFor($row->field, $row->old_value)),
+                    $cell($list_columns->plainFor($row->field, $row->new_value)),
                     DomainMOD\ChangeHistoryListColumns::sourceText($row->source, (string) $row->op_action, $row->via),
                     $cell($list_columns->byText($row)),
                     $cell($list_columns->noteText($row)),

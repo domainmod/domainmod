@@ -723,7 +723,7 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Find Missing SSL Certificates', Live DNS's, the hosting links', the subdomains', the fees' (see feeCleanup()), then
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, the hosting links', the subdomains', the fees' (see feeCleanup()), then
      * every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
@@ -737,6 +737,7 @@ class RestoreRecovery
         self::sslRefreshCleanup($pdo, $restore_id);
         self::sslFindCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
+        self::healthCleanup($pdo);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::ssoCleanup($pdo, $restore_id));
@@ -1530,6 +1531,146 @@ class RestoreRecovery
         }
 
         LiveDns::resetAvailable();
+    }
+
+    /*
+     * Domain health and redirect checks after a restore of a 5.01.0 or later database (an older one is left to the next
+     * Upgrade Database, and DomainHealth::isAvailable() is false until then). Each step runs only when its parent table
+     * is there, so an interrupted import never makes Finish Restore fail on every retry:
+     * - domain_redirect_check is dropped and created again empty in its exact shape, since its results may describe the
+     *   overwritten database (and a restored table may differ in ways the shape checks don't compare, such as a character
+     *   set), so every redirect is checked again on the next runs,
+     * - each new column (DomainHealth::COLUMN_SHAPES) that's missing is added with its default, and one restored in
+     *   another shape is changed back, but only when every saved value fits: first to the expected type allowing NULL,
+     *   then any NULL set to the default, then NOT NULL with the default, each step with strict mode on and only when
+     *   the column isn't at that step's shape yet, so a retry resumes where an earlier attempt stopped. A column whose
+     *   values don't fit, or that a step refuses for its data, is logged and left as it is (health stays unavailable
+     *   until someone fixes it),
+     * - and the Check Redirects task's scheduler row is added when it's missing, keeping an existing row's settings.
+     * A database error throws, as the other recovery steps' errors do.
+     */
+    public static function healthCleanup(\PDO $pdo)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, DomainHealth::AVAILABLE_FROM, '<')) return;
+
+        $tables = $pdo->query("
+            SELECT TABLE_NAME
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('domains', 'settings', 'user_settings', 'scheduler', 'domain_redirect_check')")->fetchAll(\PDO::FETCH_COLUMN);
+        $tables = array_map('strtolower', $tables);
+
+        $added = 0;
+        $left = array();
+        $mode = (string) $pdo->query("SELECT @@SESSION.sql_mode")->fetchColumn();
+        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
+        try {
+            foreach (DomainHealth::COLUMN_SHAPES as $table => $columns) {
+                if (!in_array($table, $tables, true)) continue;
+                foreach ($columns as $column => $shape) {
+                    list($type_sql, $default_sql, $fits) = DomainHealth::COLUMN_DEFINITIONS[$table][$column];
+                    $have = self::columnShape($pdo, $table, $column);
+                    if ($have === null) {
+                        $pdo->exec("ALTER TABLE `" . $table . "` ADD `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                        $added++;
+                        continue;
+                    }
+                    if ($have === $shape) continue;
+                    if ($have[0] !== $shape[0]) {
+                        $unfit = (int) $pdo->query("
+                            SELECT COUNT(*)
+                            FROM `" . $table . "`
+                            WHERE `" . $column . "` IS NOT NULL
+                              AND NOT (" . $fits . ")")->fetchColumn();
+                        if ($unfit > 0) {
+                            $left[] = $table . '.' . $column;
+                            continue;
+                        }
+                    }
+                    // A value that can't be converted (such as a character the new character set can't hold) fails a
+                    // strict MODIFY, which leaves the column as it was: it's logged and left, and the clean-up goes on
+                    try {
+                        if ($have[0] !== $shape[0]) {
+                            $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NULL DEFAULT " . $default_sql);
+                        }
+                        $pdo->exec("UPDATE `" . $table . "` SET `" . $column . "` = " . $default_sql . " WHERE `" . $column . "` IS NULL");
+                        $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                    } catch (\PDOException $e) {
+                        // Any other failure (such as a lock wait timeout) stops the clean-up, so a later recovery tries again
+                        if (!self::isDataError($e)) throw $e;
+                        $left[] = $table . '.' . $column;
+                    }
+                }
+            }
+        } finally {
+            $stmt = $pdo->prepare("SET SESSION sql_mode = :mode");
+            $stmt->bindValue('mode', $mode, \PDO::PARAM_STR);
+            $stmt->execute();
+        }
+
+        if ($added > 0 || $left) {
+            (new Log('restore'))->warning('Domain health columns repaired after a restore', array('Added' => $added,
+                'Left as they are' => implode(', ', $left)));
+        }
+
+        DomainHealth::resetAvailable();
+        RedirectCheck::resetAvailable();
+
+        // The check results never outlive a restore, so the table is always created again, empty and in its exact shape
+        // (character sets included, which the shape checks don't compare)
+        if (in_array('domains', $tables, true) && in_array('settings', $tables, true)) {
+            $pdo->exec("DROP TABLE IF EXISTS `domain_redirect_check`");
+            $pdo->exec(RedirectCheck::tableSql());
+        }
+
+        if (in_array('scheduler', $tables, true)) {
+            $exists = (int) $pdo->query("SELECT count(*) FROM scheduler WHERE slug = 'redirect-check'")->fetchColumn() > 0;
+            if (!$exists) {
+                $stmt = $pdo->prepare("
+                    INSERT INTO scheduler
+                    (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                     insert_time)
+                     VALUES
+                    (:name, :description, 'Every 10 Minutes', '*/10 * * * *', 'redirect-check', '135', '0', '1', 'UTC',
+                     :next_run, :insert_time)");
+                $stmt->bindValue('name', RedirectCheck::TASK_NAME, \PDO::PARAM_STR);
+                $stmt->bindValue('description', RedirectCheck::TASK_DESCRIPTION, \PDO::PARAM_STR);
+                $stmt->bindValue('next_run', (new Scheduler())->getNextRun('*/10 * * * *', 'UTC'), \PDO::PARAM_STR);
+                $stmt->bindValue('insert_time', gmdate('Y-m-d H:i:s'), \PDO::PARAM_STR);
+                $stmt->execute();
+            }
+        }
+
+        DomainHealth::resetAvailable();
+        RedirectCheck::resetAvailable();
+    }
+
+    // Whether a failed statement was refused for its data (SQLSTATE class 22, or MySQL's incorrect, truncated, too long,
+    // or out-of-range value errors), rather than for the server's state
+    protected static function isDataError(\PDOException $e)
+    {
+        $info = is_array($e->errorInfo) ? $e->errorInfo : array();
+        $state = (string) ($info[0] ?? $e->getCode());
+        return strpos($state, '22') === 0 || in_array((int) ($info[1] ?? 0), array(1264, 1265, 1366, 1406), true);
+    }
+
+    // A column's shape as DomainHealth::shapeProblems() compares it (type, nullability, default), or null when missing
+    protected static function columnShape(\PDO $pdo, $table, $column)
+    {
+        $stmt = $pdo->prepare("
+            SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table_name
+              AND COLUMN_NAME = :column_name");
+        $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+        $stmt->bindValue('column_name', $column, \PDO::PARAM_STR);
+        $stmt->execute();
+        $row = $stmt->fetch(\PDO::FETCH_NUM);
+        $stmt->closeCursor();
+        if (!$row) return null;
+        return array(DomainHealth::normalizeType($row[0]), strtoupper((string) $row[1]), DomainHealth::normalizeDefault($row[2]));
     }
 
     /*

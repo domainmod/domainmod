@@ -24,7 +24,9 @@ namespace DomainMOD\Tests\Support;
 /*
  * A small server on 127.0.0.1 for the outbound request tests, run as a separate process so a test can connect to it
  * (nothing leaves the machine). Modes: 'http' answers every request with $options['status'] (200 by default), a
- * Location header when $options['location'] is set, and the body 'pinned-ok'. 'smtp' speaks just enough SMTP to take
+ * Location header when $options['location'] is set, and the body 'pinned-ok' (held back for $options['stall'] seconds
+ * after the headers when that's set), after an interim 103 block when $options['interim'] is set, and with
+ * $options['padding'] bytes of extra header lines. 'smtp' speaks just enough SMTP to take
  * one message, with $options['tls'] set to 'starttls' (offered after EHLO) or 'smtps' (TLS from the start), using the
  * certificate and key in $options['cert']. Each request's head (HTTP) or each command (SMTP) is written to log(), so a
  * test can see what arrived, and 'delivered' once a message is taken.
@@ -96,9 +98,25 @@ class LocalServer
                 }
                 $log($head);
                 $status = (int) ($options['status'] ?? 200);
-                $headers = "HTTP/1.1 " . $status . " Status\r\nContent-Length: 9\r\nConnection: close\r\n";
+                // $options['interim'] sends an interim 103 block with that Location first, and $options['padding'] adds
+                // that many bytes of extra header lines to the final block
+                $interim = !empty($options['interim']) ? "HTTP/1.1 103 Early Hints\r\nLocation: " . $options['interim'] . "\r\n\r\n" : '';
+                $headers = $interim . "HTTP/1.1 " . $status . " Status\r\nContent-Length: 9\r\nConnection: close\r\n";
+                for ($padded = 0; $padded < (int) ($options['padding'] ?? 0); $padded += 1012) {
+                    $headers .= 'X-Padding: ' . str_repeat('p', 998) . "\r\n";
+                }
                 if (!empty($options['location'])) $headers .= 'Location: ' . $options['location'] . "\r\n";
-                fwrite($connection, $headers . "\r\npinned-ok");
+                // $options['stall'] holds the body back for that many seconds after the complete headers
+                if (!empty($options['stall'])) {
+                    fwrite($connection, $headers . "\r\n");
+                    fflush($connection);
+                    sleep((int) $options['stall']);
+                    $headers = '';
+                } else {
+                    $headers .= "\r\n";
+                }
+                // $options['short_body'] closes the connection before the body the headers announced
+                @fwrite($connection, $headers . (!empty($options['short_body']) ? '' : 'pinned-ok'));
                 fclose($connection);
                 continue;
             }

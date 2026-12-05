@@ -128,9 +128,12 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
                 // Find Missing SSL Certificates is skipped while it can't run, as an inactive task is, and while PHP's
                 // time limit leaves no room for its lookups, it runs with whatever time is left and never counts as its
                 // turn (see DomainMOD\SslFind). It counts as its turn only once its run has checked something, below.
+                // Check Redirects works the same way: its turn counts only once it has checked a domain, and never while
+                // PHP's time limit can't fit one (see DomainMOD\RedirectCheck).
                 if ($row->slug == 'ssl-find' && !DomainMOD\SslFind::isReady($pdo)) continue;
                 $find_left_out = $row->slug == 'ssl-find' && !DomainMOD\SslFind::fitsDueWork($pdo);
-                if ($row->slug != 'ssl-find') DomainMOD\Scheduler::noteRan($row->slug);
+                $redirect_left_out = $row->slug == 'redirect-check' && !DomainMOD\RedirectCheck::fitsTimeLimit();
+                if ($row->slug != 'ssl-find' && $row->slug != 'redirect-check') DomainMOD\Scheduler::noteRan($row->slug);
 
                 $started = $time->stamp();
                 $log_extra = array('Task ID' => $row->id, 'Name' => $row->name, 'Slug' => $row->slug, 'Expression' => $row->expression, 'Active' => $row->active, 'Next Run' => $task->next_run);
@@ -314,6 +317,22 @@ if (DEMO_INSTALLATION == false && $system->getDbVersion() !== SOFTWARE_VERSION) 
 
                     $log_message = sprintf('[%s]' . _('Check Watch List'), DomainMOD\Format::toUpper(_('End')));
                     $log->notice($log_message, $watch_summary);
+
+                } elseif ($row->slug == 'redirect-check') {
+
+                    $log_message = sprintf('[%s]' . _('Check Redirects'), DomainMOD\Format::toUpper(_('Start')));
+                    $log->notice($log_message, $log_extra);
+
+                    $redirect_check = new DomainMOD\RedirectCheck($pdo);
+                    $schedule->isRunning($row->id);
+                    $redirect_summary = $redirect_check->run();
+                    $schedule->finishTask($row->id, $started);
+                    // A run that checked no domain (none was due, the time limit or the budget left no room, or another
+                    // check held the run lock) doesn't count as its turn
+                    if (!$redirect_left_out && $redirect_summary['checked'] > 0) DomainMOD\Scheduler::noteRan($row->slug);
+
+                    $log_message = sprintf('[%s]' . _('Check Redirects'), DomainMOD\Format::toUpper(_('End')));
+                    $log->notice($log_message, $redirect_summary);
 
                 } else {
 

@@ -304,9 +304,11 @@ class WatchCheck
         $budget = $run_now ? self::RUN_NOW_BUDGET : self::WATCH_BUDGET;
         $max_execution_time = (int) ini_get('max_execution_time');
         if ($max_execution_time > 0) {
-            // keep a quarter of what's left (at most a minute) for the rest of the run, as the Domain Queue does
+            // keep a quarter of what's left (at most a minute) for the rest of the run, as the Domain Queue does, and on
+            // Check Redirects' turn in a contested run, its needs too (see Scheduler::reserveFor())
             $remaining = $max_execution_time - ($started - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? $started));
             $budget = min($budget, max(0, $remaining - min(60, $remaining / 4)));
+            if (!$run_now) $budget = min($budget, max(0, $remaining - Scheduler::reserveFor('watch-list')));
         }
         $deadline = $started + $budget;
         $left = function () use ($deadline) {

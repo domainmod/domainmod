@@ -367,6 +367,46 @@ if (DEMO_INSTALLATION == false) {
                     $_SESSION['s_message_warning'] .= _('The Watch List is turned off in System Settings, so nothing was checked.') . '<BR>';
                 }
 
+            } elseif ($result->slug == 'redirect-check' && !DomainMOD\RedirectCheck::isAvailable($pdo)) {
+
+                // Run Now runs a task whatever its switch says, but not this one while its table can't be used
+                $_SESSION['s_message_danger'] .= _("Redirects can't be checked until the database is upgraded.") . '<BR>';
+
+            } elseif ($result->slug == 'redirect-check') {
+
+                $log_message = sprintf('[%s]' . _('Check Redirects'), DomainMOD\Format::toUpper(_('Start')));
+                $log->notice($log_message, $log_extra);
+
+                $redirect_check = new DomainMOD\RedirectCheck($pdo);
+                $schedule->isRunning($id);
+                $redirect_summary = $redirect_check->run(true);
+                $schedule->finishTask($id, $started);
+
+                $log_message = sprintf('[%s]' . _('Check Redirects'), DomainMOD\Format::toUpper(_('End')));
+                $log->notice($log_message, $redirect_summary);
+
+                if ($redirect_check->wasSwitchedOff()) {
+                    // Turned off in System Settings, the task contacts nothing (see RedirectCheck::run())
+                    $_SESSION['s_message_warning'] .= _('The Redirect check is turned off in System Settings, so nothing was checked.') . '<BR>';
+                } elseif ($redirect_check->tooShort()) {
+                    $_SESSION['s_message_danger'] .= _("PHP's time limit is too short for this task to check a domain, so nothing was checked.") . '<BR>';
+                } elseif ($redirect_check->lockWasBusy()) {
+                    $_SESSION['s_message_warning'] .= _('Another redirect check was running, so nothing was checked. Try again in a moment.') . '<BR>';
+                } elseif ($redirect_summary['checked'] === 0) {
+                    $redirect_task = $schedule->getTask($id);
+                    $_SESSION['s_message_success'] .= DomainMOD\RedirectCheck::nothingDueMessage(DomainMOD\RedirectCheck::nextDue($pdo), $redirect_task, $schedule);
+                } else {
+                    $_SESSION['s_message_success'] .= _('Redirects Checked') . '<BR>'
+                        . sprintf(ngettext('%s domain checked.', '%s domains checked.', $redirect_summary['checked']), number_format($redirect_summary['checked'])) . '<BR>'
+                        . sprintf(ngettext('%s redirect working.', '%s redirects working.', $redirect_summary['passed']), number_format($redirect_summary['passed'])) . '<BR>'
+                        . sprintf(ngettext('%s redirect used the wrong redirect type.', '%s redirects used the wrong redirect type.', $redirect_summary['wrong_type']), number_format($redirect_summary['wrong_type'])) . '<BR>'
+                        . sprintf(ngettext("%s redirect not working.", "%s redirects not working.", $redirect_summary['failed']), number_format($redirect_summary['failed'])) . '<BR>'
+                        . sprintf(ngettext("%s check couldn't finish and will be tried again.", "%s checks couldn't finish and will be tried again.", $redirect_summary['retried']), number_format($redirect_summary['retried'])) . '<BR>';
+                }
+                if ($redirect_check->hadConflict()) {
+                    $_SESSION['s_message_warning'] .= _("Someone else was changing a domain at the same time, so a redirect check's result wasn't saved.") . '<BR>';
+                }
+
             }
 
         } finally {

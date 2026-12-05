@@ -94,7 +94,11 @@ class RawListListsTest extends TestCase
         $this->assertGreaterThan($refused, strpos($source, "} elseif (\$list_class === null) {"));
         $this->assertGreaterThan($refused, strpos($source, '->beginSnapshot()'));
         // The Domains list's checks stay with the Domains list, and the SSL list's with the SSL list
-        $this->assertSame(3, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
+        $this->assertSame(4, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
+        // ...including health's (5.01.0): a saved query with health or redirect SQL isn't run once health or the redirect
+        // table is gone, or under another health signature than the one it was written for
+        $this->assertStringContainsString('DomainMOD\\DomainHealth::sqlUsesHealth($raw_list_from_sql)', $source);
+        $this->assertStringContainsString("!hash_equals(DomainMOD\\DomainHealth::signature(), is_string(\$_SESSION['s_raw_list_health'] ?? null) ? \$_SESSION['s_raw_list_health'] : '')", $source);
         $this->assertStringContainsString("'lookup' => DomainMOD\\SslFilters::LOOKUP_TABLE, 'refresh' => DomainMOD\\SslFilters::REFRESH_TABLE", $source);
         // ...and the Hosting list's Linked Domains filter's table, after a restore of a backup from before 5.0.0
         $this->assertStringContainsString("\$raw_list_type === 'hosting' && is_string(\$raw_list_from_sql)\n    && strpos(\$raw_list_from_sql, DomainMOD\\HostingFilters::LINKED_TABLE) !== false\n    && !DomainMOD\\DomainHostingLinks::isAvailable(\$pdo)) {\n\n    \$raw_list_message = \$raw_list_mismatch;", $source);

@@ -596,7 +596,8 @@ class DomainRefreshDueTest extends TestCase
         $this->assertSame(array('domain-queue', 'domain-refresh'), Scheduler::turnOwner($states, 'domain-refresh'));
         // an unreadable pointer is the Domain Queue's
         $this->assertSame(array('domain-queue', 'domain-queue'), Scheduler::turnOwner($all('eligible'), 'nonsense'));
-        $this->assertSame('domain-queue', Scheduler::nextTurn('watch-list'));
+        $this->assertSame('redirect-check', Scheduler::nextTurn('watch-list'));
+        $this->assertSame('domain-queue', Scheduler::nextTurn('redirect-check'));
         $this->assertSame('ssl-queue', Scheduler::nextTurn('domain-queue'));
     }
 

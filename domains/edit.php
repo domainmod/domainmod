@@ -49,6 +49,43 @@ $did = (int) ($_REQUEST['did'] ?? 0);
 
 $del = (int) ($_GET['del'] ?? 0);
 
+/*
+ * Check Now, in the Redirect section's own form (see DomainMOD\RedirectCheck::checkNow()), handled after the page's
+ * bootstrap and security checks and before every Save check, so it's never taken for an incomplete Save. It always
+ * answers in place (htmx, see js/redirect-section.js) with the result part, and the Health and Change History
+ * sections as out-of-band swaps, all three read from what's saved inside one snapshot. A post drawn under another
+ * restore generation is refused before anything else.
+ */
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['redirect_check_now'] ?? '') === '1' && $did !== 0) {
+
+    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+
+    $generation_message = DomainMOD\RedirectCheck::generationMessage($_POST['generation'] ?? null);
+    if ($generation_message !== null) {
+        $redirect_message = array('danger', $generation_message);
+    } else {
+        // The session is let go of during the lookup, and taken back before the answer (see DomainMOD\SessionLock)
+        try {
+            $redirect_message = (new DomainMOD\RedirectCheck($pdo))->checkNow($did,
+                (int) ($_POST['redirect_revision'] ?? -1), (int) $_SESSION['s_user_id'],
+                array(DomainMOD\SessionLock::class, 'release'));
+        } finally {
+            DomainMOD\SessionLock::reacquire();
+        }
+    }
+
+    $redirect_answer = DomainMOD\ListQuery::readInSnapshot($pdo, function () use ($pdo, $did, $redirect_message, $system) {
+        return DomainMOD\RedirectCheck::resultPart($pdo, $did, $redirect_message)
+            . DomainMOD\DomainHealth::editCard($pdo, $did, true)
+            . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, (int) ($system->authFlags()['admin'] ?? 0) === 1, true,
+                DomainMOD\DomainRefresh::statusLine($pdo, $did));
+    });
+    header('X-DomainMOD-Result: 1');
+    echo $redirect_answer;
+    exit;
+
+}
+
 $new_domain = isset($_POST['new_domain']) ? $sanitize->text($_POST['new_domain']) : '';
 $new_tld = is_string($_POST['new_tld'] ?? null) ? $_POST['new_tld'] : '';
 
@@ -139,6 +176,28 @@ $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
 $new_active = (int) ($_POST['new_active'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+/*
+ * The domain's redirect (DomainMOD\RedirectCheck), once the 5.01.0 database update has added its columns. Only a post
+ * with the Redirect section's marker changes it (a form drawn without the section keeps the saved settings). The form
+ * also carries the stored settings it was drawn with, so a Save never overwrites a redirect someone set since.
+ */
+$redirect_available = DomainMOD\DomainHealth::isAvailable($pdo);
+$redirect_shown = $redirect_available && isset($_POST[DomainMOD\RedirectCheck::MARKER]);
+$new_redirect_on = (int) ($_POST['new_redirect_on'] ?? 0) === 1 ? 1 : 0;
+$new_redirect_url = is_string($_POST['new_redirect_url'] ?? null) ? $_POST['new_redirect_url'] : '';
+$new_redirect_type = DomainMOD\RedirectCheck::postedType($_POST['new_redirect_type'] ?? null);
+$redirect_drawn_url = is_string($_POST['new_redirect_drawn_url'] ?? null) ? $_POST['new_redirect_drawn_url'] : '';
+$redirect_drawn_type = DomainMOD\RedirectCheck::postedType($_POST['new_redirect_drawn_type'] ?? null);
+$redirect_valid = true;
+$redirect_save = array('', DomainMOD\RedirectCheck::TYPE_ANY);
+if ($redirect_shown && ($stored_domain ?? false) !== false) {
+    list($redirect_error, $redirect_save_url, $redirect_save_type) = DomainMOD\RedirectCheck::postedSettings($_POST, $stored_domain);
+    $redirect_save = array($redirect_save_url, $redirect_save_url === '' ? DomainMOD\RedirectCheck::TYPE_ANY : $redirect_save_type);
+    if ($redirect_error !== '') {
+        $redirect_valid = false;
+        $form->addFieldError('new_redirect_url', DomainMOD\RedirectCheck::targetErrorMessage($redirect_error));
+    }
+}
 
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
 // settings above (such as notes) can't overwrite it (see DomainMOD\CustomField::inputName()).
@@ -230,6 +289,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
         echo DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'domain', $did, (int) ($system->authFlags()['admin'] ?? 0) === 1, true, DomainMOD\DomainRefresh::statusLine($pdo, $did));
         // and so does the Live DNS section, with whatever is stored now, whether or not the DNS step ran
         echo DomainMOD\LiveDns::editCard($pdo, $did, true, true);
+        // and the Health section, since a refresh changes what it's worked out from
+        echo DomainMOD\DomainHealth::editCard($pdo, $did, true);
         exit;
 
     }
@@ -260,7 +321,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
     if ($date->checkDateFormat($new_expiry_date) && $new_cat_id !== 0 && $new_dns_id !== 0 && $new_ip_id !== 0 &&
-        $services_valid && $new_account_id !== 0 && $custom_fields_valid
+        $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid
     ) {
 
         /*
@@ -309,6 +370,43 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
             // The domain as it was, locked, so only what this Save really changes is recorded
             $history_before = $history_op->capture('domain', array($did));
+
+            /*
+             * The redirect, read under the domain's lock: a Save that leaves the fields as they were drawn keeps whatever
+             * is saved now, and one that changes them while the saved settings differ from the drawn ones is refused.
+             * The settings that would be saved are checked again against the stored name, so no combination of tabs
+             * can leave a domain redirecting to itself. Changing them, or moving the status into or out of Expired or
+             * Sold, raises redirect_revision below, so an earlier check's result is never shown for the new settings.
+             */
+            $redirect_write = false;
+            $redirect_bump = false;
+            if ($redirect_available) {
+                $stmt = $pdo->prepare("
+                    SELECT domain, active, redirect_url, redirect_type
+                    FROM domains
+                    WHERE id = :did");
+                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                $stmt->execute();
+                $redirect_saved = $stmt->fetch();
+                $stmt->closeCursor();
+                $redirect_final = array((string) $redirect_saved->redirect_url, (int) $redirect_saved->redirect_type);
+                if ($redirect_shown) {
+                    $redirect_drawn = array($redirect_drawn_url, $redirect_drawn_url === '' ? DomainMOD\RedirectCheck::TYPE_ANY : $redirect_drawn_type);
+                    if ($redirect_save !== $redirect_drawn) {
+                        if ($redirect_final !== $redirect_drawn) {
+                            $pdo->rollback();
+                            throw new DomainMOD\RedirectSettingsChanged(_("Someone else changed this domain's redirect since you opened this page."));
+                        }
+                        $redirect_write = $redirect_save !== $redirect_final;
+                        $redirect_final = $redirect_save;
+                    }
+                }
+                if (DomainMOD\RedirectCheck::pointsAtItself($redirect_final[0], $redirect_saved->domain)) {
+                    $pdo->rollback();
+                    throw new DomainMOD\RedirectSettingsChanged(DomainMOD\RedirectCheck::targetErrorMessage('self'));
+                }
+                $redirect_bump = $redirect_write || DomainMOD\RedirectCheck::statusCrossesLive($redirect_saved->active, $new_active);
+            }
 
             /*
              * The hosting services, when this Save changes them: the domain's links, locked after the domain, must still
@@ -412,6 +510,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->bindValue('did', $did, PDO::PARAM_INT);
             $stmt->execute();
 
+            // The redirect settings (see above), and its revision raised, which also drops its saved check
+            if ($redirect_write) {
+                $stmt = $pdo->prepare("
+                    UPDATE domains
+                    SET redirect_url = :redirect_url,
+                        redirect_type = :redirect_type
+                    WHERE id = :did");
+                $stmt->bindValue('redirect_url', $redirect_final[0], PDO::PARAM_STR);
+                $stmt->bindValue('redirect_type', $redirect_final[1], PDO::PARAM_INT);
+                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                $stmt->execute();
+            }
+            if ($redirect_bump) DomainMOD\RedirectCheck::bumpRevision($pdo, array($did));
+
             $result = $pdo->query("
                 SELECT field_name
                 FROM domain_fields
@@ -483,6 +595,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // current ones, which the next Save compares against
             $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
             $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
+        } catch (DomainMOD\RedirectSettingsChanged $e) {
+
+            // The redirect changed since the form was opened, or would point at the domain itself: the form shows again
+            // with the saved settings, which the next Save compares against
+            $redirect_refused = true;
+            $form->addFieldError('new_redirect_url', $e->getMessage());
 
         } catch (DomainMOD\HostingServiceRefused $e) {
 
@@ -656,6 +775,7 @@ if ($del === 1) {
         (new DomainMOD\DomainRefresh())->deleteStatus(array($did));
         DomainMOD\SslFind::deleteStatus($pdo, array($did));
         DomainMOD\LiveDns::deleteRows($pdo, array($did));
+        DomainMOD\RedirectCheck::deleteRows($pdo, array($did));
 
         $maint->updateSegments();
 
@@ -824,6 +944,9 @@ echo $form->showDropdownBottom('');
 
 echo $layout->formSection(_('Details'), 'details', ob_get_clean());
 
+// The domain's health (DomainMOD\DomainHealth), read-only, from what's saved, in a wrapper Refresh and Check Now replace
+echo DomainMOD\DomainHealth::editCard($pdo, $did);
+
 ob_start();
 echo $form->showInputText('datepick', _('Expiry Date') . ' (YYYY-MM-DD)', '', $new_expiry_date, '10', '', '1', '', '');
 
@@ -926,6 +1049,57 @@ if ($links_available) {
 }
 
 echo $layout->formSection(_('Hosting'), 'hosting', ob_get_clean());
+
+/*
+ * The Redirect section (DomainMOD\RedirectCheck), once the 5.01.0 database update is done: the editable part belongs to
+ * this form, and the result part (#domainmod-redirect-result) and Check Now's button are filled in from what's saved.
+ * Check Now's own form is drawn after this one (never nested in it), and its button points at it with the form
+ * attribute. The fields show the saved settings, or what was posted when a Save is shown again, apart from a Save
+ * refused because the redirect changed, which shows the saved settings.
+ */
+if ($redirect_available) {
+
+    $redirect_row = $pdo->prepare("
+        SELECT redirect_url, redirect_type, redirect_revision
+        FROM domains
+        WHERE id = :did");
+    $redirect_row->bindValue('did', $did, PDO::PARAM_INT);
+    $redirect_row->execute();
+    $redirect_current = $redirect_row->fetch();
+    $redirect_row->closeCursor();
+    $redirect_current_url = $redirect_current ? (string) $redirect_current->redirect_url : '';
+    $redirect_current_type = $redirect_current ? (int) $redirect_current->redirect_type : 0;
+    $redirect_revision = $redirect_current ? (int) $redirect_current->redirect_revision : 0;
+
+    if ($_SERVER['REQUEST_METHOD'] != 'POST' || !$redirect_shown || !empty($redirect_refused)) {
+        $new_redirect_on = $redirect_current_url !== '' ? 1 : 0;
+        $new_redirect_url = DomainMOD\RedirectCheck::displayUrl($redirect_current_url);
+        $new_redirect_type = $redirect_current_type;
+        $redirect_drawn_url = $redirect_current_url;
+        $redirect_drawn_type = $redirect_current_type;
+    }
+
+    $redirect_after = '';
+    if (DomainMOD\RedirectCheck::isAvailable($pdo)) {
+        $redirect_after .= '<div id="domainmod-redirect-result" class="mt-2 mb-3" aria-live="polite">'
+            . DomainMOD\RedirectCheck::resultPart($pdo, $did) . '</div>';
+        // Check Now: for users who can change data, while the Redirect check is on, never on the demo, and only for a
+        // domain that's saved as a redirect (it checks the saved settings). Hidden until htmx has bound its form.
+        $redirect_can_check = ($_SESSION['s_read_only'] ?? '') != '1' && DEMO_INSTALLATION == false
+            && DomainMOD\DomainHealth::redirectShown($pdo) && $redirect_current_url !== '';
+        if ($redirect_can_check) {
+            // The hidden attribute goes on a plain wrapper, since d-flex's display: flex !important would override it
+            $redirect_after .= '<div data-domainmod-redirect-check hidden><div class="d-flex flex-wrap align-items-center gap-2 mb-3">'
+                . '<button type="submit" form="domainmod-redirect-check-form" class="btn btn-sm btn-outline-secondary" aria-describedby="domainmod-redirect-check-help"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> '
+                . _('Check Now') . '</button>' . $layout->htmxSpinner('domainmod-redirect-spinner')
+                . '<span id="domainmod-redirect-check-help" class="text-body-secondary small">' . _('Checks the saved address now. Save any changes first.') . '</span></div></div>';
+        }
+    }
+
+    echo $layout->formSection(_('Redirect'), 'redirect', DomainMOD\RedirectCheck::editFields($form, $new_redirect_on,
+        $new_redirect_url, $new_redirect_type, $redirect_drawn_url, $redirect_drawn_type, $redirect_after));
+
+}
 
 ob_start();
 if ($new_notes != '') {
@@ -1043,6 +1217,15 @@ if ($links_available) {
     echo $form->showInputHidden('new_services_absent', '1');
 }
 echo $form->showFormBottom('');
+
+// Check Now's own form (see above), outside the Save form, so it never posts or loses unsaved edits. It answers in place
+// into the result part, and carries the redirect revision and restore generation the page was drawn with.
+if (!empty($redirect_can_check)) {
+    echo '<form method="post" id="domainmod-redirect-check-form" hx-post="edit.php?did=' . $did . '" hx-target="#domainmod-redirect-result" hx-swap="innerHTML" hx-indicator="#domainmod-redirect-spinner" hx-disabled-elt="[form=domainmod-redirect-check-form]" hx-sync="this:drop">'
+        . $form->showCsrfField() . $form->showInputHidden('redirect_check_now', '1') . $form->showInputHidden('did', $did)
+        . $form->showInputHidden('redirect_revision', (string) $redirect_revision)
+        . $form->showInputHidden('generation', (string) DomainMOD\RestoreGeneration::current()) . '</form>';
+}
 
 // The domain's subdomains, read-only and outside the form, at the same width as the cards above them
 if (DomainMOD\Subdomains::isAvailable($pdo)) {
@@ -1219,5 +1402,6 @@ $layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did . '&del=1',
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/domain-refresh.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
 </body>
 </html>

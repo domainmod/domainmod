@@ -228,7 +228,9 @@ class SessionLockTest extends TestCase
         $page = $this->source('domains/edit.php');
 
         $this->assertSame(2, substr_count($page, "\$refresh->refresh(\$did, (int) \$_SESSION['s_user_id'],\n"));
-        $this->assertSame(2, substr_count($page, "array(DomainMOD\SessionLock::class, 'release'));\n"));
+        // (the third is the Redirect section's Check Now, 5.01.0, checked below)
+        $this->assertSame(3, substr_count($page, "array(DomainMOD\SessionLock::class, 'release'));\n"));
+        $this->assertMatchesRegularExpression('/try\s*\{\s*\$redirect_message = \(new DomainMOD\\\\RedirectCheck\(\$pdo\)\)->checkNow\([^;]*;\s*\}\s*finally\s*\{\s*DomainMOD\\\\SessionLock::reacquire\(\);\s*\}/', $page);
         // Each in a try block that takes the session back in its finally block, even when the refresh throws
         $this->assertSame(2, preg_match_all('/try\s*\{\s*list\(\$refreshed, \$refresh_lines, \$refresh_parts\) = \$refresh->refresh\([^;]*;\s*\}\s*finally\s*\{\s*DomainMOD\\\\SessionLock::reacquire\(\);\s*\}/', $page));
 

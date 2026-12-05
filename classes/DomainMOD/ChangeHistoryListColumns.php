@@ -186,8 +186,13 @@ class ChangeHistoryListColumns extends ListColumns
     // The search box looks in the item names and the values, which are stored HTML-encoded
     public function searchExpressions()
     {
-        return array('lower' => array(), 'typed' => array(), 'idn' => array('ch.item_name'),
-            'encoded' => array('ch.item_name', 'ch.old_value', 'ch.new_value', 'ch.old_display', 'ch.new_display'));
+        // The plain ASCII fields (ChangeHistory::RAW_FIELDS, from 5.01.0) match the term as typed, the rest its HTML form
+        $raw = "ch.field IN ('" . implode("', '", ChangeHistory::RAW_FIELDS) . "')";
+        // Each CASE gives '' outside its fields, never NULL, so an excluded word (a NOT search) still matches the other rows
+        return array('lower' => array(), 'typed' => array('CASE WHEN ' . $raw . " THEN ch.old_value ELSE '' END",
+            'CASE WHEN ' . $raw . " THEN ch.new_value ELSE '' END"), 'idn' => array('ch.item_name'),
+            'encoded' => array('ch.item_name', 'CASE WHEN ' . $raw . " THEN '' ELSE ch.old_value END",
+            'CASE WHEN ' . $raw . " THEN '' ELSE ch.new_value END", 'ch.old_display', 'ch.new_display'));
     }
 
     // The action lines' counts for the operations on this page (see ChangeHistoryList::operationCounts())
@@ -205,6 +210,13 @@ class ChangeHistoryListColumns extends ListColumns
     public function plain($text)
     {
         return (string) $this->unsanitize->text((string) $text);
+    }
+
+    // A stored value as plain text for its field: a plain ASCII field (ChangeHistory::RAW_FIELDS) exactly as stored,
+    // anything else decoded once (see plain())
+    public function plainFor($field, $text)
+    {
+        return in_array((string) $field, ChangeHistory::RAW_FIELDS, true) ? (string) $text : $this->plain($text);
     }
 
     protected function cell(array $column, $row, $today)
@@ -422,7 +434,9 @@ class ChangeHistoryListColumns extends ListColumns
             'service_id' => _('Hosting Service'), 'services' => _('Hosting Services'), 'function' => _('Function'), 'autorenew' => _('Auto-Renewal'),
             'privacy' => _('Privacy Enabled'), 'dns_servers' => _('DNS Servers'), 'transfer_lock' => _('Transfer Lock'),
             'registry_problem' => _('Registry Problem'), 'epp_status' => _('Registry Status'), 'live_ns' => _('Live DNS Servers'),
-            'live_ips' => _('Live IP Addresses'));
+            'live_ips' => _('Live IP Addresses'), 'redirect_url' => _('Redirects To'), 'redirect_type' => _('Redirect Type'),
+            'redirect_state' => _('Redirect State'), 'redirect_found_http' => _('Redirect Found (HTTP)'),
+            'redirect_found_https' => _('Redirect Found (HTTPS)'));
     }
 
     protected function fieldCell($row)
@@ -517,8 +531,10 @@ class ChangeHistoryListColumns extends ListColumns
             $value = $this->valueText($row->item_type, $key, (string) ($entry['v'] ?? ''), (string) ($entry['d'] ?? ''),
                 !empty($entry['cb']));
             if (!empty($entry['cut'])) $value .= ' (' . _('Shortened') . ')';
-            // (a third element marks a domain name, a domain's own or an SSL certificate's linked one)
-            $lines[] = array($label, $value, $key === 'domain' || ($row->item_type === 'ssl' && $key === 'domain_id'));
+            // (a third element marks a domain name, a domain's own or an SSL certificate's linked one, or a domain's
+            // redirect address)
+            $lines[] = array($label, $value, $key === 'domain' || ($row->item_type === 'ssl' && $key === 'domain_id')
+                || ($row->item_type === 'domain' && in_array($key, ChangeHistory::RAW_FIELDS, true) && (string) ($entry['v'] ?? '') !== ''));
         }
         // A snapshot too large for its limit left some custom fields out (see ChangeHistory::snapshotJson())
         if (!empty($snapshot['_cut'])) {
@@ -547,6 +563,14 @@ class ChangeHistoryListColumns extends ListColumns
             return $this->plain($value);
         }
         $kind = ChangeHistory::FIELDS[$type][$field] ?? 'text';
+
+        // A domain's redirect (from 5.01.0, see RedirectCheck): Redirects To and the addresses its check found exactly as
+        // stored (plain ASCII, never decoded), its Redirect Type by name, and its Redirect check's state by name
+        if ($type === 'domain' && in_array($field, ChangeHistory::RAW_FIELDS, true)) return $value === '' ? _('None') : $value;
+        if ($type === 'domain' && $field === 'redirect_type') return RedirectCheck::typeChoices()[(int) $value] ?? (string) $value;
+        if ($type === 'domain' && $field === 'redirect_state') return RedirectCheck::stateName($value);
+        // System Settings' turned-on health checks, by name (see DomainHealth::settingText())
+        if ($type === 'setting' && $field === 'health_checks') return DomainHealth::settingText($value);
 
         // A watched domain's fields (see WatchCheck and WatchList)
         if ($type === 'watch') {
@@ -827,6 +851,10 @@ class ChangeHistoryListColumns extends ListColumns
         $text = $this->valueText($row->item_type, $field, $value, $display, self::isCheckbox($row));
         if ($row->item_type === 'ssl' && $field === 'domain_id' && $display !== '') return $this->layout->ltr($text) . $shortened;
         if ($row->item_type === 'domain' && $field === 'domain') return $this->layout->ltr($text) . $shortened;
+        // A redirect address (ChangeHistory::RAW_FIELDS) is kept left to right too, but not None
+        if ($row->item_type === 'domain' && in_array($field, ChangeHistory::RAW_FIELDS, true) && $value !== '') {
+            return $this->layout->ltr($text) . $shortened;
+        }
         return $this->esc($text) . $shortened;
     }
 
@@ -929,7 +957,8 @@ class ChangeHistoryListColumns extends ListColumns
             'scheduled_refresh' => _('Scheduled Refresh'), 'asset' => _('Asset Change'), 'maintenance' => _('Maintenance'),
             'custom_field' => _('Custom Field'), 'watch_list' => _('Watch List'), 'api' => _('API'),
             'upgrade' => _('Database Upgrade'), 'restore' => _('Restore'), 'system' => SOFTWARE_TITLE, 'segment' => _('Segment'),
-            'admin' => _('Administration'), 'account' => _('Account'), 'sso' => _('Single Sign-On'));
+            'admin' => _('Administration'), 'account' => _('Account'), 'sso' => _('Single Sign-On'),
+            'redirect_check' => _('Redirect Check'));
         return $sources[$source] ?? $source;
     }
 

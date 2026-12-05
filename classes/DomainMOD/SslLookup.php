@@ -811,27 +811,47 @@ class SslLookup
      */
     protected function pace($address, $deadline)
     {
-        $address = $this->pacingKey($address);
+        return self::paceAddresses(array($address), $deadline, array($this, 'now'));
+    }
 
-        if (isset(self::$last_connect[$address])) {
+    /*
+     * The shared pacing (SslLookup and RedirectCheck): waits until every address in $addresses is at least
+     * MIN_GAP_PER_ADDRESS past its last connection, then marks them all as used now, since a pinned request may connect
+     * to any of them. A wait that would pass $deadline isn't started, nothing is marked, and false is returned. $clock is
+     * a callable returning the current time (as microtime(true) does).
+     */
+    public static function paceAddresses(array $addresses, $deadline, callable $clock)
+    {
+        $keys = array();
+        foreach ($addresses as $address) $keys[] = self::pacingKeyFor($address);
 
-            $wait = self::MIN_GAP_PER_ADDRESS - ($this->now() - self::$last_connect[$address]);
-
-            if ($wait > 0) {
-
-                if ($this->now() + $wait > $deadline) return false;
-                usleep((int) ($wait * 1000000));
-
+        $wait = 0;
+        foreach ($keys as $key) {
+            if (isset(self::$last_connect[$key])) {
+                $wait = max($wait, self::MIN_GAP_PER_ADDRESS - ($clock() - self::$last_connect[$key]));
             }
+        }
+
+        if ($wait > 0) {
+
+            if ($clock() + $wait > $deadline) return false;
+            usleep((int) ($wait * 1000000));
 
         }
 
-        self::$last_connect[$address] = $this->now();
+        $now = $clock();
+        foreach ($keys as $key) self::$last_connect[$key] = $now;
         return true;
     }
 
     // One form per address, so an IPv4 address and its IPv4-mapped IPv6 form (::ffff:a.b.c.d) share a timer
     public function pacingKey($address)
+    {
+        return self::pacingKeyFor($address);
+    }
+
+    // pacingKey(), for the shared pacing
+    public static function pacingKeyFor($address)
     {
         $packed = @inet_pton((string) $address);
         if ($packed === false) return (string) $address;

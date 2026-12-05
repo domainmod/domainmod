@@ -169,6 +169,15 @@ class Maintenance
             } catch (\Throwable $log_error) {
             }
         }
+        // Redirect checks whose domain is gone (a failure is logged, so the rest of the run goes on)
+        try {
+            RedirectCheck::cleanup($pdo);
+        } catch (\Throwable $e) {
+            try {
+                $this->log->warning('Unable to clean up the redirect checks', array('Error' => $e->getMessage()));
+            } catch (\Throwable $log_error) {
+            }
+        }
 
         // The result: the completed message, and the hosting fee step's skipped line ('' when it ran, or when the
         // database doesn't have the hosting tables yet), which cron.php logs and Run Now shows as a warning

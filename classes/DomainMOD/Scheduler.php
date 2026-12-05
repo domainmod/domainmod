@@ -43,7 +43,8 @@ class Scheduler
      * The tasks that take turns in a cron run with a time limit (see turn()), in the order a run reaches them (their sort
      * order) and in the order the turn passes between them
      */
-    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'ssl-refresh', 'ssl-find', 'watch-list');
+    const TURN_TASKS = array('domain-queue', 'ssl-queue', 'domain-refresh', 'ssl-refresh', 'ssl-find', 'watch-list',
+        'redirect-check');
 
     // How long a run keeps trying for a turn lock held with no claims (see takeTurn())
     const TURN_RETRY_WAIT = 2;
@@ -78,6 +79,12 @@ class Scheduler
         // a domain's lookups (it then runs only with whatever time is left, see cron.php), so no task keeps time for it
         if (in_array('ssl-find', $due_slugs, true) && (!SslFind::isReady() || !SslFind::fitsDueWork(Database::getInstance()->cnxx))) {
             $due_slugs = array_values(array_diff($due_slugs, array('ssl-find')));
+        }
+        // Check Redirects is left out when PHP's time limit can't fit one domain, or when no redirect domain is due, so
+        // nothing keeps time for it (see RedirectCheck::fitsTimeLimit() and reserveNeeded())
+        if (in_array('redirect-check', $due_slugs, true) && (!RedirectCheck::fitsTimeLimit()
+                || !RedirectCheck::reserveNeeded(Database::getInstance()->cnxx))) {
+            $due_slugs = array_values(array_diff($due_slugs, array('redirect-check')));
         }
         $due_turns = array_values(array_intersect(self::TURN_TASKS, $due_slugs));
         self::$turn = array('owner' => '', 'handle' => null, 'turn_lock' => false, 'claims' => array(), 'pointer' => '',
@@ -269,6 +276,8 @@ class Scheduler
                 return SslFind::reserveNeeded($pdo);
             case 'watch-list':
                 return WatchCheck::reserveNeeded($pdo);
+            case 'redirect-check':
+                return RedirectCheck::reserveNeeded($pdo);
         }
         return false;
     }
@@ -278,7 +287,8 @@ class Scheduler
     public static function turnNeeds($slug)
     {
         $needs = array('ssl-queue' => SslQueue::SSL_QUEUE_NEEDS, 'domain-refresh' => DomainRefresh::REFRESH_NEEDS,
-            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'ssl-find' => SslFind::FIND_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS);
+            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'ssl-find' => SslFind::FIND_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS,
+            'redirect-check' => RedirectCheck::REDIRECT_NEEDS);
         return $needs[$slug] ?? 0;
     }
 
@@ -1219,6 +1229,9 @@ class Scheduler
             'watch-list' => array(
                 'name' => _('Check Watch List'),
                 'description' => _('Checks the domains on the Watch List with public RDAP and WHOIS servers, a few at a time: weekly while a domain is far from expiry, daily near and after expiry, and more often once deletion is pending.')),
+            'redirect-check' => array(
+                'name' => _('Check Redirects'),
+                'description' => _('Checks that each domain set up as a redirect still redirects to its expected address, a few domains at a time.')),
         );
 
         if (isset($texts[$slug][$field])) return $texts[$slug][$field];

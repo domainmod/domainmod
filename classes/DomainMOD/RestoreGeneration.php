@@ -42,10 +42,10 @@ class RestoreGeneration
     const FILE = 'restore.generation';
     const LOCK_FILE = 'restore.generation.lock';
 
-    // A generation value: 32 lowercase hexadecimal characters
+    // A generation value: 32 lowercase hexadecimal characters (with D, so a trailing newline doesn't pass)
     public static function valid($value)
     {
-        return is_string($value) && preg_match('/^[0-9a-f]{32}$/', $value) === 1;
+        return is_string($value) && preg_match('/^[0-9a-f]{32}$/D', $value) === 1;
     }
 
     // A new random value

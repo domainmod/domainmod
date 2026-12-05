@@ -47,13 +47,15 @@ class DomainListColumns extends ListColumns
         'category' => array('s_display_domain_category', array('cat.name')),
         'owner' => array('s_display_domain_owner', array('o.name')),
         'lock' => array('s_display_domain_lock', array('d.transfer_lock', 'd.epp_status_time')),
-        'live_dns' => array('s_display_domain_live_dns', array(LiveDns::LIST_SORT)));
+        'live_dns' => array('s_display_domain_live_dns', array(LiveDns::LIST_SORT)),
+        // The overall health's expression is written for the user's date, so it's filled in when the columns are built
+        'health' => array('s_display_domain_health', array()));
 
     // The session values the columns and cells read, copied by sessionCopy()
     const SESSION_KEYS = array('s_display_domain_expiry_date', 's_display_domain_fee', 's_display_domain_tld',
         's_display_domain_registrar', 's_display_domain_account', 's_display_domain_dns', 's_display_domain_ip',
         's_display_domain_host', 's_display_domain_category', 's_display_domain_owner', 's_display_domain_lock',
-        's_display_domain_live_dns', 's_cdf_data',
+        's_display_domain_live_dns', 's_display_domain_health', 's_cdf_data',
         's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
         's_default_currency_symbol_space', 's_read_only');
 
@@ -93,7 +95,7 @@ class DomainListColumns extends ListColumns
             'tld' => _('TLD'), 'registrar' => _('Registrar'), 'account' => _('Account'), 'dns' => _('DNS'),
             // TRANSLATORS: A Domains list column heading: the hosting services each domain uses
             'ip' => _('IP'), 'service' => _('Hosting Services'), 'category' => _('Category'), 'owner' => _('Owner'),
-            'lock' => _('Transfer Lock'), 'live_dns' => _('Live DNS'));
+            'lock' => _('Transfer Lock'), 'live_dns' => _('Live DNS'), 'health' => _('Health'));
         foreach (self::OPTIONAL as $key => $optional) {
             if (($settings[$optional[0]] ?? '') == '1') {
                 // The Transfer Lock column's columns come with the 4.27.0 database update, whatever the session says
@@ -102,6 +104,12 @@ class DomainListColumns extends ListColumns
                 if ($key === 'service' && !($hosting_available ?? self::hostingAvailable())) continue;
                 // The Live DNS column's table comes with the 4.27.0 database update
                 if ($key === 'live_dns' && !LiveDns::isAvailable()) continue;
+                // The Health column comes with the 5.01.0 database update. It sorts by severity, then by the list's usual
+                // tie-breakers, and with every check turned off it stays, showing a dash (sorted by domain).
+                if ($key === 'health') {
+                    if (!DomainHealth::isAvailable()) continue;
+                    $optional[1] = array(DomainHealth::listSort());
+                }
                 $columns[] = array('key' => $key, 'title' => $titles[$key], 'sort' => $optional[1]);
             }
         }
@@ -268,6 +276,9 @@ class DomainListColumns extends ListColumns
 
             case 'live_dns':
                 return LiveDns::listCell($row);
+
+            case 'health':
+                return DomainHealth::listCell($row);
 
             default:
                 return $this->customFieldCell($column['field'], $row);

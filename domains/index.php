@@ -83,6 +83,11 @@ $daterange = isset($_REQUEST['daterange']) ? $sanitize->text($_REQUEST['daterang
 $lock = DomainMOD\DomainList::normalizeLock($_REQUEST['lock'] ?? '');
 // The Live DNS filter (DomainMOD\LiveDns), only once the 4.27.0 database update has added its table
 $livedns = DomainMOD\DomainList::normalizeLiveDns($_REQUEST['livedns'] ?? '');
+// The Health and Redirect filters (DomainMOD\DomainHealth), only once the 5.01.0 database update has added health's
+// columns and a check counts, and the health signature the page draws its list and Export link with
+$health = DomainMOD\DomainHealth::normalizeFilter($_REQUEST['health'] ?? '');
+$redirect = DomainMOD\DomainHealth::normalizeRedirectFilter($_REQUEST['redirect'] ?? '');
+$health_signature = DomainMOD\DomainHealth::signature();
 // The filters with fixed choices about the domain itself (DomainMOD\DomainFilters)
 $autorenew = DomainMOD\DomainFilters::normalize('autorenew', $_REQUEST['autorenew'] ?? '');
 $privacy = DomainMOD\DomainFilters::normalize('privacy', $_REQUEST['privacy'] ?? '');
@@ -206,6 +211,19 @@ $back_filters = array_diff_key($_GET, array_flip(array('export_data', 'dt_search
 if (!array_key_exists('search_for', $back_filters)) $back_filters['search_for'] = htmlspecialchars_decode($filter_search_for, ENT_QUOTES);
 if (!array_key_exists('daterange', $back_filters)) $back_filters['daterange'] = $daterange;
 
+// An export with a Health or Redirect filter drawn under another health signature (a check turned off, health or
+// redirects no longer available, or the user's date or time zone moved on) isn't made, so it never downloads more
+// domains than the list showed
+if ($export_data === 1 && (is_string($_GET['health'] ?? null) && $_GET['health'] !== ''
+        || is_string($_GET['redirect'] ?? null) && $_GET['redirect'] !== '')
+    && !hash_equals($health_signature, is_string($_GET['hsig'] ?? null) ? $_GET['hsig'] : '')) {
+
+    $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainHealth::exportRefusedMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+    header('Location: index.php?' . http_build_query(array_diff_key($back_filters, array('hsig' => true))));
+    exit;
+
+}
+
 // A segment that no longer exists (a link or tab from before it was deleted) is dropped, as if none were chosen. Its
 // stored domain list is read once, here, and handed to the filters, so it can't change between this check and them.
 $segment_list = null;
@@ -280,9 +298,13 @@ $domain_list = new DomainMOD\DomainList($pdo, $_SESSION['s_user_id'], $dfd_field
 $export_status = $domain_list->hasStatusColumns();
 // and the Live DNS column (DomainMOD\LiveDns), which comes with it too
 $export_live_dns = $domain_list->hasLiveDns();
+// and the Health and redirect columns (DomainMOD\DomainHealth), which come with the 5.01.0 one. The rows hold the health
+// values only for the Export, or while the Health column is shown.
+$export_health = DomainMOD\DomainHealth::isAvailable($pdo);
+$domain_list->withHealth($export_data === 1 || ($_SESSION['s_display_domain_health'] ?? '') == '1');
 $list_state = array('pcid' => $pcid, 'oid' => $oid, 'dnsid' => $dnsid, 'ipid' => $ipid, 'hsid' => $hsid, 'rid' => $rid,
     'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns,
-    'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh);
+    'health' => $health, 'redirect' => $redirect, 'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh);
 $filter_parts = $domain_list->filterParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date,
     $segment_list);
 
@@ -378,6 +400,8 @@ $_SESSION['s_raw_list_from_sql'] = $raw_list_from_sql;
 // The custom field filters' bound values, and their keys, for raw.php's checks (see raw.php)
 $_SESSION['s_raw_list_params'] = $cf_filter['params'];
 $_SESSION['s_raw_list_filter_keys'] = array_keys($cf_keys);
+// The health signature the saved query's health SQL was written for (see raw.php)
+$_SESSION['s_raw_list_health'] = $health_signature;
 
 $list_has_range = $filter_parts['range_string'] != '';
 $list_has_search = $filter_parts['search_string'] != '';
@@ -585,6 +609,26 @@ if ($export_data == 1) {
             $row_contents = array(
                 _('Live DNS') . ':',
                 DomainMOD\LiveDns::filterChoices()[$livedns]
+            );
+            $search_filter_rows[] = $row_contents;
+
+        }
+
+        if ($health !== '') {
+
+            $row_contents = array(
+                _('Health') . ':',
+                DomainMOD\DomainHealth::filterChoices()[$health]
+            );
+            $search_filter_rows[] = $row_contents;
+
+        }
+
+        if ($redirect !== '') {
+
+            $row_contents = array(
+                _('Redirect') . ':',
+                DomainMOD\DomainHealth::redirectChoices()[$redirect]
             );
             $search_filter_rows[] = $row_contents;
 
@@ -930,6 +974,13 @@ if ($export_data == 1) {
         // The Live DNS column (DomainMOD\LiveDns) comes with the 4.27.0 database update, and the Hosting Services column
         // with the 5.0.0 one
         if ($export_live_dns) $row_contents[$count++] = _('Live DNS');
+        if ($export_health) {
+            $row_contents[$count++] = _('Health');
+            $row_contents[$count++] = _('Redirects To');
+            $row_contents[$count++] = _('Redirect Type');
+            $row_contents[$count++] = _('Redirect Result');
+            $row_contents[$count++] = _('Redirect Checked');
+        }
         if ($links_available) $row_contents[$count++] = _('Hosting Services');
         $row_contents[$count++] = _('Category');
         $row_contents[$count++] = _('Category Stakeholder');
@@ -1025,6 +1076,19 @@ if ($export_data == 1) {
                 $row_contents[$count++] = $row->ip;
                 $row_contents[$count++] = $row->rdns;
                 if ($export_live_dns) $row_contents[$count++] = DomainMOD\LiveDns::exportText($row);
+                if ($export_health) {
+                    // The addresses are stored as plain ASCII, not HTML-escaped text, so they're never decoded
+                    // (Export::decoded() keeps the export from decoding an &amp; in one)
+                    $redirect_to = (string) ($row->health_redirect_url ?? '');
+                    $row_contents[$count++] = DomainMOD\DomainHealth::exportText($row);
+                    $row_contents[$count++] = DomainMOD\Export::decoded(DomainMOD\RedirectCheck::displayUrl($redirect_to));
+                    $row_contents[$count++] = $redirect_to === '' ? ''
+                        : (DomainMOD\RedirectCheck::typeChoices()[(int) ($row->health_redirect_type ?? 0)] ?? '');
+                    $row_contents[$count++] = $redirect_to === '' || ($row->health_redirect_result ?? '') === ''
+                        ? '' : DomainMOD\RedirectCheck::resultName($row->health_redirect_result);
+                    $row_contents[$count++] = $redirect_to === '' || DomainMOD\Time::isUnset($row->health_redirect_checked ?? '')
+                        ? '' : (new DomainMOD\Time())->toUserTimezone($row->health_redirect_checked, 'Y-m-d H:i');
+                }
                 if ($links_available) {
                     $row_contents[$count++] = implode(', ', array_column((array) ($row->service_names ?? array()), 'name'));
                 }
@@ -1220,6 +1284,8 @@ if ($autorenew !== '') $filter_toolbar->addFilter('autorenew', $autorenew, '', D
 if ($privacy !== '') $filter_toolbar->addFilter('privacy', $privacy, '', DomainMOD\DomainFilters::filterChoices('privacy')[$privacy], DomainMOD\DomainFilters::name('privacy'));
 if ($lock !== '') $filter_toolbar->addFilter('lock', $lock, '', DomainMOD\DomainStatus::filterChoices()[$lock], _('Registry Status'));
 if ($livedns !== '') $filter_toolbar->addFilter('livedns', $livedns, '', DomainMOD\LiveDns::filterChoices()[$livedns], _('Live DNS'));
+if ($health !== '') $filter_toolbar->addFilter('health', $health, '', DomainMOD\DomainHealth::filterChoices()[$health], _('Health'));
+if ($redirect !== '') $filter_toolbar->addFilter('redirect', $redirect, '', DomainMOD\DomainHealth::redirectChoices()[$redirect], _('Redirect'));
 if ($sslcert !== '') $filter_toolbar->addFilter('sslcert', $sslcert, '', DomainMOD\DomainFilters::filterChoices('sslcert')[$sslcert], DomainMOD\DomainFilters::name('sslcert'));
 if ($refresh !== '') $filter_toolbar->addFilter('refresh', $refresh, '', DomainMOD\DomainFilters::filterChoices('refresh')[$refresh], DomainMOD\DomainFilters::name('refresh'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
@@ -1585,6 +1651,36 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 }
 
 
+                // HEALTH (DomainMOD\DomainHealth): fixed choices, once the 5.01.0 database update is done and a check counts
+                if (DomainMOD\DomainHealth::builtChecks($pdo)) {
+
+                    echo $form->showDropdownTop('health', _('Health'), '', '', '');
+                    echo $form->showDropdownOption('', _('Health') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainHealth::filterChoices() as $health_value => $health_label) {
+
+                        echo $form->showDropdownOption($health_value, $health_label, $health);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
+                // REDIRECT (DomainMOD\DomainHealth), while the Redirect check is on and its table is there
+                if (DomainMOD\DomainHealth::redirectShown($pdo)) {
+
+                    echo $form->showDropdownTop('redirect', _('Redirect'), '', '', '');
+                    echo $form->showDropdownOption('', _('Redirect') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainHealth::redirectChoices() as $redirect_value => $redirect_label) {
+
+                        echo $form->showDropdownOption($redirect_value, $redirect_label, $redirect);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
                 // SSL CERTIFICATE (DomainMOD\DomainFilters)
                 echo $form->showDropdownTop('sslcert', DomainMOD\DomainFilters::name('sslcert'), '', '', '');
                 echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('sslcert') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
@@ -1695,7 +1791,9 @@ if ($result) {
         'dt_cfk' => $cf->filterKey(array_keys($cf_keys))));
     $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'domain-list-raw'));
     // The export carries the filters the list is showing (FilterToolbar::exportUrl()), so it matches after Apply Filters too
-    $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'domain-list-export')); ?>
+    // It also carries the health signature, so an export with a Health or Redirect filter is only made under the same one
+    $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl() . '&' . http_build_query(array('hsig' => $health_signature)),
+        'bi-download', array('id' => 'domain-list-export')); ?>
 
     <?php // With a segment, the Total Yearly Cost is in the segment's summary above
     if ($segid === 0) { ?>
@@ -1722,7 +1820,7 @@ if ($result) {
         $list_state_url = $filter_toolbar->stateUrl();
         $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
         $list_data_url = $web_root . '/domains/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey()));
+            . http_build_query(array('layout' => $list_columns->layoutKey(), 'hsig' => $health_signature));
         $list_config = array(
             'url' => $list_data_url,
             // Each column carries its class (ListColumns::columnClass()) for the list's styles
@@ -1813,7 +1911,7 @@ if ($result) {
         // Domains exist but none are listed. Which empty state shows depends on why (see the empty states plan).
         $domain_filters_active = $segid !== 0 || $pcid !== 0 || $oid !== 0 || $dnsid !== 0 || $ipid !== 0 || $hsid !== 0
             || $rid !== 0 || $raid !== 0 || $tld != '' || $list_has_range || $list_has_search || $is_active != 'LIVE'
-            || $cf_state !== array() || $lock !== '' || $livedns !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
+            || $cf_state !== array() || $lock !== '' || $livedns !== '' || $health !== '' || $redirect !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
             || $refresh !== '';
 
         // The list shows every domain, with or without a fee, so a domain the filters match that doesn't show was dropped

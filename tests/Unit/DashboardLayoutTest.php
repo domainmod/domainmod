@@ -126,7 +126,15 @@ class DashboardLayoutTest extends TestCase
         $this->assertStringNotContainsString('privacy', $needs);
         preg_match_all("#'bi-[a-z-]+', '(/[^']+)'\\);#", $needs, $links);
         $this->assertSame(array('/reporting/domains/at-risk.php', '/reporting/ssl/at-risk.php',
-            '/reporting/hosting/at-risk.php?show=confirm#hosting-list', '/watch/?stage=pending_delete'), $links[1]);
+            '/reporting/hosting/at-risk.php?show=confirm#hosting-list', '/watch/?stage=pending_delete', '/domains/?redirect=problem'), $links[1]);
+        // The redirect item (5.01.0): counted through the Domains list's own query with the Redirect Problem filter, so
+        // its count is what its link lists, only while the Redirect check is on, with its sentence through ngettext()
+        // and its hint picked by the count
+        $this->assertStringContainsString("ngettext(\"%s redirect isn't working\", \"%s redirects aren't working\", \$redirect_count_problem)", $needs);
+        $this->assertStringContainsString('$redirect_count_problem === 1', $needs);
+        $this->assertStringContainsString("if (DomainMOD\\DomainHealth::redirectShown(\$pdo)) {", $source);
+        $this->assertStringContainsString("DomainMOD\\DomainList::normalizeState(array('redirect' => 'problem'))", $source);
+        $this->assertStringContainsString('$redirect_count_problem = $redirect_list->count(DomainMOD\\DomainList::filterSql($redirect_parts));', $source);
         // The items with no fee open their fees report's Missing Fees section, and their counts come from
         // ReportFigures, as the at-risk counts do, for the Dashboard's own day
         foreach (array("'/reporting/domains/registrar-fees.php#missing'", "'/reporting/ssl/provider-fees.php#missing'",

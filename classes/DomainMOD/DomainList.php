@@ -130,6 +130,9 @@ class DomainList extends ListQuery
 
         $state['lock'] = self::normalizeLock($request['lock'] ?? '');
         $state['livedns'] = self::normalizeLiveDns($request['livedns'] ?? '');
+        // The Health and Redirect filters (DomainMOD\DomainHealth), only while health is there and a check counts
+        $state['health'] = DomainHealth::normalizeFilter($request['health'] ?? '');
+        $state['redirect'] = DomainHealth::normalizeRedirectFilter($request['redirect'] ?? '');
         foreach (array_keys(DomainFilters::FILTERS) as $key) {
             $state[$key] = DomainFilters::normalize($key, $request[$key] ?? '');
         }
@@ -254,6 +257,12 @@ class DomainList extends ListQuery
         foreach (array_keys(DomainFilters::FILTERS) as $key) {
             $parts[$key . '_string'] = DomainFilters::condition($key, $state[$key] ?? '');
         }
+        // The Health and Redirect filters (DomainMOD\DomainHealth) join only when they apply, since health may not be
+        // available, and their conditions can't be built without a database
+        $health_string = DomainHealth::filterCondition($state['health'] ?? '');
+        if ($health_string !== '') $parts['health_string'] = $health_string;
+        $redirect_string = DomainHealth::redirectCondition($state['redirect'] ?? '');
+        if ($redirect_string !== '') $parts['redirect_string'] = $redirect_string;
 
         return $parts;
     }
@@ -494,7 +503,8 @@ class DomainList extends ListQuery
             . $parts['dnsid_string'] . $parts['ipid_string'] . $parts['hsid_string'] . $parts['rid_string']
             . $parts['raid_string'] . $parts['range_string'] . $parts['tld_string'] . $parts['search_string']
             . ($parts['autorenew_string'] ?? '') . ($parts['privacy_string'] ?? '') . ($parts['sslcert_string'] ?? '')
-            . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '');
+            . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '')
+            . ($parts['health_string'] ?? '') . ($parts['redirect_string'] ?? '');
     }
 
     /*
@@ -607,7 +617,21 @@ class DomainList extends ListQuery
     {
         return "SELECT " . self::SELECT_COLUMNS
             . ($this->hasStatusColumns() ? DomainStatus::selectSql('d') : '')
-            . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '') . $this->field_columns;
+            . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '')
+            . ($this->with_health ? DomainHealth::listSelect() : '') . $this->field_columns;
+    }
+
+    /*
+     * Whether the rows include the Health column's values and the Export's redirect columns (see
+     * DomainHealth::listSelect()): only while the column is shown, or for the Export, since each is a set of subqueries.
+     * The redirect columns are there whenever health is, even with every check turned off.
+     */
+    public $with_health = false;
+
+    public function withHealth($with = true)
+    {
+        $this->with_health = $with && DomainHealth::isAvailable($this->pdo);
+        return $this;
     }
 
     // The names of the list's own columns in its rows (see ListQuery::builtInColumnNames()), with the hosting services'

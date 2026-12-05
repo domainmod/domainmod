@@ -85,6 +85,24 @@ $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
 $new_active = (int) ($_POST['new_active'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+// The domain's redirect (DomainMOD\RedirectCheck), once the 5.01.0 database update has added its columns, only from a
+// form drawn with the Redirect section (one opened before the update adds the domain with no redirect)
+$redirect_available = DomainMOD\DomainHealth::isAvailable($pdo);
+$redirect_shown = $redirect_available && isset($_POST[DomainMOD\RedirectCheck::MARKER]);
+$new_redirect_on = (int) ($_POST['new_redirect_on'] ?? 0) === 1 ? 1 : 0;
+$new_redirect_url = is_string($_POST['new_redirect_url'] ?? null) ? $_POST['new_redirect_url'] : '';
+$new_redirect_type = DomainMOD\RedirectCheck::postedType($_POST['new_redirect_type'] ?? null);
+$redirect_valid = true;
+$redirect_save = array('', DomainMOD\RedirectCheck::TYPE_ANY);
+if ($redirect_shown) {
+    list($redirect_error, $redirect_save_url, $redirect_save_type) = DomainMOD\RedirectCheck::postedSettings($_POST,
+        html_entity_decode($new_domain, ENT_QUOTES, 'UTF-8'));
+    $redirect_save = array($redirect_save_url, $redirect_save_url === '' ? DomainMOD\RedirectCheck::TYPE_ANY : $redirect_save_type);
+    if ($redirect_error !== '') {
+        $redirect_valid = false;
+        $form->addFieldError('new_redirect_url', DomainMOD\RedirectCheck::targetErrorMessage($redirect_error));
+    }
+}
 
 /*
  * Adding a domain from the Watch List (watch=ID, from a watched domain's "I own this now"): the entry is read by its id,
@@ -130,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
     if ($date->checkDateFormat($new_expiry_date) && $domain->checkFormat($new_domain) && $new_cat_id !== 0 &&
-        $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid) {
+        $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid) {
 
         $stmt = $pdo->prepare("
             SELECT domain
@@ -277,6 +295,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->execute();
 
                 $temp_domain_id = $pdo->lastInsertId('id');
+
+                // The redirect settings (see above), before the create row's snapshot is read, so it lists them
+                if ($redirect_save[0] !== '') {
+                    $stmt = $pdo->prepare("
+                        UPDATE domains
+                        SET redirect_url = :redirect_url,
+                            redirect_type = :redirect_type
+                        WHERE id = :domain_id");
+                    $stmt->bindValue('redirect_url', $redirect_save[0], PDO::PARAM_STR);
+                    $stmt->bindValue('redirect_type', $redirect_save[1], PDO::PARAM_INT);
+                    $stmt->bindValue('domain_id', (int) $temp_domain_id, PDO::PARAM_INT);
+                    $stmt->execute();
+                }
+
                 $history_op->created('domain', $temp_domain_id);
 
                 // The domain's hosting services (its create row's snapshot lists them)
@@ -623,6 +655,13 @@ if ($links_available) {
 
 echo $layout->formSection(_('Hosting'), 'hosting', ob_get_clean());
 
+// The Redirect section (DomainMOD\RedirectCheck), once the 5.01.0 database update is done. A new domain has no saved
+// redirect, so the form is drawn with none.
+if ($redirect_available) {
+    echo $layout->formSection(_('Redirect'), 'redirect', DomainMOD\RedirectCheck::editFields($form, $new_redirect_on,
+        $new_redirect_url, $new_redirect_type, '', DomainMOD\RedirectCheck::TYPE_ANY));
+}
+
 ob_start();
 echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($new_notes), '', '<div class="domainmod-span-all">', '</div>');
 echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
@@ -706,5 +745,6 @@ echo $form->showFormBottom('');
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
 </body>
 </html>

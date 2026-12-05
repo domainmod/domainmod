@@ -50,7 +50,8 @@ class HttpClient
 
     /*
      * A cURL handle for $url with verification, timeouts, and HTTPS-only set. Only the Data Warehouse passes $verify =
-     * false (servers whose certificate checks the user has switched off) or $allow_http = true (servers set to http).
+     * false (servers whose certificate checks the user has switched off), and only the Data Warehouse (servers set to
+     * http) and the redirect check (RedirectCheck, which starts from a domain's http:// address) pass $allow_http = true.
      * $rule is the OutboundGuard rule for the request (FIXED for the hosts in the code). A caller that has already run
      * OutboundGuard::check() passes the $destination it got, which is pinned exactly as it is, with no second lookup.
      * Otherwise a guarded request's host is checked here, read from the URL's own text, within the overall deadline,
@@ -125,9 +126,11 @@ class HttpClient
     /*
      * Runs the request and returns the body, or false on failure (exactly what curl_exec() returns, so callers' existing
      * checks still apply). Failures are logged with $label and the cURL error, never the URL, which can carry API keys.
-     * A refused request (see refusal()) isn't sent: it's logged once and returns false.
+     * A refused request (see refusal()) isn't sent: it's logged once and returns false. $handled lists cURL error numbers
+     * the caller handles and logs itself (such as 23, a callback that stopped the transfer on purpose), which aren't
+     * logged here.
      */
-    public static function exec($handle, $label)
+    public static function exec($handle, $label, array $handled = array())
     {
         self::$last_was_sent = false;
 
@@ -164,7 +167,7 @@ class HttpClient
 
         }
 
-        if ($result === false) {
+        if ($result === false && !in_array(curl_errno($handle), $handled, true)) {
 
             $errno = curl_errno($handle);
             $extra = array('Service' => $label, 'cURL Error' => $errno . ': ' . self::errorText($handle, $errno));

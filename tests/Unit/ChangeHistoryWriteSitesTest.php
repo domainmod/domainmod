@@ -168,6 +168,9 @@ class ChangeHistoryWriteSitesTest extends TestCase
             'seedProvider' => array('classes/DomainMOD/RestoreRecovery.php', 'install/go.php', '_includes/updates/4.24.02-current.inc.php')),
         // The sign-in's writes: a user created or linked and roles set from groups are recorded (source sso, or account
         // for a confirmed link), and the link write's flags (sso_ever_linked and ever_signed_in) are bookkeeping
+        // A domain's redirect_revision (5.01.0), raised by Edit Domain's Save and the Bulk Updater's status actions (through
+        // bumpForStatus()), inside their recorded actions (the revision itself isn't a recorded field)
+        'classes/DomainMOD/RedirectCheck.php' => array('bumpRevision' => array('domains/edit.php', 'classes/DomainMOD/RedirectCheck.php')),
         'classes/DomainMOD/SsoIdentity.php' => array('signIn' => 'recorded', 'confirm' => 'recorded', 'createUser' => 'recorded',
             'applyRole' => 'recorded', 'writeLink' => 'bookkeeping'));
 

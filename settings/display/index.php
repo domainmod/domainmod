@@ -63,6 +63,10 @@ $new_display_domain_lock = '0';
 $domain_live_dns_available = DomainMOD\LiveDns::isAvailable($pdo);
 $domain_live_dns_offered = $domain_live_dns_available && ($_POST['domain_live_dns_offered'] ?? '') === '1';
 $new_display_domain_live_dns = '0';
+// The Health column (DomainMOD\DomainHealth) the same way, once the 5.01.0 database update is done
+$domain_health_available = DomainMOD\DomainHealth::isAvailable($pdo);
+$domain_health_offered = $domain_health_available && ($_POST['domain_health_offered'] ?? '') === '1';
+$new_display_domain_health = '0';
 // The Hosting settings (DomainMOD\Hosting), saved only when the form offered them (from the 4.27.0 database update
 // on), so a form loaded before that update can't change them
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);
@@ -100,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (in_array("owner", $domain_column_options)) { $new_display_domain_owner = '1'; } else { $new_display_domain_owner = '0'; }
     if (in_array("lock", $domain_column_options)) { $new_display_domain_lock = '1'; } else { $new_display_domain_lock = '0'; }
     if (in_array("live_dns", $domain_column_options)) { $new_display_domain_live_dns = '1'; } else { $new_display_domain_live_dns = '0'; }
+    if (in_array("health", $domain_column_options)) { $new_display_domain_health = '1'; } else { $new_display_domain_health = '0'; }
 
     if (in_array("expiry", $ssl_column_options)) { $new_display_ssl_expiry_date = '1'; } else { $new_display_ssl_expiry_date = '0'; }
     if (in_array("fee", $ssl_column_options)) { $new_display_ssl_fee = '1'; } else { $new_display_ssl_fee = '0'; }
@@ -169,6 +174,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
             'display_dw_intro_page', 'dark_mode');
         if ($domain_lock_offered) $history_columns[] = 'display_domain_lock';
         if ($domain_live_dns_offered) $history_columns[] = 'display_domain_live_dns';
+        if ($domain_health_offered) $history_columns[] = 'display_domain_health';
         if ($hosting_offered) $history_columns = array_merge($history_columns, array_values($hosting_columns), array('number_of_hosting_services'));
         if ($getting_started_offered && $user->canHideGettingStarted()) $history_columns[] = 'display_getting_started';
         $history_before = $history_op->capture('user_set', $history_settings_ids, $history_columns);
@@ -252,6 +258,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
                 SET display_domain_live_dns = :new_display_domain_live_dns
                 WHERE user_id = :user_id");
             $stmt->bindValue('new_display_domain_live_dns', $new_display_domain_live_dns, PDO::PARAM_INT);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($domain_health_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_domain_health = :new_display_domain_health
+                WHERE user_id = :user_id");
+            $stmt->bindValue('new_display_domain_health', $new_display_domain_health, PDO::PARAM_INT);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
 
@@ -376,6 +394,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
 
     if ($domain_lock_offered) $_SESSION['s_display_domain_lock'] = $new_display_domain_lock;
     if ($domain_live_dns_offered) $_SESSION['s_display_domain_live_dns'] = $new_display_domain_live_dns;
+    if ($domain_health_offered) $_SESSION['s_display_domain_health'] = $new_display_domain_health;
     if ($hosting_offered) {
         $_SESSION['s_number_of_hosting_services'] = $new_number_of_hosting_services;
         foreach ($hosting_columns as $column) {
@@ -472,6 +491,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
 
         }
 
+        if ($domain_health_available) {
+
+            $stmt = $pdo->prepare("
+                SELECT display_domain_health
+                FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $new_display_domain_health = (string) $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+        }
+
         if ($hosting_available) {
 
             $stmt = $pdo->prepare("
@@ -533,9 +565,11 @@ echo $form->showMultipleSelectOption(_('Category'), 'category', $new_display_dom
 echo $form->showMultipleSelectOption(_('Owner'), 'owner', $new_display_domain_owner);
 if ($domain_lock_available) echo $form->showMultipleSelectOption(_('Transfer Lock'), 'lock', $new_display_domain_lock);
 if ($domain_live_dns_available) echo $form->showMultipleSelectOption(_('Live DNS'), 'live_dns', $new_display_domain_live_dns);
+if ($domain_health_available) echo $form->showMultipleSelectOption(_('Health'), 'health', $new_display_domain_health);
 echo $form->showMultipleSelectBottom('');
 if ($domain_lock_available) echo $form->showInputHidden('domain_lock_offered', '1');
 if ($domain_live_dns_available) echo $form->showInputHidden('domain_live_dns_offered', '1');
+if ($domain_health_available) echo $form->showInputHidden('domain_health_offered', '1');
 
 $display_fields_shown = array();
 echo $form->showMultipleSelectTop('custom_domain_fields', _('Custom Domain Fields to Display'), '');

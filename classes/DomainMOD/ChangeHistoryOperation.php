@@ -396,8 +396,10 @@ class ChangeHistoryOperation
     /*
      * Records one explicit change, for fields that aren't columns (such as Refresh's DNS servers, or SSL Refresh's issuer)
      * or that follow their own rules. $via is where a looked-up value came from (registrar, rdap, whois, dns, or tls).
+     * $kind is how the value compares and shows: 'text', or 'raw' for a plain ASCII address (see ChangeHistory::RAW_FIELDS).
      */
-    public function record($type, $id, $field, $old, $new, $via = '', $old_display = '', $new_display = '', $detail = '')
+    public function record($type, $id, $field, $old, $new, $via = '', $old_display = '', $new_display = '', $detail = '',
+                           $kind = 'text')
     {
         if (!$this->enabled) return;
         $old = (string) ($old ?? '');
@@ -405,7 +407,8 @@ class ChangeHistoryOperation
         if ($old === $new && (string) $old_display === (string) $new_display) return;
 
         $this->writeChanges(array(array('type' => $type, 'id' => (int) $id, 'name' => $this->itemName($type, (int) $id),
-            'field' => (string) $field, 'kind' => 'text', 'old' => array('v' => $old, 'd' => (string) $old_display),
+            'field' => (string) $field, 'kind' => $kind === 'raw' ? 'raw' : 'text',
+            'old' => array('v' => $old, 'd' => (string) $old_display),
             'new' => array('v' => $new, 'd' => (string) $new_display), 'detail' => (string) $detail, 'via' => (string) $via)));
     }
 

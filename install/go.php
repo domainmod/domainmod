@@ -98,6 +98,7 @@ $temp_task_scheduler_eight = _('Check Watch List');
 $temp_task_scheduler_ten = _('Refresh Domains');
 $temp_task_scheduler_eleven = _('Refresh SSL Certificates');
 $temp_task_scheduler_twelve = _('Find Missing SSL Certificates');
+$temp_task_scheduler_thirteen = _('Check Redirects');
 
 // System Settings
 $installation_language = DEFAULT_LANGUAGE ?? '';
@@ -281,6 +282,7 @@ try {
             `display_domain_fee` TINYINT(1) NOT NULL DEFAULT '1',
             `display_domain_lock` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_live_dns` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_health` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_owner` TINYINT(1) NOT NULL DEFAULT '1',
             `display_ssl_provider` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_account` TINYINT(1) NOT NULL DEFAULT '1',
@@ -663,6 +665,9 @@ try {
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `autorenew` TINYINT(1) NOT NULL DEFAULT '0',
             `privacy` TINYINT(1) NOT NULL DEFAULT '0',
+            `redirect_url` VARCHAR(2048) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
+            `redirect_type` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0',
+            `redirect_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `transfer_lock` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0',
             `epp_status` VARCHAR(1000) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `epp_status_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
@@ -1612,6 +1617,9 @@ try {
             KEY `next_due` (`next_due`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci");
 
+    // Redirect checks: each redirect domain's latest check (DomainMOD\RedirectCheck::tableSql())
+    $pdo->query(DomainMOD\RedirectCheck::tableSql());
+
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
     $pdo->query("
@@ -1902,6 +1910,16 @@ try {
     $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
     $stmt->bindValue('temp_task_description_twelve', DomainMOD\SslFind::TASK_DESCRIPTION, PDO::PARAM_STR);
     $stmt->execute();
+    // Check Redirects is on, since it only contacts the sites of domains set up as redirects (see DomainMOD\RedirectCheck)
+    $stmt = $pdo->prepare("
+        INSERT INTO scheduler
+        (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
+         VALUES
+        (:temp_task_scheduler_thirteen, :temp_task_description_thirteen, 'Every 10 Minutes', '*/10 * * * *', 'redirect-check', '135', '0', '1', :next_run, '" . $timestamp . "')");
+    $stmt->bindValue('temp_task_scheduler_thirteen', $temp_task_scheduler_thirteen, PDO::PARAM_STR);
+    $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+    $stmt->bindValue('temp_task_description_thirteen', DomainMOD\RedirectCheck::TASK_DESCRIPTION, PDO::PARAM_STR);
+    $stmt->execute();
 
 
     $pdo->query("
@@ -1956,6 +1974,7 @@ try {
             `current_key_fingerprint` VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `key_history` TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `password_sign_in_admins_only` TINYINT(1) NOT NULL DEFAULT '0',
+            `health_checks` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT 'renewal,lock,registry,dns,ssl,refresh,redirect',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 

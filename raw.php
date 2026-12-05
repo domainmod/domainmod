@@ -176,6 +176,19 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' 
 
 }
 
+// The same for a list saved with health or redirect SQL (DomainMOD\DomainHealth), when health's columns or the redirect
+// table have gone since, or when it was written under another health signature (the user's date or time zone, the
+// turned-on checks, or the checks that were built, which are all written into the SQL)
+if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)
+    && DomainMOD\DomainHealth::sqlUsesHealth($raw_list_from_sql)
+    && (!DomainMOD\DomainHealth::isAvailable($pdo)
+        || (strpos($raw_list_from_sql, DomainMOD\RedirectCheck::TABLE_SQL) !== false && !DomainMOD\RedirectCheck::isAvailable($pdo))
+        || !hash_equals(DomainMOD\DomainHealth::signature(), is_string($_SESSION['s_raw_list_health'] ?? null) ? $_SESSION['s_raw_list_health'] : ''))) {
+
+    $raw_list_message = $raw_list_mismatch;
+
+}
+
 // The same for a list saved with a Refresh Status filter, when the Refresh Domains task's table has gone since
 if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)
     && strpos($raw_list_from_sql, DomainMOD\DomainFilters::REFRESH_TABLE) !== false && !DomainMOD\DomainFilters::isAvailable('refresh', $pdo)) {

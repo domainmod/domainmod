@@ -709,6 +709,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                             $new_notes_renewal = $timestamp_basic . ' - ' . sprintf(_('Domain Renewed For %s'), $renewal_years_string);
 
+                            // A renewal sets the domain Active, which drops its redirect check when it was Expired or Sold
+                            DomainMOD\RedirectCheck::bumpForStatus($pdo, array((int) $row->id), '1', 'id');
+
                             if ($new_notes != "") {
 
                                 $stmt = $pdo->prepare("
@@ -1445,6 +1448,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             (new DomainMOD\DomainRefresh())->deleteStatus($domain_id_list);
                             DomainMOD\SslFind::deleteStatus($pdo, $domain_id_list);
                             DomainMOD\LiveDns::deleteRows($pdo, $domain_id_list);
+                            DomainMOD\RedirectCheck::deleteRows($pdo, $domain_id_list);
                             // and their hosting links (their delete rows' snapshots list them)
                             if ($links_available) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains($domain_id_list);
 
@@ -1519,6 +1523,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_E', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
 
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '0');
+
                         if ($new_notes != "") {
 
                             $stmt = $pdo->prepare("
@@ -1590,6 +1597,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_S', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
+
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '10');
 
                         if ($new_notes != "") {
 
@@ -1663,6 +1673,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_A', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
 
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '1');
+
                         if ($new_notes != "") {
 
                             $stmt = $pdo->prepare("
@@ -1734,6 +1747,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_T', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
+
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '2');
 
                         if ($new_notes != "") {
 
@@ -1807,6 +1823,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_PRg', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
 
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '5');
+
                         if ($new_notes != "") {
 
                             $stmt = $pdo->prepare("
@@ -1879,6 +1898,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_PRn', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
 
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '3');
+
                         if ($new_notes != "") {
 
                             $stmt = $pdo->prepare("
@@ -1950,6 +1972,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
                         $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_PO', $new_notes);
                         $history_before = $bulk_history_capture($history_op, $domain_array);
+
+                        // A status into or out of Expired or Sold drops the domains' redirect checks (see DomainMOD\RedirectCheck)
+                        DomainMOD\RedirectCheck::bumpForStatus($pdo, $domain_array, '4');
 
                         if ($new_notes != "") {
 

@@ -374,6 +374,12 @@ function domainmodServerList(selector) {
         } else if (status === 409 && answer && answer.reload && answer.reason === 'filter') {
             showMessage('reload', messages.filterReload || messages.reload, messages.reloadLink,
                 config.filterReloadUrl || window.location.href);
+        } else if (status === 409 && answer && answer.reload && answer.reason === 'health'
+            && typeof answer.error === 'string' && answer.error !== '') {
+            // The Domains list's health signature changed (see DomainMOD\DomainHealth::signature()): the endpoint's own
+            // message says so, and Reload draws the list again with the filters as they are (the list's whole state, since
+            // filters applied with the Filters panel's form aren't in the page's address)
+            showMessage('reload', answer.error, messages.reloadLink, config.reloadUrl || window.location.href);
         } else if (status === 409 && answer && answer.reload) {
             showMessage('reload', messages.reload, messages.reloadLink, config.reloadUrl || window.location.href);
         } else if (status === 503 && answer && typeof answer.error === 'string' && answer.error !== '') {

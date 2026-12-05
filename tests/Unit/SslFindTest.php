@@ -580,8 +580,12 @@ class SslFindTest extends TestCase
         $this->assertNotFalse($noted);
         $this->assertLessThan($noted, $guard);
         $this->assertStringContainsString('DomainMOD\\SslFind::noteTimeLimit($find_left_out);', $cron);
-        // its turn counts only after a run that had time to check a domain
-        $this->assertStringContainsString("if (\$row->slug != 'ssl-find') DomainMOD\\Scheduler::noteRan(\$row->slug);", $cron);
+        // its turn counts only after a run that had time to check a domain: the early call skips it (and Check Redirects,
+        // which notes its own turn the same way), and its own block notes it after its checks
+        $early = strpos($cron, "if (\$row->slug != 'ssl-find' && \$row->slug != 'redirect-check') DomainMOD\\Scheduler::noteRan(\$row->slug);");
+        $this->assertNotFalse($early);
+        $this->assertLessThan($early, $guard);
+        $this->assertGreaterThan($early, strpos($cron, 'if (!$find_left_out) DomainMOD\\Scheduler::noteRan($row->slug);'));
         $too_short = strpos($cron, '$find_left_out = $find_left_out || $ssl_find->tooShort();');
         $this->assertNotFalse($too_short);
         $this->assertNotFalse(strpos($cron, 'if (!$find_left_out) DomainMOD\\Scheduler::noteRan($row->slug);', $too_short));

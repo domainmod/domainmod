@@ -114,7 +114,7 @@ class ChangeHistoryFieldNames
                     'two_factor_required' => _('Require MFA for All Users'),
                     'password_sign_in_admins_only' => _('Password Sign-In'),
                     'history_retention_months' => _('Keep change history for'), 'use_watch_list' => _('Use the Watch List'),
-                    'db_version' => _('Database Version')) + $defaults;
+                    'health_checks' => _('Domain Health Checks'), 'db_version' => _('Database Version')) + $defaults;
             case 'user':
                 return array('first_name' => _('First Name'), 'last_name' => _('Last Name'), 'username' => _('Username'),
                     'email_address' => _('Email Address'), 'admin' => _('Admin Privileges'), 'read_only' => _('Read-Only'),
@@ -159,6 +159,7 @@ class ChangeHistoryFieldNames
                     'display_domain_fee' => $column(_('Fee'), $domain_page),
                     'display_domain_lock' => $column(_('Transfer Lock'), $domain_page),
                     'display_domain_live_dns' => $column(_('Live DNS'), $domain_page),
+                    'display_domain_health' => $column(_('Health'), $domain_page),
                     'display_ssl_owner' => $column(_('Owner'), $ssl_page),
                     'display_ssl_provider' => $column(_('SSL Provider'), $ssl_page),
                     'display_ssl_account' => $column(_('Account'), $ssl_page),

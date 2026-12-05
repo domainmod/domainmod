@@ -1931,6 +1931,35 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     }
 }
 
+/* Edit Domain's Health section (DomainHealth::editCard()), a fact list with a third column: each check's name, its
+   state, then its sentence, so every sentence starts at the same place. Each name starts a new row, since Overall has no
+   sentence, and a check that's turned off has only its sentence, across the state and sentence columns. On phones the
+   state sits just above its sentence (when it has one), under the name. */
+.domainmod-health-facts > dt {
+    grid-column-start: 1;
+}
+.domainmod-health-facts > dd.domainmod-health-state:has(+ dd) {
+    margin-bottom: .125rem;
+}
+@media (min-width: 576px) {
+    .domainmod-facts.domainmod-health-facts {
+        /* The state column stops at 10rem, so a long translated state wraps instead of squeezing the sentences */
+        grid-template-columns: max-content fit-content(10rem) minmax(0, 1fr);
+    }
+    .domainmod-health-facts > dd.domainmod-health-state:has(+ dd) {
+        margin-bottom: .5rem;
+    }
+    .domainmod-health-facts > dd.domainmod-health-off {
+        grid-column: 2 / -1;
+    }
+}
+
+/* Edit Domain's Redirect result (RedirectCheck::resultPart()): a saved address or a found one can be up to 2,048
+   characters with no break in it, so it wraps anywhere instead of running past the card's edge on a phone */
+#domainmod-redirect-result {
+    overflow-wrap: anywhere;
+}
+
 /* The Data Warehouse's DNS records (DwDisplay::recordList()), one record per line: long names and values (such as TXT
    records) wrap anywhere rather than widening the table, each name is bold so it stands apart from its value, and the
    SOA record's timers sit in a compact stacked list under it, indented on the start side (the right in right-to-left

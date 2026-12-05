@@ -187,6 +187,67 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
 }
 
 /*
+ * The Domain Health checks that count (DomainMOD\DomainHealth), saved by their own form as one setting, once the 5.01.0
+ * database update has added it. An empty submission means every check off, never the defaults. Saved the same way as
+ * the Watch List switch below, with the user's row rechecked under its lock, and recorded in the Change History.
+ */
+$health_available = DomainMOD\DomainHealth::isAvailable($pdo) && DEMO_INSTALLATION == false;
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['health_form'] ?? '') === '1') {
+
+    $new_health_checks = array();
+    foreach (DomainMOD\DomainHealth::CHECKS as $health_check) {
+        if ((int) ($_POST['new_health_' . $health_check] ?? 0) === 1) $new_health_checks[] = $health_check;
+    }
+    $health_saved = false;
+    if ($health_available) {
+
+        $pdo->beginTransaction();
+        try {
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            DomainMOD\KeyState::lock($pdo);
+            $stmt = $pdo->prepare("
+                SELECT admin, read_only
+                FROM users
+                WHERE id = :user_id
+                  AND active = '1'
+                FOR UPDATE");
+            $stmt->bindValue('user_id', (int) $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $health_user = $stmt->fetch();
+            $stmt->closeCursor();
+            if ($health_user && (int) $health_user->admin === 1 && (int) $health_user->read_only === 0) {
+                $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('health_checks'));
+                $stmt = $pdo->prepare("
+                    UPDATE settings
+                    SET health_checks = :health_checks,
+                        update_time = :update_time");
+                $stmt->bindValue('health_checks', implode(',', $new_health_checks), PDO::PARAM_STR);
+                $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+                $stmt->execute();
+                $history_op->compare($history_before);
+                $health_saved = true;
+            }
+            $history_op->finish();
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollback();
+            throw $e;
+        }
+
+    }
+
+    if ($health_saved) {
+        $_SESSION['s_message_success'] .= _('The Domain Health settings were updated.') . '<BR>';
+    } else {
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+    }
+
+    header("Location: index.php");
+    exit;
+
+}
+
+/*
  * "Use the Watch List", saved by its own form, once the database update has added the Watch List
  * (WatchList::isAvailable()). Off hides the Watch List and stops its checks, and keeps its entries (see
  * WatchList::isEnabled()). The administrator and read-only flags are read as the database has them now, with the user's
@@ -631,6 +692,21 @@ if ($history_available) {
     echo $form->showDropdownBottom('</div>');
     echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Change History'), 'change-history', ob_get_clean())
         . $form->showSubmitButton(_('Update Change History Setting'), '', '') . $form->showFormBottom('') . '</div>';
+
+}
+
+// The Domain Health checks that count (see above)
+if ($health_available) {
+
+    ob_start();
+    echo $form->showInputHidden('health_form', '1');
+    echo '<p class="domainmod-span-all">' . _("Choose which checks count toward each domain's health on the Domains list, the domain's page, and the Dashboard. A check that's turned off doesn't count toward any domain's health.") . '</p>';
+    $health_enabled = DomainMOD\DomainHealth::enabledChecks($pdo, true);
+    foreach (DomainMOD\DomainHealth::checkNames() as $health_check => $health_name) {
+        echo $form->showSwitch($health_name, '', 'new_health_' . $health_check, in_array($health_check, $health_enabled, true) ? 1 : 0, '<div class="domainmod-span-all mb-3">', '</div>');
+    }
+    echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Domain Health'), 'domain-health', ob_get_clean())
+        . $form->showSubmitButton(_('Update Domain Health Settings'), '', '') . $form->showFormBottom('') . '</div>';
 
 }
 
