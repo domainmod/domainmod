@@ -50,7 +50,7 @@ $refresh_on = $refresh_offered && (new DomainMOD\SslBulk($pdo))->refreshTaskOn()
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
-    if (!DomainMOD\SslBulk::isAction($action) || ($action === 'RF' && !$refresh_on)) {
+    if (!DomainMOD\SslBulk::isOffered($action, $pdo) || ($action === 'RF' && !$refresh_on)) {
 
         $form->addFieldError('action', _('Invalid selection, please try again'), true);
 
@@ -80,6 +80,9 @@ echo $form->showFormTop('');
 echo $form->showDropdownTop('action', _('Choose Action'), '', '', '', false, true);
 echo $form->showDropdownOption('', _('Choose Action'), $action);
 foreach (DomainMOD\SslBulk::actionNames() as $code => $name) {
+
+    // The Order Expiry Date actions only once the database update has added the column
+    if (!DomainMOD\SslBulk::isOffered($code, $pdo)) continue;
 
     if ($code === 'RF') {
 

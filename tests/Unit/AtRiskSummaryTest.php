@@ -141,11 +141,11 @@ class AtRiskSummaryTest extends TestCase
         // Each report lets its tile's View link filter to soon, counts it, and draws its badge from the same reasons
         $ssl = file_get_contents($root . '/reporting/ssl/at-risk.php');
         $this->assertStringContainsString("\$show_values = array('all', 'overdue', 'soon', 'autorenew', 'nofee');", $domains);
-        $this->assertStringContainsString("if (!in_array(\$show, array('all', 'soon', 'expiring', 'domain', 'overdue', 'nofee'), true)) \$show = 'all';", $ssl);
+        $this->assertStringContainsString("if (!in_array(\$show, array('all', 'soon', 'expiring', 'order', 'domain', 'overdue', 'nofee'), true) || (\$show === 'order' && !\$order_dates)) \$show = 'all';", $ssl);
         $this->assertStringContainsString("if (!in_array(\$show, array('all', 'soon', 'confirm', 'expiring', 'overdue', 'nofee'), true)) \$show = 'all';", $hosting);
-        $this->assertStringContainsString("\$counts = array('soon' => 0, 'expiring' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);", $ssl);
+        $this->assertStringContainsString("\$counts = array('soon' => 0, 'expiring' => 0, 'order' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);", $ssl);
         $this->assertStringContainsString("\$counts = array('soon' => 0, 'confirm' => 0, 'expiring' => 0, 'overdue' => 0, 'nofee' => 0);", $hosting);
-        $this->assertStringContainsString('$today, $risk_end,' . "\n" . '    $time->userTodayPlusDays($soon_days, $today));', $ssl);
+        $this->assertStringContainsString("'', false, 'next_date')," . "\n" . '    $today, $risk_end, $time->userTodayPlusDays($soon_days, $today));', $ssl);
         $this->assertStringContainsString('DomainMOD\HostingReport::atRisk($services, $today, $risk_end, DomainMOD\Hosting::addDays($today, $soon_days));', $hosting);
         foreach (array($domains, $ssl, $hosting) as $source) {
             $this->assertStringContainsString("'soon' => array(\$soon_label, \$soon_tooltip, 'danger'),", $source);
@@ -154,5 +154,12 @@ class AtRiskSummaryTest extends TestCase
         $index = file_get_contents($root . '/reporting/index.php');
         $this->assertStringContainsString('$at_risk_reasons = $figures->atRiskReasons();', $index);
         $this->assertStringContainsString("DomainMOD\AtRiskSummary::cardSoon(\$count, \$at_risk_reasons[\$type] ?? array())", $index);
+        // The SSL report's lead line counts as overdue only what its Overdue tile counts, not an ended order, which the
+        // order tile and the summary count (an ended order once made the page read "1 of them overdue" over a 0 tile)
+        $this->assertStringContainsString("if (\$counts['overdue'] === 0) {", $ssl);
+        $this->assertStringContainsString("number_format(\$total_at_risk), number_format(\$counts['overdue']));", $ssl);
+        $this->assertStringNotContainsString('order_ended) $past_due++', $ssl);
+        // and its Days Left says Order Ended, not Overdue, when only the order date has passed
+        $this->assertStringContainsString("return !in_array('overdue', \$row->reasons, true) && !empty(\$row->order_ended) ? _('Order Ended') : _('Overdue');", $ssl);
     }
 }

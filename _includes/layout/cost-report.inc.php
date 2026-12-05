@@ -382,7 +382,9 @@ if ($submission_failed != 1) {
         } elseif ($report_section == 'domains') {
             $report_empty_text = _('No live domains with a fee and a conversion rate expire between these dates.');
         } else {
-            $report_empty_text = _('No live SSL certificates with a fee and a conversion rate expire between these dates.');
+            $report_empty_text = DomainMOD\SslOrderDate::isAvailable()
+                ? _('No live SSL certificates with a fee and a conversion rate are due for renewal between these dates.')
+                : _('No live SSL certificates with a fee and a conversion rate expire between these dates.');
         }
         // The link back to every date is left out when clearing the range would change nothing
         echo $layout->emptyState('bi-calendar-x', _('No costs in this date range'), $report_empty_text, '', '',

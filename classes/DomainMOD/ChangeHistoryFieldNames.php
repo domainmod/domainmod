@@ -166,6 +166,7 @@ class ChangeHistoryFieldNames
                     'display_ssl_domain' => $column(_('Domain'), $ssl_page),
                     'display_ssl_type' => $column(_('SSL Type'), $ssl_page),
                     'display_ssl_expiry_date' => $column(_('Expiry Date'), $ssl_page),
+                    'display_ssl_order_expiry_date' => $column(_('Order Expiry Date'), $ssl_page),
                     'display_ssl_ip' => $column(_('IP Address'), $ssl_page),
                     'display_ssl_category' => $column(_('Category'), $ssl_page),
                     'display_ssl_fee' => $column(_('Fee'), $ssl_page),

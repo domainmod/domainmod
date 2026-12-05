@@ -43,7 +43,7 @@ $datatable_options = 'domainmodTable(\'#' . $slug . '\', {
                           "autoWidth": true,
                           "bAutoWidth": false,
                           "ordering": true,
-                          "order": [[ 4, "asc" ]],
+                          "order": [[ ' . (DomainMOD\SslOrderDate::isAvailable() ? 6 : 4) . ', "asc" ]],
                           "bSortClasses": false,
                           "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
                       });';

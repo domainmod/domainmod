@@ -723,7 +723,7 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, the hosting links', the subdomains', the fees' (see feeCleanup()), then
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting links', the subdomains', the fees' (see feeCleanup()), then
      * every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
@@ -738,6 +738,7 @@ class RestoreRecovery
         self::sslFindCleanup($pdo, $restore_id);
         self::liveDnsCleanup($pdo, $restore_id);
         self::healthCleanup($pdo);
+        self::sslOrderDateCleanup($pdo);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::ssoCleanup($pdo, $restore_id));
@@ -1644,6 +1645,100 @@ class RestoreRecovery
 
         DomainHealth::resetAvailable();
         RedirectCheck::resetAvailable();
+    }
+
+    /*
+     * SSL order dates after a restore of a 5.01.0 or later database (an older one is left to the next Upgrade Database,
+     * and SslOrderDate::isAvailable() is false until then), built the same way as healthCleanup(), each step only when its
+     * table is there:
+     * - each new column (SslOrderDate::COLUMN_SHAPES) that's missing is added with its default, and one restored in
+     *   another shape is changed back only when every saved value fits, or logged and left as it is (order dates stay
+     *   unavailable until someone fixes it),
+     * - and once ssl_certs.order_expiry_date is a DATE column, any stored order date that's neither the empty 1970-01-01
+     *   nor a real date after it (one before 1970-01-01, such as a hand-edited 0000-00-00, one with a zero month or day,
+     *   such as 2027-01-00, or a day past its month's end, such as 2027-02-29, which a dump imported with a looser SQL
+     *   mode can hold) is set to the empty 1970-01-01, so no invalid date in a restored backup is ever read as a real
+     *   order date.
+     * The log entry says how many columns it added, which it left, and how many order dates it cleared. A database error
+     * throws, as the other recovery steps' errors do.
+     */
+    public static function sslOrderDateCleanup(\PDO $pdo)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, SslOrderDate::AVAILABLE_FROM, '<')) return;
+
+        $tables = $pdo->query("
+            SELECT TABLE_NAME
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('ssl_certs', 'user_settings')")->fetchAll(\PDO::FETCH_COLUMN);
+        $tables = array_map('strtolower', $tables);
+
+        $added = 0;
+        $left = array();
+        $cleared = 0;
+        $mode = (string) $pdo->query("SELECT @@SESSION.sql_mode")->fetchColumn();
+        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
+        try {
+            foreach (SslOrderDate::COLUMN_SHAPES as $table => $columns) {
+                if (!in_array($table, $tables, true)) continue;
+                foreach ($columns as $column => $shape) {
+                    list($type_sql, $default_sql, , $fits) = SslOrderDate::COLUMN_DEFINITIONS[$table][$column];
+                    $have = self::columnShape($pdo, $table, $column);
+                    if ($have === null) {
+                        $pdo->exec("ALTER TABLE `" . $table . "` ADD `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                        $added++;
+                        continue;
+                    }
+                    if ($have === $shape) continue;
+                    if ($have[0] !== $shape[0]) {
+                        $unfit = (int) $pdo->query("
+                            SELECT COUNT(*)
+                            FROM `" . $table . "`
+                            WHERE `" . $column . "` IS NOT NULL
+                              AND NOT (" . $fits . ")")->fetchColumn();
+                        if ($unfit > 0) {
+                            $left[] = $table . '.' . $column;
+                            continue;
+                        }
+                    }
+                    try {
+                        if ($have[0] !== $shape[0]) {
+                            $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NULL DEFAULT " . $default_sql);
+                        }
+                        $pdo->exec("UPDATE `" . $table . "` SET `" . $column . "` = " . $default_sql . " WHERE `" . $column . "` IS NULL");
+                        $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                    } catch (\PDOException $e) {
+                        if (!self::isDataError($e)) throw $e;
+                        $left[] = $table . '.' . $column;
+                    }
+                }
+            }
+
+            // Only once the column is a DATE (a column left in another shape keeps order dates unavailable anyway)
+            $order_shape = self::columnShape($pdo, 'ssl_certs', 'order_expiry_date');
+            if ($order_shape !== null && $order_shape[0] === 'date') {
+                $cleared = (int) $pdo->exec("
+                    UPDATE ssl_certs
+                    SET order_expiry_date = '" . SslOrderDate::NOT_SET . "'
+                    WHERE order_expiry_date <> '" . SslOrderDate::NOT_SET . "'
+                      AND (order_expiry_date < '" . SslOrderDate::NOT_SET . "'
+                        OR MONTH(order_expiry_date) = 0
+                        OR DAYOFMONTH(order_expiry_date) = 0
+                        OR DAYOFMONTH(order_expiry_date) > DAYOFMONTH(LAST_DAY(order_expiry_date)))");
+            }
+        } finally {
+            $stmt = $pdo->prepare("SET SESSION sql_mode = :mode");
+            $stmt->bindValue('mode', $mode, \PDO::PARAM_STR);
+            $stmt->execute();
+        }
+
+        if ($added > 0 || $left || $cleared > 0) {
+            (new Log('restore'))->warning('SSL order date columns repaired after a restore', array('Added' => $added,
+                'Left as they are' => implode(', ', $left), 'Invalid order dates cleared' => $cleared));
+        }
+
+        SslOrderDate::resetAvailable();
     }
 
     // Whether a failed statement was refused for its data (SQLSTATE class 22, or MySQL's incorrect, truncated, too long,

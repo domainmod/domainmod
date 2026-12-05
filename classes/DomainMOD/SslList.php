@@ -163,8 +163,9 @@ class SslList extends ListQuery
 
         $parts['range_string'] = '';
         if ($start_date != '' && $start_date != 'YYYY-MM-DD') {
-            $parts['range_string'] = " AND (sslc.expiry_date >= " . $pdo->quote($start_date) . " AND sslc.expiry_date <= "
-                . $pdo->quote($end_date) . ")";
+            // Either date in the range (see SslOrderDate::rangeSql()), as the Dashboard's Coming Up counts them
+            $parts['range_string'] = " AND " . SslOrderDate::rangeSql('sslc', $start_date, $end_date, $pdo,
+                SslOrderDate::isAvailable($pdo));
         }
 
         // The keyword matches the certificate's name, its domain, and from the 5.0.0 update its subdomain
@@ -202,7 +203,8 @@ class SslList extends ListQuery
     {
         return $parts['is_active_string'] . $parts['oid_string'] . $parts['did_string'] . $parts['sslpid_string']
             . $parts['sslpaid_string'] . $parts['ssltid_string'] . $parts['sslipid_string'] . $parts['sslpcid_string']
-            . $parts['lookup_string'] . $parts['refresh_string'] . $parts['range_string'] . $parts['search_string'];
+            . $parts['lookup_string'] . $parts['refresh_string'] . ($parts['order_date_string'] ?? '') . $parts['range_string']
+            . $parts['search_string'];
     }
 
     /*
@@ -273,21 +275,23 @@ class SslList extends ListQuery
             . " COALESCE(SUM(CASE WHEN f.id IS NOT NULL AND c.id IS NULL THEN 1 ELSE 0 END), 0) AS no_currency_count";
     }
 
-    // The columns every row has, plus the current custom fields, and from the 5.0.0 update the name of the subdomain the
-    // certificate covers (subdomain_name, NULL for none), from a subquery so no row is repeated
+    // The columns every row has, plus the current custom fields, from the 5.0.0 update the name of the subdomain the
+    // certificate covers (subdomain_name, NULL for none), from a subquery so no row is repeated, and from the 5.01.0
+    // update the certificate's Order Expiry Date (see SslOrderDate)
     public function selectSql()
     {
         $subdomain = Subdomains::isAvailable($this->pdo)
             ? ", sslc.subdomain_id, (SELECT sd.subdomain FROM subdomains AS sd WHERE sd.id = sslc.subdomain_id) AS subdomain_name"
             : ", 0 AS subdomain_id, NULL AS subdomain_name";
-        return "SELECT " . self::SELECT_COLUMNS . $subdomain . $this->field_columns;
+        $order = SslOrderDate::isAvailable($this->pdo) ? ", sslc.order_expiry_date" : '';
+        return "SELECT " . self::SELECT_COLUMNS . $subdomain . $order . $this->field_columns;
     }
 
-    // The names of the list's own columns in its rows, subdomain_id and subdomain_name included (see
-    // ListQuery::builtInColumnNames())
+    // The names of the list's own columns in its rows, subdomain_id, subdomain_name, and order_expiry_date included (see
+    // ListQuery::builtInColumnNames()), so a new custom field can't take one of them as its Database Field Name
     public static function builtInColumnNames()
     {
-        return array_merge(parent::builtInColumnNames(), array('subdomain_id', 'subdomain_name'));
+        return array_merge(parent::builtInColumnNames(), array('subdomain_id', 'subdomain_name', 'order_expiry_date'));
     }
 
     // The SSL Certificates list's columns, for ListQuery::tableSearchSql()

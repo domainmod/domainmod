@@ -153,7 +153,7 @@ class SslRefresh
 
             $summary = sprintf(_('SSL certificate %s refreshed.'), (new Layout())->ltr($plain_name));
             return $this->result(true, $summary, $outcome['reasons'], $outcome['changes'],
-                $this->trustNotes($outcome['code'], $outcome['details']));
+                array_merge($this->trustNotes($outcome['code'], $outcome['details']), $this->heldNotes($outcome['held'])));
 
         } finally {
 
@@ -177,7 +177,8 @@ class SslRefresh
         list($code, $details) = $this->lookup->fetch($host, $deadline, false);
         $details['started'] = $started;
         $outcome = array('kind' => SslRefreshSchedule::FAILURE, 'code' => $code, 'details' => $details,
-            'started' => $started, 'saved' => false, 'changed' => false, 'reasons' => array(), 'changes' => array());
+            'started' => $started, 'saved' => false, 'changed' => false, 'reasons' => array(), 'changes' => array(),
+            'held' => '');
 
         if ($code === 'deferred' || $code === 'guard_error') {
             $outcome['kind'] = SslRefreshSchedule::HOLD_KIND;
@@ -185,7 +186,9 @@ class SslRefresh
         }
         if (!in_array($code, SslLookup::$saved_codes, true)) return $outcome;
 
-        list($success, $reasons, $changes, $state) = $this->apply($before, $code, $details, $scheduled, $schedule_revision);
+        $applied = $this->apply($before, $code, $details, $scheduled, $schedule_revision);
+        list($success, $reasons, $changes, $state) = $applied;
+        $held = (string) ($applied[4] ?? '');
         $outcome['reasons'] = $reasons;
 
         // A stale result, or one another request's write got in the way of (as Refresh Domains treats a conflict), isn't
@@ -199,6 +202,7 @@ class SslRefresh
             $outcome['saved'] = true;
             $outcome['changed'] = !empty($changes);
             $outcome['changes'] = $changes;
+            $outcome['held'] = $held;
         }
 
         return $outcome;
@@ -237,7 +241,7 @@ class SslRefresh
             // a person refreshed, edited, deleted, or marked as no longer live meanwhile isn't looked up
             $row = $this->getCertificateRow($ssl_id);
             $status = $this->readSchedule($ssl_id);
-            if (!$row || !SslRefreshSchedule::isEligible($row->active, $row->expiry_date, time())
+            if (!$row || !SslRefreshSchedule::isEligible($row->active, $row->expiry_date, time(), $row->order_expiry_date ?? '')
                 || !SslRefreshSchedule::isDue($status, $row->expiry_date, time())) continue;
 
             // Someone is refreshing it right now, so it's held for an hour
@@ -253,7 +257,7 @@ class SslRefresh
                 $locked = $this->getCertificateRow($ssl_id);
                 $status = $this->readSchedule($ssl_id);
                 if (!$locked || (string) $locked->name !== (string) $row->name || (int) $locked->domain_id !== (int) $row->domain_id
-                    || !SslRefreshSchedule::isEligible($locked->active, $locked->expiry_date, time())
+                    || !SslRefreshSchedule::isEligible($locked->active, $locked->expiry_date, time(), $locked->order_expiry_date ?? '')
                     || !SslRefreshSchedule::isDue($status, $locked->expiry_date, time())) continue;
                 $revision = $status === null ? 0 : (int) $status['revision'];
 
@@ -329,7 +333,7 @@ class SslRefresh
             SELECT c.id
             FROM ssl_certs AS c
             LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
-            WHERE " . self::eligibleSql('c') . "
+            WHERE " . self::eligibleSql('c', $pdo) . "
               AND (s.ssl_id IS NULL
                 OR (s.hold_until <= :now_hold
                     AND (s.next_due <= :now_due
@@ -351,10 +355,12 @@ class SslRefresh
     }
 
     // SslRefreshSchedule::isEligible()'s rule in SQL, on the certificate table as $alias, with an :expired_since value
-    public static function eligibleSql($alias)
+    // (an Expired certificate's window runs from the later of its two dates, see SslOrderDate::latestSql(), once $pdo,
+    // the connection the SQL runs on, has order dates)
+    public static function eligibleSql($alias, \PDO $pdo)
     {
         return "(" . $alias . ".active IN " . SslList::LIVE_STATUSES . " OR (" . $alias . ".active = '0' AND "
-            . $alias . ".expiry_date >= :expired_since))";
+            . SslOrderDate::latestSql($alias, SslOrderDate::isAvailable($pdo)) . " >= :expired_since))";
     }
 
     /*
@@ -376,10 +382,11 @@ class SslRefresh
             $next = null;
             $after = '0';
             $stmt = $pdo->prepare("
-                SELECT c.id, c.active, c.expiry_date, s.ssl_id AS has_status, s.next_due, s.hold_until, s.failures, s.last_success
+                SELECT c.id, c.active, c.expiry_date" . (SslOrderDate::isAvailable($pdo) ? ", c.order_expiry_date" : "") . ",
+                    s.ssl_id AS has_status, s.next_due, s.hold_until, s.failures, s.last_success
                 FROM ssl_certs AS c
                 LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
-                WHERE " . self::eligibleSql('c') . "
+                WHERE " . self::eligibleSql('c', $pdo) . "
                   AND c.id > :after
                 ORDER BY c.id
                 LIMIT " . self::NEXT_DUE_PAGE);
@@ -394,9 +401,10 @@ class SslRefresh
                     if ($row['has_status'] === null) return false;
                     $check = SslRefreshSchedule::nextCheck($row, $row['expiry_date']);
                     $after = (string) $row['id'];
-                    // An Expired certificate is only read for NEAR_EXPIRY_DAYS after its expiry date, so a check after
-                    // that never happens
-                    if (!SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], max(time(), (int) $check))) continue;
+                    // An Expired certificate is only read for NEAR_EXPIRY_DAYS after the later of its expiry date and its
+                    // order expiry date, so a check after that never happens
+                    if (!SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], max(time(), (int) $check),
+                        $row['order_expiry_date'] ?? '')) continue;
                     $next = $next === null ? $check : min($next, $check);
                 }
             } while (count($rows) === self::NEXT_DUE_PAGE);
@@ -720,8 +728,8 @@ class SslRefresh
     protected static function statusLineFor(\PDO $pdo, $ssl_id)
     {
         $stmt = $pdo->prepare("
-            SELECT c.expiry_date, c.active, s.last_success, s.next_due, s.hold_until, s.failures, s.last_result,
-                s.ssl_id AS has_status
+            SELECT c.expiry_date" . (SslOrderDate::isAvailable($pdo) ? ", c.order_expiry_date" : "") . ", c.active, s.last_success,
+                s.next_due, s.hold_until, s.failures, s.last_result, s.ssl_id AS has_status
             FROM ssl_certs AS c
             LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id
             WHERE c.id = :ssl_id");
@@ -729,7 +737,7 @@ class SslRefresh
         $stmt->execute();
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         $stmt->closeCursor();
-        if (!$row || !SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], time())) return '';
+        if (!$row || !SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], time(), $row['order_expiry_date'] ?? '')) return '';
 
         $esc = function ($text) {
             return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
@@ -762,7 +770,7 @@ class SslRefresh
         // A certificate that's due already is checked by the next run. An Expired certificate that will have aged out of
         // the task by then gets no next date, since that check never happens.
         $next = max(time(), (int) SslRefreshSchedule::nextCheck($row, $row['expiry_date']));
-        $has_next = SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], $next);
+        $has_next = SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], $next, $row['order_expiry_date'] ?? '');
 
         if (!SslRefreshSchedule::isFailure($result)) {
             return sprintf($esc(_('Last checked %s.')), $date(SslRefreshSchedule::time($row['last_success'])))
@@ -796,7 +804,8 @@ class SslRefresh
     public function getCertificateRow($ssl_id)
     {
         $stmt = $this->deeb->cnxx->prepare("
-            SELECT c.id, c.`name`, c.domain_id, c.account_id, c.expiry_date, c.active, d.domain, s.revision
+            SELECT c.id, c.`name`, c.domain_id, c.account_id, c.expiry_date" . (SslOrderDate::isAvailable($this->deeb->cnxx) ? ", c.order_expiry_date" : "") . ",
+                c.active, d.domain, s.revision
             FROM ssl_certs AS c
             LEFT JOIN domains AS d ON d.id = c.domain_id
             LEFT JOIN ssl_cert_status AS s ON s.ssl_id = c.id
@@ -904,9 +913,11 @@ class SslRefresh
      * it), in the same transaction, after the status row's lock. For the task ($scheduled), the schedule row is locked
      * too and nothing is saved when its revision isn't $schedule_revision (the one read before the lookup, 0 for no row),
      * so a click or an edit meanwhile always wins, and the changes are recorded as Scheduled Refresh. Returns
-     * array(success, reasons, changes, state), with state 'saved', 'stale' (something changed meanwhile, or the
+     * array(success, reasons, changes, state, held), with state 'saved', 'stale' (something changed meanwhile, or the
      * certificate is gone), 'conflict' (another request changed the same rows at the same moment), or 'failed' (the
-     * changes couldn't be saved).
+     * changes couldn't be saved), and held the Order Expiry Date that kept an Active certificate from becoming Expired
+     * (see newStatus()), decided from the order date read under the lock, or '' when nothing was held. It's never a
+     * change, so it's never written to the certificate or its notes: refresh() shows it with the result (heldNotes()).
      */
     protected function apply($before, $code, $details, $scheduled = false, $schedule_revision = 0)
     {
@@ -923,7 +934,10 @@ class SslRefresh
 
             $has_domain = ($before->domain !== null);
             $domain = $has_domain ? $this->lockRow("SELECT domain FROM domains WHERE id = :id FOR UPDATE", (int) $before->domain_id) : null;
-            $current = $this->lockRow("SELECT `name`, domain_id, account_id, expiry_date, active, notes FROM ssl_certs WHERE id = :id FOR UPDATE", (int) $before->id);
+            // The order date is read here too, so the status decision uses its current value (an order date changed during
+            // the lookup doesn't stop the refresh, since Refresh never writes it)
+            $current = $this->lockRow("SELECT `name`, domain_id, account_id, expiry_date" . (SslOrderDate::isAvailable($pdo)
+                ? ", order_expiry_date" : "") . ", active, notes FROM ssl_certs WHERE id = :id FOR UPDATE", (int) $before->id);
             $status = $this->lockRow("SELECT revision, refreshed_issuer FROM ssl_cert_status WHERE ssl_id = :id FOR UPDATE", (int) $before->id);
             $schedule_available = self::scheduleAvailable($pdo);
             $schedule = $schedule_available
@@ -932,7 +946,7 @@ class SslRefresh
             if (!$current) {
 
                 $pdo->rollback();
-                return array(false, array(_('That SSL certificate no longer exists.')), array(), 'stale');
+                return array(false, array(_('That SSL certificate no longer exists.')), array(), 'stale', '');
 
             }
 
@@ -949,11 +963,12 @@ class SslRefresh
                 || ($scheduled && ($schedule ? (int) $schedule->revision : 0) !== (int) $schedule_revision)) {
 
                 $pdo->rollback();
-                return array(false, array(_('The SSL certificate changed while it was being refreshed. Please try again.')), array(), 'stale');
+                return array(false, array(_('The SSL certificate changed while it was being refreshed. Please try again.')), array(), 'stale', '');
 
             }
 
-            $compared = $this->compare($current, $code, $details, $status ? $status->refreshed_issuer : null);
+            $compared = $this->compare($current, $code, $details, $status ? $status->refreshed_issuer : null,
+                gmdate('Y-m-d', (int) ($details['started'] ?? time())));
 
             /*
              * The refresh is recorded in the Change History (its action started above), in this transaction: the expiry
@@ -982,7 +997,7 @@ class SslRefresh
             if (empty($compared['changes'])) {
                 $history_op->finish();
                 $pdo->commit();
-                return array(true, array(_('No changes were made.')), array(), 'saved');
+                return array(true, array(_('No changes were made.')), array(), 'saved', $compared['held']);
 
             }
 
@@ -1010,7 +1025,7 @@ class SslRefresh
 
             $pdo->commit();
 
-            return array(true, array(), $compared['changes'], 'saved');
+            return array(true, array(), $compared['changes'], 'saved', $compared['held']);
 
         } catch (\Throwable $e) {
 
@@ -1036,9 +1051,9 @@ class SslRefresh
             // Another request changed the same rows at the same moment (see domainmod_restore_is_conflict())
             if (function_exists('domainmod_restore_is_conflict') && domainmod_restore_is_conflict($e)) {
                 $this->had_conflict = true;
-                return array(false, array(domainmod_restore_conflict_refresh_message()), array(), 'conflict');
+                return array(false, array(domainmod_restore_conflict_refresh_message()), array(), 'conflict', '');
             }
-            return array(false, array(_("The SSL certificate couldn't be updated. Please try again.")), array(), 'failed');
+            return array(false, array(_("The SSL certificate couldn't be updated. Please try again.")), array(), 'failed', '');
 
         }
     }
@@ -1056,12 +1071,13 @@ class SslRefresh
     }
 
     /*
-     * What a lookup with a certificate changes, from the certificate's current expiry date and status ($current) and its
-     * status row's refreshed_issuer (null when neither an import nor a Refresh has recorded one): array('expiry_date',
-     * 'active', 'issuer' (the cleaned plain issuer), 'changes' (lines for the user, translated and escaped), and
-     * 'note_changes' (sentences for the certificate's notes, in English)).
+     * What a lookup with a certificate changes, from the certificate's current expiry date, Order Expiry Date (when it
+     * was read), and status ($current), its status row's refreshed_issuer (null when neither an import nor a Refresh has
+     * recorded one), and $today, the UTC date of the check: array('expiry_date', 'active', 'issuer' (the cleaned plain
+     * issuer), 'changes' (lines for the user, translated and escaped), 'note_changes' (sentences for the certificate's
+     * notes, in English), and 'held' (the order date that kept an Active certificate from becoming Expired, or '')).
      */
-    public function compare($current, $code, $details, $refreshed_issuer)
+    public function compare($current, $code, $details, $refreshed_issuer, $today = '')
     {
         $changes = array();
         $note_changes = array();
@@ -1076,7 +1092,9 @@ class SslRefresh
 
         }
 
-        $new_active = self::newStatus($active, $code);
+        $order_date = SslOrderDate::shown($current->order_expiry_date ?? '');
+        $new_active = self::newStatus($active, $code, $order_date, $today);
+        $held = ($active === 1 && $code === 'expired' && $new_active === 1) ? $order_date : '';
 
         if ($new_active !== $active) {
 
@@ -1111,21 +1129,38 @@ class SslRefresh
         }
 
         return array('expiry_date' => $expiry_date, 'active' => $active, 'issuer' => $issuer, 'changes' => $changes,
-            'note_changes' => $note_changes);
+            'note_changes' => $note_changes, 'held' => $held);
     }
 
     /*
      * The status after a lookup: a matching certificate within its dates (ok or untrusted) makes Expired (0) Active (1),
-     * and an expired one makes Active (1) Expired (0). Pending statuses (3, 4, and 5) are never changed.
+     * and an expired one makes Active (1) Expired (0), unless the certificate's order ($order_date, its Order Expiry
+     * Date, '' for none) still runs on $today (the UTC date of the check), which keeps it Active, so it stays in the
+     * reminders as overdue until a reissued certificate is installed (see SslOrderDate). Pending statuses (3, 4, and 5)
+     * are never changed.
      */
-    public static function newStatus($active, $code)
+    public static function newStatus($active, $code, $order_date = '', $today = '')
     {
         $active = (int) $active;
 
         if ($active === 0 && ($code === 'ok' || $code === 'untrusted')) return 1;
-        if ($active === 1 && $code === 'expired') return 0;
+        if ($active === 1 && $code === 'expired') {
+            $runs = (string) $today !== '' && SslOrderDate::orderRuns(array('order_expiry_date' => (string) $order_date), $today);
+            return $runs ? 1 : 0;
+        }
 
         return $active;
+    }
+
+    // The result-only line for an expired certificate whose running order kept its status (see newStatus()), never
+    // written to the certificate's notes
+    public function heldNotes($order_date)
+    {
+        if ((string) $order_date === '') return array();
+
+        // TRANSLATORS: %s is the date the SSL certificate's order ends, such as 2027-05-01.
+        return array(sprintf(_("The certificate this site serves has expired, but its order runs until %s, so its status wasn't changed."),
+            $this->html($order_date)));
     }
 
     // The two statuses Refresh changes between, named as on the edit page

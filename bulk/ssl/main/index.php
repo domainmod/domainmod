@@ -76,12 +76,19 @@ $action_names = DomainMOD\SslBulk::actionNames();
 // Refresh from Each Site is offered only once the 5.0.0 update has run, never on the demo, and while its task is on
 $refresh_offered = DomainMOD\SslRefresh::scheduleAvailable($pdo) && !(defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true);
 
+// The Order Expiry Date actions are offered only once the 5.01.0 update has run (an apply checks again, under its own
+// transaction, and says so if a restore took the columns away after the preview)
+$order_dates_available = DomainMOD\SslOrderDate::isAvailable($pdo);
+$order_action = in_array($action, DomainMOD\SslBulk::ORDER_DATE_ACTIONS, true);
+
 // (An apply checks the task itself, under the scheduler row's lock, and says so if it was turned off after the preview,
 // and Go Back drops its preview whatever the task's setting)
 if (!DomainMOD\SslBulk::isAction($action)
-    || ($action === 'RF' && (!$refresh_offered || (!in_array($step, array('apply', 'back'), true) && !$bulk->refreshTaskOn())))) {
+    || ($action === 'RF' && (!$refresh_offered || (!in_array($step, array('apply', 'back'), true) && !$bulk->refreshTaskOn())))
+    || ($order_action && !$order_dates_available && !in_array($step, array('apply', 'back'), true))) {
 
     if ($action === 'RF') $_SESSION['s_message_danger'] .= $esc(DomainMOD\SslBulk::refreshOffMessage($is_admin)) . '<BR>';
+    if ($order_action) $_SESSION['s_message_danger'] .= $esc(DomainMOD\SslBulk::orderDateOffMessage($step === 'preview')) . '<BR>';
     header('Location: ../');
     exit;
 
@@ -97,12 +104,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && (int) ($system->authFlags()['read_on
 
 }
 
-// The custom SSL fields, for Update Custom SSL Field
+// The custom SSL fields, for Update Custom SSL Field, and the Date ones, for Copy Order Expiry Date from a Custom Field
 $ssl_fields = array();
-if ($action === 'UCF') {
+if ($action === 'UCF' || $action === 'COF') {
     foreach ($pdo->query("
         SELECT id, `name`, field_name, type_id, description
-        FROM ssl_cert_fields
+        FROM ssl_cert_fields" . ($action === 'COF' ? "
+        WHERE type_id = " . DomainMOD\SslBulk::DATE_FIELD_TYPE : "") . "
         ORDER BY `name`")->fetchAll() as $row) {
         $ssl_fields[(int) $row->id] = $row;
     }
@@ -112,14 +120,16 @@ $status_names = array(1 => _('Active'), 5 => _('Pending (Registration)'), 3 => _
     4 => _('Pending (Other)'), 0 => _('Expired'));
 
 /*
- * The form as it was filled in, from the post: the list, the note, the date, the chosen asset or custom field, and the
+ * The form as it was filled in, from the post: the list, the note, the date, the order date (Change Order Expiry Date,
+ * read from its own box only: a missing box is an error, never a clear), the chosen asset or custom field, and the
  * custom field's value (a check box as '1' or '0'). A value that can't be used is kept as an error for its field.
  */
 $posted_form = function (array $post) use ($action, $ssl_fields) {
     $f = array('list' => $post['raw_list'] ?? null, 'note' => $post['new_notes'] ?? '', 'date' => $post['datepick'] ?? '',
-        'asset_id' => $post['asset_id'] ?? '0', 'field_id' => $post['field_id'] ?? ($_GET['field'] ?? '0'),
-        'custom_value' => '', 'errors' => array());
-    foreach (array('note', 'date', 'asset_id', 'field_id') as $key) {
+        'order_date' => $post[DomainMOD\SslOrderDate::FIELD] ?? '', 'asset_id' => $post['asset_id'] ?? '0',
+        'field_id' => $post['field_id'] ?? ($_GET['field'] ?? '0'), 'custom_value' => '', 'errors' => array());
+    if ($action === 'COE' && $post && !array_key_exists(DomainMOD\SslOrderDate::FIELD, $post)) $f['errors']['order_date'] = 'invalid';
+    foreach (array('note', 'date', 'order_date', 'asset_id', 'field_id') as $key) {
         if (!is_string($f[$key])) {
             $f['errors'][$key] = 'invalid';
             $f[$key] = '';
@@ -148,15 +158,15 @@ $posted_form = function (array $post) use ($action, $ssl_fields) {
  * Checks a filled-in form and builds its preview: the preview's data (saved under a token), or null with the mistakes
  * marked on the form
  */
-$build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitize, $ascii, $host_check, $ssl_fields) {
+$build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitize, $ascii, $host_check, $ssl_fields, $pdo) {
 
     $ok = true;
     // A custom field value's mistake shows under its own input
     $field = $ssl_fields[(int) $f['field_id']] ?? null;
     $custom_input = $field ? DomainMOD\CustomField::inputName($field->field_name) : 'field_id';
     foreach ($f['errors'] as $key => $error) {
-        $form->addFieldError(array('list' => 'raw_list', 'note' => 'new_notes', 'date' => 'datepick', 'asset_id' => 'asset_id',
-            'field_id' => 'field_id')[$key] ?? $custom_input, DomainMOD\SslBulk::rawValueMessage($error));
+        $form->addFieldError(array('list' => 'raw_list', 'note' => 'new_notes', 'date' => 'datepick', 'order_date' => DomainMOD\SslOrderDate::FIELD,
+            'asset_id' => 'asset_id', 'field_id' => 'field_id')[$key] ?? $custom_input, DomainMOD\SslBulk::rawValueMessage($error));
         $ok = false;
     }
 
@@ -192,10 +202,18 @@ $build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitiz
         }
         $values['date'] = (string) $f['date'];
     }
+    if ($action === 'COE' && !isset($f['errors']['order_date'])) {
+        // An empty box clears the order date, and anything else has to be a valid order date
+        if ((string) $f['order_date'] !== '' && !DomainMOD\SslOrderDate::isValid((string) $f['order_date'])) {
+            $form->addFieldError(DomainMOD\SslOrderDate::FIELD, DomainMOD\SslOrderDate::invalidMessage());
+            $ok = false;
+        }
+        $values['date'] = (string) $f['order_date'];
+    }
 
     $asset = null;
     $asset_labels = array('CPC' => _('Category'), 'CIP' => _('IP Address'), 'CSA' => _('SSL Provider Account'),
-        'CT' => _('Certificate Type'));
+        'CT' => _('Certificate Type'), 'COF' => _('Custom Field'));
     if (isset($asset_labels[$action])) {
         $values['asset_id'] = (int) $f['asset_id'];
         $asset = $values['asset_id'] > 0 ? $bulk->readAsset($action, $values['asset_id']) : null;
@@ -231,6 +249,31 @@ $build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitiz
         return null;
     }
 
+    /*
+     * Copy Order Expiry Date from a Custom Field: the field's definition and its values read together, the definition
+     * shared-locked so it can't be deleted in between. A field (or its data column) gone meanwhile is a stale choice.
+     */
+    $sources = array();
+    $copies = array();
+    if ($action === 'COF') {
+        try {
+            $pdo->beginTransaction();
+            $asset_now = $bulk->readAsset('COF', $values['asset_id'], true);
+            if ($asset_now !== null && $asset_now === $asset) {
+                $sources = $bulk->readFieldValues((string) $asset['field_name'], array_keys($matched));
+            }
+            $pdo->commit();
+        } catch (PDOException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $asset_now = null;
+        }
+        if ($asset_now === null || $asset_now !== $asset) {
+            $form->addFieldError('asset_id', _('That custom field changed or no longer exists. Please choose it again.'));
+            return null;
+        }
+        $copies = DomainMOD\SslBulk::copyDates($sources);
+    }
+
     $rows = array();
     $queued = array();
     $reasons = array();
@@ -251,7 +294,7 @@ $build_preview = function (array $f) use ($action, $bulk, $form, $date, $sanitiz
     // The list's lines too, so a delete can match them again under its locks (see DomainMOD\SslBulk::apply())
     return array('action' => $action, 'form' => $form_kept, 'values' => $values, 'asset' => $asset, 'rows' => $rows,
         'order' => array_keys($matched), 'lines' => $matched, 'unmatched' => $unmatched, 'queued' => $queued,
-        'reasons' => $reasons, 'list_lines' => $lines);
+        'reasons' => $reasons, 'sources' => $sources, 'copies' => $copies, 'list_lines' => $lines);
 };
 
 $f = $posted_form(array());
@@ -342,6 +385,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $step === 'preview') {
                 header('Location: index.php?action=' . $action);
                 exit;
 
+            } elseif ($outcome === 'order_off') {
+
+                $_SESSION['s_message_danger'] .= $esc(DomainMOD\SslBulk::orderDateOffMessage(true)) . '<BR>';
+                header('Location: ../');
+                exit;
+
             } elseif ($outcome === 'task_off') {
 
                 $_SESSION['s_message_danger'] .= $esc(DomainMOD\SslBulk::refreshOffMessage($is_admin, true)) . '<BR>';
@@ -409,6 +458,19 @@ if ($preview !== null) {
         $what = sprintf($esc(_('Change IP Address to %s.')), $bdi($asset['name']) . ' (' . $ltr(htmlspecialchars_decode($asset['ip'], ENT_QUOTES)) . ')');
     } elseif ($action === 'CED') {
         $what = sprintf($esc(_('Change Expiry Date to %s.')), $ltr($values['date']));
+    } elseif ($action === 'COE') {
+        $what = $values['date'] === '' ? $esc(_('Clear the Order Expiry Date.'))
+            : sprintf($esc(_('Set the Order Expiry Date to %s.')), $ltr($values['date']));
+    } elseif ($action === 'COF') {
+        $will_copy = count(array_filter($preview['copies'], 'strlen'));
+        $will_skip = count($preview['copies']) - $will_copy;
+        // TRANSLATORS: %s is a Date custom SSL field's name.
+        $what = sprintf($esc(_("Copy each certificate's %s into its Order Expiry Date.")), $bdi($asset['name']))
+            . ' ' . $esc(sprintf(ngettext('%s SSL certificate will be updated.', '%s SSL certificates will be updated.', $will_copy), number_format($will_copy)));
+        if ($will_skip > 0) {
+            $what .= ' ' . $esc(sprintf(ngettext('%s SSL certificate has no valid date in that field and will be skipped.',
+                '%s SSL certificates have no valid date in that field and will be skipped.', $will_skip), number_format($will_skip)));
+        }
     } elseif ($action === 'CSA') {
         $what = sprintf($esc(_('Change SSL Provider Account to %s.')), $bdi($asset['provider_name']) . ', ' . $bdi($asset['owner_name'])
             . ' (' . $bdi($asset['username']) . ')') . ' ' . $esc(_("Each certificate's fee is worked out again from the new provider and its type."));
@@ -447,7 +509,11 @@ if ($preview !== null) {
         // The note as it'll be saved (stored escaped, so it's shown unescaped once), keeping its line breaks and spaces
         // as the Change History's notes do, to check before it goes on every certificate
         if ($values['note'] !== '') {
-            if ($action !== 'AN') echo '<p>' . $esc(_('The note is added at the top of each certificate\'s notes.')) . '</p>';
+            if ($action === 'COF') {
+                echo '<p>' . $esc(_("The note is added at the top of the notes of each certificate that's updated.")) . '</p>';
+            } elseif ($action !== 'AN') {
+                echo '<p>' . $esc(_('The note is added at the top of each certificate\'s notes.')) . '</p>';
+            }
             echo '<div class="border rounded p-2 mb-3 small" dir="auto"><div class="fw-semibold">' . $esc(_('Note')) . '</div>'
                 . '<div class="domainmod-history-text">' . $esc_stored($values['note']) . '</div></div>';
         }
@@ -459,8 +525,11 @@ if ($preview !== null) {
             . '<thead><tr><th scope="col" class="text-nowrap">' . $esc(_('Matched Line')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Host') . ' / ' . _('Label')) . '</th>'
             . '<th scope="col" class="text-nowrap">' . $esc(_('Domain')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('SSL Provider')) . '</th>'
             . '<th scope="col" class="text-nowrap">' . $esc(_('SSL Provider Account')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Certificate Type')) . '</th>'
-            . '<th scope="col" class="text-nowrap">' . $esc(_('Expiry Date')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Certificate Status')) . '</th>'
-            . ($action === 'RF' ? '<th scope="col" class="text-nowrap">' . $esc(_('Refresh')) . '</th>' : '') . '</tr></thead><tbody>';
+            . '<th scope="col" class="text-nowrap">' . $esc(_('Expiry Date')) . '</th>'
+            . ($order_action ? '<th scope="col" class="text-nowrap">' . $esc(_('Order Expiry Date')) . '</th>' : '')
+            . '<th scope="col" class="text-nowrap">' . $esc(_('Certificate Status')) . '</th>'
+            . ($action === 'RF' ? '<th scope="col" class="text-nowrap">' . $esc(_('Refresh')) . '</th>' : '')
+            . ($action === 'COF' ? '<th scope="col" class="text-nowrap">' . $esc(_('New Order Expiry Date')) . '</th>' : '') . '</tr></thead><tbody>';
         foreach ($preview['order'] as $id) {
             $row = $rows[$id];
             $status = (int) $row['active'];
@@ -471,17 +540,24 @@ if ($preview !== null) {
                     $refresh_cell = $esc(_('Will be made due'));
                 } else {
                     // refusalMessage() is already escaped, with the names set apart for right-to-left languages
-                    $why = $reason === 'status' ? $esc(DomainMOD\SslBulk::refreshStatusReason())
+                    $why = $reason === 'status' ? $esc(DomainMOD\SslBulk::refreshStatusReason($order_dates_available))
                         : $ssl_refresh->refusalMessage($reason, htmlspecialchars_decode((string) $row['name'], ENT_QUOTES), (string) $row['domain']);
                     $refresh_cell = $esc(_("Won't be checked")) . '<br><span class="small text-body-secondary">' . $why . '</span>';
                 }
                 $refresh_cell = '<td>' . $refresh_cell . '</td>';
             }
+            // The order date the certificate has now, and for Copy, the one it will get, or why it's skipped
+            $order_cell = $order_action ? '<td class="text-nowrap">' . $esc(DomainMOD\SslOrderDate::shown($row['order_expiry_date'] ?? '')) . '</td>' : '';
+            $copy_cell = '';
+            if ($action === 'COF') {
+                $copy = (string) ($preview['copies'][$id] ?? '');
+                $copy_cell = '<td class="text-nowrap">' . ($copy !== '' ? $esc($copy) : $esc(_('Skipped (no valid date)'))) . '</td>';
+            }
             echo '<tr><td dir="auto" class="text-nowrap">' . $esc_stored($preview['lines'][$id]) . '</td><td dir="auto" class="text-nowrap">' . $esc_stored($row['name']) . '</td>'
                 . '<td dir="auto" class="text-nowrap">' . ($row['domain'] !== null ? $esc($row['domain']) : $esc(_('None'))) . '</td>'
                 . '<td dir="auto">' . $esc_stored($row['provider_name']) . '</td><td dir="auto" class="text-nowrap">' . $esc_stored($row['account_username']) . '</td>'
-                . '<td dir="auto">' . $esc_stored($row['type_name']) . '</td><td class="text-nowrap">' . $esc($row['expiry_date']) . '</td>'
-                . '<td class="text-nowrap">' . $esc($status_names[$status] ?? (string) $status) . '</td>' . $refresh_cell . '</tr>';
+                . '<td dir="auto">' . $esc_stored($row['type_name']) . '</td><td class="text-nowrap">' . $esc($row['expiry_date']) . '</td>' . $order_cell
+                . '<td class="text-nowrap">' . $esc($status_names[$status] ?? (string) $status) . '</td>' . $refresh_cell . $copy_cell . '</tr>';
         }
         echo '</tbody></table></div>';
 
@@ -500,12 +576,20 @@ if ($preview !== null) {
     // it deletes (see DomainMOD\BulkDeleteConfirm)
     echo '<div class="domainmod-back-next"><button type="submit" name="step" value="back" class="btn btn-outline-secondary domainmod-css-button">'
         . '<i class="bi bi-arrow-left" aria-hidden="true"></i> ' . $esc($action === 'DD' ? _('Cancel') : _('Go Back')) . '</button>';
-    if ($count > 0 && !($action === 'RF' && !$preview['queued'])) {
+    if ($count > 0 && !($action === 'RF' && !$preview['queued']) && !($action === 'COF' && !array_filter($preview['copies'], 'strlen'))) {
         echo '<button type="submit" name="step" value="apply" class="btn btn-primary btn-danger domainmod-css-button">'
             . $esc($action === 'DD' ? DomainMOD\BulkDeleteConfirm::sslButton($count) : _('Apply')) . '</button>';
     }
     echo '</div>';
     echo $form->showFormBottom('');
+
+} elseif ($action === 'COF' && !$ssl_fields) {
+
+    // Copy Order Expiry Date from a Custom Field needs a Date custom SSL field
+    echo '<h2 class="h5">' . $breadcrumb_text . '</h2>';
+    echo '<p>' . $esc($is_admin ? _('There are no Date custom SSL fields to copy from. You can add them in Administration -> Custom SSL Fields.')
+        : _('There are no Date custom SSL fields to copy from. An administrator can add them.')) . '</p>';
+    echo '<div class="domainmod-back-next">' . $layout->linkButton('../', _('Go Back'), 'secondary', 'bi-arrow-left') . '</div>';
 
 } elseif ($action === 'UCF' && !isset($ssl_fields[(int) $f['field_id']])) {
 
@@ -546,6 +630,19 @@ if ($preview !== null) {
     if ($action === 'FR' || $action === 'CED') {
 
         echo $form->showInputText('datepick', _('New Expiry Date') . ' (YYYY-MM-DD)', '', (string) $f['date'] !== '' ? (string) $f['date'] : $time->userDatePlusYears(1), '10', '', '1', '', '');
+
+    } elseif ($action === 'COE') {
+
+        echo DomainMOD\SslOrderDate::field($form, (string) $f['order_date'], null, _('Leave it empty to clear the Order Expiry Date.'),
+            _('New Order Expiry Date'));
+
+    } elseif ($action === 'COF') {
+
+        // Only Date custom fields can be copied, and an empty or placeholder date is skipped
+        echo $form->showDropdownTop('asset_id', _('Custom Field'), $esc(_("Each certificate's date in this field is copied into its Order Expiry Date. Certificates without a valid date in it are skipped.")), '1', '');
+        echo $form->showDropdownOption('', _('Choose the Custom Field'), $f['asset_id']);
+        foreach ($ssl_fields as $id => $field) echo $form->showDropdownOption($id, $esc_stored($field->name), $f['asset_id']);
+        echo $form->showDropdownBottom('', 'asset_id');
 
     } elseif ($action === 'CPC') {
 

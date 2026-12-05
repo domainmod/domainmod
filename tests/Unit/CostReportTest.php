@@ -41,6 +41,7 @@ class CostReportTest extends TestCase
     {
         Hosting::forgetAvailability();
         DomainHostingLinks::forgetAvailability();
+        \DomainMOD\SslOrderDate::resetAvailable();
     }
 
     protected function tearDown(): void
@@ -48,6 +49,7 @@ class CostReportTest extends TestCase
         (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, null);
         Hosting::forgetAvailability();
         DomainHostingLinks::forgetAvailability();
+        \DomainMOD\SslOrderDate::resetAvailable();
     }
 
     // Makes the shared database one at version $version, which Hosting::isAvailable() and
@@ -196,6 +198,11 @@ class CostReportTest extends TestCase
         $grouping = CostReport::grouping($section, $key);
         $pdo = new FakeDatabase();
         $report = new CostReport($pdo, '7');
+        // The SSL section's date is the renewal date, which first checks whether order dates are there (see
+        // SslOrderDate::isAvailable()), worked out once per connection, so that check isn't one of the report's queries
+        \DomainMOD\SslOrderDate::resetAvailable();
+        \DomainMOD\SslOrderDate::isAvailable($pdo);
+        $pdo->queries = array();
 
         $report->rows($section, $grouping, '2026-01-01', '2026-12-31');
         $report->totals($section, $grouping, '2026-01-01', '2026-12-31');
@@ -227,6 +234,44 @@ class CostReportTest extends TestCase
                 $this->assertStringContainsString('cc.user_id = :user_id', $sql);
             }
         }
+    }
+
+    // Once the database update has added order dates, every SSL query places a certificate by its renewal date (the
+    // Order Expiry Date when it's set), never by its Expiry Date alone, in the rows, totals, chart, and subtotals
+    #[DataProvider('groupingCases')]
+    public function testSslQueriesUseTheRenewalDateOnceOrderDatesAreThere($section, $key)
+    {
+        if ($section !== 'ssl') {
+            $this->assertSame('domains', $section);
+            return;
+        }
+        $grouping = CostReport::grouping($section, $key);
+        $pdo = new FakeDatabase();
+        $report = new CostReport($pdo, '7');
+        (new \ReflectionProperty(\DomainMOD\SslOrderDate::class, 'available'))->setValue(null, array(spl_object_id($pdo) => true));
+
+        $report->rows($section, $grouping, '2026-01-01', '2026-12-31');
+        $report->totals($section, $grouping, '2026-01-01', '2026-12-31');
+        $report->chartRows($section, $grouping, '2026-01-01', '2026-12-31');
+        $report->subtotals($section, $grouping, '2026-01-01', '2026-12-31');
+        $report->leftOut($section, $grouping, '2026-01-01', '2026-12-31');
+
+        $renewal = \DomainMOD\SslOrderDate::renewalSql('sslc', true);
+        $this->assertNotEmpty($pdo->queries);
+        foreach ($pdo->queries as $index => $sql) {
+            $this->assertStringContainsString($renewal . ' BETWEEN :start_date AND :end_date', $sql, 'query ' . $index);
+            $this->assertStringNotContainsString('sslc.expiry_date BETWEEN', $sql, 'query ' . $index);
+        }
+        // Month's months, and the chart's and subtotals' years and months, come from the renewal date too
+        foreach ($pdo->queries as $index => $sql) {
+            $this->assertStringNotContainsString('YEAR(sslc.expiry_date)', $sql, 'query ' . $index);
+            $this->assertStringNotContainsString('MONTH(sslc.expiry_date)', $sql, 'query ' . $index);
+        }
+        if ($key === 'month') {
+            $this->assertStringContainsString('YEAR(' . $renewal . ') AS year', $pdo->queries[0]);
+            $this->assertStringContainsString('MONTH(' . $renewal . ') AS month', $pdo->queries[0]);
+        }
+        \DomainMOD\SslOrderDate::resetAvailable();
     }
 
     /*

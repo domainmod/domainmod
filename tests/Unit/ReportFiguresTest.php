@@ -377,10 +377,11 @@ class ReportFiguresTest extends TestCase
             $this->assertStringContainsString("\$missing_fees = DomainMOD\\ReportFigures::missingFeeRows(\$pdo, '" . $type . "');",
                 file_get_contents($root . '/' . $page), $page);
         }
-        foreach (array('reporting/domains/upcoming-renewals.php', 'reporting/ssl/upcoming-renewals.php') as $page) {
-            $this->assertStringContainsString('$windows = DomainMOD\\ReportFigures::windowTotals($rows, $today, $window_ends);',
-                file_get_contents($root . '/' . $page), $page);
-        }
+        $this->assertStringContainsString('$windows = DomainMOD\\ReportFigures::windowTotals($rows, $today, $window_ends);',
+            file_get_contents($root . '/reporting/domains/upcoming-renewals.php'));
+        // SSL certificates by their renewal date (see SslOrderDate)
+        $this->assertStringContainsString("\$windows = DomainMOD\\ReportFigures::windowTotals(\$rows, \$today, \$window_ends, 'renewal_date');",
+            file_get_contents($root . '/reporting/ssl/upcoming-renewals.php'));
         $this->assertStringContainsString('$total_saving = DomainMOD\\ReportFigures::totalSaving($savings);',
             file_get_contents($root . '/reporting/domains/tld-pricing.php'));
     }

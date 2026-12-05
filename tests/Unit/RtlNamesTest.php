@@ -85,7 +85,7 @@ class RtlNamesTest extends TestCase
         $this->assertMatchesRegularExpression('/\[dir="rtl"\] \.domainmod-calendar li\.text-truncate > a > bdi \{\s*min-width: 0;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/', $css);
         $page = file_get_contents(DIR_ROOT . '/reporting/renewal-calendar.php');
         // The link is the item's own child, and the name the link's, as the rules above need
-        $this->assertMatchesRegularExpression('#<li class="text-truncate"><i class="bi [^"]*" aria-hidden="true"></i> <a href="[^"]*" title="[^"]*"><span class="visually-hidden">.*?</span><bdi><\?php echo \$html\(\$item\[\'name\'\]\); \?></bdi></a></li>#', $page);
+        $this->assertMatchesRegularExpression('#<li class="text-truncate"><i class="bi [^"]*" aria-hidden="true"></i> <a href="[^"]*" title="[^"]*"><span class="visually-hidden">.*?</span>(<\?php echo \$item\[\'reissue\'\] .*? \?>)?<bdi><\?php echo \$html\(\$item\[\'name\'\]\); \?></bdi></a></li>#', $page);
     }
 
     // A closed row's Responsive control points left, and an open row's is left pointing down

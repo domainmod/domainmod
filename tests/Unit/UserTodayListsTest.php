@@ -82,7 +82,10 @@ class UserTodayListsTest extends TestCase
         $this->assertStringContainsString('$coming_up_ends[$window] = $time->userTodayPlusDays($window, $today);', $source);
         $this->assertStringContainsString('if ($hosting_available) $hosting_ends[$window] = DomainMOD\\Hosting::addDays($hosting_today, $window);', $source);
         $class = $this->source('classes/DomainMOD/Dashboard.php');
-        $this->assertSame(3, substr_count($class, 'expiry_date <= :end_date'));
+        // Domains and hosting services compare the expiry date. SSL certificates use the SSL list's range condition
+        // (SslOrderDate::rangeSql()).
+        $this->assertSame(2, substr_count($class, 'expiry_date <= :end_date'));
+        $this->assertSame(1, substr_count($class, "SslOrderDate::rangeSql('sslc', self::DUE_FROM, \$end_date, \$pdo)"));
         $this->assertSame(1, substr_count($class, "\$stmt->bindValue('end_date', max(\$end_dates), \\PDO::PARAM_STR);"));
     }
 }

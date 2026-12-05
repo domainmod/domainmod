@@ -49,8 +49,15 @@ $days = (int) ($_GET['days'] ?? 90);
 if (!in_array($days, array(30, 60, 90), true)) $days = 90;
 
 $today = $time->userToday();
-$rows = $reporting->renewalCerts($reporting->renewalChartEnd($today));
-$months = $reporting->renewalMonths($rows, $today);
+// Certificates are listed, counted, and totalled by their renewal date: the Order Expiry Date when it's set, otherwise
+// the Expiry Date (see SslOrderDate). Before the database update adds the order date, that's the Expiry Date.
+$order_dates = DomainMOD\SslOrderDate::isAvailable();
+// In renewal date order, then name
+$rows = $reporting->renewalCerts($reporting->renewalChartEnd($today), '', false, 'renewal_date');
+$months = $reporting->renewalMonths($rows, $today, 'renewal_date');
+// The chart and its table only when a renewal falls in their months, since a row read for its earlier Expiry Date can
+// renew after them
+$months_have_renewals = array_sum(array_column($months, 'count')) > 0;
 
 // An amount in the user's currency, as the other reports show it
 $money = function ($amount) use ($currency) {
@@ -61,11 +68,11 @@ $money = function ($amount) use ($currency) {
 // certificates (overdue ones first, then those expiring by the window's end)
 $window_ends = array();
 foreach (array(30, 60, 90) as $window_days) $window_ends[$window_days] = $time->userTodayPlusDays($window_days, $today);
-$windows = DomainMOD\ReportFigures::windowTotals($rows, $today, $window_ends);
+$windows = DomainMOD\ReportFigures::windowTotals($rows, $today, $window_ends, 'renewal_date');
 
 $window_end = $time->userTodayPlusDays($days, $today);
 $list = array_values(array_filter($rows, function ($row) use ($window_end) {
-    return $row->expiry_date <= $window_end;
+    return $row->renewal_date <= $window_end;
 }));
 
 $list_cost = 0.0;
@@ -88,19 +95,20 @@ $cost_text = function ($row) use ($money) {
 // The days left as a number (negative once overdue), and a cost as a number (no fee or no rate sort first), so the
 // list's columns sort by value
 $days_left = function ($row) use ($today) {
-    return (int) round((strtotime($row->expiry_date) - strtotime($today)) / 86400);
+    return (int) round((strtotime($row->renewal_date) - strtotime($today)) / 86400);
 };
 $cost_order = function ($row) {
     return !$row->has_fee || !$row->has_rate ? -1 : round((float) $row->converted_cost, 2);
 };
 
-// Days from today to the expiry date, or "Overdue" once it's passed
+// Days from today to the renewal date, or "Overdue" once it's passed
 $days_left_text = function ($row) use ($days_left) {
     $left = $days_left($row);
     return $left < 0 ? _('Overdue') : number_format($left);
 };
 
-$window_title = sprintf(_('Overdue SSL certificates and SSL certificates expiring in the next %s days'), $days);
+$window_title = $order_dates ? sprintf(_('Overdue SSL certificates and SSL certificates due for renewal in the next %s days'), $days)
+    : sprintf(_('Overdue SSL certificates and SSL certificates expiring in the next %s days'), $days);
 
 if ($export_data === 1 && $list) {
 
@@ -129,27 +137,29 @@ if ($export_data === 1 && $list) {
 
     $row_contents = array(
         _('Certificate'),
-        _('Domain'),
+        _('Domain'));
+    if ($order_dates) $row_contents[] = _('Renewal Date');
+    array_push($row_contents,
         _('Expiry Date'),
         _('Days Left'),
         _('Provider'),
         _('Account'),
         _('Type'),
-        _('Renewal Cost')
-    );
+        _('Renewal Cost'));
     $export->writeRow($export_file, $row_contents);
 
     foreach ($list as $row) {
         $row_contents = array(
             $row->name,
-            $row->domain,
+            $row->domain);
+        if ($order_dates) $row_contents[] = $row->renewal_date;
+        array_push($row_contents,
             $row->expiry_date,
             $days_left_text($row),
             $row->provider_name,
             $row->owner_name . ' (' . $row->username . ')',
             $row->type,
-            $cost_text($row)
-        );
+            $cost_text($row));
         $export->writeRow($export_file, $row_contents);
     }
 
@@ -179,7 +189,9 @@ $hosting_available = DomainMOD\Hosting::isAvailable();
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $layout->reportTypeSwitch('renewals', 'ssl', array('days' => $days), $hosting_available); ?>
 <?php echo $layout->calloutTop(); ?>
-<?php echo _('What your SSL certificates will cost to renew over the next year, month by month, and which ones expire soon. Each renewal is counted as one year at its renewal fee plus any other fees, in your currency. Expired certificates are left out.'); ?>
+<?php echo $order_dates
+    ? _('What your SSL certificates will cost to renew over the next year, month by month, and which ones are due for renewal soon. A certificate with an Order Expiry Date renews on that date, not when its installed certificate expires. Each renewal is counted as one year at its renewal fee plus any other fees, in your currency. Expired certificates are left out.')
+    : _('What your SSL certificates will cost to renew over the next year, month by month, and which ones expire soon. Each renewal is counted as one year at its renewal fee plus any other fees, in your currency. Expired certificates are left out.'); ?>
 <?php echo $layout->calloutBottom(); ?>
 
 <?php
@@ -196,7 +208,7 @@ if ($list) $layout->addPageAction(_('Export Report'), $report_filename . '?expor
 </div>
 
 <?php
-if ($rows) {
+if ($rows && $months_have_renewals) {
 
     echo $chart->bar('ssl-upcoming-renewals-chart', _('SSL Renewal Costs, Next 12 Months'), array_column($months, 'label'), array_column($months, 'cost'), !empty($months[0]['overdue']), '<div class="mt-3">' . $reporting->renewalMonthsTable($months, 'certs') . '</div>', true, 'ssl');
 
@@ -230,7 +242,10 @@ if ($list) { ?>
         <thead>
         <tr>
             <th><?php echo _('Certificate'); ?></th>
-            <th><?php echo _('Domain'); ?></th>
+            <th><?php echo _('Domain'); ?></th><?php
+            if ($order_dates) { ?>
+            <th><?php echo _('Renewal Date'); ?></th><?php
+            } ?>
             <th><?php echo _('Expiry Date'); ?></th>
             <th><?php echo _('Days Left'); ?></th>
             <th><?php echo _('Provider'); ?></th>
@@ -245,7 +260,10 @@ if ($list) { ?>
 
             <tr>
                 <td><a href="<?php echo WEB_ROOT; ?>/ssl/edit.php?sslcid=<?php echo (int) $row->id; ?>"><?php echo $row->name; ?></a></td>
-                <td><?php if ($row->domain_id !== null) { ?><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row->domain_id; ?>"><?php echo $row->domain; ?></a><?php } ?></td>
+                <td><?php if ($row->domain_id !== null) { ?><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row->domain_id; ?>"><?php echo $row->domain; ?></a><?php } ?></td><?php
+                if ($order_dates) { ?>
+                <td data-order="<?php echo $row->renewal_date; ?>"><?php echo $row->renewal_date; ?></td><?php
+                } ?>
                 <td data-order="<?php echo $row->expiry_date; ?>"><?php echo $row->expiry_date; ?></td>
                 <td data-order="<?php echo $days_left($row); ?>"><?php echo $days_left_text($row); ?></td>
                 <td><?php echo $row->provider_name; ?></td>
@@ -265,7 +283,8 @@ if ($list) { ?>
     // Nothing in the chosen window, with a link to the 90-day window when it has SSL certificates
     $longer_url = $days < 90 && $windows[90]['count'] > 0 ? '/reporting/ssl/' . $report_filename . '?days=90#cert-list' : '';
     // TRANSLATORS: Shown under the SSL Renewals report's list when it's empty. %s is the number of days (30, 60, or 90).
-    $empty_text = sprintf(_('No live SSL certificates are overdue or expire in the next %s days.'), $days);
+    $empty_text = $order_dates ? sprintf(_('No live SSL certificates are overdue or due for renewal in the next %s days.'), $days)
+        : sprintf(_('No live SSL certificates are overdue or expire in the next %s days.'), $days);
     // TRANSLATORS: A link under an empty SSL Renewals list. %s is 90, the longest window.
     $longer_label = sprintf(_('Show the next %s days'), 90);
     echo $layout->emptyState('bi-calendar-check', _('No SSL certificates to renew'), $empty_text, '', '', $longer_url, $longer_label, 3);

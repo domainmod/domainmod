@@ -57,6 +57,11 @@ $new_expiry_date = is_string($_POST['datepick'] ?? null) ? $_POST['datepick'] : 
 $new_account_id = (int) ($_POST['new_account_id'] ?? 0);
 $new_active = (int) ($_POST['new_active'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+// The Order Expiry Date (DomainMOD\SslOrderDate), once the 5.01.0 database update has added it: optional, and checked by
+// SslOrderDate::isValid() when it's given
+$order_dates_available = DomainMOD\SslOrderDate::isAvailable($pdo);
+$new_order_expiry_date = $order_dates_available && is_string($_POST[DomainMOD\SslOrderDate::FIELD] ?? null) ? $_POST[DomainMOD\SslOrderDate::FIELD] : '';
+$order_date_valid = $new_order_expiry_date === '' || DomainMOD\SslOrderDate::isValid($new_order_expiry_date);
 
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
 // settings above (such as notes) can't overwrite it (see DomainMOD\CustomField::inputName()).
@@ -72,7 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
     if ($date->checkDateFormat($new_expiry_date) && $new_name != "" && $new_type_id !== 0 && $new_ip_id !== 0 &&
-        $new_cat_id !== 0 && $new_account_id !== 0 && $custom_fields_valid
+        $new_cat_id !== 0 && $new_account_id !== 0 && $custom_fields_valid && $order_date_valid
     ) {
 
         try {
@@ -203,6 +208,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt->execute();
 
             $temp_ssl_id = $pdo->lastInsertId('id');
+            if ($order_dates_available && $new_order_expiry_date !== '') {
+                $stmt = $pdo->prepare("UPDATE ssl_certs SET order_expiry_date = :order_expiry_date WHERE id = :id");
+                $stmt->bindValue('order_expiry_date', $new_order_expiry_date, PDO::PARAM_STR);
+                $stmt->bindValue('id', $temp_ssl_id, PDO::PARAM_INT);
+                $stmt->execute();
+            }
             if ($subdomains_on && $new_subdomain_id > 0) {
                 $stmt = $pdo->prepare("UPDATE ssl_certs SET subdomain_id = :subdomain_id WHERE id = :id");
                 $stmt->bindValue('subdomain_id', $new_subdomain_id, PDO::PARAM_INT);
@@ -268,6 +279,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $fee_row = $fee_status->sslFee($temp_ssl_id);
             if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->sslWarning($fee_row, true) . '<BR>';
 
+            // The order date's notices (DomainMOD\SslOrderDate::saveNotices())
+            foreach (DomainMOD\SslOrderDate::saveNotices($new_expiry_date, $new_order_expiry_date, $new_active, $time->userToday()) as $order_notice) {
+                $_SESSION['s_message_warning'] .= $order_notice . '<BR>';
+            }
+
         } catch (Exception $e) {
 
             if ($pdo->InTransaction()) $pdo->rollback();
@@ -297,6 +313,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
         if (!$date->checkDateFormat($new_expiry_date)) {
             $form->addFieldError('datepick', _('The expiry date you entered is invalid'));
+        }
+        if (!$order_date_valid) {
+            $form->addFieldError(DomainMOD\SslOrderDate::FIELD, DomainMOD\SslOrderDate::invalidMessage());
         }
 
         // A chosen domain that was deleted while the form was open isn't in the menu any more, so it's marked here
@@ -491,6 +510,7 @@ if ($new_expiry_date == '') {
     $new_expiry_date = $time->userDatePlusYears(1);
 }
 echo $form->showInputText('datepick', _('Expiry Date') . ' (YYYY-MM-DD)', '', $new_expiry_date, '10', '', '1', '', '');
+if ($order_dates_available) echo DomainMOD\SslOrderDate::field($form, $new_order_expiry_date, null, null, null, true);
 echo $layout->formSection(_('Certificate'), 'certificate', ob_get_clean());
 
 ob_start();

@@ -58,6 +58,7 @@ class SslRefreshDueTest extends TestCase
     {
         @unlink(domainmod_restore_path('result'));
         SslRefresh::resetScheduleAvailable();
+        \DomainMOD\SslOrderDate::resetAvailable();
         SslLookup::$test_fetch = null;
         $_SESSION = array();
     }
@@ -249,13 +250,15 @@ class SslRefreshDueTest extends TestCase
     {
         $pdo = new RecordingPdo(array('SELECT c.id' => array(array(array('id' => 4), array('id' => 2)))));
         $this->assertSame(array(4, 2), SslRefresh::candidates($pdo, 500));
-        $sql = $pdo->log[0]['sql'];
+        // The query follows the check for order dates (see SslOrderDate::isAvailable()), which this database doesn't have
+        $statement = $pdo->statementsWith('SELECT c.id')[0];
+        $sql = $statement['sql'];
         foreach (array('LEFT JOIN ssl_refresh_status AS s ON s.ssl_id = c.id', "c.active IN " . SslList::LIVE_STATUSES,
                      "c.active = '0' AND c.expiry_date >= :expired_since", 's.hold_until <= :now_hold', 's.next_due <= :now_due',
                      's.failures = 0', "ORDER BY IFNULL(s.last_turn, '1970-01-01 00:00:00'), c.id", 'LIMIT 500') as $part) {
             $this->assertStringContainsString($part, $sql);
         }
-        $this->assertSame(S::expiredSinceDate(time()), $pdo->log[0]['params']['expired_since']);
+        $this->assertSame(S::expiredSinceDate(time()), $statement['params']['expired_since']);
     }
 
     // The guarded write only changes a row still at the revision read before the lookup, and a hold leaves the revision

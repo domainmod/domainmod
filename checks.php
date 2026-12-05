@@ -226,6 +226,8 @@ $_SESSION['s_display_ssl_type'] = $result->display_ssl_type;
 $_SESSION['s_display_ssl_ip'] = $result->display_ssl_ip;
 $_SESSION['s_display_ssl_category'] = $result->display_ssl_category;
 $_SESSION['s_display_ssl_expiry_date'] = $result->display_ssl_expiry_date;
+// The Order Expiry column (DomainMOD\SslOrderDate) comes with the 5.01.0 database update, and is off until then
+$_SESSION['s_display_ssl_order_expiry_date'] = $result->display_ssl_order_expiry_date ?? '0';
 $_SESSION['s_display_ssl_fee'] = $result->display_ssl_fee;
 $_SESSION['s_display_hosting_owner'] = $result->display_hosting_owner ?? '1';
 $_SESSION['s_display_hosting_provider'] = $result->display_hosting_provider ?? '0';

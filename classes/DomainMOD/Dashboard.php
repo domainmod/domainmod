@@ -136,11 +136,27 @@ class Dashboard
      * them: domains that aren't Expired or Sold, hosting services that aren't Cancelled, and SSL certificates that
      * aren't Expired (and have a type), whose expiry date is from DUE_FROM through the window's last day, overdue ones
      * included. $type is domains, hosting, or ssl, and $end_dates maps each window to its last day (YYYY-MM-DD). One
-     * query fetches the count for each expiry date up to the latest last day, and countByWindow() adds them up.
+     * query fetches the count for each expiry date up to the latest last day, and countByWindow() adds them up. SSL
+     * certificates are counted once each when either the Expiry Date or the Order Expiry Date is in the window, by the
+     * same condition the SSL list's Expiry Date Range filter uses (SslOrderDate::rangeSql()), one query per window, so a
+     * count and the list its link opens always match.
      */
     public static function dueCounts(\PDO $pdo, $type, array $end_dates)
     {
         if (!$end_dates) return array();
+
+        if ($type === 'ssl') {
+            $counts = array();
+            foreach ($end_dates as $window => $end_date) {
+                $counts[$window] = (int) $pdo->query("
+                    SELECT count(*)
+                    FROM ssl_certs AS sslc, ssl_cert_types AS sslt
+                    WHERE sslc.type_id = sslt.id
+                      AND sslc.active NOT IN ('0')
+                      AND " . SslOrderDate::rangeSql('sslc', self::DUE_FROM, $end_date, $pdo))->fetchColumn();
+            }
+            return $counts;
+        }
 
         if ($type === 'domains') {
             $sql = "
@@ -158,15 +174,6 @@ class Dashboard
                   AND expiry_date >= :start_date
                   AND expiry_date <= :end_date
                 GROUP BY expiry_date";
-        } elseif ($type === 'ssl') {
-            $sql = "
-                SELECT sslc.expiry_date, count(*)
-                FROM ssl_certs AS sslc, ssl_cert_types AS sslt
-                WHERE sslc.type_id = sslt.id
-                  AND sslc.active NOT IN ('0')
-                  AND sslc.expiry_date >= :start_date
-                  AND sslc.expiry_date <= :end_date
-                GROUP BY sslc.expiry_date";
         } else {
             throw new \InvalidArgumentException('Unknown type: ' . $type);
         }

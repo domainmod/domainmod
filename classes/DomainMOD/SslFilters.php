@@ -24,7 +24,8 @@ namespace DomainMOD;
 /*
  * The SSL Certificates list's filters with a fixed list of choices about the certificate itself: Site Lookup, what
  * DomainMOD's last successful read of the site's certificate found, and Refresh Status, how the certificate's last
- * refresh went (the Refresh SSL Certificates task's or a clicked Refresh's). Their values, labels, and SQL conditions
+ * refresh went (the Refresh SSL Certificates task's or a clicked Refresh's), and from the 5.01.0 update Order Date,
+ * whether the certificate has an Order Expiry Date (see SslOrderDate). Their values, labels, and SQL conditions
  * are here, so the list, its filter menus, its data endpoint, and Export can't differ, as DomainFilters does for the
  * Domains list.
  */
@@ -33,7 +34,9 @@ class SslFilters
     // Each filter's values (request key => values), named so none is taken for no filter
     const FILTERS = array(
         'lookup' => array('trusted', 'untrusted', 'expired', 'none'),
-        'refresh' => array('ok', 'failing', 'never'));
+        'refresh' => array('ok', 'failing', 'never'),
+        // The key isn't 'order', which is DataTables' sort parameter
+        'order_date' => array('set', 'none'));
 
     // The lookup results a value matches (ssl_cert_status.last_result, see SslLookup). A failed lookup saves nothing,
     // and a row is cleared ('') when the certificate's name or domain changes, so None is every other certificate.
@@ -52,12 +55,18 @@ class SslFilters
     // Each filter's name
     public static function name($key)
     {
+        if ($key === 'order_date') return _('Order Date');
         return $key === 'refresh' ? _('Refresh Status') : _('Site Lookup');
     }
 
     // A filter's choices, value => label, in the order its menu lists them
     public static function filterChoices($key)
     {
+        if ($key === 'order_date') {
+            // TRANSLATORS: Order Date filter choices: whether the SSL certificate has an Order Expiry Date
+            return array('set' => _('Set'), 'none' => _('Not Set'));
+        }
+
         if ($key === 'refresh') {
             // TRANSLATORS: Refresh Status filter choices: how the certificate's last refresh went
             return array('ok' => _('OK'), 'failing' => _('Failing'), 'never' => _('Never Refreshed'));
@@ -71,13 +80,15 @@ class SslFilters
     /*
      * Whether the database has what a filter reads: Site Lookup reads the lookup status table, which comes with the
      * 4.27.0 database update, and Refresh Status the Refresh SSL Certificates task's table, which comes with the 5.0.0
-     * update (see SslRefresh::scheduleAvailable()), so a list never fails on a database restored from an incomplete
-     * backup. Each is checked once per connection.
+     * update (see SslRefresh::scheduleAvailable()), and Order Date the order date column, which comes with the 5.01.0
+     * update (see SslOrderDate::isAvailable()), so a list never fails on a database restored from an incomplete backup.
+     * Each is checked once per connection.
      */
     public static function isAvailable($key, $pdo = null)
     {
         if (!isset(self::FILTERS[$key])) return false;
         if ($key === 'refresh') return SslRefresh::scheduleAvailable($pdo);
+        if ($key === 'order_date') return SslOrderDate::isAvailable($pdo);
 
         // Without a connection given, the shared one (a connection that fails isn't available)
         try {
@@ -140,6 +151,10 @@ class SslFilters
     public static function condition($key, $value)
     {
         if (!is_string($value) || !in_array($value, self::FILTERS[$key] ?? array(), true)) return '';
+
+        if ($key === 'order_date') {
+            return ($value === 'set' ? " AND " : " AND NOT ") . SslOrderDate::setSql('sslc') . " ";
+        }
 
         if ($key === 'refresh') {
             $row = "EXISTS (SELECT 1 " . self::REFRESH_TABLE . " WHERE frs.ssl_id = sslc.id AND ";

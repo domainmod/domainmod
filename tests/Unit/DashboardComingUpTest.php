@@ -34,6 +34,18 @@ use PHPUnit\Framework\TestCase;
  */
 class DashboardComingUpTest extends TestCase
 {
+    // Whether order dates are available is kept per connection, and some tests give it a stand-in, so each test starts
+    // and ends without it
+    protected function setUp(): void
+    {
+        \DomainMOD\SslOrderDate::resetAvailable();
+    }
+
+    protected function tearDown(): void
+    {
+        \DomainMOD\SslOrderDate::resetAvailable();
+    }
+
     public static function windows()
     {
         return array(
@@ -69,7 +81,6 @@ class DashboardComingUpTest extends TestCase
         return array(
             'domains' => array('domains', "FROM domains\n                WHERE active NOT IN ('0', '10')", 'SELECT expiry_date, count(*)', 'GROUP BY expiry_date'),
             'hosting' => array('hosting', "FROM hosting_services\n                WHERE active <> 0", 'SELECT expiry_date, count(*)', 'GROUP BY expiry_date'),
-            'ssl' => array('ssl', "FROM ssl_certs AS sslc, ssl_cert_types AS sslt\n                WHERE sslc.type_id = sslt.id\n                  AND sslc.active NOT IN ('0')", 'SELECT sslc.expiry_date, count(*)', 'GROUP BY sslc.expiry_date'),
         );
     }
 
@@ -92,6 +103,50 @@ class DashboardComingUpTest extends TestCase
         $this->assertStringContainsString('expiry_date <= :end_date', $pdo->log[0]['sql']);
         $this->assertSame(array('start_date' => '2000-01-01', 'end_date' => '2027-01-20'), $pdo->log[0]['params']);
         $this->assertSame('2000-01-01', Dashboard::DUE_FROM);
+    }
+
+    /*
+     * SSL certificates are counted once each when either date is in the window, with the SSL list's Expiry Date Range
+     * condition (SslOrderDate::rangeSql()), one count per window, so each count matches the list its link opens
+     */
+    public function testSslDueCountsUseTheListsRangeConditionForEachWindow()
+    {
+        $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
+            'count(*)' => array(array(array('count' => '3')), array(array('count' => '7')), array(array('count' => '9')))));
+        \DomainMOD\SslOrderDate::resetAvailable();
+        $counts = Dashboard::dueCounts($pdo, 'ssl', array(7 => '2026-11-28', 30 => '2026-12-21', 60 => '2027-01-20'));
+        $this->assertSame(array(7 => 3, 30 => 7, 60 => 9), $counts);
+        $statements = array_values(array_filter($pdo->log, function ($entry) {
+            return strpos($entry['sql'], 'count(*)') !== false;
+        }));
+        $this->assertCount(3, $statements);
+        foreach (array('2026-11-28', '2026-12-21', '2027-01-20') as $index => $end) {
+            $sql = $statements[$index]['sql'];
+            $this->assertStringContainsString("FROM ssl_certs AS sslc, ssl_cert_types AS sslt", $sql);
+            $this->assertStringContainsString("AND sslc.active NOT IN ('0')", $sql);
+            $this->assertStringContainsString(\DomainMOD\SslOrderDate::rangeSql('sslc', '2000-01-01', $end, $pdo, false), $sql);
+        }
+        \DomainMOD\SslOrderDate::resetAvailable();
+    }
+
+    // Once the database update has added order dates, each window's count uses the either-date range, exactly the
+    // condition the SSL list's Expiry Date Range filter uses (SslList::buildParts()), so the count matches its list
+    public function testSslDueCountsCountEitherDateOnceOrderDatesAreThere()
+    {
+        \DomainMOD\SslOrderDate::resetAvailable();
+        $pdo = new RecordingPdo(array('count(*)' => array(array(array('count' => '1')), array(array('count' => '2')))));
+        (new \ReflectionProperty(\DomainMOD\SslOrderDate::class, 'available'))->setValue(null, array(spl_object_id($pdo) => true));
+        $this->assertSame(array(7 => 1, 30 => 2), Dashboard::dueCounts($pdo, 'ssl', array(7 => '2026-11-28', 30 => '2026-12-21')));
+        $statements = $pdo->statementsWith('count(*)');
+        $this->assertCount(2, $statements);
+        foreach (array('2026-11-28', '2026-12-21') as $index => $end) {
+            $range = \DomainMOD\SslOrderDate::rangeSql('sslc', '2000-01-01', $end, $pdo, true);
+            $this->assertStringContainsString('sslc.order_expiry_date', $range);
+            $this->assertStringContainsString($range, $statements[$index]['sql']);
+        }
+        $list = file_get_contents(DIR_ROOT . '/classes/DomainMOD/SslList.php');
+        $this->assertStringContainsString("SslOrderDate::rangeSql('sslc', \$start_date, \$end_date, \$pdo,", $list);
+        \DomainMOD\SslOrderDate::resetAvailable();
     }
 
     public function testDueCountsWithoutWindowsSendsNothing()

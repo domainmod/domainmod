@@ -32,9 +32,16 @@ namespace DomainMOD;
  */
 class SslListColumns extends ListColumns
 {
-    // Each optional column's key, its Display Settings session key, and its sort expressions
+    /*
+     * Each optional column's key, its Display Settings session key, and its sort expressions. An expression given as
+     * array(expression, direction) keeps that direction whichever way the column is sorted (see ListQuery::orderSql()),
+     * so the Order Expiry column keeps its empty dates last both ways. The Order Expiry column comes with the 5.01.0
+     * update (see SslOrderDate).
+     */
     const OPTIONAL = array(
         'expiry' => array('s_display_ssl_expiry_date', array('sslc.expiry_date')),
+        'order_expiry' => array('s_display_ssl_order_expiry_date', array(array("sslc.order_expiry_date <= '1970-01-01'", 'ASC'),
+            'sslc.order_expiry_date')),
         'fee' => array('s_display_ssl_fee', array('sslc.total_cost * cc.conversion')),
         'domain' => array('s_display_ssl_domain', array('d.domain')),
         'provider' => array('s_display_ssl_provider', array('sslp.name')),
@@ -45,7 +52,7 @@ class SslListColumns extends ListColumns
         'owner' => array('s_display_ssl_owner', array('o.name')));
 
     // The session values the columns and cells read, copied by sessionCopy()
-    const SESSION_KEYS = array('s_display_ssl_expiry_date', 's_display_ssl_fee', 's_display_ssl_domain',
+    const SESSION_KEYS = array('s_display_ssl_expiry_date', 's_display_ssl_order_expiry_date', 's_display_ssl_fee', 's_display_ssl_domain',
         's_display_ssl_provider', 's_display_ssl_account', 's_display_ssl_type', 's_display_ssl_ip',
         's_display_ssl_category', 's_display_ssl_owner', 's_csf_data', 's_default_currency', 's_default_currency_symbol',
         's_default_currency_symbol_order', 's_default_currency_symbol_space', 's_read_only');
@@ -56,6 +63,9 @@ class SslListColumns extends ListColumns
     // Whether the 5.0.0 update's subdomains are there (see the constructor)
     protected $subdomains = false;
 
+    // Whether the 5.01.0 update's order dates are there (see the constructor)
+    protected $order_dates = false;
+
     // The installation's base path, for the "No fee" cell's Add Fee link (see noCostCell())
     protected $web_root;
 
@@ -65,21 +75,24 @@ class SslListColumns extends ListColumns
      * session's list (s_csf_data) only says which ones are shown, and can still list a field that's since been deleted
      * or replaced. $subdomains is whether the 5.0.0 update's subdomains are there (Subdomains::isAvailable()), so the
      * Domain column's search also matches the subdomain it shows. $web_root is the installation's base path, WEB_ROOT
-     * when it's left out, for the "No fee" cell's Add Fee link.
+     * when it's left out, for the "No fee" cell's Add Fee link. $order_dates is whether the 5.01.0 update's order dates
+     * are there (SslOrderDate::isAvailable() when it's left out), so the Order Expiry column is only offered then.
      */
-    public function __construct(array $settings, array $fields, $subdomains = false, $web_root = null)
+    public function __construct(array $settings, array $fields, $subdomains = false, $web_root = null, $order_dates = null)
     {
         $this->settings = $settings;
         $this->web_root = $web_root ?? (defined('WEB_ROOT') ? WEB_ROOT : '');
         $this->subdomains = (bool) $subdomains;
+        $this->order_dates = $order_dates === null ? SslOrderDate::isAvailable() : (bool) $order_dates;
         $this->layout = new Layout();
         $this->currency = new Currency();
 
         $columns = array(array('key' => 'name', 'title' => _('Name'), 'sort' => array('sslc.name')));
-        $titles = array('expiry' => _('Expiry'), 'fee' => _('Fee'), 'domain' => _('Domain'),
+        $titles = array('expiry' => _('Expiry'), 'order_expiry' => _('Order Expiry'), 'fee' => _('Fee'), 'domain' => _('Domain'),
             'provider' => _('Provider'), 'account' => _('Account'), 'type' => _('Type'), 'ip' => _('IP Address'),
             'category' => _('Category'), 'owner' => _('Owner'));
         foreach (self::OPTIONAL as $key => $optional) {
+            if ($key === 'order_expiry' && !$this->order_dates) continue;
             if (($settings[$optional[0]] ?? '') == '1') {
                 $columns[] = array('key' => $key, 'title' => $titles[$key], 'sort' => $optional[1]);
             }
@@ -107,6 +120,10 @@ class SslListColumns extends ListColumns
         foreach ($this->columns as $column) {
             switch ($column['key']) {
                 case 'expiry': $typed[] = 'CAST(sslc.expiry_date AS CHAR)'; break;
+                // An empty order date shows as a blank cell, so it's searched as '', as a custom date field's is
+                case 'order_expiry':
+                    $typed[] = "CASE WHEN sslc.order_expiry_date IN ('1970-01-01', '0000-00-00') THEN '' ELSE CAST(sslc.order_expiry_date AS CHAR) END";
+                    break;
                 case 'domain':
                     $lower[] = "COALESCE(d.domain, '')";
                     $idn[] = "COALESCE(d.domain, '')";
@@ -167,6 +184,19 @@ class SslListColumns extends ListColumns
                         . htmlspecialchars(_('Expired'), ENT_QUOTES, 'UTF-8') . '"';
                 }
                 return '<a href="edit.php?sslcid=' . $row->id . '"' . $expired . '>' . $row->expiry_date . '</a>';
+
+            // The Order Expiry Date, empty when it isn't set, marked once the order has ended as the Expiry column marks
+            // an expired certificate
+            case 'order_expiry':
+                $order = SslOrderDate::shown($row->order_expiry_date ?? '');
+                if ($order === '') return '';
+                $ended = '';
+                if ($row->active != '0' && $order < $today) {
+                    $ended = ' class="domainmod-css-expired" data-bs-toggle="tooltip" data-bs-title="'
+                        . htmlspecialchars(_('Expired'), ENT_QUOTES, 'UTF-8') . '" aria-label="' . $order . ', '
+                        . htmlspecialchars(_('Expired'), ENT_QUOTES, 'UTF-8') . '"';
+                }
+                return '<a href="edit.php?sslcid=' . $row->id . '"' . $ended . '>' . $order . '</a>';
 
             // The fee links to the certificate's fee, except for read-only users, who can't edit it (as on the SSL Fees
             // report). A certificate with no fee, or no conversion rate, can't be costed (see noCostCell()).

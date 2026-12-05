@@ -299,13 +299,17 @@ class Email
 
         }
 
+        // SSL certificates by their next date (the earlier of the Expiry Date and the Order Expiry Date, see SslOrderDate)
+        $order_dates = SslOrderDate::isAvailable($pdo);
+        $next_date = SslOrderDate::nextSql('sslc', $order_dates);
         $stmt = $pdo->prepare("
-            SELECT sslc.id, sslc.expiry_date, sslc.name, sslt.type
+            SELECT sslc.id, sslc.expiry_date" . ($order_dates ? ", sslc.order_expiry_date" : "") . ", " . $next_date . " AS next_date,
+                sslc.name, sslt.type
             FROM ssl_certs AS sslc, ssl_cert_types AS sslt
             WHERE sslc.type_id = sslt.id
               AND sslc.active NOT IN ('0')
-              AND sslc.expiry_date <= :date
-            ORDER BY sslc.expiry_date, sslc.name");
+              AND " . $next_date . " <= :date
+            ORDER BY next_date, sslc.name");
         $stmt->bindValue('date', $date, \PDO::PARAM_STR);
         $stmt->execute();
         $result = $stmt->fetchAll();
@@ -488,21 +492,35 @@ class Email
         return $message;
     }
 
+    /*
+     * An SSL certificate's date and note in the expiry email: its next date (the Expiry Date for a row read without one),
+     * and what it needs when it has an Order Expiry Date (SslOrderDate::emailNote(), '' otherwise), worked out once so
+     * the HTML and plain text versions always say the same
+     */
+    public static function sslLine($row_ssl, $timestamp_basic)
+    {
+        $row = (array) $row_ssl;
+        $date = (string) ($row['next_date'] ?? $row['expiry_date']);
+        return array($date, SslOrderDate::emailNote($row, $timestamp_basic));
+    }
+
     public function showSslHtml($result_ssl, $timestamp_basic)
     {
         ob_start();
         if ($result_ssl) { ?>
             <BR><strong><u><?php echo _('SSL Certificates'); ?></u></strong><BR><?php
             foreach ($result_ssl as $row_ssl) {
-                if ($row_ssl->expiry_date < $timestamp_basic) { ?>
-                    <font color="#CC0000"><?php echo $row_ssl->expiry_date; ?></font>&nbsp;&nbsp;<a
+                list($date, $note) = self::sslLine($row_ssl, $timestamp_basic);
+                $note_html = $note !== '' ? '&nbsp;-&nbsp;' . htmlspecialchars($note, ENT_QUOTES, 'UTF-8') : '';
+                if ($date < $timestamp_basic) { ?>
+                    <font color="#CC0000"><?php echo $date; ?></font>&nbsp;&nbsp;<a
                         href="<?php echo $this->full_url; ?>/ssl/edit.php?sslcid=<?php echo $row_ssl->id;
-                        ?>"><?php echo $row_ssl->name; ?> (<?php echo $row_ssl->type; ?>)</a>&nbsp;&nbsp;<font
-                        color="#CC0000">*<?php echo Format::toUpper(_('Expired')); ?>*</font><BR><?php
+                        ?>"><?php echo $row_ssl->name; ?> (<?php echo $row_ssl->type; ?>)</a><?php echo $note_html;
+                        ?>&nbsp;&nbsp;<font color="#CC0000">*<?php echo Format::toUpper(_('Expired')); ?>*</font><BR><?php
                 } else { ?>
-                    <?php echo $row_ssl->expiry_date; ?>&nbsp;&nbsp;<a href="<?php echo $this->full_url;
+                    <?php echo $date; ?>&nbsp;&nbsp;<a href="<?php echo $this->full_url;
                     ?>/ssl/edit.php?sslcid=<?php echo $row_ssl->id; ?>"><?php echo $row_ssl->name; ?>
-                        (<?php echo $row_ssl->type; ?>)</a><BR><?php
+                        (<?php echo $row_ssl->type; ?>)</a><?php echo $note_html; ?><BR><?php
                 }
             }
         }
@@ -515,10 +533,12 @@ class Email
         if ($result_ssl) {
             $message .= "[" . _('SSL Certificates') . "]\n";
             foreach ($result_ssl as $row_ssl) {
-                if ($row_ssl->expiry_date < $timestamp_basic) {
-                    $message .= $row_ssl->expiry_date . " - " . $row_ssl->name . " (" . $row_ssl->type . ") *" . Format::toUpper(_('Expired')) . "*\n";
+                list($date, $note) = self::sslLine($row_ssl, $timestamp_basic);
+                $note_text = $note !== '' ? " - " . $note : '';
+                if ($date < $timestamp_basic) {
+                    $message .= $date . " - " . $row_ssl->name . " (" . $row_ssl->type . ")" . $note_text . " *" . Format::toUpper(_('Expired')) . "*\n";
                 } else {
-                    $message .= $row_ssl->expiry_date . " - " . $row_ssl->name . " (" . $row_ssl->type . ")\n";
+                    $message .= $date . " - " . $row_ssl->name . " (" . $row_ssl->type . ")" . $note_text . "\n";
                 }
             }
             $message .= "\n";

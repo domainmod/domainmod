@@ -58,9 +58,12 @@ $ssltid = (int) ($_REQUEST['ssltid'] ?? 0);
 $sslipid = (int) ($_REQUEST['sslipid'] ?? 0);
 $sslpcid = (int) ($_REQUEST['sslpcid'] ?? 0);
 // The filters with fixed choices about the certificate itself (DomainMOD\SslFilters), each no filter before the
-// database update that adds its table (4.27.0 for Site Lookup, 5.0.0 for Refresh Status)
+// database update that adds its table or column (4.27.0 for Site Lookup, 5.0.0 for Refresh Status, 5.01.0 for Order Date)
 $lookup = DomainMOD\SslFilters::normalize('lookup', $_REQUEST['lookup'] ?? '', $pdo);
 $refresh_status = DomainMOD\SslFilters::normalize('refresh', $_REQUEST['refresh'] ?? '', $pdo);
+$order_date = DomainMOD\SslFilters::normalize('order_date', $_REQUEST['order_date'] ?? '', $pdo);
+// The Order Expiry Date (DomainMOD\SslOrderDate) comes with the 5.01.0 database update
+$order_dates_available = DomainMOD\SslOrderDate::isAvailable($pdo);
 $is_active = $_REQUEST['is_active'] ?? '';
 $search_for = isset($_REQUEST['search_for']) ? $sanitize->text($_REQUEST['search_for']) : '';
 $from_dropdown = (int) ($_REQUEST['from_dropdown'] ?? 0);
@@ -206,7 +209,7 @@ $cf_keys = DomainMOD\CustomFieldFilter::requestKeys($cf_state);
 $ssl_list = new DomainMOD\SslList($pdo, $_SESSION['s_user_id'], $sslfd_fields);
 $list_state = array('oid' => $oid, 'did' => $did, 'sslpid' => $sslpid, 'sslpaid' => $sslpaid, 'ssltid' => $ssltid,
     'sslipid' => $sslipid, 'sslpcid' => $sslpcid, 'is_active' => $is_active, 'lookup' => $lookup,
-    'refresh' => $refresh_status);
+    'refresh' => $refresh_status, 'order_date' => $order_date);
 $filter_parts = $ssl_list->filterParts($list_state, $list_search_for, $list_start_date, $list_end_date);
 $list_filter_sql = DomainMOD\SslList::filterSql($filter_parts) . $cf_filter['sql'];
 
@@ -437,6 +440,16 @@ if ($export_data == 1) {
 
         }
 
+        if ($order_date !== '') {
+
+            $row_contents = array(
+                DomainMOD\SslFilters::name('order_date') . ':',
+                DomainMOD\SslFilters::filterChoices('order_date')[$order_date]
+            );
+            $search_filter_rows[] = $row_contents;
+
+        }
+
         if ($list_start_date != '' && $list_start_date != 'YYYY-MM-DD') {
 
             $row_contents = array(
@@ -580,6 +593,7 @@ if ($export_data == 1) {
 
         $row_contents[$count++] = _('SSL Cert Status');
         $row_contents[$count++] = _('Expiry Date');
+        if ($order_dates_available) $row_contents[$count++] = _('Order Expiry Date');
         $row_contents[$count++] = _('Initial Fee');
         $row_contents[$count++] = _('Renewal Fee');
         $row_contents[$count++] = _('Misc Fee');
@@ -658,6 +672,7 @@ if ($export_data == 1) {
 
                 $row_contents[$count++] = $ssl_status;
                 $row_contents[$count++] = $row->expiry_date;
+                if ($order_dates_available) $row_contents[$count++] = DomainMOD\SslOrderDate::shown($row->order_expiry_date ?? '');
                 foreach ($fee_cells as $cell) $row_contents[$count++] = $cell;
                 $row_contents[$count++] = $row->name;
                 // A certificate for a subdomain: "blog.example.com (example.com)"
@@ -840,6 +855,7 @@ if ($sslpcid !== 0) $filter_toolbar->addFilter('sslpcid', $sslpcid, 0, $filter_n
 if ($oid !== 0) $filter_toolbar->addFilter('oid', $oid, 0, $filter_name("SELECT `name` FROM owners WHERE id = :id", $oid), _('Owner'));
 if ($lookup !== '') $filter_toolbar->addFilter('lookup', $lookup, '', DomainMOD\SslFilters::filterChoices('lookup')[$lookup], DomainMOD\SslFilters::name('lookup'));
 if ($refresh_status !== '') $filter_toolbar->addFilter('refresh', $refresh_status, '', DomainMOD\SslFilters::filterChoices('refresh')[$refresh_status], DomainMOD\SslFilters::name('refresh'));
+if ($order_date !== '') $filter_toolbar->addFilter('order_date', $order_date, '', DomainMOD\SslFilters::filterChoices('order_date')[$order_date], DomainMOD\SslFilters::name('order_date'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -930,8 +946,11 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             echo $form->showDropdownBottom('');
 
 
-            // EXPIRING BETWEEN
-            echo $form->showInputText('daterange', _('Expiring Between'), '', $daterange, '23', '', '', '', '');
+            // EXPIRING BETWEEN, which matches either date once the 5.01.0 database update has added order dates
+            // (DomainMOD\SslOrderDate::rangeSql())
+            echo $form->showInputText('daterange', _('Expiring Between'), $order_dates_available
+                ? _("Matches when either the SSL certificate's expiry date or its order expiry date falls within the range.")
+                : '', $daterange, '23', '', '', '', '');
 
 
             // DOMAIN. The domains of the matching certificates. This one is an inner join on purpose, since it lists
@@ -1128,6 +1147,22 @@ if ($_SESSION['s_has_ssl_provider'] == '1' && $_SESSION['s_has_ssl_account'] == 
             }
 
 
+            // ORDER DATE (DomainMOD\SslFilters), once the 5.01.0 database update has added order dates: whether the
+            // certificate has an Order Expiry Date
+            if (DomainMOD\SslFilters::isAvailable('order_date', $pdo)) {
+
+                echo $form->showDropdownTop('order_date', DomainMOD\SslFilters::name('order_date'), '', '', '');
+                echo $form->showDropdownOption('', DomainMOD\SslFilters::name('order_date') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                foreach (DomainMOD\SslFilters::filterChoices('order_date') as $order_date_value => $order_date_label) {
+
+                    echo $form->showDropdownOption($order_date_value, $order_date_label, $order_date);
+
+                }
+                echo $form->showDropdownBottom('');
+
+            }
+
+
             // CUSTOM FIELDS
             echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -1278,7 +1313,7 @@ if ($result) {
         // Certificates exist but none are listed. Which empty state shows depends on why (see the empty states plan).
         $ssl_filters_active = $oid !== 0 || $did !== 0 || $sslpid !== 0 || $sslpaid !== 0 || $ssltid !== 0 || $sslipid !== 0
             || $sslpcid !== 0 || $list_has_range || $list_has_search || $is_active != 'LIVE' || $cf_state !== array()
-            || $lookup !== '' || $refresh_status !== '';
+            || $lookup !== '' || $refresh_status !== '' || $order_date !== '';
 
         // The list shows every certificate, with or without a fee, so a certificate the filters match that doesn't show
         // was dropped by one of the list's other joins (such as missing custom field data). This count reads

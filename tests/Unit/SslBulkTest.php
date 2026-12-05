@@ -727,13 +727,209 @@ class SslBulkTest extends TestCase
     public function testTheDeletePreviewIsItsConfirmStep()
     {
         $main = file_get_contents(dirname(__DIR__, 2) . '/bulk/ssl/main/index.php');
-        $this->assertStringContainsString("'reasons' => \$reasons, 'list_lines' => \$lines);", $main);
+        $this->assertStringContainsString("'reasons' => \$reasons, 'sources' => \$sources, 'copies' => \$copies, 'list_lines' => \$lines);", $main);
         $this->assertStringContainsString('$host_check, $ssl_queue, null, $ascii);', $main);
         $this->assertStringContainsString("\$esc(\$action === 'DD' ? _('Cancel') : _('Go Back'))", $main);
         $this->assertStringContainsString("\$esc(\$action === 'DD' ? DomainMOD\\BulkDeleteConfirm::sslButton(\$count) : _('Apply'))", $main);
         // The warning stays on the form, and the preview's red box says what will be deleted
         $this->assertStringContainsString("Deleting these SSL certificates also deletes their custom field data.", $main);
         $this->assertStringContainsString("SSL certificates and their custom field data will be deleted. This can't be undone.", $main);
+    }
+
+
+    // ===== Change Order Expiry Date and Copy Order Expiry Date from a Custom Field (SSL order dates) =====
+
+    // A RecordingPdo whose database has order dates (5.01.0, with both columns in their shape), plus $answers
+    private function orderDatePdo(array $answers = array())
+    {
+        \DomainMOD\SslOrderDate::resetAvailable();
+        return new RecordingPdo($answers + array(
+            'SELECT db_version' => array(array(array('db_version' => '5.01.0'))),
+            'INFORMATION_SCHEMA.COLUMNS' => array(array(
+                array('ssl_certs', 'order_expiry_date', 'date', 'NO', "'1970-01-01'"),
+                array('user_settings', 'display_ssl_order_expiry_date', 'tinyint(1)', 'NO', "'0'")))));
+    }
+
+    protected function tearDown(): void
+    {
+        \DomainMOD\SslOrderDate::resetAvailable();
+    }
+
+    public function testTheOrderDateActions()
+    {
+        $this->assertSame(array('order_expiry_date'), SslBulk::ACTION_FIELDS['COE']);
+        $this->assertSame(array('order_expiry_date'), SslBulk::ACTION_FIELDS['COF']);
+        $codes = array_keys(SslBulk::actionNames());
+        $this->assertSame(array_search('CED', $codes) + 1, array_search('COE', $codes));
+        $this->assertSame(array_search('COE', $codes) + 1, array_search('COF', $codes));
+        $this->assertSame('Change Order Expiry Date', SslBulk::actionNames()['COE']);
+        $this->assertSame('Copy Order Expiry Date from a Custom Field', SslBulk::actionNames()['COF']);
+        // Offered only once the columns are there
+        \DomainMOD\SslOrderDate::resetAvailable();
+        $old = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0')))));
+        $this->assertFalse(SslBulk::isOffered('COE', $old));
+        $this->assertFalse(SslBulk::isOffered('COF', $old));
+        $this->assertTrue(SslBulk::isOffered('CED', $old));
+        $this->assertFalse(SslBulk::isOffered('XX', $old));
+        $this->assertTrue(SslBulk::isOffered('COF', $this->orderDatePdo()));
+    }
+
+    public function testCopyDatesSkipsWhatIsntAValidOrderDate()
+    {
+        $this->assertSame(array(1 => '2027-05-01', 2 => '', 3 => '', 4 => '', 5 => '', 6 => '', 7 => '9999-12-31'),
+            SslBulk::copyDates(array(1 => '2027-05-01', 2 => '', 3 => '1970-01-01', 4 => '0000-00-00', 5 => null,
+                6 => '2027-02-30', 7 => '9999-12-31')));
+    }
+
+    public function testTheOrderDateActionsCheckTheOrderDateAgain()
+    {
+        $previewed = $this->row(1, 'a.example', 10, null, array('order_expiry_date' => '2027-05-01'));
+        $this->assertFalse(SslBulk::rowChanged('COE', $previewed, $previewed));
+        $this->assertTrue(SslBulk::rowChanged('COE', $previewed, array('order_expiry_date' => '2028-05-01') + $previewed));
+        $this->assertTrue(SslBulk::rowChanged('COF', $previewed, array('order_expiry_date' => '1970-01-01') + $previewed));
+        $this->assertFalse(SslBulk::rowChanged('CPC', $previewed, array('order_expiry_date' => '2028-05-01') + $previewed));
+        // A delete compares it too, and a preview made before the column was there never applies after
+        $this->assertTrue(SslBulk::rowChanged('DD', $previewed, array('order_expiry_date' => '2028-05-01') + $previewed));
+        $before = $this->row(1, 'a.example', 10);
+        $this->assertTrue(SslBulk::rowChanged('DD', $before, $previewed));
+        $this->assertFalse(SslBulk::rowChanged('DD', $before, $before));
+    }
+
+    private function orderPreview($action, array $rows, array $values, array $extra = array())
+    {
+        return $this->preview($action, $rows, array('values' => $values + array('note' => '', 'date' => '', 'asset_id' => 0,
+            'custom_value' => '')) + $extra);
+    }
+
+    public function testChangeOrderExpiryDateSetsAndClears()
+    {
+        $rows = array(5 => $this->row(5, 'a.example', 0, null, array('order_expiry_date' => '1970-01-01')),
+            6 => $this->row(6, 'b.example', 0, null, array('order_expiry_date' => '2026-01-01')));
+        foreach (array('2027-05-01' => '2027-05-01', '' => '1970-01-01') as $date => $stored) {
+            $pdo = $this->orderDatePdo(array('FORCE INDEX (PRIMARY)' => array(array_values($rows))));
+            $result = $this->apply($pdo, $this->orderPreview('COE', $rows, array('date' => (string) $date)));
+            $this->assertSame(array('done', array('count' => 2, 'no_fee' => 0)), $result);
+            $updates = $pdo->statementsWith('UPDATE ssl_certs');
+            $this->assertCount(2, $updates);
+            foreach ($updates as $update) {
+                $this->assertStringContainsString('order_expiry_date = :new_order_expiry', $update['sql']);
+                $this->assertSame($stored, $update['params']['new_order_expiry']);
+            }
+            // The locking read selects the order date, so a change since the preview is noticed
+            $this->assertStringContainsString('c.order_expiry_date', $pdo->statementsWith('FORCE INDEX (PRIMARY)')[0]['sql']);
+            $this->assertSame('COMMIT', end($pdo->log)['sql']);
+        }
+    }
+
+    public function testAnOrderDateChangedSinceThePreviewWritesNothing()
+    {
+        $rows = array(5 => $this->row(5, 'a.example', 0, null, array('order_expiry_date' => '1970-01-01')));
+        $pdo = $this->orderDatePdo(array('FORCE INDEX (PRIMARY)' => array(array(
+            $this->row(5, 'a.example', 0, null, array('order_expiry_date' => '2028-01-01'))))));
+        $this->assertSame('changed', $this->apply($pdo, $this->orderPreview('COE', $rows, array('date' => '2027-05-01')))[0]);
+        $this->assertCount(0, $pdo->statementsWith('UPDATE ssl_certs'));
+    }
+
+    // A posted action on a database without the columns (or after a restore took them away) writes nothing
+    public function testTheOrderDateActionsWriteNothingWithoutTheColumns()
+    {
+        $rows = array(5 => $this->row(5, 'a.example'));
+        foreach (array('COE', 'COF') as $action) {
+            \DomainMOD\SslOrderDate::resetAvailable();
+            $pdo = new RecordingPdo(array('SELECT db_version' => array(array(array('db_version' => '5.0.0'))),
+                'FORCE INDEX (PRIMARY)' => array(array($this->row(5, 'a.example')))));
+            $this->assertSame(array('order_off', array()), $this->apply($pdo, $this->orderPreview($action, $rows, array('date' => '2027-05-01'))));
+            $this->assertCount(0, $pdo->statementsWith('UPDATE ssl_certs'));
+            $this->assertCount(0, $pdo->statementsWith('FORCE INDEX (PRIMARY)'));
+        }
+    }
+
+    private function copyPreview(array $rows, array $sources, $note = '')
+    {
+        $asset = array('id' => '2', 'name' => 'Order Expiration', 'field_name' => 'order_expiration', 'type_id' => '4');
+        return $this->orderPreview('COF', $rows, array('asset_id' => 2, 'note' => $note), array('asset' => $asset,
+            'sources' => $sources, 'copies' => SslBulk::copyDates($sources)));
+    }
+
+    private function copyPdo(array $rows, array $values)
+    {
+        $asset = array('id' => '2', 'name' => 'Order Expiration', 'field_name' => 'order_expiration', 'type_id' => '4');
+        return $this->orderDatePdo(array(
+            'FROM ssl_cert_field_data' => array($values),
+            'FROM ssl_cert_fields' => array(array($asset)),
+            'FORCE INDEX (PRIMARY)' => array(array_values($rows))));
+    }
+
+    // Only the certificates with a valid date are written, given the note, and counted, and a skipped one is untouched
+    public function testCopyWritesOnlyTheCertificatesWithADate()
+    {
+        $rows = array();
+        foreach (array(5, 6, 7, 8) as $id) $rows[$id] = $this->row($id, $id . '.example', 0, null, array('order_expiry_date' => '1970-01-01'));
+        $values = array(array('ssl_id' => 5, 'value' => '2027-05-01'), array('ssl_id' => 6, 'value' => '1970-01-01'),
+            array('ssl_id' => 7, 'value' => '2028-02-29'));
+        $sources = array(5 => '2027-05-01', 6 => '1970-01-01', 7 => '2028-02-29', 8 => null);
+        $pdo = $this->copyPdo($rows, $values);
+
+        $result = $this->apply($pdo, $this->copyPreview($rows, $sources, 'Copied'));
+
+        $this->assertSame(array('done', array('count' => 2, 'no_fee' => 0)), $result);
+        // The field is shared-locked before the certificates, and its values read under the locks
+        $this->assertStringContainsString('LOCK IN SHARE MODE', $pdo->statementsWith('FROM ssl_cert_fields')[0]['sql']);
+        $this->assertLessThan($this->position($pdo, 'FORCE INDEX (PRIMARY)'), $this->position($pdo, 'FROM ssl_cert_fields'));
+        $this->assertStringContainsString('LOCK IN SHARE MODE', $pdo->statementsWith('FROM ssl_cert_field_data')[0]['sql']);
+        $this->assertStringContainsString('SELECT ssl_id, `order_expiration` AS value', $pdo->statementsWith('FROM ssl_cert_field_data')[0]['sql']);
+        $updates = $pdo->statementsWith('UPDATE ssl_certs');
+        $this->assertSame(array(5, 7), array_column(array_column($updates, 'params'), 'id'));
+        $this->assertSame(array('2027-05-01', '2028-02-29'), array_column(array_column($updates, 'params'), 'new_order_expiry'));
+        $this->assertSame(array('Copied', 'Copied'), array_column(array_column($updates, 'params'), 'new_notes'));
+        // The custom field isn't changed
+        $this->assertCount(0, $pdo->statementsWith('UPDATE ssl_cert_field_data'));
+    }
+
+    // A source value changed since the preview (a blank field filled in, or a date changed) writes nothing
+    public function testCopyWritesNothingWhenASourceValueChanged()
+    {
+        $rows = array(5 => $this->row(5, 'a.example', 0, null, array('order_expiry_date' => '1970-01-01')),
+            6 => $this->row(6, 'b.example', 0, null, array('order_expiry_date' => '1970-01-01')));
+        $sources = array(5 => '2027-05-01', 6 => null);
+        foreach (array(array(array('ssl_id' => 5, 'value' => '2027-05-01'), array('ssl_id' => 6, 'value' => '2027-06-01')),
+            array(array('ssl_id' => 5, 'value' => '2027-05-02'))) as $values) {
+            $pdo = $this->copyPdo($rows, $values);
+            $this->assertSame('changed', $this->apply($pdo, $this->copyPreview($rows, $sources))[0]);
+            $this->assertCount(0, $pdo->statementsWith('UPDATE ssl_certs'));
+        }
+        // A preview without its sources never applies
+        $pdo = $this->copyPdo($rows, array());
+        $preview = $this->copyPreview($rows, $sources);
+        unset($preview['sources']);
+        $this->assertSame('changed', $this->apply($pdo, $preview)[0]);
+    }
+
+    // The field deleted (or no longer a Date field) since the preview is a stale choice, never a database error
+    public function testCopyAfterTheFieldWasDeletedWritesNothing()
+    {
+        $rows = array(5 => $this->row(5, 'a.example', 0, null, array('order_expiry_date' => '1970-01-01')));
+        $pdo = $this->orderDatePdo(array('FORCE INDEX (PRIMARY)' => array(array_values($rows))));
+        $this->assertSame('gone', $this->apply($pdo, $this->copyPreview($rows, array(5 => '2027-05-01')))[0]);
+        $this->assertCount(0, $pdo->statementsWith('FROM ssl_cert_field_data'));
+        $this->assertStringContainsString('AND type_id = 4', $pdo->statementsWith('FROM ssl_cert_fields')[0]['sql']);
+    }
+
+    // The page: the order date box has its own name, a missing box is refused rather than read as a clear, and what
+    // Apply will do is said from the saved value
+    public function testTheOrderDatePagesWiring()
+    {
+        $main = file_get_contents(dirname(__DIR__, 2) . '/bulk/ssl/main/index.php');
+        $this->assertStringContainsString("'order_date' => \$post[DomainMOD\\SslOrderDate::FIELD] ?? ''", $main);
+        $this->assertStringContainsString("if (\$action === 'COE' && \$post && !array_key_exists(DomainMOD\\SslOrderDate::FIELD, \$post)) \$f['errors']['order_date'] = 'invalid';", $main);
+        $this->assertStringContainsString("_('Clear the Order Expiry Date.')", $main);
+        $this->assertStringContainsString("_('Set the Order Expiry Date to %s.')", $main);
+        $this->assertStringContainsString("_('Skipped (no valid date)')", $main);
+        $this->assertStringContainsString("_(\"The note is added at the top of the notes of each certificate that's updated.\")", $main);
+        $this->assertStringContainsString("|| (\$order_action && !\$order_dates_available && !in_array(\$step, array('apply', 'back'), true))", $main);
+        $menu = file_get_contents(dirname(__DIR__, 2) . '/bulk/ssl/index.php');
+        $this->assertStringContainsString('if (!DomainMOD\\SslBulk::isOffered($code, $pdo)) continue;', $menu);
+        $this->assertStringContainsString('if (!DomainMOD\\SslBulk::isOffered($action, $pdo) || ($action === \'RF\' && !$refresh_on)) {', $menu);
     }
 
 } //@formatter:on

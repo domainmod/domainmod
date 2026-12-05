@@ -1656,6 +1656,12 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
         content: attr(data-label);
         font-weight: 600;
     }
+    /* A badge on its own in a cell (such as the Renewal Calendar's Reissue) keeps its own width, instead of being
+       stretched across the value's column */
+    .domainmod-stack-table > tbody > tr > td > .badge {
+        justify-self: start;
+        align-self: start;
+    }
 }
 
 /* The Task Scheduler's table (admin/scheduler/index.php), from 576px up: the task names and their descriptions take

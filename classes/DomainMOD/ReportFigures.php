@@ -247,7 +247,7 @@ class ReportFigures
                 }
                 // The tile's totals, added up row by row in the same order as windowTotals() adds them (a row outside
                 // the window, or without a cost, adds nothing to the cost)
-                $window = self::windowTotals(array($row), $today, $upcoming_ends)[self::UPCOMING_DAYS];
+                $window = self::windowTotals(array($row), $today, $upcoming_ends, $type === 'ssl' ? 'renewal_date' : 'expiry_date')[self::UPCOMING_DAYS];
                 $tally['upcoming']['count'] += $window['count'];
                 $tally['upcoming']['cost'] += $window['cost'];
                 $tally['upcoming']['missing'] += $window['missing'];
@@ -300,14 +300,17 @@ class ReportFigures
      * window, keyed by its number of days with its last day as the value, the items renewing from $today through that
      * day ('count'), the cost of those with a fee and a rate ('cost'), and how many are missing either one ('missing').
      * An overdue item isn't in them. HostingReport::windowTotals() does the same for hosting's projected renewals.
+     * $date_field is the row's date: expiry_date, or renewal_date for renewalCerts() rows (see SslOrderDate).
      */
-    public static function windowTotals($rows, $today, array $ends)
+    public static function windowTotals($rows, $today, array $ends, $date_field = 'expiry_date')
     {
         $totals = array();
         foreach ($ends as $days => $end) {
             $totals[$days] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
             foreach ($rows as $row) {
-                if ($row->expiry_date < $today || $row->expiry_date > $end) continue;
+                // A row read without the field (an older row shape) falls back to its expiry date
+                $date = (string) ($row->{$date_field} ?? $row->expiry_date);
+                if ($date < $today || $date > $end) continue;
                 $totals[$days]['count']++;
                 if ($row->has_fee && $row->has_rate) {
                     $totals[$days]['cost'] += (float) $row->converted_cost;

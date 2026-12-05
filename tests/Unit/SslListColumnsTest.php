@@ -182,6 +182,48 @@ class SslListColumnsTest extends TestCase
         $this->assertSame('<a href="edit.php?sslcid=7">2026-01-02</a>', $cells[1]);
     }
 
+
+    // ===== The Order Expiry column (SSL order dates) =====
+
+    // Offered after Expiry once the database update has added the column, sorted with empty dates last both ways
+    public function testTheOrderExpiryColumnOnceOrderDatesAreThere()
+    {
+        $settings = array('s_display_ssl_expiry_date' => '1', 's_display_ssl_order_expiry_date' => '1');
+        $this->assertSame(array('name', 'expiry'), array_column((new SslListColumns($settings, array(), false, null, false))->columns(), 'key'));
+        $columns = new SslListColumns($settings, array(), false, null, true);
+        $this->assertSame(array('name', 'expiry', 'order_expiry'), array_column($columns->columns(), 'key'));
+        $this->assertSame('Order Expiry', $columns->columns()[2]['title']);
+        $map = $columns->sortMap();
+        $this->assertSame(" ORDER BY sslc.order_expiry_date <= '1970-01-01' ASC, sslc.order_expiry_date ASC, sslc.name ASC, sslc.id ASC",
+            \DomainMOD\SslList::orderSql(array(array(2, 'asc')), $map, array()));
+        $this->assertSame(" ORDER BY sslc.order_expiry_date <= '1970-01-01' ASC, sslc.order_expiry_date DESC, sslc.name ASC, sslc.id ASC",
+            \DomainMOD\SslList::orderSql(array(array(2, 'desc')), $map, array()));
+        $this->assertContains('s_display_ssl_order_expiry_date', SslListColumns::SESSION_KEYS);
+        // Searched as text, with an empty date as '', so searching for 1970 never finds a blank cell
+        $this->assertContains("CASE WHEN sslc.order_expiry_date IN ('1970-01-01', '0000-00-00') THEN '' ELSE CAST(sslc.order_expiry_date AS CHAR) END",
+            $columns->searchExpressions()['typed']);
+    }
+
+    public function testTheOrderExpiryCell()
+    {
+        $columns = new SslListColumns(array('s_display_ssl_order_expiry_date' => '1'), array(), false, null, true);
+        $row = $this->row();
+        $row->order_expiry_date = '1970-01-01';
+        $this->assertSame('', $columns->cells($row, '2026-11-15')[1]);
+        $row->order_expiry_date = '2027-05-01';
+        $this->assertSame('<a href="edit.php?sslcid=7">2027-05-01</a>', $columns->cells($row, '2026-11-15')[1]);
+        $row->order_expiry_date = '2026-05-01';
+        $this->assertStringContainsString('class="domainmod-css-expired"', $columns->cells($row, '2026-11-15')[1]);
+        $row->active = '0';
+        $this->assertSame('<a href="edit.php?sslcid=7">2026-05-01</a>', $columns->cells($row, '2026-11-15')[1]);
+    }
+
+    // The column name is reserved for new custom SSL fields
+    public function testTheOrderDateColumnNameIsReserved()
+    {
+        $this->assertContains('order_expiry_date', \DomainMOD\SslList::builtInColumnNames());
+    }
+
     private function settings()
     {
         $settings = array();

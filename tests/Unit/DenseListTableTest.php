@@ -278,7 +278,9 @@ class DenseListTableTest extends TestCase
         'reporting-hosting-costs' => array('\' . $grouped_options[\'order\'] . \''),
         'reporting-hosting-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ], [ 2, "asc" ] ]', '[ [ 0, "asc" ], [ 1, "asc" ], [ 2, "asc" ] ]'),
         'reporting-hosting-upcoming-renewals' => array('[[ 1, "asc" ]]'),
-        'reporting-ssl-at-risk' => array('[[ 4, "asc" ]]'),
+        // Days Left (the next date) once the database update has added the Order Expiry column, and the Expiry Date
+        // before it, as before
+        'reporting-ssl-at-risk' => array('[[ \' . (DomainMOD\\SslOrderDate::isAvailable() ? 6 : 4) . \', "asc" ]]'),
         'reporting-ssl-costs' => array('\' . $grouped_options[\'order\'] . \''),
         'reporting-ssl-fees' => array('[ [ 0, "asc" ], [ 1, "asc" ] ]', '[ [ 0, "asc" ] ]'),
         'reporting-ssl-pricing' => array('[[ 1, "desc" ]]', '[[ 6, "desc" ]]', '[ [ 1, "asc" ] ]'),

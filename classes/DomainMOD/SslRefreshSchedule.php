@@ -93,14 +93,17 @@ class SslRefreshSchedule
 
     /*
      * Whether the task reads a certificate at all: a live one (statuses 1 to 9), or an Expired one whose expiry date is
-     * within the last NEAR_EXPIRY_DAYS, so a renewal installed just after it was marked Expired is still found
+     * within the last NEAR_EXPIRY_DAYS, so a renewal installed just after it was marked Expired is still found. With an
+     * Order Expiry Date ($order_date, see SslOrderDate), the window runs from the later of the two dates, so a
+     * certificate kept Active past its expiry date while its order ran is still read after the order ends.
      */
-    public static function isEligible($active, $expiry_date, $now)
+    public static function isEligible($active, $expiry_date, $now, $order_date = '')
     {
         $active = (int) $active;
         if (in_array($active, self::LIVE_STATUSES, true)) return true;
 
-        return $active === self::EXPIRED_STATUS && (string) $expiry_date >= self::expiredSinceDate($now);
+        $latest = SslOrderDate::latestDate(array('expiry_date' => (string) $expiry_date, 'order_expiry_date' => (string) $order_date));
+        return $active === self::EXPIRED_STATUS && $latest >= self::expiredSinceDate($now);
     }
 
     // When the certificate enters its near-expiry window, or 0 for a date that can't be read (see

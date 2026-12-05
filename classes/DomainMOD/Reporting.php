@@ -148,16 +148,37 @@ class Reporting
      * ones included, for SSL Renewals and At-Risk SSL Certificates: the SSL twin of renewalDomains(). Each row
      * also carries its domain's id, name, expiry date, and status, for the At-Risk report's domain checks. Fees and
      * conversion rates are left joins, so a certificate with no fee, or whose fee's currency has no rate for the user,
-     * is still listed with has_fee and has_rate saying why. Sorted by expiry date. $start_date (YYYY-MM-DD, included)
-     * limits the rows to those expiring on or after it, as renewalDomains() does. With $statement, it returns the
-     * statement with its values bound but not run, for renewalCertsEach().
+     * is still listed with has_fee and has_rate saying why. Sorted by expiry date.
+     *
+     * Each row also has its Order Expiry Date (order_expiry_date, the empty 1970-01-01 when it isn't set, or before the
+     * database update adds it), its renewal date (renewal_date), and its next date (next_date), see SslOrderDate, and
+     * each reader picks the date it needs. Without $start_date, the rows are those whose next date is before
+     * $end_date. With $start_date (YYYY-MM-DD, included, the Renewal Calendar's month), only the rows with an item from
+     * $start_date up to $end_date: the renewal date, or the Expiry Date when it makes a Reissue item (see
+     * SslOrderDate::reissueFirst()). With $statement, it returns the statement with its values bound but not run, for
+     * renewalCertsEach(). $sort_by ('renewal_date' or 'next_date') sorts them by that date instead, then by name, in
+     * the database's own name order, as the Expiry Date sort does (the same order until the update adds order dates).
      */
-    public function renewalCerts($end_date, $start_date = '', $statement = false)
+    public function renewalCerts($end_date, $start_date = '', $statement = false, $sort_by = 'expiry_date')
     {
         $pdo = Database::getInstance()->cnxx;
+        $order_dates = SslOrderDate::isAvailable($pdo);
+        $renewal = SslOrderDate::renewalSql('sslc', $order_dates);
+        $next = SslOrderDate::nextSql('sslc', $order_dates);
+
+        // Each placeholder is used once (emulated prepares are off)
+        if ($start_date === '') {
+            $bounds = $next . " < :end_date";
+        } else {
+            $bounds = "((" . $renewal . " >= :start_date AND " . $renewal . " < :end_date)" . ($order_dates ? "
+                OR (" . SslOrderDate::reissueFirstSql('sslc') . " AND sslc.expiry_date >= :start_date_reissue
+                    AND sslc.expiry_date < :end_date_reissue)" : "") . ")";
+        }
 
         $stmt = $pdo->prepare("
-            SELECT sslc.id, sslc.name, sslc.expiry_date, sslp.name AS provider_name, o.name AS owner_name,
+            SELECT sslc.id, sslc.name, sslc.expiry_date, " . ($order_dates ? "sslc.order_expiry_date"
+                : "'" . SslOrderDate::NOT_SET . "' AS order_expiry_date") . ", " . $renewal . " AS renewal_date,
+                " . $next . " AS next_date, sslp.name AS provider_name, o.name AS owner_name,
                 sslpa.username, sslcf.type, d.id AS domain_id, d.domain, d.expiry_date AS domain_expiry_date,
                 d.active AS domain_active, (f.id IS NOT NULL) AS has_fee, (cc.id IS NOT NULL) AS has_rate,
                 sslc.total_cost * cc.conversion AS converted_cost
@@ -171,12 +192,17 @@ class Reporting
             LEFT JOIN currencies AS fc ON fc.id = f.currency_id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE sslc.active NOT IN ('0', '10')
-              AND sslc.expiry_date < :end_date" . ($start_date !== '' ? "
-              AND sslc.expiry_date >= :start_date" : "") . "
-            ORDER BY sslc.expiry_date, sslc.name");
+              AND " . $bounds . "
+            ORDER BY " . (in_array($sort_by, array('renewal_date', 'next_date'), true) ? $sort_by : "sslc.expiry_date") . ", sslc.name");
         $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
         $stmt->bindValue('end_date', $end_date, \PDO::PARAM_STR);
-        if ($start_date !== '') $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
+        if ($start_date !== '') {
+            $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
+            if ($order_dates) {
+                $stmt->bindValue('start_date_reissue', $start_date, \PDO::PARAM_STR);
+                $stmt->bindValue('end_date_reissue', $end_date, \PDO::PARAM_STR);
+            }
+        }
         if ($statement) return $stmt;
         $stmt->execute();
 
@@ -231,9 +257,10 @@ class Reporting
      * The renewal chart's bars from renewalDomains() rows (an array, or renewalDomainsEach()'s generator): Overdue
      * (expiring before $today, shown only when there are some), then one per month from $today's month through the
      * 11th month after it. Each bar has its label, the number of domains, the cost of those with a fee and a rate, and
-     * how many are left out of the cost for having neither.
+     * how many are left out of the cost for having neither. $date_field is the row's date to place it by: expiry_date,
+     * or renewal_date for renewalCerts() rows, so a certificate's cost falls when its order renews.
      */
-    public function renewalMonths($rows, $today)
+    public function renewalMonths($rows, $today, $date_field = 'expiry_date')
     {
         $this_month = (int) substr($today, 0, 4) * 12 + (int) substr($today, 5, 2) - 1;
 
@@ -247,11 +274,12 @@ class Reporting
         }
 
         foreach ($rows as $row) {
-            if ($row->expiry_date < $today) {
+            // A row read without the field (an older row shape) falls back to its expiry date
+            $date = (string) ($row->{$date_field} ?? $row->expiry_date);
+            if ($date < $today) {
                 $bucket = &$overdue;
             } else {
-                $index = (int) substr($row->expiry_date, 0, 4) * 12 + (int) substr($row->expiry_date, 5, 2) - 1 -
-                    $this_month;
+                $index = (int) substr($date, 0, 4) * 12 + (int) substr($date, 5, 2) - 1 - $this_month;
                 if ($index < 0 || $index > 11) continue;
                 $bucket = &$months[$index];
             }
@@ -352,7 +380,7 @@ class Reporting
     public function renewalMonthsBoth($domain_rows, $cert_rows, $today, $hosting_months = null)
     {
         $domains = $this->renewalMonths($domain_rows, $today);
-        $certs = $this->renewalMonths($cert_rows, $today);
+        $certs = $this->renewalMonths($cert_rows, $today, 'renewal_date');
 
         $empty = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'overdue' => true);
         $hosting_overdue = !empty($hosting_months['overdue']['count']);
@@ -432,25 +460,37 @@ class Reporting
     }
 
     /*
-     * The At-Risk SSL Certificates from renewalCerts() rows: every certificate that's overdue or expires from $today
-     * through $risk_end (the next 30 days). DomainMOD doesn't record whether a certificate renews itself, so every
-     * certificate in the window is listed. Each row gains its reasons: overdue, soon (due from $today through $soon_end,
-     * the next DUE_SOON_DAYS days, when it's given), expiring (only when not overdue),
-     * domain (with domain_problem naming what's wrong with its domain, never for a certificate with no domain), and
-     * nofee.
+     * The At-Risk SSL Certificates from renewalCerts() rows: every certificate whose Expiry Date or Order Expiry Date is
+     * overdue or from $today through $risk_end (the next 30 days). DomainMOD doesn't record whether a certificate renews
+     * itself, so every certificate in the window is listed. Each row gains its reasons:
+     * - overdue, soon (due from $today through $soon_end, the next DUE_SOON_DAYS days, when it's given), and expiring
+     *   (only when not overdue), all three for its Expiry Date, and none of them when the certificate has an order date
+     *   and its Expiry Date was never set,
+     * - order, when its order date is in the window or has passed, with order_ended saying whether it has passed,
+     * - domain, with domain_problem naming what's wrong with its domain (never for a certificate with no domain),
+     * - and nofee.
+     * Each row also gains next_date (see SslOrderDate::nextDate()), when it wasn't read with one.
      */
     public function atRiskCerts($rows, $today, $risk_end, $soon_end = null)
     {
         $listed = array();
         foreach ($rows as $row) {
-            if ($row->expiry_date > $risk_end) continue;
+            $dates = (array) $row;
+            $has_order = SslOrderDate::hasOrderDate($dates);
+            $expiry_counts = !($has_order && SslOrderDate::expiryUnset($dates));
+            $expiry_in = $expiry_counts && $row->expiry_date <= $risk_end;
+            $order_in = $has_order && $dates['order_expiry_date'] <= $risk_end;
+            if (!$expiry_in && !$order_in) continue;
             $reasons = array();
-            if ($row->expiry_date < $today) {
+            if ($expiry_in && $row->expiry_date < $today) {
                 $reasons[] = 'overdue';
-            } else {
+            } elseif ($expiry_in) {
                 if ($soon_end !== null && $row->expiry_date <= $soon_end) $reasons[] = 'soon';
                 $reasons[] = 'expiring';
             }
+            $row->order_ended = $order_in && $dates['order_expiry_date'] < $today;
+            if ($order_in) $reasons[] = 'order';
+            if (!isset($row->next_date)) $row->next_date = SslOrderDate::nextDate($dates);
             // A certificate with no domain (a NULL joined domain) has no domain problem, since it doesn't need one
             $row->domain_problem = '';
             if ($row->domain_id === null) {

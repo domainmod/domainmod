@@ -146,6 +146,12 @@ class AtRiskSummary
             // TRANSLATORS: %s is a number of items
             $parts[] = sprintf(ngettext('%s is on a domain with a problem', '%s are on a domain with a problem', $domain), number_format($domain));
         }
+        // An Order Expiry Date in the window or past (see SslOrderDate)
+        $order = (int) ($reasons['order'] ?? 0);
+        if ($order > 0) {
+            // TRANSLATORS: %s is a number of SSL certificates
+            $parts[] = sprintf(ngettext('%s has an order that ends soon or has ended', '%s have an order that ends soon or has ended', $order), number_format($order));
+        }
         if (!$parts) return '';
         // TRANSLATORS: %s is a list such as "3 expire in the next 30 days and 2 are on a domain with a problem".
         return sprintf(_('Of these, %s.'), self::joinList($parts));
@@ -228,6 +234,10 @@ class AtRiskSummary
         }
         // TRANSLATORS: %s is a number of items
         if ($domain > 0) $parts[] = sprintf(ngettext('%s on a domain with a problem', '%s on a domain with a problem', $domain), number_format($domain));
+        // An Order Expiry Date in the window or past (see SslOrderDate)
+        $order = (int) ($reasons['order'] ?? 0);
+        // TRANSLATORS: %s is a number of SSL certificates, on the Dashboard's at-risk line
+        if ($order > 0) $parts[] = sprintf(ngettext('%s with an order ending or ended', '%s with an order ending or ended', $order), number_format($order));
         return self::sentence($parts);
     }
 

@@ -219,6 +219,14 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'ssl-certs
     }
 }
 
+// The same across the 5.01.0 update's order dates, in both directions (see DomainMOD\SslOrderDate::savedListCurrent())
+if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'ssl-certs' && is_string($raw_list_from_sql)
+    && !DomainMOD\SslOrderDate::savedListCurrent($raw_list_from_sql, DomainMOD\SslOrderDate::isAvailable($pdo))) {
+
+    $raw_list_message = $raw_list_mismatch;
+
+}
+
 // The same for a Domains or SSL Certificates list saved before 5.0.0 listed items with no fee: its query joined the fees
 // as a required table, so it would leave out the domains or certificates the list now shows with "No fee" or "No rate"
 // (see DomainMOD\ListQuery::savedFeeJoinCurrent())

@@ -67,6 +67,10 @@ $new_display_domain_live_dns = '0';
 $domain_health_available = DomainMOD\DomainHealth::isAvailable($pdo);
 $domain_health_offered = $domain_health_available && ($_POST['domain_health_offered'] ?? '') === '1';
 $new_display_domain_health = '0';
+// The SSL list's Order Expiry column (DomainMOD\SslOrderDate) the same way, once the 5.01.0 database update is done
+$ssl_order_expiry_available = DomainMOD\SslOrderDate::isAvailable($pdo);
+$ssl_order_expiry_offered = $ssl_order_expiry_available && ($_POST['ssl_order_expiry_offered'] ?? '') === '1';
+$new_display_ssl_order_expiry_date = '0';
 // The Hosting settings (DomainMOD\Hosting), saved only when the form offered them (from the 4.27.0 database update
 // on), so a form loaded before that update can't change them
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);
@@ -107,6 +111,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (in_array("health", $domain_column_options)) { $new_display_domain_health = '1'; } else { $new_display_domain_health = '0'; }
 
     if (in_array("expiry", $ssl_column_options)) { $new_display_ssl_expiry_date = '1'; } else { $new_display_ssl_expiry_date = '0'; }
+    if (in_array("order_expiry", $ssl_column_options)) { $new_display_ssl_order_expiry_date = '1'; } else { $new_display_ssl_order_expiry_date = '0'; }
     if (in_array("fee", $ssl_column_options)) { $new_display_ssl_fee = '1'; } else { $new_display_ssl_fee = '0'; }
     if (in_array("domain", $ssl_column_options)) { $new_display_ssl_domain = '1'; } else { $new_display_ssl_domain = '0'; }
     if (in_array("provider", $ssl_column_options)) { $new_display_ssl_provider = '1'; } else { $new_display_ssl_provider = '0'; }
@@ -175,6 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
         if ($domain_lock_offered) $history_columns[] = 'display_domain_lock';
         if ($domain_live_dns_offered) $history_columns[] = 'display_domain_live_dns';
         if ($domain_health_offered) $history_columns[] = 'display_domain_health';
+        if ($ssl_order_expiry_offered) $history_columns[] = 'display_ssl_order_expiry_date';
         if ($hosting_offered) $history_columns = array_merge($history_columns, array_values($hosting_columns), array('number_of_hosting_services'));
         if ($getting_started_offered && $user->canHideGettingStarted()) $history_columns[] = 'display_getting_started';
         $history_before = $history_op->capture('user_set', $history_settings_ids, $history_columns);
@@ -270,6 +276,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
                 SET display_domain_health = :new_display_domain_health
                 WHERE user_id = :user_id");
             $stmt->bindValue('new_display_domain_health', $new_display_domain_health, PDO::PARAM_INT);
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($ssl_order_expiry_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_ssl_order_expiry_date = :new_display_ssl_order_expiry_date
+                WHERE user_id = :user_id");
+            $stmt->bindValue('new_display_ssl_order_expiry_date', $new_display_ssl_order_expiry_date, PDO::PARAM_INT);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
 
@@ -395,6 +413,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
     if ($domain_lock_offered) $_SESSION['s_display_domain_lock'] = $new_display_domain_lock;
     if ($domain_live_dns_offered) $_SESSION['s_display_domain_live_dns'] = $new_display_domain_live_dns;
     if ($domain_health_offered) $_SESSION['s_display_domain_health'] = $new_display_domain_health;
+    if ($ssl_order_expiry_offered) $_SESSION['s_display_ssl_order_expiry_date'] = $new_display_ssl_order_expiry_date;
     if ($hosting_offered) {
         $_SESSION['s_number_of_hosting_services'] = $new_number_of_hosting_services;
         foreach ($hosting_columns as $column) {
@@ -500,6 +519,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
             $new_display_domain_health = (string) $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+        }
+
+        if ($ssl_order_expiry_available) {
+
+            $stmt = $pdo->prepare("
+                SELECT display_ssl_order_expiry_date
+                FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $new_display_ssl_order_expiry_date = (string) $stmt->fetchColumn();
             $stmt->closeCursor();
 
         }
@@ -644,6 +676,7 @@ echo $form->showInputText('new_number_of_ssl_certs', _('Number of SSL certificat
 
 echo $form->showMultipleSelectTop('ssl_column_options', _('Columns to Display'), '');
 echo $form->showMultipleSelectOption(_('Expiry Date'), 'expiry', $new_display_ssl_expiry_date);
+if ($ssl_order_expiry_available) echo $form->showMultipleSelectOption(_('Order Expiry Date'), 'order_expiry', $new_display_ssl_order_expiry_date);
 echo $form->showMultipleSelectOption(_('Fee'), 'fee', $new_display_ssl_fee);
 echo $form->showMultipleSelectOption(_('Domain'), 'domain', $new_display_ssl_domain);
 echo $form->showMultipleSelectOption(_('SSL Provider'), 'provider', $new_display_ssl_provider);
@@ -653,6 +686,7 @@ echo $form->showMultipleSelectOption(_('IP Address'), 'ip', $new_display_ssl_ip)
 echo $form->showMultipleSelectOption(_('Category'), 'category', $new_display_ssl_category);
 echo $form->showMultipleSelectOption(_('Owner'), 'owner', $new_display_ssl_owner);
 echo $form->showMultipleSelectBottom('');
+if ($ssl_order_expiry_available) echo $form->showInputHidden('ssl_order_expiry_offered', '1');
 
 echo $form->showMultipleSelectTop('custom_ssl_fields', _('Custom SSL Fields to Display'), '');
 

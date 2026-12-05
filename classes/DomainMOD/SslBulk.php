@@ -52,10 +52,18 @@ class SslBulk
     const ACTION_FIELDS = array('AN' => array('notes'), 'FR' => array('expiry_date', 'active', 'notes'),
         'A' => array('active'), 'PRg' => array('active'), 'PRn' => array('active'), 'PO' => array('active'),
         'E' => array('active'), 'CPC' => array('cat_id'), 'CIP' => array('ip_id'), 'CED' => array('expiry_date'),
+        'COE' => array('order_expiry_date'), 'COF' => array('order_expiry_date'),
         'CSA' => array('account_id', 'owner_id', 'ssl_provider_id', 'total_cost'), 'CT' => array('type_id', 'total_cost'),
         'UCF' => array(), 'RF' => array(), 'DD' => array());
 
-    // The certificate columns the preview keeps, and Apply checks again
+    // The actions that set the Order Expiry Date, offered only while SslOrderDate::isAvailable()
+    const ORDER_DATE_ACTIONS = array('COE', 'COF');
+
+    // The custom field type Copy Order Expiry Date from a Custom Field copies from (Date)
+    const DATE_FIELD_TYPE = 4;
+
+    // The certificate columns the preview keeps, and Apply checks again (plus order_expiry_date while order dates are
+    // available, see readCertificates())
     const ROW_COLUMNS = array('id', 'name', 'domain_id', 'ssl_provider_id', 'account_id', 'type_id', 'expiry_date', 'active');
 
     protected $pdo;
@@ -79,6 +87,8 @@ class SslBulk
             'CPC' => _('Change Category'),
             'CIP' => _('Change IP Address'),
             'CED' => _('Change Expiry Date'),
+            'COE' => _('Change Order Expiry Date'),
+            'COF' => _('Copy Order Expiry Date from a Custom Field'),
             'CSA' => _('Change SSL Provider Account'),
             'CT' => _('Change Certificate Type'),
             'UCF' => _('Update Custom SSL Field'),
@@ -89,6 +99,23 @@ class SslBulk
     public static function isAction($code)
     {
         return is_string($code) && array_key_exists($code, self::ACTION_FIELDS);
+    }
+
+    // Whether an action can be used with this database: the Order Expiry Date actions only once its columns are there
+    public static function isOffered($code, \PDO $pdo)
+    {
+        return self::isAction($code) && (!in_array($code, self::ORDER_DATE_ACTIONS, true) || SslOrderDate::isAvailable($pdo));
+    }
+
+    /*
+     * Why an Order Expiry Date action can't be used (the database hasn't been upgraded, or a restore took the column
+     * away), and when $nothing_changed, that an apply or preview wrote nothing
+     */
+    public static function orderDateOffMessage($nothing_changed = false)
+    {
+        return $nothing_changed
+            ? _("The Order Expiry Date isn't available until the database is upgraded, so nothing was changed.")
+            : _("The Order Expiry Date isn't available until the database is upgraded.");
     }
 
     // The Change History's action name for an action
@@ -316,15 +343,22 @@ class SslBulk
     /*
      * Whether a certificate locked by Apply differs from its row in the preview, for the action: every action needs the
      * same name and domain link, Change SSL Provider Account and Change Certificate Type also the same provider and
-     * type, and Delete SSL Certificates every value the preview kept (so a certificate renewed after the preview isn't
-     * deleted)
+     * type, the Order Expiry Date actions also the same order date, and Delete SSL Certificates every value the preview
+     * kept (so a certificate renewed after the preview isn't deleted). The order date is compared whenever either row
+     * has it, so a preview made before the columns were there never applies after.
      */
     public static function rowChanged($action, array $previewed, $locked)
     {
         if (!is_array($locked)) return true;
         $columns = array('name', 'domain_id');
         if ($action === 'CSA' || $action === 'CT') $columns = array('name', 'domain_id', 'ssl_provider_id', 'type_id');
-        if ($action === 'DD') $columns = array_diff(self::ROW_COLUMNS, array('id'));
+        if (in_array($action, self::ORDER_DATE_ACTIONS, true)) $columns = array('name', 'domain_id', 'order_expiry_date');
+        if ($action === 'DD') {
+            $columns = array_diff(self::ROW_COLUMNS, array('id'));
+            if (array_key_exists('order_expiry_date', $previewed) || array_key_exists('order_expiry_date', $locked)) {
+                $columns[] = 'order_expiry_date';
+            }
+        }
         foreach ($columns as $column) {
             if ((string) ($previewed[$column] ?? '') !== (string) ($locked[$column] ?? '')) return true;
         }
@@ -345,7 +379,9 @@ class SslBulk
      */
     public static function refreshDecision(array $row, callable $host_check, $now)
     {
-        if (!SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], $now)) return array(false, 'status');
+        if (!SslRefreshSchedule::isEligible($row['active'], $row['expiry_date'], $now, $row['order_expiry_date'] ?? '')) {
+            return array(false, 'status');
+        }
         $plain = htmlspecialchars_decode((string) $row['name'], ENT_QUOTES);
         list($status) = $host_check($plain, (string) ($row['domain'] ?? ''));
         return $status === 'ok' ? array(true, '') : array(false, (string) $status);
@@ -367,22 +403,71 @@ class SslBulk
             : _('Refresh from Each Site needs the Refresh SSL Certificates task. To use it, ask an administrator to turn the task on.');
     }
 
-    // Why Refresh SSL Certificates doesn't read a certificate because of its status or expiry date
-    public static function refreshStatusReason()
+    /*
+     * Why Refresh SSL Certificates doesn't read a certificate because of its status or expiry date (and, while order dates
+     * are available, its Order Expiry Date, the later of which starts an Expired certificate's window)
+     */
+    public static function refreshStatusReason($order_dates = false)
     {
+        if ($order_dates) {
+            return sprintf(_('Only live certificates, and Expired ones whose expiry date or order expiry date is on or after the date %s days ago, are checked.'),
+                SslRefreshSchedule::NEAR_EXPIRY_DAYS);
+        }
         return sprintf(_('Only live certificates, and Expired ones with an expiry date on or after the date %s days ago, are checked.'),
             SslRefreshSchedule::NEAR_EXPIRY_DAYS);
     }
 
     /*
-     * Every certificate's id, name, domain link, provider, account, type, expiry date, and status, with the names the
-     * preview shows, read in one statement (so one snapshot), by id
+     * The order dates Copy Order Expiry Date from a Custom Field would copy, from each certificate's value in the Date
+     * custom field ($values: id => the stored value, or null for a certificate without a custom field data row): id =>
+     * the date, or '' for a certificate skipped because its value is empty, the placeholder date, or not a valid order
+     * date (SslOrderDate::isValid())
+     */
+    public static function copyDates(array $values)
+    {
+        $copies = array();
+        foreach ($values as $id => $value) {
+            $value = (string) $value;
+            $copies[$id] = SslOrderDate::isValid($value) ? $value : '';
+        }
+        return $copies;
+    }
+
+    /*
+     * Each certificate's value in a Date custom field ($field_name, checked by the caller), by id, null for one without a
+     * custom field data row. $lock reads them with a shared locking read (inside Apply's transaction).
+     */
+    public function readFieldValues($field_name, array $ids, $lock = false)
+    {
+        $values = array();
+        foreach ($ids as $id) $values[(int) $id] = null;
+        if (!$ids || !preg_match('/^[a-zA-Z_]+$/', (string) $field_name)) return $values;
+        foreach (array_chunk(array_map('intval', $ids), self::LOCK_CHUNK) as $chunk) {
+            $stmt = $this->pdo->query("
+                SELECT ssl_id, `" . $field_name . "` AS value
+                FROM ssl_cert_field_data
+                WHERE ssl_id IN (" . implode(',', $chunk) . ")
+                ORDER BY ssl_id, id" . ($lock ? "
+                LOCK IN SHARE MODE" : ""));
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+                // The first row counts, as ssl/edit.php reads one row per certificate
+                if (($values[(int) $row['ssl_id']] ?? null) === null) $values[(int) $row['ssl_id']] = (string) $row['value'];
+            }
+            $stmt->closeCursor();
+        }
+        return $values;
+    }
+
+    /*
+     * Every certificate's id, name, domain link, provider, account, type, expiry date, status, and (while order dates are
+     * available) Order Expiry Date, with the names the preview shows, read in one statement (so one snapshot), by id
      */
     public function readCertificates()
     {
         $stmt = $this->pdo->query("
             SELECT c.id, c.`name`, c.domain_id, d.domain, c.ssl_provider_id, p.`name` AS provider_name, c.account_id,
-                a.username AS account_username, c.type_id, t.type AS type_name, c.expiry_date, c.active
+                a.username AS account_username, c.type_id, t.type AS type_name, c.expiry_date, c.active"
+                . (SslOrderDate::isAvailable($this->pdo) ? ", c.order_expiry_date" : "") . "
             FROM ssl_certs AS c
             LEFT JOIN domains AS d ON d.id = c.domain_id
             LEFT JOIN ssl_providers AS p ON p.id = c.ssl_provider_id
@@ -414,6 +499,8 @@ class SslBulk
             $sql = "SELECT id, type FROM ssl_cert_types WHERE id = :id" . $share;
         } elseif ($action === 'UCF') {
             $sql = "SELECT id, `name`, field_name, type_id FROM ssl_cert_fields WHERE id = :id" . $share;
+        } elseif ($action === 'COF') {
+            $sql = "SELECT id, `name`, field_name, type_id FROM ssl_cert_fields WHERE id = :id AND type_id = " . self::DATE_FIELD_TYPE . $share;
         } else {
             return null;
         }
@@ -435,7 +522,7 @@ class SslBulk
                 $row[$key . '_name'] = (string) $name;
             }
         }
-        if ($action === 'UCF' && !preg_match('/^[a-zA-Z_]+$/', (string) $row['field_name'])) return null;
+        if (($action === 'UCF' || $action === 'COF') && !preg_match('/^[a-zA-Z_]+$/', (string) $row['field_name'])) return null;
 
         foreach ($row as $key => $value) $row[$key] = (string) $value;
         return $row;
@@ -459,11 +546,12 @@ class SslBulk
      * Applies a preview: array(outcome, details). Outcomes: 'done' (with count, and for an account or type change
      * no_fee, the certificates this run left without a fee), 'changed' (a certificate or the chosen asset isn't what
      * the preview showed: nothing was written), 'gone' (the chosen asset was deleted), 'task_off' (Refresh SSL
-     * Certificates was turned off), and 'busy' (a deadlock, a lock wait timeout, or the fee lock: nothing was written,
+     * Certificates was turned off), 'order_off' (an Order Expiry Date action, while the columns aren't there), and 'busy' (a deadlock, a lock wait timeout, or the fee lock: nothing was written,
      * and the same preview can be applied again). Any other error is thrown, after the rollback.
      *
-     * $preview is the token's data: action, values, assets, rows (id => row), queued (Refresh), and list_lines (the
-     * list's lines). $host_check is SslRefresh::hostCheck(), $ssl_queue the SslQueue whose deleteStatus() a delete
+     * $preview is the token's data: action, values, assets, rows (id => row), queued (Refresh), sources and copies (Copy
+     * Order Expiry Date from a Custom Field: each certificate's field value, and the date it gets or '' when skipped),
+     * and list_lines (the list's lines). $host_check is SslRefresh::hostCheck(), $ssl_queue the SslQueue whose deleteStatus() a delete
      * calls, and $ascii SslQueue::asciiHostname(), which a delete matches the lines with again (see match()): without
      * it, or without the lines, a delete counts as changed.
      */
@@ -493,6 +581,12 @@ class SslBulk
             // Refresh: the task's row, shared-locked until the commit, so it can't be turned off in between
             if ($action === 'RF' && !$this->refreshTaskOn(true)) return $this->stop($history_op, 'task_off');
 
+            // The Order Expiry Date actions: only while the columns are there (a restore may have taken them away)
+            if (in_array($action, self::ORDER_DATE_ACTIONS, true)) {
+                SslOrderDate::resetAvailable();
+                if (!SslOrderDate::isAvailable($pdo)) return $this->stop($history_op, 'order_off');
+            }
+
             // 2. An account or type change: the fee lock, then the chosen account (with its provider and owner) or type
             $fees = array();
             if ($action === 'CSA' || $action === 'CT') {
@@ -504,7 +598,7 @@ class SslBulk
             }
 
             // 2 to 4. The chosen asset or custom field, shared-locked and checked against the preview
-            if (in_array($action, array('CPC', 'CIP', 'CSA', 'CT', 'UCF'), true)) {
+            if (in_array($action, array('CPC', 'CIP', 'CSA', 'CT', 'UCF', 'COF'), true)) {
                 $asset = $this->readAsset($action, (int) $values['asset_id'], true);
                 if ($asset === null) return $this->stop($history_op, 'gone');
                 // Compared strictly, so a renamed asset whose names look like the same number still counts as changed
@@ -573,6 +667,23 @@ class SslBulk
 
             }
 
+            // Copy Order Expiry Date from a Custom Field: the field's values, read again under the locks, must be the
+            // ones the preview showed, and only the certificates with a valid date are written
+            $write_ids = $ids;
+            if ($action === 'COF') {
+                $sources = $preview['sources'] ?? null;
+                if (!is_array($sources)) return $this->stop($history_op, 'changed');
+                $now_values = $this->readFieldValues((string) $preview['asset']['field_name'], $ids, true);
+                foreach ($ids as $id) {
+                    if (!array_key_exists($id, $sources) || $sources[$id] !== $now_values[$id]) return $this->stop($history_op, 'changed');
+                }
+                $copies = self::copyDates($now_values);
+                $write_ids = array_values(array_filter($ids, function ($id) use ($copies) {
+                    return $copies[$id] !== '';
+                }));
+                $preview['copies'] = $copies;
+            }
+
             // 6. The capture, writes, and comparison, in chunks sized by the Change History's budget for the fields
             //    written
             $fields = self::ACTION_FIELDS[$action];
@@ -581,7 +692,7 @@ class SslBulk
             $custom = $action === 'UCF' ? array((string) $preview['asset']['field_name']) : array();
             $no_fee = 0;
 
-            foreach (array_chunk($this->pastedOrder($ids, $preview['order'] ?? array()), $this->chunkSizeFor($fields, $custom, $preview)) as $chunk) {
+            foreach (array_chunk($this->pastedOrder($write_ids, $preview['order'] ?? array()), $this->chunkSizeFor($fields, $custom, $preview)) as $chunk) {
                 $history_before = $history_op->capture('ssl', $chunk, $fields, $custom ?: false);
                 $no_fee += $this->write($action, $chunk, $values, $preview, $rows, $fees, $timestamp, $today);
                 $history_op->compare($history_before);
@@ -589,7 +700,7 @@ class SslBulk
 
             $history_op->finish();
             $pdo->commit();
-            return array('done', array('count' => count($ids), 'no_fee' => $no_fee));
+            return array('done', array('count' => count($write_ids), 'no_fee' => $no_fee));
 
         } catch (\PDOException $e) {
 
@@ -645,7 +756,8 @@ class SslBulk
         $locked = array();
         foreach (array_chunk($ids, self::LOCK_CHUNK) as $chunk) {
             $stmt = $this->pdo->query("
-                SELECT c.id, c.`name`, c.domain_id, c.ssl_provider_id, c.account_id, c.type_id, c.expiry_date, c.active,
+                SELECT c.id, c.`name`, c.domain_id, c.ssl_provider_id, c.account_id, c.type_id, c.expiry_date, c.active,"
+                    . (SslOrderDate::isAvailable($this->pdo) ? " c.order_expiry_date," : "") . "
                     (SELECT d.domain FROM domains AS d WHERE d.id = c.domain_id) AS domain
                 FROM ssl_certs AS c FORCE INDEX (PRIMARY)
                 WHERE c.id IN (" . implode(',', array_map('intval', $chunk)) . ")
@@ -721,6 +833,11 @@ class SslBulk
             } elseif ($action === 'CED') {
                 $set[] = 'expiry_date = :new_expiry';
                 $binds['new_expiry'] = array((string) $values['date'], \PDO::PARAM_STR);
+            } elseif ($action === 'COE' || $action === 'COF') {
+                // An empty date clears it (Change Order Expiry Date only: Copy writes only certificates with a date)
+                $order_date = $action === 'COE' ? (string) $values['date'] : (string) $preview['copies'][$id];
+                $set[] = 'order_expiry_date = :new_order_expiry';
+                $binds['new_order_expiry'] = array(SslOrderDate::stored($order_date), \PDO::PARAM_STR);
             } elseif ($action === 'CPC') {
                 $set[] = 'cat_id = :new_id';
                 $binds['new_id'] = array((int) $values['asset_id'], \PDO::PARAM_INT);

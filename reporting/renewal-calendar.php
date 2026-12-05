@@ -90,15 +90,25 @@ if ($show === 'all' || $show === 'domains') {
         $items[] = array('type' => 'domain', 'id' => (int) $row->id, 'name' => $row->domain, 'date' => $row->expiry_date,
             'provider' => $row->registrar_name, 'owner' => $row->owner_name, 'username' => $row->username,
             'has_fee' => $row->has_fee, 'has_rate' => $row->has_rate, 'cost' => $row->converted_cost,
-            'overdue' => $row->expiry_date < $today, 'confirm' => false);
+            'overdue' => $row->expiry_date < $today, 'confirm' => false, 'reissue' => false);
     }
 }
+/*
+ * An SSL certificate renews on its renewal date (the Order Expiry Date when it's set, see DomainMOD\SslOrderDate), with
+ * its cost, and when its installed certificate expires before its order ends, it also shows a Reissue item on its
+ * Expiry Date, with no cost and left out of the totals. Each item shows only in its own date's month.
+ */
 if ($show === 'all' || $show === 'ssl') {
     foreach ($reporting->renewalCerts($next_month . '-01', $month_start) as $row) {
-        $items[] = array('type' => 'ssl', 'id' => (int) $row->id, 'name' => $row->name, 'date' => $row->expiry_date,
+        $ssl_item = array('type' => 'ssl', 'id' => (int) $row->id, 'name' => $row->name, 'date' => $row->renewal_date,
             'provider' => $row->provider_name, 'owner' => $row->owner_name, 'username' => $row->username,
             'has_fee' => $row->has_fee, 'has_rate' => $row->has_rate, 'cost' => $row->converted_cost,
-            'overdue' => $row->expiry_date < $today, 'confirm' => false);
+            'overdue' => $row->renewal_date < $today, 'confirm' => false, 'reissue' => false);
+        if ($row->renewal_date >= $month_start && $row->renewal_date <= $month_end) $items[] = $ssl_item;
+        if (DomainMOD\SslOrderDate::reissueFirst((array) $row) && $row->expiry_date >= $month_start && $row->expiry_date <= $month_end) {
+            $items[] = array_merge($ssl_item, array('date' => $row->expiry_date, 'has_fee' => false, 'has_rate' => false,
+                'cost' => null, 'overdue' => $row->expiry_date < $today, 'reissue' => true));
+        }
     }
 }
 if ($hosting_available && ($show === 'all' || $show === 'hosting')) {
@@ -121,7 +131,8 @@ if ($hosting_available && ($show === 'all' || $show === 'hosting')) {
         $items[] = array('type' => 'hosting', 'id' => (int) $row->id, 'name' => $row->name, 'date' => $row->renewal_date,
             'provider' => $row->provider_name, 'owner' => $row->owner_name, 'username' => $row->username,
             'has_fee' => $row->has_fee, 'has_rate' => $row->has_rate, 'cost' => $row->converted_cost,
-            'overdue' => $state === DomainMOD\Hosting::STATE_OVERDUE, 'confirm' => $state === DomainMOD\Hosting::STATE_CONFIRM);
+            'overdue' => $state === DomainMOD\Hosting::STATE_OVERDUE, 'confirm' => $state === DomainMOD\Hosting::STATE_CONFIRM,
+            'reissue' => false);
     }
 }
 usort($items, function ($a, $b) {
@@ -132,17 +143,25 @@ usort($items, function ($a, $b) {
 // A day is marked Overdue when it has a domain or SSL certificate whose expiry date has passed, or an overdue hosting
 // service's stored date, and Confirm renewal when it has a hosting service's stored date waiting for its renewal to be
 // confirmed (both when it has both), so a past day with only projected hosting renewals is marked neither.
+// A Reissue item is never a renewal: it isn't counted, costed, or missing a fee, and a day's cost shows only for its
+// renewals.
 $totals = array('domain' => array('count' => 0, 'cost' => 0.0), 'ssl' => array('count' => 0, 'cost' => 0.0),
     'hosting' => array('count' => 0, 'cost' => 0.0));
 $missing = 0;
+$reissues = 0;
 $days = array();
 foreach ($items as $item) {
     $date = $item['date'];
-    if (!isset($days[$date])) $days[$date] = array('items' => array(), 'domain' => 0, 'ssl' => 0, 'hosting' => 0, 'cost' => 0.0, 'costed' => 0, 'overdue' => false, 'confirm' => false);
+    if (!isset($days[$date])) $days[$date] = array('items' => array(), 'domain' => 0, 'ssl' => 0, 'hosting' => 0, 'reissue' => 0, 'cost' => 0.0, 'costed' => 0, 'overdue' => false, 'confirm' => false);
     $days[$date]['items'][] = $item;
-    $days[$date][$item['type']]++;
     if ($item['overdue']) $days[$date]['overdue'] = true;
     if ($item['confirm']) $days[$date]['confirm'] = true;
+    if ($item['reissue']) {
+        $days[$date]['reissue']++;
+        $reissues++;
+        continue;
+    }
+    $days[$date][$item['type']]++;
     $totals[$item['type']]['count']++;
     if ($item['has_fee'] && $item['has_rate']) {
         $days[$date]['cost'] += (float) $item['cost'];
@@ -160,8 +179,9 @@ $money = function ($amount) use ($currency) {
     return $currency->format($amount, $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 };
 
-// What an item's cost shows: its renewal cost, or why it has none
+// What an item's cost shows: its renewal cost, or why it has none (nothing for a Reissue item, which has no cost)
 $cost_text = function ($item) use ($money) {
+    if ($item['reissue']) return '';
     if (!$item['has_fee']) return _('No fee');
     if (!$item['has_rate']) return _('No rate');
     return $money($item['cost']);
@@ -177,10 +197,12 @@ $item_url = function ($item) {
     return WEB_ROOT . $paths[$item['type']] . $item['id'];
 };
 $type_name = function ($item) {
+    // TRANSLATORS: The Renewal Calendar's type for an SSL certificate to reissue before its order renews
+    if ($item['reissue']) return _('Reissue');
     $names = array('domain' => _('Domain'), 'ssl' => _('SSL Certificate'), 'hosting' => _('Hosting Service'));
     return $names[$item['type']];
 };
-$type_icons = array('domain' => 'bi-globe2', 'ssl' => 'bi-lock', 'hosting' => 'bi-hdd-rack');
+$type_icons = array('domain' => 'bi-globe2', 'ssl' => 'bi-lock', 'hosting' => 'bi-hdd-rack', 'reissue' => 'bi-arrow-repeat');
 
 // The weekday names, Sunday first (date('w') order): the full name, and the short one the calendar's columns show
 $weekdays = array(_('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'), _('Thursday'), _('Friday'), _('Saturday'));
@@ -199,6 +221,8 @@ $day_summary = function ($day) {
     if ($day['domain'] > 0) $parts[] = sprintf(ngettext('%s domain', '%s domains', $day['domain']), number_format($day['domain']));
     if ($day['hosting'] > 0) $parts[] = sprintf(ngettext('%s hosting service', '%s hosting services', $day['hosting']), number_format($day['hosting']));
     if ($day['ssl'] > 0) $parts[] = sprintf(ngettext('%s SSL certificate', '%s SSL certificates', $day['ssl']), number_format($day['ssl']));
+    // TRANSLATORS: %s is a number of SSL certificates to reissue, in a Renewal Calendar day's summary
+    if ($day['reissue'] > 0) $parts[] = sprintf(ngettext('%s reissue', '%s reissues', $day['reissue']), number_format($day['reissue']));
     return implode(', ', $parts);
 };
 
@@ -213,15 +237,26 @@ $list_labels = array_map(function ($column) {
     return htmlspecialchars($column, ENT_QUOTES, 'UTF-8');
 }, $list_columns);
 
-// What a month with nothing to renew says, for what's shown
+// What a month with nothing to renew says, for what's shown (SSL certificates by their renewal and reissue dates once
+// the database update has added the Order Expiry Date)
+$order_dates = DomainMOD\SslOrderDate::isAvailable();
 $empty_texts = array(
-    'all' => _('No live domains or SSL certificates expire in this month.'),
+    'all' => $order_dates ? _('No live domains expire in this month, and no live SSL certificates are due for renewal or reissue in it.')
+        : _('No live domains or SSL certificates expire in this month.'),
     'domains' => _('No live domains expire in this month.'),
-    'ssl' => _('No live SSL certificates expire in this month.'));
+    'ssl' => $order_dates ? _('No live SSL certificates are due for renewal or reissue in this month.')
+        : _('No live SSL certificates expire in this month.'));
 if ($hosting_available) {
-    $empty_texts['all'] = _('No live domains expire in this month, no hosting services have a projected renewal in it, and no live SSL certificates expire in it.');
+    $empty_texts['all'] = $order_dates ? _('No live domains expire in this month, no hosting services have a projected renewal in it, and no live SSL certificates are due for renewal or reissue in it.')
+        : _('No live domains expire in this month, no hosting services have a projected renewal in it, and no live SSL certificates expire in it.');
     $empty_texts['hosting'] = _('No hosting services have a projected renewal in this month.');
 }
+
+// The list's heading and both tables' hidden captions name reissues too when the month has any
+// TRANSLATORS: %s is a month and year, such as "December 2026"
+$renewals_in = $reissues > 0 ? sprintf(_('Renewals and Reissues in %s'), $month_label) : sprintf(_('Renewals in %s'), $month_label);
+// TRANSLATORS: The hidden caption of the Renewal Calendar's table of the month's renewals (and reissues). %s is a month and year, such as "December 2026".
+$renewals_by_date = $reissues > 0 ? sprintf(_('Renewals and Reissues in %s, by date'), $month_label) : sprintf(_('Renewals in %s, by date'), $month_label);
 
 // A month with no renewals still exports, with its summary and the column headings, since Export is always offered
 if ($export_data === 1) {
@@ -276,6 +311,12 @@ if ($export_data === 1) {
         $export->writeRow($export_file, $row_contents);
     }
 
+    if ($reissues > 0) {
+        $export->writeBlankRow($export_file);
+        $row_contents = array(_('Reissues aren\'t counted in the totals, since they don\'t cost anything.'));
+        $export->writeRow($export_file, $row_contents);
+    }
+
     $export->closeFile($export_file);
 
 }
@@ -310,8 +351,12 @@ $htmx_link = function ($url, $text, $class = '', $extra = '') use ($calendar_htm
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $layout->calloutTop(); ?>
 <?php
-if ($hosting_available) {
+if ($hosting_available && $order_dates) {
+    echo _('What renews on each day of the month, with each day\'s renewal cost in your currency. Only live domains, hosting services, and SSL certificates are shown. Expired and sold domains, cancelled hosting services, and expired SSL certificates are left out. Hosting services\' dates are projected renewals, so a monthly service appears on each day it renews. SSL certificates show on their renewal date, and a certificate that has to be reissued before its order ends also shows on its expiry date, with no cost.');
+} elseif ($hosting_available) {
     echo _('What renews on each day of the month, with each day\'s renewal cost in your currency. Only live domains, hosting services, and SSL certificates are shown. Expired and sold domains, cancelled hosting services, and expired SSL certificates are left out. Hosting services\' dates are projected renewals, so a monthly service appears on each day it renews.');
+} elseif ($order_dates) {
+    echo _('What expires on each day of the month, with each day\'s renewal cost in your currency. Only live domains and SSL certificates are shown. Expired and sold ones are left out. SSL certificates show on their renewal date, and a certificate that has to be reissued before its order ends also shows on its expiry date, with no cost.');
 } else {
     echo _('What expires on each day of the month, with each day\'s renewal cost in your currency. Only live domains and SSL certificates are shown. Expired and sold ones are left out.');
 } ?>
@@ -360,10 +405,13 @@ if ($hosting_available) {
 
     if ($missing > 0) { ?>
         <p class="small text-body-secondary mt-4"><?php echo sprintf(ngettext('%s item has no fee or rate, so it\'s left out of the costs.', '%s items have no fee or rate, so they\'re left out of the costs.', $missing), number_format($missing)); ?></p><?php
+    }
+    if ($reissues > 0) { ?>
+        <p class="small text-body-secondary<?php echo $missing > 0 ? '' : ' mt-4'; ?>"><?php echo _('Reissues aren\'t counted in the totals, since they don\'t cost anything.'); ?></p><?php
     } ?>
 
     <table class="table table-bordered domainmod-calendar d-none d-md-table mt-3">
-        <caption class="visually-hidden"><?php echo sprintf(_('Renewals in %s'), $month_label); ?></caption>
+        <caption class="visually-hidden"><?php echo $renewals_in; ?></caption>
         <thead>
         <tr><?php
             foreach ($weekdays_short as $index => $short) { ?>
@@ -392,11 +440,14 @@ if ($hosting_available) {
                             if ($day['confirm']) { ?>
                                 <span class="badge text-bg-warning"><?php echo _('Confirm renewal'); ?></span><?php
                             } ?>
-                            <div class="small text-body-secondary"><?php echo $day_summary($day); ?></div>
-                            <div class="small fw-semibold"><?php echo $day['costed'] > 0 ? $money($day['cost']) : _('No fee or rate'); ?></div>
+                            <div class="small text-body-secondary"><?php echo $day_summary($day); ?></div><?php
+                            // The cost label only for a day with renewals (a day with only Reissue items has none)
+                            if (count($day['items']) > $day['reissue']) { ?>
+                            <div class="small fw-semibold"><?php echo $day['costed'] > 0 ? $money($day['cost']) : _('No fee or rate'); ?></div><?php
+                            } ?>
                             <ul class="list-unstyled mb-0 mt-1"><?php
                             foreach (array_slice($day['items'], 0, 3) as $item) { ?>
-                                <li class="text-truncate"><i class="bi <?php echo $type_icons[$item['type']]; ?> text-body-secondary" aria-hidden="true"></i> <a href="<?php echo $item_url($item); ?>" title="<?php echo $html($item['name']); ?>"><span class="visually-hidden"><?php echo $type_name($item); ?>: </span><bdi><?php echo $html($item['name']); ?></bdi></a></li><?php
+                                <li class="text-truncate"><i class="bi <?php echo $type_icons[$item['reissue'] ? 'reissue' : $item['type']]; ?> text-body-secondary" aria-hidden="true"></i> <a href="<?php echo $item_url($item); ?>" title="<?php echo $html($item['name']); ?>"><span class="visually-hidden"><?php echo $type_name($item); ?>: </span><?php echo $item['reissue'] ? '<span aria-hidden="true">' . _('Reissue') . ': </span>' : ''; ?><bdi><?php echo $html($item['name']); ?></bdi></a></li><?php
                             }
                             $more = count($day['items']) - 3;
                             if ($more > 0) { ?>
@@ -412,14 +463,13 @@ if ($hosting_available) {
         </tbody>
     </table>
 
-    <h2 class="h4 mt-4" id="renewal-list"><?php echo sprintf(_('Renewals in %s'), $month_label); ?></h2>
+    <h2 class="h4 mt-4" id="renewal-list"><?php echo $renewals_in; ?></h2>
     <p class="small text-body-secondary d-md-none"><?php echo _('The calendar shows on wider screens.'); ?></p><?php
 
     if ($items) { ?>
         <div class="table-responsive">
         <table class="table table-striped table-sm domainmod-calendar-list domainmod-stack-table" role="table">
-            <?php // TRANSLATORS: The hidden caption of the Renewal Calendar's table of the month's renewals. %s is a month and year, such as "December 2026". ?>
-            <caption class="visually-hidden"><?php echo sprintf(_('Renewals in %s, by date'), $month_label); ?></caption>
+            <caption class="visually-hidden"><?php echo $renewals_by_date; ?></caption>
             <thead role="rowgroup">
             <tr role="row"><?php
                 foreach ($list_columns as $index => $column) { ?>
@@ -466,7 +516,7 @@ if ($hosting_available) {
                         } else { ?>
                             <th scope="row" role="rowheader" class="<?php echo $date_class; ?>"><span class="d-sm-none"><?php echo $date_text; ?></span><span class="visually-hidden d-none d-sm-inline"><?php echo $date_text; ?></span><?php echo $overdue_text; ?></th><?php
                         } ?>
-                        <td role="cell" data-label="<?php echo $list_labels[1]; ?>"><?php echo $type_name($item); ?></td>
+                        <td role="cell" data-label="<?php echo $list_labels[1]; ?>"><?php echo $item['reissue'] ? '<span class="badge text-bg-info">' . $type_name($item) . '</span>' : $type_name($item); ?></td>
                         <td role="cell" data-label="<?php echo $list_labels[2]; ?>"><a href="<?php echo $item_url($item); ?>"><?php echo $html($item['name']); ?></a></td>
                         <td role="cell" data-label="<?php echo $list_labels[3]; ?>"><?php echo $html($item['provider']); ?></td>
                         <td role="cell" data-label="<?php echo $list_labels[4]; ?>"><?php echo $html($item['owner']); ?> (<?php echo $html($item['username']); ?>)</td>

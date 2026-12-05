@@ -555,7 +555,7 @@ class CostReport
         if ($this->projected($section, $grouping)) return $this->projection($start_date, $end_date)['rows'];
 
         if ($grouping['key'] === 'month') {
-            $expiry = self::SECTIONS[$section]['alias'] . '.expiry_date';
+            $expiry = $this->dateSql($section);
             return $this->run($section, $grouping, 'YEAR(' . $expiry . ') AS year, MONTH(' . $expiry . ') AS month',
                 'year, month', 'year, month', $start_date, $end_date, false);
         }
@@ -612,7 +612,7 @@ class CostReport
         $cost = 'SUM(' . self::costSql($section) . ')';
 
         if (!empty($grouping['subtotal']['year'])) {
-            $expiry = $alias . '.expiry_date';
+            $expiry = $this->dateSql($section);
             $subtotals = array('month' => array(), 'year' => array());
             foreach ($this->run($section, $grouping, 'YEAR(' . $expiry . ') AS year, MONTH(' . $expiry .
                 ') AS month, ' . $cost . ' AS cost', 'year, month', '', $start_date, $end_date) as $row) {
@@ -667,7 +667,7 @@ class CostReport
         if ($section === 'hosting') $where[] = $a . '.billing_term IN (' . implode(', ', Hosting::BILLING_TERMS) . ')';
         $params = array('user_id' => $this->user_id);
         if ($start_date != '' && $end_date != '') {
-            $where[] = $a . '.expiry_date BETWEEN :start_date AND :end_date';
+            $where[] = $this->dateSql($section) . ' BETWEEN :start_date AND :end_date';
             $params['start_date'] = (string) $start_date;
             $params['end_date'] = (string) $end_date;
         }
@@ -744,6 +744,17 @@ class CostReport
         return 'SUM(' . self::costSql($section) . ') AS total_cost, count(*) AS number_of_assets';
     }
 
+    /*
+     * The date an asset's cost falls on, as SQL: its expiry date, or for an SSL certificate its renewal date (the Order
+     * Expiry Date when it's set, see SslOrderDate::renewalSql()), so a certificate's cost falls when its order renews
+     */
+    protected function dateSql($section)
+    {
+        $a = self::SECTIONS[$section]['alias'];
+        if ($section === 'ssl') return SslOrderDate::renewalSql($a, SslOrderDate::isAvailable($this->pdo));
+        return $a . '.expiry_date';
+    }
+
     // One asset's cost in the user's currency, as SQL: hosting's yearly figure, or the cost itself for the others
     protected static function costSql($section)
     {
@@ -806,7 +817,7 @@ class CostReport
             $params['user_id'] = $this->user_id;
         }
         if ($start_date != '' && $end_date != '') {
-            $where[] = $a . '.expiry_date BETWEEN :start_date AND :end_date';
+            $where[] = $this->dateSql($section) . ' BETWEEN :start_date AND :end_date';
             $params['start_date'] = (string) $start_date;
             $params['end_date'] = (string) $end_date;
         }

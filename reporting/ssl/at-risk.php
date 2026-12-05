@@ -45,8 +45,10 @@ $pdo = $deeb->cnxx;
 
 $export_data = (int) ($_GET['export_data'] ?? 0);
 // Which certificates the list shows: all of them, or those a tile counts (anything else shows all)
+// The Order Expiry Date's column, tile, filter, and wording, once the database update has added it (see SslOrderDate)
+$order_dates = DomainMOD\SslOrderDate::isAvailable($pdo);
 $show = is_string($_GET['show'] ?? null) ? $_GET['show'] : 'all';
-if (!in_array($show, array('all', 'soon', 'expiring', 'domain', 'overdue', 'nofee'), true)) $show = 'all';
+if (!in_array($show, array('all', 'soon', 'expiring', 'order', 'domain', 'overdue', 'nofee'), true) || ($show === 'order' && !$order_dates)) $show = 'all';
 
 $expiration_days = (int) $pdo->query("
     SELECT expiration_days
@@ -61,10 +63,12 @@ $soon_days = DomainMOD\Reporting::DUE_SOON_DAYS;
 $soon_label = sprintf(ngettext('Expiring in %s Day', 'Expiring in %s Days', $soon_days), $soon_days);
 // TRANSLATORS: %s is a number of days (3)
 $soon_tooltip = sprintf(ngettext('Expires within %s day', 'Expires within %s days', $soon_days), $soon_days);
-$at_risk = $reporting->atRiskCerts($reporting->renewalCerts($time->userTodayPlusDays($risk_days + 1, $today)), $today, $risk_end,
-    $time->userTodayPlusDays($soon_days, $today));
+// Sorted by the next date (the earlier of the two dates), then name, so a certificate whose order has ended is with the
+// overdue ones, in the export and without JavaScript too
+$at_risk = $reporting->atRiskCerts($reporting->renewalCerts($time->userTodayPlusDays($risk_days + 1, $today), '', false, 'next_date'),
+    $today, $risk_end, $time->userTodayPlusDays($soon_days, $today));
 
-$counts = array('soon' => 0, 'expiring' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);
+$counts = array('soon' => 0, 'expiring' => 0, 'order' => 0, 'domain' => 0, 'overdue' => 0, 'nofee' => 0);
 foreach ($at_risk as $row) {
     foreach ($row->reasons as $key) {
         $counts[$key]++;
@@ -86,18 +90,21 @@ $cost_text = function ($row) use ($money) {
     return $money($row->converted_cost);
 };
 
-// The days left as a number (negative once overdue), and a cost as a number (no fee or no rate sort first), so the
-// list's columns sort by value
+// The days left to the next date as a number (negative once overdue), and a cost as a number (no fee or no rate sort
+// first), so the list's columns sort by value
 $days_left = function ($row) use ($today) {
-    return (int) round((strtotime($row->expiry_date) - strtotime($today)) / 86400);
+    return (int) round((strtotime($row->next_date) - strtotime($today)) / 86400);
 };
 $cost_order = function ($row) {
     return !$row->has_fee || !$row->has_rate ? -1 : round((float) $row->converted_cost, 2);
 };
 
+// Past the next date: Overdue when the installed certificate has expired (as the Overdue tile counts it), and Order
+// Ended when only its order has ended
 $days_left_text = function ($row) use ($days_left) {
     $left = $days_left($row);
-    return $left < 0 ? _('Overdue') : number_format($left);
+    if ($left >= 0) return number_format($left);
+    return !in_array('overdue', $row->reasons, true) && !empty($row->order_ended) ? _('Order Ended') : _('Overdue');
 };
 
 // The reasons, as badges in the list and as plain text in the export. Domain Problem's tooltip names the problem.
@@ -105,6 +112,8 @@ $reasons = array(
     'overdue' => array(_('Overdue'), _('Past its expiry date'), 'danger'),
     'soon' => array($soon_label, $soon_tooltip, 'danger'),
     'expiring' => array(_('Expiring Soon'), sprintf(_('Expires in the next %s days'), $risk_days), 'warning'),
+    // TRANSLATORS: %s is a number of days (30)
+    'order' => array(_('Order Ending or Ended'), sprintf(_('Its order has ended or ends within %s days'), $risk_days), 'warning'),
     'domain' => array(_('Domain Problem'), '', 'warning'),
     'nofee' => array(_('No Fee or Rate'), _('No fee, or no conversion rate for its currency'), 'secondary'));
 $domain_problems = array(
@@ -112,11 +121,20 @@ $domain_problems = array(
     'inactive' => _('Its domain is inactive'),
     'first' => _('Its domain expires before the certificate'));
 
-$reason_names = function ($row) use ($reasons) {
-    return implode(', ', array_map(function ($key) use ($reasons) { return $reasons[$key][0]; }, $row->reasons));
+// A row's badge for a reason: the order reason says whether the order has ended or ends soon
+$reason_label = function ($row, $key) use ($reasons) {
+    if ($key === 'order') return $row->order_ended ? _('Order Ended') : _('Order Ends Soon');
+    return $reasons[$key][0];
+};
+$reason_names = function ($row) use ($reason_label) {
+    return implode(', ', array_map(function ($key) use ($row, $reason_label) { return $reason_label($row, $key); }, $row->reasons));
 };
 
-$intro = sprintf(_('SSL certificates expiring in the next %1$s days, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.'), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
+if ($order_dates) {
+    $intro = sprintf(_('SSL certificates whose installed certificate expires, or whose order ends, in the next %1$s days, plus any past either date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.'), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
+} else {
+    $intro = sprintf(_('SSL certificates expiring in the next %1$s days, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.'), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
+}
 
 if ($export_data === 1 && $list) {
 
@@ -142,14 +160,15 @@ if ($export_data === 1 && $list) {
         _('Certificate'),
         _('Domain'),
         _('Domain Expiry'),
-        _('Expiry Date'),
+        _('Expiry Date'));
+    if ($order_dates) $row_contents[] = _('Order Expiry');
+    array_push($row_contents,
         _('Days Left'),
         _('Provider'),
         _('Account'),
         _('Type'),
         _('Renewal Cost'),
-        _('Reasons')
-    );
+        _('Reasons'));
     $export->writeRow($export_file, $row_contents);
 
     foreach ($list as $row) {
@@ -157,14 +176,15 @@ if ($export_data === 1 && $list) {
             $row->name,
             $row->domain,
             $row->domain_expiry_date,
-            $row->expiry_date,
+            $row->expiry_date);
+        if ($order_dates) $row_contents[] = DomainMOD\SslOrderDate::shown($row->order_expiry_date);
+        array_push($row_contents,
             $days_left_text($row),
             $row->provider_name,
             $row->owner_name . ' (' . $row->username . ')',
             $row->type,
             $cost_text($row),
-            $reason_names($row)
-        );
+            $reason_names($row));
         $export->writeRow($export_file, $row_contents);
     }
 
@@ -209,6 +229,7 @@ echo '</p>'; ?>
     echo $dashboard->displayPanel(_('Overdue'), $counts['overdue'], 'danger', 'bi-exclamation-triangle', '/reporting/ssl/at-risk.php?show=overdue#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel($soon_label, $counts['soon'], 'danger', 'bi-alarm', '/reporting/ssl/at-risk.php?show=soon#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(sprintf(_('Expiring Soon (%s days)'), $risk_days), $counts['expiring'], 'warning', 'bi-calendar-event', '/reporting/ssl/at-risk.php?show=expiring#cert-list', _('At-Risk SSL Certificates'));
+    if ($order_dates) echo $dashboard->displayPanel(_('Order Ending or Ended'), $counts['order'], 'warning', 'bi-receipt', '/reporting/ssl/at-risk.php?show=order#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(_('Domain Problem'), $counts['domain'], 'warning', 'bi-globe2', '/reporting/ssl/at-risk.php?show=domain#cert-list', _('At-Risk SSL Certificates'));
     echo $dashboard->displayPanel(_('No Fee or Rate'), $counts['nofee'], 'secondary', 'bi-question-circle', '/reporting/ssl/at-risk.php?show=nofee#cert-list', _('At-Risk SSL Certificates')); ?>
 </div>
@@ -232,7 +253,10 @@ if ($list) { ?>
             <th><?php echo _('Reasons'); ?></th>
             <th><?php echo _('Domain'); ?></th>
             <th><?php echo _('Domain Expiry'); ?></th>
-            <th><?php echo _('Expiry Date'); ?></th>
+            <th><?php echo _('Expiry Date'); ?></th><?php
+            if ($order_dates) { ?>
+            <th><?php echo _('Order Expiry'); ?></th><?php
+            } ?>
             <th><?php echo _('Days Left'); ?></th>
             <th><?php echo _('Provider'); ?></th>
             <th><?php echo _('Account'); ?></th>
@@ -249,11 +273,16 @@ if ($list) { ?>
                 <td data-order="<?php echo htmlspecialchars($reason_names($row), ENT_QUOTES, 'UTF-8'); ?>"><?php
                     foreach ($row->reasons as $key) {
                         $description = $key === 'domain' ? $domain_problems[$row->domain_problem] : $reasons[$key][1];
-                        echo $layout->statusBadge($reasons[$key][0], $description, $reasons[$key][2]) . ' ';
+                        echo $layout->statusBadge($reason_label($row, $key), $description, $reasons[$key][2]) . ' ';
                     } ?></td>
                 <td><?php if ($row->domain_id !== null) { ?><a href="<?php echo WEB_ROOT; ?>/domains/edit.php?did=<?php echo (int) $row->domain_id; ?>"><?php echo $row->domain; ?></a><?php } ?></td>
                 <td data-order="<?php echo (string) $row->domain_expiry_date; ?>"><?php echo $row->domain_expiry_date; ?></td>
-                <td data-order="<?php echo $row->expiry_date; ?>"><?php echo $row->expiry_date; ?></td>
+                <td data-order="<?php echo $row->expiry_date; ?>"><?php echo $row->expiry_date; ?></td><?php
+                if ($order_dates) {
+                    // Empty dates sort after every date
+                    $order_shown = DomainMOD\SslOrderDate::shown($row->order_expiry_date); ?>
+                <td data-order="<?php echo $order_shown !== '' ? $order_shown : '9999-99-99'; ?>"><?php echo $order_shown; ?></td><?php
+                } ?>
                 <td data-order="<?php echo $days_left($row); ?>"><?php echo $days_left_text($row); ?></td>
                 <td><?php echo $row->provider_name; ?></td>
                 <td><?php echo $row->owner_name; ?> (<?php echo $row->username; ?>)</td>

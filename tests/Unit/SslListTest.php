@@ -31,7 +31,7 @@ class SslListTest extends TestCase
     {
         $state = SslList::normalizeState(array('oid' => '3', 'did' => '12abc', 'sslpid' => array('4'), 'is_active' => '5'));
         $this->assertSame(array('oid' => 3, 'did' => 12, 'sslpid' => 0, 'sslpaid' => 0, 'ssltid' => 0, 'sslipid' => 0,
-            'sslpcid' => 0, 'is_active' => '5', 'lookup' => '', 'refresh' => ''), $state);
+            'sslpcid' => 0, 'is_active' => '5', 'lookup' => '', 'refresh' => '', 'order_date' => ''), $state);
     }
 
     // Every filter on, for the list's and the menus' conditions (Site Lookup and Refresh Status are set here, since they
@@ -40,7 +40,7 @@ class SslListTest extends TestCase
     {
         return array_merge(SslList::normalizeState(array('oid' => '1', 'did' => '2', 'sslpid' => '3', 'sslpaid' => '4',
             'ssltid' => '5', 'sslipid' => '6', 'sslpcid' => '7', 'is_active' => '0')),
-            array('lookup' => 'none', 'refresh' => 'failing'));
+            array('lookup' => 'none', 'refresh' => 'failing', 'order_date' => 'set'));
     }
 
     // The menus' conditions are written on the certificate table alone: the owner and the SSL provider are the

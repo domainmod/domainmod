@@ -87,7 +87,9 @@
     };
 
     var fieldName = function (field) {
-        var label = field.id ? document.querySelector('label[for="' + field.id + '"]') : null;
+        // On phones a date field's id (and so its label) is on the browser's own date input Flatpickr shows in its place
+        var labelled = field._flatpickr && field._flatpickr.mobileInput ? field._flatpickr.mobileInput : field;
+        var label = labelled.id ? document.querySelector('label[for="' + labelled.id + '"]') : null;
         var name = field.getAttribute('aria-label') || field.name;
         if (label) {
             // The label's own words, without links or hints inside it (such as the notes' "view full notes")
@@ -243,8 +245,14 @@
         result_area.replaceChildren(message);
     });
 
-    // Clear a field's mistake (from a failed Save), since it now holds the saved value
+    // Clear a field's mistake (from a failed Save), since it now holds the saved value. On phones, a date field's mistake
+    // is also on the browser's own date input that Flatpickr shows in its place (see date-picker-footer.inc.php).
     var clearError = function (field) {
+        if (field._flatpickr && field._flatpickr.mobileInput) clearFieldError(field._flatpickr.mobileInput);
+        clearFieldError(field);
+    };
+
+    var clearFieldError = function (field) {
         field.classList.remove('is-invalid');
         field.removeAttribute('aria-invalid');
         var described = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);

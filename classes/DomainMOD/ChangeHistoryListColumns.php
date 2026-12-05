@@ -428,7 +428,8 @@ class ChangeHistoryListColumns extends ListColumns
         }
         if ($type === 'ssl') {
             return $shared + array('name' => _('Host') . ' / ' . _('Label'), 'domain_id' => _('Domain'), 'subdomain_id' => _('Subdomain'),
-                'ssl_provider_id' => _('SSL Provider'), 'type_id' => _('Certificate Type'), 'issuer' => _('Issuer'));
+                'ssl_provider_id' => _('SSL Provider'), 'type_id' => _('Certificate Type'), 'issuer' => _('Issuer'),
+                'order_expiry_date' => _('Order Expiry Date'));
         }
         return $shared + array('domain' => _('Domain'), 'registrar_id' => _('Registrar'), 'dns_id' => _('DNS Profile'),
             'service_id' => _('Hosting Service'), 'services' => _('Hosting Services'), 'function' => _('Function'), 'autorenew' => _('Auto-Renewal'),
@@ -1002,6 +1003,8 @@ class ChangeHistoryListColumns extends ListColumns
             'bulk_ssl_CPC' => _('Change Category'),
             'bulk_ssl_CIP' => _('Change IP Address'),
             'bulk_ssl_CED' => _('Change Expiry Date'),
+            'bulk_ssl_COE' => _('Change Order Expiry Date'),
+            'bulk_ssl_COF' => _('Copy Order Expiry Date from a Custom Field'),
             'bulk_ssl_CSA' => _('Change SSL Provider Account'),
             'bulk_ssl_CT' => _('Change Certificate Type'),
             'bulk_ssl_UCF' => _('Update Custom SSL Field'),

@@ -199,7 +199,7 @@ class ChangeHistory
             'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int'),
         'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
-            'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
+            'order_expiry_date' => 'date', 'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
         'hosting' => array('name' => 'text', 'account_id' => 'id', 'owner_id' => 'id', 'hosting_id' => 'id',
             'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'hostname' => 'text', 'billing_term' => 'int',
             'renewal_day' => 'int', 'expiry_date' => 'date', 'autorenew' => 'int', 'notes' => 'long', 'active' => 'int',
@@ -269,6 +269,7 @@ class ChangeHistory
             'display_domain_health' => 'int',
             'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
             'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
+            'display_ssl_order_expiry_date' => 'int',
             'display_ssl_ip' => 'int', 'display_ssl_category' => 'int', 'display_ssl_fee' => 'int',
             'display_hosting_owner' => 'int', 'display_hosting_provider' => 'int', 'display_hosting_account' => 'int',
             'display_hosting_type' => 'int', 'display_hosting_expiry_date' => 'int', 'display_hosting_ip' => 'int',
@@ -602,6 +603,11 @@ class ChangeHistory
         // Display Setting come with the 5.01.0 update's columns (DomainHealth), each recorded only while they're there
         if (in_array($type, array('domain', 'setting', 'user_set'), true) && !DomainHealth::isAvailable()) {
             unset($fields['redirect_url'], $fields['redirect_type'], $fields['health_checks'], $fields['display_domain_health']);
+        }
+        // A certificate's Order Expiry Date and its column's Display Setting come with the 5.01.0 update's columns
+        // (SslOrderDate), each recorded only while they're there
+        if (in_array($type, array('ssl', 'user_set'), true) && !SslOrderDate::isAvailable()) {
+            unset($fields['order_expiry_date'], $fields['display_ssl_order_expiry_date']);
         }
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);

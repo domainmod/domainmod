@@ -869,7 +869,10 @@ abstract class ListQuery
                 if ($direction !== 'asc' && $direction !== 'desc') continue;
                 $used[$index] = true;
                 foreach ($sort_map[$index] as $expression) {
-                    $terms[] = $expression . ' ' . strtoupper($direction);
+                    // An expression given as array(expression, direction) keeps its own direction (such as an empty-date
+                    // flag that keeps empty dates last whichever way the column is sorted)
+                    $terms[] = is_array($expression) ? $expression[0] . ' ' . $expression[1]
+                        : $expression . ' ' . strtoupper($direction);
                 }
             }
             if ($terms) break;
