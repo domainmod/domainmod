@@ -276,9 +276,15 @@ class Hosting
 
         if ($active === false) return self::serviceGoneMessage();
         if ((int) $active === self::CANCELLED && $service_id !== (int) $keep_id) {
-            return _('The hosting service you chose is cancelled. Please choose another one.');
+            return self::serviceCancelledMessage();
         }
         return '';
+    }
+
+    // The field error for a hosting service that's cancelled (see serviceError())
+    public static function serviceCancelledMessage()
+    {
+        return _('The hosting service you chose is cancelled. Please choose another one.');
     }
 
     // The field error for a hosting service that no longer exists (or a malformed choice, which finds no service)

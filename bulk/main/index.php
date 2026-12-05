@@ -50,6 +50,13 @@ $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 $pdo = $deeb->cnxx;
 
 $action = isset($_REQUEST['action']) ? $sanitize->text($_REQUEST['action']) : '';
+
+// Add Subdomains has its own page (see DomainMOD\SubdomainBulk)
+if ($action === DomainMOD\SubdomainBulk::ACTION) {
+    header('Location: ../subdomains/');
+    exit;
+}
+
 $raw_domain_list = isset($_POST['raw_domain_list']) ? $sanitize->text($_POST['raw_domain_list']) : '';
 $new_expiry_date = is_string($_POST['datepick'] ?? null) ? $_POST['datepick'] : '';
 $new_function = isset($_POST['new_function']) ? $sanitize->text($_POST['new_function']) : '';
@@ -2631,6 +2638,7 @@ if ($bulk_confirm !== null) {
         echo $form->showDropdownTop('action', _('Choose Action'), '', '', '', false, true);
         echo $form->showDropdownOption('', _('Choose Action'), $action);
         echo $form->showDropdownOption('AD', _('Add Domains'), $action);
+        if (DomainMOD\Subdomains::isAvailable($pdo)) echo $form->showDropdownOption(DomainMOD\SubdomainBulk::ACTION, _('Add Subdomains'), $action);
         echo $form->showDropdownOption('AN', _('Add a Note'), $action);
         echo $form->showDropdownOption('FR', _('Renew Domains (Update Expiry Date, Mark as Active, Add Note)'), $action);
         echo $form->showDropdownOption('RENEW', _('Renew Domains (Update Expiry Date Only)'), $action);

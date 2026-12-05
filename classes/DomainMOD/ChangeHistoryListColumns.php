@@ -968,6 +968,7 @@ class ChangeHistoryListColumns extends ListColumns
     {
         return array(
             'bulk_AD' => _('Add Domains'),
+            'bulk_ASD' => _('Add Subdomains'),
             'bulk_RENEW' => _('Renew Domains (Update Expiry Date Only)'),
             'bulk_FR' => _('Renew Domains (Update Expiry Date, Mark as Active, Add Note)'),
             'bulk_E' => _('Mark as Expired'),

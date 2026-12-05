@@ -38,8 +38,8 @@ class SslBulk
     const MAX_LINES = 1000;         // the most lines a list can have (blank lines aren't counted)
     const MAX_LINE_CHARS = 255;     // the longest a line can be, in characters
     const MAX_MATCHES = 1000;       // the most certificates one run can change
-    const TOKEN_LIFETIME = 1800;    // seconds a preview can be applied for
-    const MAX_TOKENS = 5;           // previews kept per session, the oldest dropped first
+    const TOKEN_LIFETIME = BulkPreviewTokens::TOKEN_LIFETIME;   // seconds a preview can be applied for
+    const MAX_TOKENS = BulkPreviewTokens::MAX_TOKENS;           // previews kept per session, the oldest dropped first
     const SESSION_KEY = 's_ssl_bulk_previews';
     const LOCK_CHUNK = 1000;        // certificates locked per statement
     const TEXT_FIELD_CHARS = 255;   // a Text or URL custom field's column
@@ -285,59 +285,25 @@ class SslBulk
         return '';
     }
 
-    /*
-     * Saves a preview in the session and returns its token. At most MAX_TOKENS are kept, the oldest dropped first, and
-     * expired ones are dropped too.
-     */
+    // The preview's token in the session (see BulkPreviewTokens), under this page's own key
     public static function saveToken(array &$session, $user_id, array $data, $now)
     {
-        $previews = is_array($session[self::SESSION_KEY] ?? null) ? $session[self::SESSION_KEY] : array();
-        foreach ($previews as $token => $preview) {
-            if (!is_array($preview) || (int) ($preview['created'] ?? 0) + self::TOKEN_LIFETIME < (int) $now) unset($previews[$token]);
-        }
-        uasort($previews, function ($a, $b) {
-            return (int) $a['created'] <=> (int) $b['created'];
-        });
-        while (count($previews) >= self::MAX_TOKENS) array_shift($previews);
-
-        $token = bin2hex(random_bytes(16));
-        $data['user_id'] = (int) $user_id;
-        $data['created'] = (int) $now;
-        $previews[$token] = $data;
-        $session[self::SESSION_KEY] = $previews;
-
-        return $token;
+        return BulkPreviewTokens::saveToken($session, self::SESSION_KEY, $user_id, $data, $now);
     }
 
-    /*
-     * The preview saved under a token: array(data, error), with error '' when it can be used, or 'missing' (never
-     * saved, or already used), 'expired', or 'user' (saved for someone else). It stays saved: dropToken() removes it.
-     */
     public static function readToken(array $session, $token, $user_id, $now)
     {
-        $previews = is_array($session[self::SESSION_KEY] ?? null) ? $session[self::SESSION_KEY] : array();
-        if (!is_string($token) || !preg_match('/^[0-9a-f]{32}$/', $token) || !isset($previews[$token])
-            || !is_array($previews[$token])) {
-            return array(null, 'missing');
-        }
-        $data = $previews[$token];
-        if ((int) $data['created'] + self::TOKEN_LIFETIME < (int) $now) return array(null, 'expired');
-        if ((int) $data['user_id'] !== (int) $user_id) return array(null, 'user');
-        return array($data, '');
+        return BulkPreviewTokens::readToken($session, self::SESSION_KEY, $token, $user_id, $now);
     }
 
     public static function dropToken(array &$session, $token)
     {
-        if (is_string($token) && isset($session[self::SESSION_KEY][$token])) unset($session[self::SESSION_KEY][$token]);
+        BulkPreviewTokens::dropToken($session, self::SESSION_KEY, $token);
     }
 
-    // The message for one of readToken()'s errors
     public static function tokenMessage($error)
     {
-        if ($error === 'expired') {
-            return _('That preview has expired. Please check the list and preview it again.');
-        }
-        return _("That preview can't be applied anymore. Please check the list and preview it again.");
+        return BulkPreviewTokens::tokenMessage($error);
     }
 
     /*

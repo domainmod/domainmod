@@ -269,15 +269,29 @@ class Subdomains
      */
     public static function nameError($full, $parent_name, $full_field = false)
     {
-        if ($full === '' || strpos((string) $full, '*') !== false || preg_match('/\s/', (string) $full)) {
+        $problem = self::nameProblem($full);
+        if ($problem === 'invalid') {
             return $full_field ? _('Enter a valid subdomain, such as blog.example.com.') : _('Enter a valid subdomain, such as blog.');
         }
-        if (mb_strlen((string) $full, 'UTF-8') > self::MAX_LENGTH) {
+        if ($problem === 'long') {
             return sprintf(_('A subdomain can be up to %s characters long.'), number_format(self::MAX_LENGTH));
         }
         if (!self::isUnder($full, $parent_name)) {
             return sprintf(_('The subdomain has to be under %s.'), $parent_name);
         }
+        return '';
+    }
+
+    /*
+     * Why a full hostname in its stored form can't be a subdomain under any parent: 'invalid' (empty, a wildcard, or a
+     * space), 'long' (longer than MAX_LENGTH), or '' when it can be. nameError() and the Bulk Updater's list
+     * (SubdomainBulk) share it.
+     */
+    public static function nameProblem($full)
+    {
+        $full = (string) $full;
+        if ($full === '' || strpos($full, '*') !== false || preg_match('/\s/', $full)) return 'invalid';
+        if (mb_strlen($full, 'UTF-8') > self::MAX_LENGTH) return 'long';
         return '';
     }
 
@@ -398,8 +412,7 @@ class Subdomains
         $stmt->execute($ancestors);
         $by_name = array();
         foreach ($stmt->fetchAll(\PDO::FETCH_OBJ) as $row) {
-            $label = trim((string) $row->registrar_name . ', ' . (string) $row->owner_name . ' (' . (string) $row->username . ')', ', ');
-            $by_name[(string) $row->domain][] = array('id' => (int) $row->id, 'label' => $label);
+            $by_name[(string) $row->domain][] = array('id' => (int) $row->id, 'label' => self::candidateLabel($row));
         }
         $stmt->closeCursor();
         $candidates = array();
@@ -407,6 +420,12 @@ class Subdomains
             if (isset($by_name[$name])) $candidates[] = array('name' => $name, 'rows' => $by_name[$name]);
         }
         return $candidates;
+    }
+
+    // A candidate domain row's label, its registrar, owner, and account, so rows sharing a name can be told apart
+    protected static function candidateLabel($row)
+    {
+        return trim((string) $row->registrar_name . ', ' . (string) $row->owner_name . ' (' . (string) $row->username . ')', ', ');
     }
 
     /*
@@ -439,6 +458,82 @@ class Subdomains
         $id = $stmt->fetchColumn();
         $stmt->closeCursor();
         return $id !== false;
+    }
+
+    /*
+     * Which of $names (in their stored form) are stored as domains: name => true, read 500 at a time, matched exactly as
+     * parentCandidates() matches them (the column is binary)
+     */
+    public static function storedDomainNames(\PDO $pdo, array $names)
+    {
+        $names = array_values(array_unique(array_filter(array_map('strval', $names), 'strlen')));
+        $found = array();
+        foreach (array_chunk($names, 500) as $chunk) {
+            $stmt = $pdo->prepare("SELECT DISTINCT domain FROM domains WHERE domain IN (" . implode(',', array_fill(0, count($chunk), '?')) . ")");
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $name) $found[(string) $name] = true;
+            $stmt->closeCursor();
+        }
+        return $found;
+    }
+
+    /*
+     * The most specific stored parent of each of many hosts at once (the Bulk Updater's Add Subdomains), as
+     * parentCandidates() would list it first for each one, in two steps. First, every host's ancestor names are
+     * counted, 500 names a query, and each host's best name is the most specific one stored. $check, when given, sees
+     * host => array('name', 'count') before any domain row is read, and returning false stops there (the method returns
+     * null), so a name stored on thousands of rows is never read in full. Second, only the best names' rows are read,
+     * 500 names a query, each row array('id', 'label', 'active', 'expiry_date') as parentCandidates() labels it.
+     * Returns host => array('name', 'rows'), with hosts under no stored domain left out.
+     */
+    public static function bestParentsMany(\PDO $pdo, array $hosts, ?callable $check = null)
+    {
+        $ancestors = array();
+        $all = array();
+        foreach ($hosts as $host) {
+            $ancestors[(string) $host] = self::ancestorNames($host);
+            foreach ($ancestors[(string) $host] as $name) $all[$name] = true;
+        }
+        $counts = array();
+        foreach (array_chunk(array_map('strval', array_keys($all)), 500) as $chunk) {
+            $stmt = $pdo->prepare("SELECT domain, COUNT(*) FROM domains WHERE domain IN (" . implode(',', array_fill(0, count($chunk), '?')) . ") GROUP BY domain");
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $row) $counts[(string) $row[0]] = (int) $row[1];
+            $stmt->closeCursor();
+        }
+        $best = array();
+        foreach ($ancestors as $host => $names) {
+            foreach ($names as $name) {
+                if (isset($counts[$name])) {
+                    $best[(string) $host] = array('name' => $name, 'count' => $counts[$name]);
+                    break;
+                }
+            }
+        }
+        if ($check !== null && $check($best) === false) return null;
+
+        $rows = array();
+        foreach (array_chunk(array_values(array_unique(array_map('strval', array_column($best, 'name')))), 500) as $chunk) {
+            $stmt = $pdo->prepare("
+                SELECT d.id, d.domain, d.active, d.expiry_date, r.name AS registrar_name, ra.username, o.name AS owner_name
+                FROM domains AS d
+                LEFT JOIN registrar_accounts AS ra ON ra.id = d.account_id
+                LEFT JOIN registrars AS r ON r.id = ra.registrar_id
+                LEFT JOIN owners AS o ON o.id = d.owner_id
+                WHERE d.domain IN (" . implode(',', array_fill(0, count($chunk), '?')) . ")
+                ORDER BY d.id");
+            $stmt->execute($chunk);
+            foreach ($stmt->fetchAll(\PDO::FETCH_OBJ) as $row) {
+                $rows[(string) $row->domain][] = array('id' => (int) $row->id, 'label' => self::candidateLabel($row), 'active' => (int) $row->active,
+                    'expiry_date' => (string) $row->expiry_date);
+            }
+            $stmt->closeCursor();
+        }
+        $parents = array();
+        foreach ($best as $host => $entry) {
+            if (isset($rows[$entry['name']])) $parents[(string) $host] = array('name' => $entry['name'], 'rows' => $rows[$entry['name']]);
+        }
+        return $parents;
     }
 
     // The most specific stored domain a host sits strictly under (see parentCandidates()), or null
@@ -576,6 +671,12 @@ class Subdomains
         $html .= $form->showInputHidden('subdomain_was', (string) (int) ($was ?? $selected));
         $html .= $form->showInputHidden('subdomain_domain_was', (string) (int) $domain_was);
         return $html;
+    }
+
+    // The field error for an IP address that no longer exists
+    public static function ipGoneMessage()
+    {
+        return _('That IP address no longer exists. Choose another one.');
     }
 
     // The status names, as the pages show them
@@ -722,7 +823,7 @@ class Subdomains
                 $stmt = $this->pdo->prepare("SELECT id FROM ip_addresses WHERE id = :id");
                 $stmt->bindValue('id', (int) $ip_id, \PDO::PARAM_INT);
                 $stmt->execute();
-                if ($stmt->fetchColumn() === false) $errors['new_ip_id'] = _('That IP address no longer exists. Choose another one.');
+                if ($stmt->fetchColumn() === false) $errors['new_ip_id'] = self::ipGoneMessage();
                 $stmt->closeCursor();
             }
 
@@ -815,6 +916,171 @@ class Subdomains
 
         } catch (\Throwable $e) {
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        } finally {
+            if ($hosting_locked) Hosting::unlock($this->pdo);
+            self::unlockHostnames($this->pdo);
+        }
+    }
+
+    /*
+     * Adds many subdomains at once, all or nothing, in one transaction (the Bulk Updater's Add Subdomains, see
+     * SubdomainBulk), under the locks in the class comment. $rows lists each hostname as its preview showed it:
+     * array('name' (its stored form), 'domain_id' (the chosen parent), 'domain' (the parent's name), 'candidates' (the id
+     * of every domain row the parent's name had at the preview)). $settings is what the preview showed for the IP
+     * address ('ip': null for none, or array('id', 'name', 'ip')) and the hosting services ('services': id =>
+     * array('name')). $notes is already sanitised, and $generation is the restore generation the preview was made under.
+     * Returns array('status', 'errors', 'ids'), with status 'saved' (ids: the new subdomains' ids, in $rows' order),
+     * 'errors' (field => message: the IP address or a service gone, a service cancelled, or too many services),
+     * 'busy' (a named lock, a deadlock, or a lock wait timeout), 'changed' (a hostname, a domain, or a setting isn't
+     * what the preview showed), 'changed_generation' (a backup was restored since the preview), or 'unavailable' (no
+     * usable generation). Nothing is saved unless it's 'saved', and the first outcome that applies wins: the
+     * generation, then a gone or over-limit setting, then any other change.
+     */
+    public function addMany(array $rows, array $settings, $active, $notes, $user_id, $generation)
+    {
+        $result = function ($status, array $errors = array(), array $ids = array()) {
+            return array('status' => $status, 'errors' => $errors, 'ids' => $ids);
+        };
+
+        if (RestoreGeneration::current() === null) return $result('unavailable');
+        if (!RestoreGeneration::matches($generation)) return $result('changed_generation');
+        $active = (int) $active === self::LIVE ? self::LIVE : self::INACTIVE;
+        $service_ids = DomainHostingLinks::sortedIds(array_keys($settings['services'] ?? array()));
+        $ip = $settings['ip'] ?? null;
+
+        if (!self::lockHostnames($this->pdo)) return $result('busy');
+        $hosting_locked = false;
+        try {
+            if (!Hosting::lock($this->pdo, Hosting::PAGE_WAIT)) return $result('busy');
+            $hosting_locked = true;
+
+            // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+            $this->pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $this->pdo->beginTransaction();
+            $history = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_BULK, $user_id, SubdomainBulk::HISTORY_ACTION, (string) $notes);
+
+            // Every domain row each parent's name had at the preview, chosen or not, so none of them can be deleted
+            // before the commit (a domain can't be added or renamed meanwhile either, since that takes the hostname lock)
+            // Each name's candidates once (every hostname under a name carries the same ids)
+            $by_name = array();
+            foreach ($rows as $row) {
+                if (!isset($by_name[(string) $row['domain']])) $by_name[(string) $row['domain']] = DomainHostingLinks::sortedIds($row['candidates']);
+            }
+            $candidates = array();
+            foreach ($by_name as $name => $ids) {
+                foreach ($ids as $candidate_id) $candidates[$candidate_id] = (string) $name;
+            }
+            $locked = $this->lockDomains(array_keys($candidates));
+            $changed = false;
+            foreach ($candidates as $candidate_id => $name) {
+                if (!isset($locked[$candidate_id]) || (string) $locked[$candidate_id]->domain !== $name) $changed = true;
+            }
+
+            // The hostnames, read again now the rows are locked: none stored since, and each one's most specific stored
+            // domain name and its rows still as the preview showed them (a row count that's changed stops before the
+            // rows are read)
+            $names = array_column($rows, 'name');
+            // host => its parent's name
+            $expected = array_column($rows, 'domain', 'name');
+            if (!$changed && (self::storedNames($this->pdo, $names) || self::storedDomainNames($this->pdo, $names))) $changed = true;
+            if (!$changed) {
+                $parents = self::bestParentsMany($this->pdo, $names, function (array $best) use ($expected, $by_name) {
+                    foreach ($expected as $host => $name) {
+                        if (!isset($best[$host]) || $best[$host]['name'] !== (string) $name || $best[$host]['count'] !== count($by_name[(string) $name])) return false;
+                    }
+                    return true;
+                });
+                if ($parents === null) {
+                    $changed = true;
+                } else {
+                    // Each name's rows are read once, so comparing one host under each name compares them all
+                    $compared = array();
+                    foreach ($expected as $host => $name) {
+                        if (isset($compared[(string) $name])) continue;
+                        $compared[(string) $name] = true;
+                        if (DomainHostingLinks::sortedIds(array_column($parents[$host]['rows'] ?? array(), 'id')) !== $by_name[(string) $name]) $changed = true;
+                    }
+                }
+            }
+
+            // The settings, under shared locks so they stay as shown until the commit: one gone, cancelled, or over the
+            // limit is an error under its field, and one whose name or address differs is a change
+            $errors = array();
+            if ($ip !== null) {
+                $stmt = $this->pdo->prepare("SELECT id, `name`, ip FROM ip_addresses WHERE id = :id LOCK IN SHARE MODE");
+                $stmt->bindValue('id', (int) $ip['id'], \PDO::PARAM_INT);
+                $stmt->execute();
+                $ip_now = $stmt->fetch(\PDO::FETCH_ASSOC);
+                $stmt->closeCursor();
+                if (!$ip_now) {
+                    $errors['new_ip_id'] = self::ipGoneMessage();
+                } elseif ((string) $ip_now['name'] !== (string) $ip['name'] || (string) $ip_now['ip'] !== (string) $ip['ip']) {
+                    $changed = true;
+                }
+            }
+            if (count($service_ids) > DomainHostingLinks::MAX_SERVICES) {
+                $errors[DomainHostingLinks::FIELD] = SubdomainHostingLinks::limitMessage();
+            } elseif ($service_ids) {
+                // Run under the hosting lock and after the domain rows are locked (see Hosting::serviceError())
+                $service_errors = Hosting::servicesErrors($this->pdo, $service_ids);
+                if ($service_errors) {
+                    $errors[DomainHostingLinks::FIELD] = reset($service_errors);
+                } else {
+                    $stmt = $this->pdo->query("SELECT id, `name` FROM hosting_services WHERE id IN (" . implode(',', $service_ids) . ") ORDER BY id LOCK IN SHARE MODE");
+                    foreach ($stmt->fetchAll(\PDO::FETCH_NUM) as $service) {
+                        if ((string) $service[1] !== (string) ($settings['services'][(int) $service[0]]['name'] ?? '')) $changed = true;
+                    }
+                    $stmt->closeCursor();
+                }
+            }
+
+            if ($errors) {
+                $this->pdo->rollBack();
+                return $result('errors', $errors);
+            }
+            if ($changed) {
+                $this->pdo->rollBack();
+                return $result('changed');
+            }
+
+            $now = gmdate('Y-m-d H:i:s');
+            $stmt = $this->pdo->prepare("
+                INSERT INTO subdomains
+                (domain_id, subdomain, ip_id, notes, active, creation_type_id, created_by, insert_time, update_time)
+                VALUES
+                (:domain_id, :subdomain, :ip_id, :notes, :active, :creation_type_id, :created_by, :insert_time, :update_time)");
+            $creation_type_id = (int) (new System())->getCreationTypeId('Bulk Updater');
+            $ids = array();
+            $sets = array();
+            foreach ($rows as $row) {
+                $stmt->bindValue('domain_id', (int) $row['domain_id'], \PDO::PARAM_INT);
+                $stmt->bindValue('subdomain', (string) $row['name'], \PDO::PARAM_STR);
+                $stmt->bindValue('ip_id', $ip !== null ? (int) $ip['id'] : 0, \PDO::PARAM_INT);
+                $stmt->bindValue('notes', (string) $notes, \PDO::PARAM_STR);
+                $stmt->bindValue('active', $active, \PDO::PARAM_INT);
+                $stmt->bindValue('creation_type_id', $creation_type_id, \PDO::PARAM_INT);
+                $stmt->bindValue('created_by', (int) $user_id, \PDO::PARAM_INT);
+                $stmt->bindValue('insert_time', $now, \PDO::PARAM_STR);
+                $stmt->bindValue('update_time', $now, \PDO::PARAM_STR);
+                $stmt->execute();
+                $id = (int) $this->pdo->lastInsertId();
+                $history->created('subdomain', $id);
+                $ids[] = $id;
+                if ($service_ids) $sets[$id] = array($service_ids, array());
+            }
+            // Every new subdomain's hosting links at once (each create snapshot records its final services, so no
+            // separate service record is needed)
+            if ($sets) (new SubdomainHostingLinks($this->pdo))->setMany($sets, $now);
+
+            $history->finish();
+            $this->pdo->commit();
+            return $result('saved', array(), $ids);
+
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            // A deadlock or a lock wait timeout wrote nothing, and the same preview can be applied again
+            if (SslBulk::isBusy($e)) return $result('busy');
             throw $e;
         } finally {
             if ($hosting_locked) Hosting::unlock($this->pdo);

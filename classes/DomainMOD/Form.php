@@ -520,12 +520,17 @@ class Form
         return ob_get_clean();
     }
 
-    public function showRadioOption($name, $value, $text_to_display, $to_compare, $before, $after)
+    /*
+     * One radio button with its label. $mark_error marks it with a mistake recorded for $name with addFieldError(), as
+     * the other fields are marked, so the first radio of a group with a mistake gets the focus if no field before it
+     * did. Its message is shown with errorFeedback($name).
+     */
+    public function showRadioOption($name, $value, $text_to_display, $to_compare, $before, $after, $mark_error = false)
     {
         ob_start();
             echo $before; ?>
             <div class="form-check form-check-inline">
-                <input type="radio" class="form-check-input" id="<?php echo $name . $value; ?>" name="<?php echo $name; ?>" value="<?php echo $value; ?>"<?php if ($value == $to_compare) echo " checked" ?>>
+                <input type="radio" class="form-check-input<?php if ($mark_error) echo $this->errorClass($name); ?>" id="<?php echo $name . $value; ?>" name="<?php echo $name; ?>" value="<?php echo $value; ?>"<?php if ($value == $to_compare) echo " checked" ?><?php if ($mark_error) echo $this->errorAttributes($name); ?>>
                 <label for="<?php echo $name . $value; ?>" class="form-check-label"><?php echo $text_to_display; ?></label>
             </div><?php
             echo $after;
