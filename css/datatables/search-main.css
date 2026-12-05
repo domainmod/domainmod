@@ -1,0 +1,9 @@
+/* The Search Results tables have the dense list style (domainmod-dense-table, see css/base.css), with their lists'
+   columns. They have no tooltip for a cut-short value, so, as in the Domains list without JavaScript (see
+   domains-main.css), every column after the name is at most 18rem wide, and on a phone at most 40vw, and a longer
+   value or custom field heading wraps instead of widening its column. */
+:is(#search-main-domains, #search-main-subdomains, #search-main-hosting, #search-main-ssl) > :is(thead, tbody) > tr > :not(:first-child) {
+    max-inline-size: min(18rem, 40vw);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}

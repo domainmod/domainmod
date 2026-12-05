@@ -21,7 +21,9 @@
 ?>
 <!-- App wrapper -->
 <?php
-$search_for = $search_for ?? '';
+// The sidebar search box's text: the term on the Search Results page (search/index.php), and empty elsewhere, so a
+// list's own Keyword Search never shows in it
+$sidebar_search_term = $sidebar_search_term ?? '';
 ?>
 <?php echo $layout->skipLinks(); ?>
 <div class="app-wrapper">
@@ -167,17 +169,19 @@ $search_for = $search_for ?? '';
 
         <div class="sidebar-wrapper">
 
-            <!-- Domain search, a soft filled field with the search button inside it, at the start -->
-            <form class="sidebar-search" role="search" aria-label="<?php echo _('Domain Search'); ?>" action="<?php echo $web_root; ?>/domains/index.php">
-                <label for="sidebar-domain-search-input" class="visually-hidden"><?php echo _('Domain Search'); ?></label>
+            <!-- Search (domains, subdomains, hosting, and SSL certificates, on the Search Results page), a soft filled field
+                 with the search button inside it, at the start -->
+            <form class="sidebar-search" role="search" aria-label="<?php echo _('Search'); ?>" action="<?php echo $web_root; ?>/search/">
+                <label for="sidebar-search-input-all" class="visually-hidden"><?php echo _('Search'); ?></label>
                 <div class="domainmod-css-search-field domainmod-css-search-filled">
-                    <input type="search" id="sidebar-domain-search-input" name="search_for" class="form-control form-control-sm" placeholder="<?php echo _('Search domains'); ?>" autocomplete="off"<?php if ($search_for && $search_for != '') echo ' value="' . $search_for . '"'; ?>>
+                    <input type="search" id="sidebar-search-input-all" name="q" class="form-control form-control-sm" placeholder="<?php echo _('Search'); ?>" autocomplete="off" aria-describedby="sidebar-search-input-all-hint"<?php if ($sidebar_search_term !== '') echo ' value="' . htmlspecialchars($sidebar_search_term, ENT_QUOTES, 'UTF-8') . '"'; ?>>
                     <button class="domainmod-css-search-submit" type="submit" aria-label="<?php echo _('Search'); ?>"><i class="bi bi-search" aria-hidden="true"></i></button>
                 </div>
+                <span id="sidebar-search-input-all-hint" class="visually-hidden"><?php echo _('Searches domains, subdomains, hosting, and SSL certificates.'); ?></span>
             </form>
 
             <!-- Menu filter (AdminLTE's sidebar search, which narrows the menu below as you type), a smaller plain field that
-                 steps back from the domain search -->
+                 steps back from the search -->
             <div class="sidebar-search" role="search" aria-label="<?php echo _('Filter the Menu'); ?>">
                 <label for="sidebar-search-input" class="visually-hidden"><?php echo _('Filter the Menu'); ?></label>
                 <div class="domainmod-css-search-field domainmod-css-search-quiet">

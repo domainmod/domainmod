@@ -24,11 +24,12 @@ namespace DomainMOD\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /*
- * The two fields at the top of the sidebar, read from _includes/layout/header.inc.php and css/base.css. The domain
- * search is a soft filled box (no outline, the app's usual field corners) with the placeholder "Search domains", and
- * the menu filter below it is a smaller plain field with no box and the placeholder "Filter the menu". What they do
- * is unchanged: the domain search still sends search_for to the Domains page, the menu filter still drives AdminLTE's
- * sidebar search, and each field keeps its visually hidden label, so it still has an accessible name.
+ * The two fields at the top of the sidebar, read from _includes/layout/header.inc.php and css/base.css. The search is
+ * a soft filled box (no outline, the app's usual field corners) with the placeholder "Search", and the menu filter
+ * below it is a smaller plain field with no box and the placeholder "Filter the menu". The search sends q to the
+ * Search Results page (search/index.php, see DomainMOD\AssetSearch), with a visually hidden hint saying what it
+ * searches. The menu filter still drives AdminLTE's sidebar search. Each field keeps its visually hidden label, so it
+ * still has an accessible name.
  */
 class SidebarSearchFieldsTest extends TestCase
 {
@@ -70,21 +71,27 @@ class SidebarSearchFieldsTest extends TestCase
         return $rules;
     }
 
-    public function testTheDomainSearchStillSearchesTheDomainsPage()
+    public function testTheSearchOpensTheSearchResultsPage()
     {
         $xpath = self::xpath();
         $form = self::one($xpath, '//form[@role="search"]');
         $this->assertNotNull($form);
-        $this->assertSame('/domains/index.php', $form->getAttribute('action'));
+        $this->assertSame('/search/', $form->getAttribute('action'));
         $this->assertFalse($form->hasAttribute('method'));
-        $this->assertSame('Domain Search', $form->getAttribute('aria-label'));
+        $this->assertSame('Search', $form->getAttribute('aria-label'));
 
         $input = self::one($xpath, '//form//input');
-        $this->assertSame('sidebar-domain-search-input', $input->getAttribute('id'));
+        $this->assertSame('sidebar-search-input-all', $input->getAttribute('id'));
         $this->assertSame('search', $input->getAttribute('type'));
-        $this->assertSame('search_for', $input->getAttribute('name'));
-        $this->assertSame('Search domains', $input->getAttribute('placeholder'));
+        $this->assertSame('q', $input->getAttribute('name'));
+        $this->assertSame('Search', $input->getAttribute('placeholder'));
         $this->assertContains('domainmod-css-search-filled', self::classes($input->parentNode));
+
+        // A visually hidden hint says what it searches
+        $hint = self::one($xpath, '//form//*[@id="' . $input->getAttribute('aria-describedby') . '"]');
+        $this->assertNotNull($hint);
+        $this->assertSame('Searches domains, subdomains, hosting, and SSL certificates.', trim($hint->textContent));
+        $this->assertContains('visually-hidden', self::classes($hint));
 
         $button = self::one($xpath, '//form//button');
         $this->assertSame('submit', $button->getAttribute('type'));
@@ -114,7 +121,7 @@ class SidebarSearchFieldsTest extends TestCase
     public function testEachFieldHasAVisuallyHiddenLabel()
     {
         $xpath = self::xpath();
-        foreach (array('sidebar-domain-search-input' => 'Domain Search', 'sidebar-search-input' => 'Filter the Menu') as $id => $name) {
+        foreach (array('sidebar-search-input-all' => 'Search', 'sidebar-search-input' => 'Filter the Menu') as $id => $name) {
             $label = self::one($xpath, '//label[@for="' . $id . '"]');
             $this->assertNotNull($label, $id);
             $this->assertSame($name, trim($label->textContent));
@@ -122,7 +129,7 @@ class SidebarSearchFieldsTest extends TestCase
         }
     }
 
-    // The domain search comes first, so the keyboard reaches it, its button, and then the menu filter, in that order
+    // The search comes first, so the keyboard reaches it, its button, and then the menu filter, in that order
     public function testTheFocusOrderIsUnchanged()
     {
         $xpath = self::xpath();
@@ -130,19 +137,28 @@ class SidebarSearchFieldsTest extends TestCase
         foreach ($xpath->query('//input | //button') as $element) {
             $ids[] = $element->tagName . '#' . $element->getAttribute('id');
         }
-        $this->assertSame(array('input#sidebar-domain-search-input', 'button#', 'input#sidebar-search-input'), $ids);
+        $this->assertSame(array('input#sidebar-search-input-all', 'button#', 'input#sidebar-search-input'), $ids);
         $this->assertSame(0, $xpath->query('//*[@tabindex]')->length);
+    }
+
+    // The box shows only the Search Results page's term, escaped, never a list's own Keyword Search ($search_for)
+    public function testTheBoxShowsOnlyTheSearchTerm()
+    {
+        $header = file_get_contents(dirname(__DIR__, 2) . '/_includes/layout/header.inc.php');
+        $this->assertStringNotContainsString('$search_for', $header);
+        $this->assertStringContainsString("\$sidebar_search_term = \$sidebar_search_term ?? '';", $header);
+        $this->assertStringContainsString("<?php if (\$sidebar_search_term !== '') echo ' value=\"' . htmlspecialchars(\$sidebar_search_term, ENT_QUOTES, 'UTF-8') . '\"'; ?>", $header);
     }
 
     // The placeholders are translated
     public function testThePlaceholdersAreTranslated()
     {
         $header = file_get_contents(dirname(__DIR__, 2) . '/_includes/layout/header.inc.php');
-        $this->assertStringContainsString('placeholder="<?php echo _(\'Search domains\'); ?>"', $header);
+        $this->assertStringContainsString('placeholder="<?php echo _(\'Search\'); ?>"', $header);
         $this->assertStringContainsString('placeholder="<?php echo _(\'Filter the menu\'); ?>"', $header);
     }
 
-    public function testTheDomainSearchIsASoftFilledBox()
+    public function testTheSearchIsASoftFilledBox()
     {
         $rules = self::rules();
         $field = $rules['.sidebar-search .domainmod-css-search-filled .form-control'];
