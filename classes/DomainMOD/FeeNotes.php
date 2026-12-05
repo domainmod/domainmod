@@ -229,6 +229,20 @@ class FeeNotes
         return $html;
     }
 
+    /*
+     * A renewal month's "has no fee or rate" note, as a link to its type's missing fees (MISSING_URLS), where one fee
+     * clears it from every month, when $no_fee of its renewals have no fee. When none has (each has a fee whose currency
+     * has no rate, which Missing Fees doesn't list), the note stays plain. $text is the note, plain text, and $spoken
+     * (plain text too) is added after it for screen readers only, for a note such as a bare count that says too little.
+     */
+    public function missingLink($type, $text, $no_fee, $spoken = '')
+    {
+        $hidden = $spoken === '' ? '' : '<span class="visually-hidden"> ' . $this->escape($spoken) . '</span>';
+        if ((int) $no_fee <= 0) return $this->escape($text) . $hidden;
+        return '<a href="' . $this->escape($this->web_root . self::MISSING_URLS[$type]) . '">' . $this->escape($text)
+            . $hidden . '</a>';
+    }
+
     private function link($url, $label)
     {
         return '<a href="' . $this->escape($this->web_root . $url) . '">' . $this->escape($label) . '</a>';

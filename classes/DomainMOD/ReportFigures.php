@@ -137,7 +137,8 @@ class ReportFigures
      * them (the Upcoming Renewals tile's 30 days are the same window). Rows a page handed over (see useRows()) are used
      * as they are. Otherwise the domains and SSL certificates come one at a time from a fresh read each time (see
      * Reporting::eachRow(), so nothing may query the database while they're read), and the hosting services, which are
-     * few, are read once and kept.
+     * few, are read once and kept. The SSL certificates come in renewal date order, as SSL Renewals reads them, so their
+     * Upcoming Renewals cost adds up in the same order as the report's tile.
      */
     protected function rows($type)
     {
@@ -147,7 +148,7 @@ class ReportFigures
         if ($type === 'domains') {
             return $this->reporting->renewalDomainsWithStatusEach($this->time->userTodayPlusDays($days + 1, $today));
         } elseif ($type === 'ssl') {
-            return $this->reporting->renewalCertsEach($this->time->userTodayPlusDays($days + 1, $today));
+            return $this->reporting->renewalCertsEach($this->time->userTodayPlusDays($days + 1, $today), 'renewal_date');
         }
         return $this->rows[$type] = (new HostingReport($this->pdo, $this->user_id))->services(Hosting::addDays($today, $days));
     }
@@ -275,11 +276,12 @@ class ReportFigures
     /*
      * Each type's Upcoming Renewals tile for the next UPCOMING_DAYS days: how many renew from today through then
      * ('count'), the cost of those with a fee and a conversion rate ('cost', in the user's currency), and how many are
-     * missing either one ('missing'), as the report's own 30-day tile counts them
+     * missing either one ('missing'), as the report's own 30-day tile counts them. 'all' comes first, the types' figures
+     * added together, as the All Renewals report's 30-day tile adds them (see CombinedRenewalReport).
      */
     public function upcoming()
     {
-        $figures = array();
+        $figures = array('all' => array('count' => 0, 'cost' => 0.0, 'missing' => 0));
         foreach ($this->types() as $type) {
             if ($type === 'hosting') {
                 // Hosting's projected renewals, as Hosting Renewals lists them
@@ -291,6 +293,7 @@ class ReportFigures
             } else {
                 $figures[$type] = $this->tally($type)['upcoming'];
             }
+            foreach (array('count', 'cost', 'missing') as $key) $figures['all'][$key] += $figures[$type][$key];
         }
         return $figures;
     }

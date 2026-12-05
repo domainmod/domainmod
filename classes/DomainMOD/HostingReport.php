@@ -201,7 +201,7 @@ class HostingReport
      * 11th month after it, each holding that month's projected renewals from $today on. A service waiting for its
      * renewal to be confirmed isn't overdue, and its stored date is in no bar (it may already be paid), while its later
      * renewals are in their months as usual. Each bar has its label, the number of renewals, the cost of those with a fee and
-     * a rate, and how many are left out of the cost for having neither.
+     * a rate, and how many are left out of the cost for missing either ('missing'), of which 'no_fee' have no fee.
      */
     public static function renewalMonths($services, $today)
     {
@@ -209,13 +209,14 @@ class HostingReport
         $this_month = (int) substr($today, 0, 4) * 12 + (int) substr($today, 5, 2) - 1;
         $last_day = Hosting::addDays($reporting->renewalChartEnd($today), -1);
 
-        $overdue = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'overdue' => true);
+        $overdue = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0,
+            'overdue' => true);
         $months = array();
         for ($i = 0; $i < 12; $i++) {
             $month_number = ($this_month + $i) % 12 + 1;
             $year = intdiv($this_month + $i, 12);
             $months[$i] = array('label' => $reporting->monthName($month_number) . ' ' . $year, 'count' => 0,
-                'cost' => 0.0, 'missing' => 0, 'overdue' => false);
+                'cost' => 0.0, 'missing' => 0, 'no_fee' => 0, 'overdue' => false);
         }
 
         $add = function (&$bucket, $service) {
@@ -224,6 +225,7 @@ class HostingReport
                 $bucket['cost'] += (float) $service->converted_cost;
             } else {
                 $bucket['missing']++;
+                if (!$service->has_fee) $bucket['no_fee']++;
             }
         };
 
@@ -384,7 +386,7 @@ class HostingReport
                     <td><?php echo number_format($month['count']); ?></td>
                     <td><?php echo $currency->format($month['cost'], $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']); ?><?php
                     if ($month['missing'] > 0) { ?>
-                        <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s renewal has no fee or rate', '%s renewals have no fee or rate', $month['missing']), number_format($month['missing'])); ?></span><?php
+                        <br><span class="small text-body-secondary"><?php echo (new FeeNotes(!empty($_SESSION['s_read_only'])))->missingLink('hosting', sprintf(ngettext('%s renewal has no fee or rate', '%s renewals have no fee or rate', $month['missing']), number_format($month['missing'])), $month['no_fee']); ?></span><?php
                     } ?></td>
                 </tr><?php
 

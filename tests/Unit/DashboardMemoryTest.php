@@ -219,6 +219,17 @@ class DashboardMemoryTest extends TestCase
         $figures->upcoming();
         $this->assertGreaterThan(0, LiveRow::$peak, 'the rows were read');
         $this->assertLessThan(10, LiveRow::$peak, 'the figures');
+
+        // The All Renewals report adds up its windows as its bars read the rows, keeping none of them
+        LiveRow::reset();
+        $report = new \DomainMOD\CombinedRenewalReport($this->pdo(), $reporting, new Time(), 1, false);
+        $report->useRows('domains', $this->liveOneAtATime($domains));
+        $report->useRows('ssl', $this->liveOneAtATime($certs));
+        $figures = $report->read($today, $today);
+        $this->assertGreaterThan(0, LiveRow::$peak, 'the rows were read');
+        $this->assertLessThan(10, LiveRow::$peak, 'the All Renewals report');
+        $this->assertSame($reporting->renewalMonths($domains, $today), array_column($figures['months'], 'domains'),
+            'its bars are the same, read one row at a time');
     }
 
     // Nothing is read when the generators are made, so the Dashboard's two reads run one after the other, never at once
@@ -286,7 +297,7 @@ class DashboardMemoryTest extends TestCase
 
         $figures = file_get_contents(DIR_ROOT . '/classes/DomainMOD/ReportFigures.php');
         $this->assertStringContainsString('return $this->reporting->renewalDomainsWithStatusEach($this->time->userTodayPlusDays($days + 1, $today));', $figures);
-        $this->assertStringContainsString('return $this->reporting->renewalCertsEach($this->time->userTodayPlusDays($days + 1, $today));', $figures);
+        $this->assertStringContainsString('return $this->reporting->renewalCertsEach($this->time->userTodayPlusDays($days + 1, $today), \'renewal_date\');', $figures);
         $this->assertStringNotContainsString('->renewalDomainsWithStatus(', $figures);
         $this->assertStringNotContainsString('->renewalCerts(', $figures);
     }

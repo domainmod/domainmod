@@ -27,6 +27,7 @@ use DomainMOD\CostReport;
 use DomainMOD\Layout;
 use DomainMOD\ReportFigures;
 use DomainMOD\Reporting;
+use DomainMOD\ReportTypes;
 use DomainMOD\Time;
 use PHPUnit\Framework\TestCase;
 
@@ -278,6 +279,60 @@ class ReportFiguresTest extends TestCase
             $upcoming['domains']);
     }
 
+    // The Reporting page's All line (Greg's choices, 2026-12-04) is every type's 30-day tile added together, with and
+    // without hosting, and it's the All Renewals report's own 30-day tile for the same dates and saved rates, a hosting
+    // renewal projected for exactly day 30 included
+    public function testTheUpcomingAllFigureIsTheAllRenewalsReportsThirtyDayTile()
+    {
+        $today = $this->day(0);
+        $cert = function ($days, $fee = true, $cost = 20.0) {
+            $row = $this->cert($days, $fee, $cost);
+            $row->order_expiry_date = '1970-01-01';
+            $row->renewal_date = $row->expiry_date;
+            $row->next_date = $row->expiry_date;
+            return $row;
+        };
+        $service = function ($days, $term, $cost, $fee = 1) {
+            $date = $this->day($days);
+            return (object) array('id' => $days, 'name' => 's' . $days, 'expiry_date' => $date, 'billing_term' => $term,
+                'renewal_day' => (int) substr($date, 8, 2), 'autorenew' => '1', 'active' => '1', 'has_fee' => $fee,
+                'has_rate' => 1, 'converted_cost' => $cost);
+        };
+        $domains = array($this->domain(-3), $this->domain(1), $this->domain(30, '1', false), $this->domain(12, '1', true, 2.5));
+        $certs = array($cert(-1), $cert(5, true, 7.25), $cert(31));
+        $services = array($service(30, 12, 40.0), $service(-2, 1, 3.0), $service(10, 1, 6.0, 0), $service(31, 12, 9.0));
+
+        foreach (array(false, true) as $hosting) {
+            $figures = new ReportFigures($this->pdo(), new Reporting(), new Time(), 1, $hosting);
+            $figures->useRows('domains', $domains, $today);
+            $figures->useRows('ssl', $certs, $today);
+            if ($hosting) $figures->useRows('hosting', $services, $today);
+            $upcoming = $figures->upcoming();
+
+            $types = $hosting ? array('domains', 'hosting', 'ssl') : array('domains', 'ssl');
+            $this->assertSame(array_merge(array('all'), $types), array_keys($upcoming), 'All first');
+            foreach (array('count', 'missing') as $key) {
+                $this->assertSame(array_sum(array_column(array_intersect_key($upcoming, array_flip($types)), $key)), $upcoming['all'][$key], $key);
+            }
+            $this->assertSame(array_sum(array_column(array_intersect_key($upcoming, array_flip($types)), 'cost')),
+                $upcoming['all']['cost']);
+
+            $report = new \DomainMOD\CombinedRenewalReport($this->pdo(), new Reporting(), new Time(), 1, $hosting);
+            $report->useRows('domains', $domains);
+            $report->useRows('ssl', $certs);
+            if ($hosting) $report->useRows('hosting', $services);
+            $tile = $report->read($today, $today)['tiles'][ReportFigures::UPCOMING_DAYS]['total'];
+            $this->assertSame($tile['count'], $upcoming['all']['count'], $hosting ? 'with hosting' : 'without hosting');
+            $this->assertSame($tile['missing'], $upcoming['all']['missing']);
+            $this->assertSame($tile['cost'], $upcoming['all']['cost']);
+        }
+        // With hosting: the domains due on days 1, 12, and 30, the certificate on day 5, and the yearly service on day 30,
+        // the monthly one's renewals on days 10 and 40 (one in the window, without a fee), and the overdue monthly one's
+        // next renewal
+        $this->assertSame(7, $upcoming['all']['count']);
+        $this->assertSame(2, $upcoming['all']['missing']);
+    }
+
     public function testTheWindowTotalsCountEachWindowFromToday()
     {
         $rows = array($this->domain(-1), $this->domain(0), $this->domain(30), $this->domain(60, '1', false),
@@ -506,6 +561,28 @@ class ReportFiguresTest extends TestCase
         $total_costs_figure = eval($match[0] . "\nreturn \$total_costs_figure;");
         $this->assertSame('None', $total_costs_figure('all')['text']);
         $this->assertSame('$0.00 a year', $total_costs_figure('domains')['text']);
+    }
+
+    // The Reporting page's Upcoming Renewals figures, run from the page's own code: All's line shows the types' figures
+    // added together (see ReportFigures::upcoming()), as each type's line shows its own
+    public function testTheUpcomingRenewalsFigureShowsAllsTotal()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
+        $this->assertSame(1, preg_match('~\$upcoming_figure = function .*?\n\};~s', $source, $match));
+        $money = function ($amount) {
+            return '$' . number_format((float) $amount, 2);
+        };
+        $upcoming = array('all' => array('count' => 3, 'cost' => 62.1, 'missing' => 0),
+            'domains' => array('count' => 2, 'cost' => 50.0, 'missing' => 0),
+            'ssl' => array('count' => 1, 'cost' => 12.1, 'missing' => 0));
+        $upcoming_figure = eval($match[0] . "\nreturn \$upcoming_figure;");
+        $this->assertSame('3 · $62.10', $upcoming_figure('all')['text']);
+        $this->assertSame('2 · $50.00', $upcoming_figure('domains')['text']);
+        $upcoming['all'] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
+        $upcoming_figure = eval($match[0] . "\nreturn \$upcoming_figure;");
+        $this->assertSame('None', $upcoming_figure('all')['text']);
+        // And the Upcoming Renewals card's lines start with All, so All's line gets that figure
+        $this->assertSame('all', ReportTypes::types('renewals', false)[0]);
     }
 
     public function testAMenuLinkShowsItsFigureBeforeTheArrowAndSaysItToScreenReaders()

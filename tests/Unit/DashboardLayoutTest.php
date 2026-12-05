@@ -275,6 +275,17 @@ class DashboardLayoutTest extends TestCase
         $this->assertStringContainsString('$footer_no_gap = true;', $chart);
     }
 
+    // The links under the chart start with the All Renewals report (Greg's choice, 2026-12-04), printed with WEB_ROOT
+    // in front, before Domain Renewals
+    public function testTheChartsLinksStartWithAllRenewals()
+    {
+        $source = $this->source();
+        $all = "<a href=\"<?php echo WEB_ROOT; ?>/reporting/upcoming-renewals.php\" class=\"link-underline-opacity-0 link-underline-opacity-75-hover\"><?php echo _('All Renewals'); ?> <i class=\"bi bi-arrow-right\" aria-hidden=\"true\"></i></a>";
+        $this->assertSame(1, substr_count($source, $all));
+        $this->assertLessThan(strpos($source, "<?php echo WEB_ROOT; ?>/reporting/domains/upcoming-renewals.php"), strpos($source, $all));
+        $this->assertGreaterThan(strpos($source, "<summary><?php echo _('Show the figures'); ?></summary>"), strpos($source, $all));
+    }
+
     // The helpers and styles only the old Dashboard used are gone, while displayPanel() stays for the reports and the
     // totals strip keeps its styles
     public function testTheOldHelpersAreGone()

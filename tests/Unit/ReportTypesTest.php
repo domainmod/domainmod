@@ -60,10 +60,13 @@ class ReportTypesTest extends TestCase
 
     public function testEachGroupListsItsPagesInTheUsualOrder()
     {
-        foreach (self::MENU_GROUPS as $group) {
+        foreach (array('fees', 'atrisk') as $group) {
             $this->assertSame(array('domains', 'hosting', 'ssl'), ReportTypes::types($group, true), $group);
             $this->assertSame(array('domains', 'ssl'), ReportTypes::types($group, false), $group);
         }
+        // Upcoming Renewals starts with the All Renewals report, as the cost reports start with All Costs
+        $this->assertSame(array('all', 'domains', 'hosting', 'ssl'), ReportTypes::types('renewals', true));
+        $this->assertSame(array('all', 'domains', 'ssl'), ReportTypes::types('renewals', false));
         $this->assertSame(array('all', 'domains', 'hosting', 'ssl'), ReportTypes::types('costs', true));
         $this->assertSame(array('all', 'domains', 'ssl'), ReportTypes::types('costs', false));
         $this->assertSame(array(), ReportTypes::types('sales', true));
@@ -158,11 +161,40 @@ class ReportTypesTest extends TestCase
         $html = (new Layout())->reportTypeSwitch('renewals', 'hosting', array('days' => 60), true);
 
         $this->assertStringContainsString('role="group" aria-label="Show"', $html);
-        $this->assertSame(3, substr_count($html, '<a href="'));
+        $this->assertSame(4, substr_count($html, '<a href="'));
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/upcoming-renewals.php?days=60" class="btn btn-sm btn-outline-secondary">All</a>', $html);
+        $this->assertLessThan(strpos($html, '>Domains<'), strpos($html, '>All<'));
         $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/domains/upcoming-renewals.php?days=60" class="btn btn-sm btn-outline-secondary">Domains</a>', $html);
         $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/hosting/upcoming-renewals.php?days=60" class="btn btn-sm btn-danger active" aria-current="true">Hosting Services</a>', $html);
         $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/ssl/upcoming-renewals.php?days=60" class="btn btn-sm btn-outline-secondary">SSL Certificates</a>', $html);
         $this->assertLessThan(strpos($html, 'SSL Certificates'), strpos($html, 'Hosting Services'));
+    }
+
+    // The All Renewals report (Greg's choices, 2026-12-04): first in the Upcoming Renewals group, with its own title, and
+    // the window carried to and from it like any other type's
+    public function testTheAllRenewalsReportCarriesTheWindowBothWays()
+    {
+        $this->assertSame('/reporting/upcoming-renewals.php', ReportTypes::GROUPS['renewals']['all']);
+        $this->assertSame('All Renewals Report', ReportTypes::title('renewals', 'all'));
+        foreach (array('domains', 'hosting', 'ssl') as $type) {
+            $this->assertSame(ReportTypes::GROUPS['renewals'][$type] . '?days=30', ReportTypes::url('renewals', 'all', $type, array('days' => 30)), $type);
+            $this->assertSame('/reporting/upcoming-renewals.php?days=60', ReportTypes::url('renewals', $type, 'all', array('days' => 60)), $type);
+        }
+        $this->assertSame('/reporting/upcoming-renewals.php?days=90', ReportTypes::url('renewals', 'all', 'all', array('days' => 90)));
+        $this->assertSame(array(
+            array('/reporting/upcoming-renewals.php', 'All', 'All Renewals Report', 'bi-layers'),
+            array('/reporting/domains/upcoming-renewals.php', 'Domains', 'Domain Renewals Report', 'bi-globe2'),
+            array('/reporting/ssl/upcoming-renewals.php', 'SSL Certificates', 'SSL Renewals Report', 'bi-lock')),
+            ReportTypes::menu('renewals', false));
+        $this->assertSame(4, count(ReportTypes::menu('renewals', true)));
+        // The Renewal Calendar's card keeps its links: All once, then each type
+        $this->assertSame(array('/reporting/renewal-calendar.php?show=all', '/reporting/renewal-calendar.php?show=domains',
+            '/reporting/renewal-calendar.php?show=hosting', '/reporting/renewal-calendar.php?show=ssl'),
+            array_column(ReportTypes::calendarMenu(true), 0));
+        $html = (new Layout())->reportTypeSwitch('renewals', 'all', array('days' => 30), false);
+        $this->assertSame(3, substr_count($html, '<a href="'), 'All, Domains, and SSL Certificates before the hosting tables');
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/upcoming-renewals.php?days=30" class="btn btn-sm btn-danger active" aria-current="true">All</a>', $html);
+        $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/ssl/upcoming-renewals.php?days=30" class="btn btn-sm btn-outline-secondary">SSL Certificates</a>', $html);
     }
 
     public function testTheSwitchEscapesItsLinksAndLeavesOutHostingBeforeTheTables()

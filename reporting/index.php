@@ -102,7 +102,8 @@ $missing_figure = function ($type) use ($missing_fees) {
 };
 
 // The next 30 days' renewals, as the Upcoming Renewals report's 30-day tile counts them: how many and what they'll
-// cost, just how many when any of them is missing a fee or a rate (the cost would leave those out), or a muted "None"
+// cost, just how many when any of them is missing a fee or a rate (the cost would leave those out), or a muted "None".
+// All's line is every type's figures added together, as the All Renewals report's 30-day tile shows them.
 $upcoming_figure = function ($type) use ($upcoming, $money) {
     if (!isset($upcoming[$type])) return null;
     $count = $upcoming[$type]['count'];

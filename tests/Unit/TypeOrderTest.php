@@ -59,7 +59,7 @@ class TypeOrderTest extends TestCase
                 "array_column(array_column(\$renewal_months, 'certs'), 'cost')")),
             // The Reporting page has one tile per group, and the reports' switch lists the types in ReportTypes' order
             'reporting renewals' => array('classes/DomainMOD/ReportTypes.php', array(
-                "'/reporting/domains/upcoming-renewals.php'", "'/reporting/hosting/upcoming-renewals.php'", "'/reporting/ssl/upcoming-renewals.php'")),
+                "'/reporting/upcoming-renewals.php'", "'/reporting/domains/upcoming-renewals.php'", "'/reporting/hosting/upcoming-renewals.php'", "'/reporting/ssl/upcoming-renewals.php'")),
             'reporting fees' => array('classes/DomainMOD/ReportTypes.php', array(
                 "'/reporting/domains/registrar-fees.php'", "'/reporting/hosting/provider-fees.php'", "'/reporting/ssl/provider-fees.php'")),
             'reporting at risk' => array('classes/DomainMOD/ReportTypes.php', array(

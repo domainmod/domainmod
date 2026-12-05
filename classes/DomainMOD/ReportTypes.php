@@ -24,16 +24,17 @@ namespace DomainMOD;
 /*
  * The reports that come in one per type (domains, hosting services, and SSL certificates), with a switch at the top of
  * each report: the Upcoming Renewals, Registrar and Provider Fees, and At-Risk Renewals groups, each with a menu card
- * on the Reporting page that lists its types, and the cost reports, reached from its Total Costs card, whose switch
- * starts with All Costs. It lists each group's pages in the usual order, builds the switch's links with the values that
- * carry over from one type to another, and builds the menu cards' links. It needs no database: callers pass
- * Hosting::isAvailable() in.
+ * on the Reporting page that lists its types, and the cost reports, reached from its Total Costs card. The Upcoming
+ * Renewals switch and card start with the All Renewals report, and the cost reports' with All Costs. It lists each
+ * group's pages in the usual order, builds the switch's links with the values that carry over from one type to another,
+ * and builds the menu cards' links. It needs no database: callers pass Hosting::isAvailable() in.
  */
 class ReportTypes
 {
     // Each group's pages, in the usual order, as paths under WEB_ROOT
     const GROUPS = array(
         'renewals' => array(
+            'all' => '/reporting/upcoming-renewals.php',
             'domains' => '/reporting/domains/upcoming-renewals.php',
             'hosting' => '/reporting/hosting/upcoming-renewals.php',
             'ssl' => '/reporting/ssl/upcoming-renewals.php'),
@@ -67,8 +68,8 @@ class ReportTypes
     // icons)
     const ICONS = array('all' => 'bi-layers', 'domains' => 'bi-globe2', 'hosting' => 'bi-hdd-rack', 'ssl' => 'bi-lock');
 
-    // A group's types (domains, hosting, and ssl, with all first for the cost reports), leaving out Hosting until the
-    // hosting tables exist
+    // A group's types (domains, hosting, and ssl, with all first for the upcoming renewals and the cost reports), leaving
+    // out Hosting until the hosting tables exist
     public static function types($group, $hosting_available)
     {
         if (!isset(self::GROUPS[$group])) return array();
@@ -129,6 +130,7 @@ class ReportTypes
     public static function title($group, $type)
     {
         switch ($group . ':' . $type) {
+            case 'renewals:all': return _('All Renewals Report');
             case 'renewals:domains': return _('Domain Renewals Report');
             case 'renewals:hosting': return _('Hosting Renewals Report');
             case 'renewals:ssl': return _('SSL Renewals Report');
@@ -162,11 +164,12 @@ class ReportTypes
         return $links;
     }
 
-    // The Renewal Calendar's menu card on the Reporting page: All, then each type, each opening the calendar showing it
+    // The Renewal Calendar's menu card on the Reporting page: All, then each type (the Upcoming Renewals group's types,
+    // which start with All), each opening the calendar showing it
     public static function calendarMenu($hosting_available)
     {
         $links = array();
-        foreach (array_merge(array('all'), self::types('renewals', $hosting_available)) as $type) {
+        foreach (self::types('renewals', $hosting_available) as $type) {
             $links[] = array('/reporting/renewal-calendar.php?show=' . $type, self::label($type),
                 sprintf(_('Renewal Calendar: %s'), self::label($type)), self::ICONS[$type]);
         }

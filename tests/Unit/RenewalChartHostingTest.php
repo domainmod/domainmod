@@ -76,7 +76,7 @@ class RenewalChartHostingTest extends TestCase
             $this->service('2026-12-01', 1, 1, null, 0, 0)), '2026-11-01', '2027-10-31');
 
         $this->assertCount(12, $months);
-        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0), $months['2026-11']);
+        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0), $months['2026-11']);
         $this->assertSame(2, $months['2026-12']['count']);
         $this->assertSame(1, $months['2026-12']['missing']);
         $this->assertEqualsWithDelta(110.0, $months['2027-03']['cost'], 0.001);
@@ -101,9 +101,9 @@ class RenewalChartHostingTest extends TestCase
     public function testEachMonthsHostingTotalGoesOnItsOwnBar()
     {
         $reporting = new Reporting();
-        $hosting = array('2026-11' => array('count' => 1, 'cost' => 10.0, 'missing' => 0),
-            '2027-10' => array('count' => 2, 'cost' => 20.0, 'missing' => 1),
-            '2026-10' => array('count' => 1, 'cost' => 99.0, 'missing' => 0));
+        $hosting = array('2026-11' => array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0),
+            '2027-10' => array('count' => 2, 'cost' => 20.0, 'missing' => 1, 'no_fee' => 1),
+            '2026-10' => array('count' => 1, 'cost' => 99.0, 'missing' => 0, 'no_fee' => 0));
 
         // An overdue domain adds the Overdue bar, so the hosting months have to be matched by year and month
         $months = $reporting->renewalMonthsBoth(array($this->row('2026-10-01', '5.00'), $this->row('2026-11-20', '1.00')),
@@ -137,7 +137,7 @@ class RenewalChartHostingTest extends TestCase
     {
         $reporting = new Reporting();
         $months = $reporting->renewalMonthsBoth(array(), array(), '2026-11-16',
-            array('2026-11' => array('count' => 3, 'cost' => 1234.5, 'missing' => 2)));
+            array('2026-11' => array('count' => 3, 'cost' => 1234.5, 'missing' => 2, 'no_fee' => 2)));
 
         $html = $reporting->renewalMonthsBothTable($months);
 
@@ -155,11 +155,17 @@ class RenewalChartHostingTest extends TestCase
         $months = (new Reporting())->hostingMonths(array($this->service('2026-10-10', 1, 10, '10.00'),
             $this->service('2026-12-05', 12, 5, '50.00', 0)), '2026-11-01', '2027-10-31', '2026-11-21');
 
-        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0), $months['overdue']);
+        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0), $months['overdue']);
         // October's stored date is before the chart, and its projected November 10 payment stays in November
-        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0), $months['2026-11']);
+        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0), $months['2026-11']);
         // December has the monthly service's next payment and the service due in December, which isn't overdue
-        $this->assertSame(array('count' => 2, 'cost' => 10.0, 'missing' => 1), $months['2026-12']);
+        $this->assertSame(array('count' => 2, 'cost' => 10.0, 'missing' => 1, 'no_fee' => 1), $months['2026-12']);
+
+        // A service with a fee but no rate is missing from the cost, but it isn't a missing fee
+        $months = (new Reporting())->hostingMonths(array($this->service('2026-10-10', 1, 10, '10.00', 1, 0)), '2026-11-01',
+            '2027-10-31', '2026-11-21');
+        $this->assertSame(array('count' => 1, 'cost' => 0.0, 'missing' => 1, 'no_fee' => 0), $months['overdue']);
+        $this->assertSame(array('count' => 1, 'cost' => 0.0, 'missing' => 1, 'no_fee' => 0), $months['2026-11']);
     }
 
     // An overdue date earlier in the current month is only in the Overdue bar, and its next payment in its own month
@@ -170,7 +176,7 @@ class RenewalChartHostingTest extends TestCase
 
         $this->assertSame(1, $months['overdue']['count']);
         $this->assertArrayNotHasKey('2026-11', $months);
-        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0), $months['2026-12']);
+        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0), $months['2026-12']);
         $this->assertSame(10.0 * 12, array_sum(array_column($months, 'cost')));
 
         // The bars: Overdue first, then November with nothing from hosting and December with the next payment
@@ -186,8 +192,8 @@ class RenewalChartHostingTest extends TestCase
     // One overdue service, with no overdue domain or SSL certificate, still gives the Overdue bar, with empty stacks
     public function testAnOverdueServiceAloneGivesTheOverdueBar()
     {
-        $hosting = array('overdue' => array('count' => 1, 'cost' => 25.0, 'missing' => 0),
-            '2026-12' => array('count' => 1, 'cost' => 25.0, 'missing' => 0));
+        $hosting = array('overdue' => array('count' => 1, 'cost' => 25.0, 'missing' => 0, 'no_fee' => 0),
+            '2026-12' => array('count' => 1, 'cost' => 25.0, 'missing' => 0, 'no_fee' => 0));
 
         $months = (new Reporting())->renewalMonthsBoth(array($this->row('2026-11-25', '3.00')),
             array($this->row('2026-12-02', '4.00')), '2026-11-21', $hosting);
@@ -227,9 +233,9 @@ class RenewalChartHostingTest extends TestCase
         $hosting = $reporting->hostingMonths(array($this->service('2027-01-31', 12, 31, '100.00'),
             $this->service('2027-02-01', 12, 1, '40.00')), '2027-01-01', '2027-12-31', '2027-02-01');
 
-        $this->assertSame(array('count' => 1, 'cost' => 100.0, 'missing' => 0), $hosting['overdue']);
+        $this->assertSame(array('count' => 1, 'cost' => 100.0, 'missing' => 0, 'no_fee' => 0), $hosting['overdue']);
         $this->assertArrayNotHasKey('2027-01', $hosting);
-        $this->assertSame(array('count' => 1, 'cost' => 40.0, 'missing' => 0), $hosting['2027-02']);
+        $this->assertSame(array('count' => 1, 'cost' => 40.0, 'missing' => 0, 'no_fee' => 0), $hosting['2027-02']);
 
         $bars = $reporting->renewalMonthsBoth(array(), array(), '2027-01-31', $hosting);
         $this->assertCount(13, $bars);
@@ -254,7 +260,7 @@ class RenewalChartHostingTest extends TestCase
 
         $this->assertArrayNotHasKey('overdue', $hosting);
         $this->assertArrayNotHasKey('2027-01', $hosting);
-        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0), $hosting['2027-02']);
+        $this->assertSame(array('count' => 1, 'cost' => 10.0, 'missing' => 0, 'no_fee' => 0), $hosting['2027-02']);
 
         $bars = $reporting->renewalMonthsBoth(array(), array(), '2027-01-31', $hosting);
         $this->assertCount(12, $bars);

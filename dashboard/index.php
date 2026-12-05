@@ -499,6 +499,7 @@ if ($renewal_count || $renewal_hosting_months) {
             <?php echo $reporting->renewalMonthsBothTable($renewal_months); ?>
         </details>
         <div class="ms-auto d-flex flex-wrap column-gap-3">
+            <a href="<?php echo WEB_ROOT; ?>/reporting/upcoming-renewals.php" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('All Renewals'); ?> <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             <a href="<?php echo WEB_ROOT; ?>/reporting/domains/upcoming-renewals.php" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('Domain Renewals'); ?> <i class="bi bi-arrow-right" aria-hidden="true"></i></a><?php
             if ($hosting_available) { ?>
                 <a href="<?php echo WEB_ROOT; ?>/reporting/hosting/upcoming-renewals.php" class="link-underline-opacity-0 link-underline-opacity-75-hover"><?php echo _('Hosting Renewals'); ?> <i class="bi bi-arrow-right" aria-hidden="true"></i></a><?php

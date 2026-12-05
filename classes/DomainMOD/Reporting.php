@@ -209,10 +209,11 @@ class Reporting
         return $stmt->fetchAll();
     }
 
-    // renewalCerts()'s rows one at a time, in the same order, as renewalDomainsEach() gives renewalDomains()'s
-    public function renewalCertsEach($end_date)
+    // renewalCerts()'s rows one at a time, in the same order (sorted by $sort_by, as renewalCerts() sorts them), as
+    // renewalDomainsEach() gives renewalDomains()'s
+    public function renewalCertsEach($end_date, $sort_by = 'expiry_date')
     {
-        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalCerts($end_date, '', true));
+        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalCerts($end_date, '', true, $sort_by));
     }
 
     /*
@@ -257,20 +258,21 @@ class Reporting
      * The renewal chart's bars from renewalDomains() rows (an array, or renewalDomainsEach()'s generator): Overdue
      * (expiring before $today, shown only when there are some), then one per month from $today's month through the
      * 11th month after it. Each bar has its label, the number of domains, the cost of those with a fee and a rate, and
-     * how many are left out of the cost for having neither. $date_field is the row's date to place it by: expiry_date,
+     * how many are left out of the cost for missing either ('missing'), of which 'no_fee' have no fee. $date_field is the row's date to place it by: expiry_date,
      * or renewal_date for renewalCerts() rows, so a certificate's cost falls when its order renews.
      */
     public function renewalMonths($rows, $today, $date_field = 'expiry_date')
     {
         $this_month = (int) substr($today, 0, 4) * 12 + (int) substr($today, 5, 2) - 1;
 
-        $overdue = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'overdue' => true);
+        $overdue = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0,
+            'overdue' => true);
         $months = array();
         for ($i = 0; $i < 12; $i++) {
             $month_number = ($this_month + $i) % 12 + 1;
             $year = intdiv($this_month + $i, 12);
             $months[$i] = array('label' => $this->monthName($month_number) . ' ' . $year, 'count' => 0, 'cost' => 0.0,
-                'missing' => 0, 'overdue' => false);
+                'missing' => 0, 'no_fee' => 0, 'overdue' => false);
         }
 
         foreach ($rows as $row) {
@@ -288,6 +290,7 @@ class Reporting
                 $bucket['cost'] += (float) $row->converted_cost;
             } else {
                 $bucket['missing']++;
+                if (!$row->has_fee) $bucket['no_fee']++;
             }
             unset($bucket);
         }
@@ -302,10 +305,10 @@ class Reporting
      * $overdue_before (the hosting date, see Hosting::hostingDate()) has a renewal state (Hosting::renewalState()): an
      * overdue one's stored date goes in 'overdue' instead of its month, a stored date waiting for its renewal to be
      * confirmed goes in no bucket (it may already be paid, and it isn't overdue), and either way its later renewals are
-     * projected into their months as usual. Returns 'YYYY-MM' (and
-     * 'overdue', when any service is) => array('count' => the payments, 'cost' => the cost of those with a fee and a
-     * rate, 'missing' => the payments left out of the cost for having neither), or an empty list before the database
-     * update that adds the hosting tables.
+     * projected into their months as usual. Returns 'YYYY-MM' (and 'overdue', when any service is) => array('count' =>
+     * the payments, 'cost' => the cost of those with a fee and a rate, 'missing' => the payments left out of the cost for
+     * missing either, 'no_fee' => those of them with no fee), or an empty list before the database update that adds the
+     * hosting tables.
      */
     public function renewalHostingMonths($start, $end, $overdue_before = '')
     {
@@ -340,13 +343,14 @@ class Reporting
     public function hostingMonths($rows, $start, $end, $overdue_before = '')
     {
         $months = array();
-        $add = function ($key, $has_cost, $cost) use (&$months) {
-            if (!isset($months[$key])) $months[$key] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
+        $add = function ($key, $has_cost, $cost, $has_fee) use (&$months) {
+            if (!isset($months[$key])) $months[$key] = array('count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0);
             $months[$key]['count']++;
             if ($has_cost) {
                 $months[$key]['cost'] += (float) $cost;
             } else {
                 $months[$key]['missing']++;
+                if (!$has_fee) $months[$key]['no_fee']++;
             }
         };
         foreach ($rows as $row) {
@@ -354,14 +358,14 @@ class Reporting
             $stored = (string) $row->expiry_date;
             $state = $overdue_before !== '' ? Hosting::renewalState($row->active ?? Hosting::ACTIVE, $row->autorenew ?? 0,
                 $stored, $row->billing_term, $overdue_before) : '';
-            if ($state === Hosting::STATE_OVERDUE) $add('overdue', $has_cost, $row->converted_cost);
+            if ($state === Hosting::STATE_OVERDUE) $add('overdue', $has_cost, $row->converted_cost, $row->has_fee);
             // A billing term DomainMOD doesn't know gives no projected renewals (an overdue stored date is counted above)
             if (!Hosting::validTerm($row->billing_term)) continue;
             foreach (Hosting::renewalsInRange($stored, $row->billing_term, $row->renewal_day, $start, $end) as $date) {
                 // A passed stored date leaves its own month: an overdue one is in the Overdue bar, and one waiting for
                 // its renewal to be confirmed is in no bar
                 if ($state !== '' && $date === $stored) continue;
-                $add(substr($date, 0, 7), $has_cost, $row->converted_cost);
+                $add(substr($date, 0, 7), $has_cost, $row->converted_cost, $row->has_fee);
             }
         }
         return $months;
@@ -382,7 +386,7 @@ class Reporting
         $domains = $this->renewalMonths($domain_rows, $today);
         $certs = $this->renewalMonths($cert_rows, $today, 'renewal_date');
 
-        $empty = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'overdue' => true);
+        $empty = array('label' => _('Overdue'), 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0, 'overdue' => true);
         $hosting_overdue = !empty($hosting_months['overdue']['count']);
         if ($hosting_overdue && empty($domains[0]['overdue']) && empty($certs[0]['overdue'])) {
             array_unshift($domains, $empty);
@@ -403,7 +407,7 @@ class Reporting
                 'certs' => $certs[$index],
                 'cost' => $domain_month['cost'] + $certs[$index]['cost']);
             if ($hosting_months !== null) {
-                $hosting = array('label' => $domain_month['label'], 'count' => 0, 'cost' => 0.0, 'missing' => 0,
+                $hosting = array('label' => $domain_month['label'], 'count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0,
                     'overdue' => $domain_month['overdue']);
                 if ($domain_month['overdue']) {
                     if ($hosting_overdue) $hosting = array_merge($hosting, $hosting_months['overdue']);
@@ -518,6 +522,8 @@ class Reporting
     public function renewalMonthsTable($months, $item = 'domains')
     {
         $currency = new Currency();
+        // Each month's "has no fee or rate" note links to its type's missing fees when any of its renewals has no fee
+        $fee_notes = new FeeNotes(!empty($_SESSION['s_read_only']));
         $name = $item == 'certs' ? _('SSL Renewal Costs, Next 12 Months') : _('Renewal Costs, Next 12 Months');
         ob_start(); ?>
 
@@ -541,9 +547,9 @@ class Reporting
                     if ($month['missing'] > 0) { ?>
                         <br><span class="small text-body-secondary"><?php
                         if ($item == 'certs') {
-                            echo sprintf(ngettext('%s SSL certificate has no fee or rate', '%s SSL certificates have no fee or rate', $month['missing']), number_format($month['missing']));
+                            echo $fee_notes->missingLink('ssl', sprintf(ngettext('%s SSL certificate has no fee or rate', '%s SSL certificates have no fee or rate', $month['missing']), number_format($month['missing'])), $month['no_fee']);
                         } else {
-                            echo sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['missing']), number_format($month['missing']));
+                            echo $fee_notes->missingLink('domains', sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['missing']), number_format($month['missing'])), $month['no_fee']);
                         } ?></span><?php
                     } ?></td>
                 </tr><?php
@@ -565,6 +571,8 @@ class Reporting
     public function renewalMonthsBothTable($months)
     {
         $currency = new Currency();
+        // Each month's "has no fee or rate" note links to its type's missing fees when any of its renewals has no fee
+        $fee_notes = new FeeNotes(!empty($_SESSION['s_read_only']));
         $format = function ($amount) use ($currency) {
             return $currency->format($amount, $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
         };
@@ -592,17 +600,17 @@ class Reporting
                     <th scope="row"><?php echo $month['label']; ?></th>
                     <td><?php echo $format($month['domains']['cost']); ?><?php
                     if ($month['domains']['missing'] > 0) { ?>
-                        <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['domains']['missing']), number_format($month['domains']['missing'])); ?></span><?php
+                        <br><span class="small text-body-secondary"><?php echo $fee_notes->missingLink('domains', sprintf(ngettext('%s domain has no fee or rate', '%s domains have no fee or rate', $month['domains']['missing']), number_format($month['domains']['missing'])), $month['domains']['no_fee']); ?></span><?php
                     } ?></td><?php
                     if ($with_hosting) { ?>
                         <td><?php echo $format($month['hosting']['cost']); ?><?php
                         if ($month['hosting']['missing'] > 0) { ?>
-                            <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s hosting service has no fee or rate', '%s hosting services have no fee or rate', $month['hosting']['missing']), number_format($month['hosting']['missing'])); ?></span><?php
+                            <br><span class="small text-body-secondary"><?php echo $fee_notes->missingLink('hosting', sprintf(ngettext('%s hosting service has no fee or rate', '%s hosting services have no fee or rate', $month['hosting']['missing']), number_format($month['hosting']['missing'])), $month['hosting']['no_fee']); ?></span><?php
                         } ?></td><?php
                     } ?>
                     <td><?php echo $format($month['certs']['cost']); ?><?php
                     if ($month['certs']['missing'] > 0) { ?>
-                        <br><span class="small text-body-secondary"><?php echo sprintf(ngettext('%s SSL certificate has no fee or rate', '%s SSL certificates have no fee or rate', $month['certs']['missing']), number_format($month['certs']['missing'])); ?></span><?php
+                        <br><span class="small text-body-secondary"><?php echo $fee_notes->missingLink('ssl', sprintf(ngettext('%s SSL certificate has no fee or rate', '%s SSL certificates have no fee or rate', $month['certs']['missing']), number_format($month['certs']['missing'])), $month['certs']['no_fee']); ?></span><?php
                     } ?></td>
                     <td><?php echo $format($month['cost']); ?></td>
                 </tr><?php
