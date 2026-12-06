@@ -2071,7 +2071,7 @@ class DomainRefresh
     /*
      * The status line at the top of the domain edit page's Change History section: when the task last checked the
      * domain and when it checks it next, why the last check failed or was put off, or that automatic checks are off
-     * (with a link to the Task Scheduler for administrators). '' before the database update, and for a domain that
+     * (after why the last check failed, when it did, with a link to the Task Scheduler for administrators). '' before the database update, and for a domain that
      * isn't live (Expired or Sold) or doesn't exist. Every value is escaped, and the dates are in the viewer's time zone.
      */
     public static function statusLine(\PDO $pdo, $domain_id)
@@ -2113,8 +2113,16 @@ class DomainRefresh
             WHERE slug = 'domain-refresh'
             LIMIT 1")->fetchColumn();
 
+        $result = (string) $row['last_result'];
+
         if ((string) $active !== '1') {
-            $line = $esc(_('Automatic checks are off.'));
+            // A last check that failed still says why while the task is off, since the domain health card's Refresh link
+            // points here (a check that was put off isn't a failure)
+            $line = '';
+            if ($row['has_status'] !== null && self::isFailedResult($result)) {
+                $line = $esc(_('The last check failed.') . ' ' . self::resultText($result)) . ' ';
+            }
+            $line .= $esc(_('Automatic checks are off.'));
             if ((int) ($_SESSION['s_is_admin'] ?? 0) === 1) {
                 // TRANSLATORS: %1$s and %2$s are the start and end of the link to the Task Scheduler page.
                 $line .= ' ' . sprintf($esc(_('An administrator can turn them on in the %1$sTask Scheduler%2$s.')),
@@ -2132,7 +2140,6 @@ class DomainRefresh
         };
         // A domain that's due already is checked by the next run
         $next = max(time(), (int) DomainRefreshSchedule::nextCheck($row, $row['expiry_date']));
-        $result = (string) $row['last_result'];
 
         if ($result === 'ok' || $result === 'changed') {
             $sources = array('registrar' => _("Last checked %s using your registrar's API."),
@@ -2142,7 +2149,7 @@ class DomainRefresh
                 . sprintf($esc(_('Next check around %s.')), $date($next));
         }
 
-        if ($result === DomainRefreshSchedule::BUSY || $result === 'rate_limited') {
+        if ($result === DomainRefreshSchedule::BUSY || $result === DomainRefreshSchedule::RATE_LIMITED) {
             $first = _('The last check was put off, because the RDAP or WHOIS server was busy.');
         } elseif ($result === DomainRefreshSchedule::DEFERRED || $result === DomainRefreshSchedule::DEFERRED_AFTER_API) {
             $first = _('The last check was put off, because the run ran out of time.');
@@ -2151,6 +2158,16 @@ class DomainRefresh
         }
 
         return $esc($first) . ' ' . sprintf($esc(_('Next try around %s.')), $date($next));
+    }
+
+    /*
+     * Whether a stored last_result is a failed check, as the status line reads it: anything but a success ('ok' or
+     * 'changed'), a check that was put off (busy, rate limited, or out of time), or no result yet
+     */
+    protected static function isFailedResult($result)
+    {
+        return !in_array((string) $result, array('', 'ok', 'changed', DomainRefreshSchedule::BUSY,
+            DomainRefreshSchedule::RATE_LIMITED, DomainRefreshSchedule::DEFERRED, DomainRefreshSchedule::DEFERRED_AFTER_API), true);
     }
 
     // A failed check's reason for the status line, from its stored last_result code (never text from a response)

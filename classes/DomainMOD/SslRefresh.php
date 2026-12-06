@@ -754,8 +754,15 @@ class SslRefresh
             WHERE slug = 'ssl-refresh'
             LIMIT 1")->fetchColumn();
 
+        $result = (string) ($row['last_result'] ?? '');
+
         if ((string) $active !== '1') {
-            $line = $esc(_('Automatic checks are off.'));
+            // A last check that failed still says why while the task is off
+            $line = '';
+            if ($row['has_status'] !== null && SslRefreshSchedule::isFailure($result)) {
+                $line = $esc(_('The last check failed.') . ' ' . (new self())->resultText($result)) . ' ';
+            }
+            $line .= $esc(_('Automatic checks are off.'));
             if ((int) ($_SESSION['s_is_admin'] ?? 0) === 1) {
                 // TRANSLATORS: %1$s and %2$s are the start and end of the link to the Task Scheduler page.
                 $line .= ' ' . sprintf($esc(_('An administrator can turn them on in the %1$sTask Scheduler%2$s.')),
@@ -764,7 +771,6 @@ class SslRefresh
             return $line;
         }
 
-        $result = (string) ($row['last_result'] ?? '');
         if ($row['has_status'] === null || $result === '') return $esc(_('Not checked automatically yet.'));
 
         $time = new Time();
