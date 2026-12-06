@@ -792,6 +792,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_active = $result->active;
         $new_account_id = $result->account_id;
 
+    } else {
+
+        // A certificate that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        $stmt = $pdo->prepare("SELECT id FROM ssl_certs WHERE id = :sslcid");
+        $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
+        $stmt->execute();
+        $cert_exists = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        if (!$cert_exists) {
+
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL certificate no longer exists.') . '<BR>';
+            header("Location: index.php");
+            exit;
+
+        }
+
     }
 
 }
@@ -1103,7 +1121,8 @@ if ($result) {
                 $stmt->execute();
                 $result_data = $stmt->fetch();
                 $stmt->closeCursor();
-                $field_data = $result_data->{$row->field_name};
+                // A certificate without a custom field data row shows the fields blank
+                $field_data = $result_data ? $result_data->{$row->field_name} : '';
 
                 // A Date or Time Stamp that was never set shows blank rather than its placeholder date
                 if (($row->type_id == "4" || $row->type_id == "5") && DomainMOD\Time::isUnset($field_data)) {

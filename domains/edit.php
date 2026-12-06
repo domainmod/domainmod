@@ -927,6 +927,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_active = $result->active;
         $new_account_id = $result->account_id;
 
+    } else {
+
+        // A domain that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a message,
+        // rather than an empty form
+        $stmt = $pdo->prepare("SELECT id FROM domains WHERE id = :did");
+        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $stmt->execute();
+        $domain_exists = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        if (!$domain_exists) {
+
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That domain no longer exists.') . '<BR>';
+            header("Location: ../domains/index.php");
+            exit;
+
+        }
+
     }
 
     if ($result && $investing_available) {
@@ -1303,7 +1321,8 @@ if ($result) {
                 $stmt->execute();
                 $result_data = $stmt->fetch();
                 $stmt->closeCursor();
-                $field_data = $result_data->{$row->field_name};
+                // A domain without a custom field data row shows the fields blank
+                $field_data = $result_data ? $result_data->{$row->field_name} : '';
 
                 // A Date or Time Stamp that was never set shows blank rather than its placeholder date
                 if (($row->type_id == "4" || $row->type_id == "5") && DomainMOD\Time::isUnset($field_data)) {
