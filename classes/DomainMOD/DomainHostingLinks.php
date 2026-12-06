@@ -274,17 +274,6 @@ class DomainHostingLinks
         return $links;
     }
 
-    // The ids among $service_ids that name a service that exists (a plain read)
-    public function existingServiceIds(array $service_ids)
-    {
-        $service_ids = self::sortedIds($service_ids);
-        if (!$service_ids) return array();
-        $stmt = $this->pdo->query("SELECT id FROM hosting_services WHERE id IN (" . implode(',', $service_ids) . ") ORDER BY id");
-        $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
-        $stmt->closeCursor();
-        return $ids;
-    }
-
     /*
      * The services' names (id => name), with the ones that are gone left out, for the Change History's display text and
      * messages (a plain read)

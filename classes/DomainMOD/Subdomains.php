@@ -830,10 +830,15 @@ class Subdomains
             $links = new SubdomainHostingLinks($this->pdo);
             $locked_links = $id > 0 ? $links->lockedForDomains(array($id)) : array();
             $current_services = $locked_links[$id] ?? array();
-            if ($links->existingServiceIds($service_ids) !== $service_ids) {
-                $errors[DomainHostingLinks::FIELD] = Hosting::serviceGoneMessage();
-            } elseif (DomainHostingLinks::overLimit($service_ids, $current_services)) {
+            // Each chosen service has to exist, and a Cancelled one is refused unless the subdomain is already linked to
+            // it, as Add Domains and Edit Domain check them (run under the hosting lock, after the domain rows are
+            // locked, see Hosting::serviceError()). The limit is checked first, so a post with a long list of services
+            // is refused before each one is read.
+            if (DomainHostingLinks::overLimit($service_ids, $current_services)) {
                 $errors[DomainHostingLinks::FIELD] = SubdomainHostingLinks::limitMessage();
+            } else {
+                $service_errors = Hosting::servicesErrors($this->pdo, $service_ids, $current_services);
+                if ($service_errors) $errors[DomainHostingLinks::FIELD] = reset($service_errors);
             }
 
             if ($errors) {
