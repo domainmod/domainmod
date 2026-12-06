@@ -203,7 +203,7 @@ if ($subdomains_available) {
         // The Raw List link always names the list it was made for (see raw.php)
         $raw_list_url = $web_root . '/raw.php?' . http_build_query(array(
             'dt_list' => DomainMOD\SubdomainList::savedListKey($raw_list_from_sql, $list_filter_params), 'dt_type' => 'subdomains',
-            'dt_cfk' => ''));
+            'dt_cfk' => ''), '', '&');
         $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'subdomain-list-raw'));
         $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'subdomain-list-export'));
     }
@@ -280,7 +280,7 @@ if (!$subdomains_available) {
         $list_state_url = $filter_toolbar->stateUrl();
         $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
         $list_data_url = $web_root . '/subdomains/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey()));
+            . http_build_query(array('layout' => $list_columns->layoutKey()), '', '&');
         $list_config = array(
             'url' => $list_data_url,
             'columns' => array_map(function ($column) use ($list_columns) {

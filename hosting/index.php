@@ -999,8 +999,8 @@ if ($total_rows > 0) {
     // The Raw List link always names the list it was made for (see raw.php)
     $raw_list_url = $web_root . '/raw.php?' . http_build_query(array(
         'dt_list' => DomainMOD\HostingList::savedListKey($raw_list_from_sql, $list_filter_params), 'dt_type' => 'hosting',
-        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))) + $accepted_search);
-    $export_url = $filter_toolbar->exportUrl() . ($accepted_search ? '&' . http_build_query($accepted_search) : '');
+        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))) + $accepted_search, '', '&');
+    $export_url = $filter_toolbar->exportUrl() . ($accepted_search ? '&' . http_build_query($accepted_search, '', '&') : '');
     $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'hosting-list-raw'));
     $layout->addPageAction(_('Export'), $export_url, 'bi-download', array('id' => 'hosting-list-export')); ?>
 
@@ -1024,7 +1024,7 @@ if ($total_rows > 0) {
          * table's search the page accepted.
          */
         $list_data_url = $web_root . '/hosting/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey()));
+            . http_build_query(array('layout' => $list_columns->layoutKey()), '', '&');
         $list_config = array(
             'url' => $list_data_url,
             // Each column carries its class (ListColumns::columnClass()) for the list's styles
@@ -1099,7 +1099,7 @@ if ($total_rows > 0) {
         </div>
         <?php // The pager for when JavaScript is off keeps the table search the page accepted, as the first page shows it
         $pager_url = $list_state_url . ($accepted_search ? (strpos($list_state_url, '?') === false ? '?' : '&')
-            . http_build_query($accepted_search) : '');
+            . http_build_query($accepted_search, '', '&') : '');
         echo $layout->listPager($filtered_rows, $list_start, $list_length, $pager_url, sprintf(_('Pages of %s'), _('Hosting Services'))); ?>
         <?php echo $layout->statusLegend(DomainMOD\HostingListColumns::legendBadges()); ?>
         <BR><?php

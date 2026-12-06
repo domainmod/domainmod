@@ -411,7 +411,7 @@ class Layout
         $link = function ($page) use ($base_url, $length) {
             $separator = strpos($base_url, '?') === false ? '?' : '&';
             return htmlspecialchars($base_url . $separator . http_build_query(array('start' => ($page - 1) * $length,
-                'length' => $length)), ENT_QUOTES, 'UTF-8');
+                'length' => $length), '', '&'), ENT_QUOTES, 'UTF-8');
         };
         $item = function ($page, $text, $is_current = false) use ($link) {
             if ($is_current) {

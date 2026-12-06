@@ -158,7 +158,7 @@ class FilterToolbar
             $query[$key] = $value;
         }
 
-        return $this->base_url . ($query ? '?' . http_build_query($query) : '');
+        return $this->base_url . ($query ? '?' . http_build_query($query, '', '&') : '');
     }
 
     /*

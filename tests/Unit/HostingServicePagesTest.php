@@ -313,7 +313,7 @@ class HostingServicePagesTest extends TestCase
     public function testTheListKeepsTheTableSearch()
     {
         $list = $this->source('hosting/index.php');
-        $this->assertStringContainsString("\$pager_url = \$list_state_url . (\$accepted_search ? (strpos(\$list_state_url, '?') === false ? '?' : '&')\n            . http_build_query(\$accepted_search) : '');", $list);
+        $this->assertStringContainsString("\$pager_url = \$list_state_url . (\$accepted_search ? (strpos(\$list_state_url, '?') === false ? '?' : '&')\n            . http_build_query(\$accepted_search, '', '&') : '');", $list);
         $this->assertStringContainsString('echo $layout->listPager($filtered_rows, $list_start, $list_length, $pager_url,', $list);
     }
 

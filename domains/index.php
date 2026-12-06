@@ -1944,11 +1944,11 @@ if ($result) {
     // its custom field filters' key (dt_cfk), so raw.php never shows another tab's list or an old custom field filter.
     $raw_list_url = $web_root . '/raw.php?' . http_build_query(array(
         'dt_list' => DomainMOD\DomainList::savedListKey($raw_list_from_sql, $list_filter_params), 'dt_type' => 'domains',
-        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))));
+        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))), '', '&');
     $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'domain-list-raw'));
     // The export carries the filters the list is showing (FilterToolbar::exportUrl()), so it matches after Apply Filters too
     // It also carries the health signature, so an export with a Health or Redirect filter is only made under the same one
-    $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl() . '&' . http_build_query(array('hsig' => $health_signature)),
+    $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl() . '&' . http_build_query(array('hsig' => $health_signature), '', '&'),
         'bi-download', array('id' => 'domain-list-export')); ?>
 
     <?php // With a segment, the Total Yearly Cost is in the segment's summary above
@@ -1976,7 +1976,7 @@ if ($result) {
         $list_state_url = $filter_toolbar->stateUrl();
         $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
         $list_data_url = $web_root . '/domains/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey(), 'hsig' => $health_signature));
+            . http_build_query(array('layout' => $list_columns->layoutKey(), 'hsig' => $health_signature), '', '&');
         $list_config = array(
             'url' => $list_data_url,
             // Each column carries its class (ListColumns::columnClass()) for the list's styles

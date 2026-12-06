@@ -1198,7 +1198,7 @@ if ($result) {
     // The Raw List link always names the list it was made for (see raw.php)
     $raw_list_url = $web_root . '/raw.php?' . http_build_query(array(
         'dt_list' => DomainMOD\SslList::savedListKey($raw_list_from_sql, $list_filter_params), 'dt_type' => 'ssl-certs',
-        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))));
+        'dt_cfk' => $cf->filterKey(array_keys($cf_keys))), '', '&');
     $layout->addPageAction(_('Raw List'), $raw_list_url, 'bi-list-ul', array('target' => '_blank', 'id' => 'ssl-list-raw'));
     $layout->addPageAction(_('Export'), $filter_toolbar->exportUrl(), 'bi-download', array('id' => 'ssl-list-export')); ?>
 
@@ -1223,7 +1223,7 @@ if ($result) {
         $list_state_url = $filter_toolbar->stateUrl();
         $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
         $list_data_url = $web_root . '/ssl/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey()));
+            . http_build_query(array('layout' => $list_columns->layoutKey()), '', '&');
         $list_config = array(
             'url' => $list_data_url,
             // Each column carries its class (ListColumns::columnClass()) for the list's styles

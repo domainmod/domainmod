@@ -33,6 +33,11 @@ date_default_timezone_set('UTC');
 @error_reporting(E_ALL & ~E_NOTICE & ~E_DEPRECATED);
 @ini_set('display_errors', '0');
 @ini_set('log_errors', '1');
+// Every URL the app builds with http_build_query() joins its keys with a plain &, which it escapes when it prints one,
+// so a server set to "&amp;" can't turn a key into "amp;key" (in a redirect, a list's data address, or an export link).
+// A server that locks the setting ignores this, so the lists' data, Raw List, export, and pager addresses also pass the
+// separator themselves.
+@ini_set('arg_separator.output', '&');
 
 $_SESSION['s_system_local_php_log'] = $_SESSION['s_system_local_php_log'] ?? '';
 

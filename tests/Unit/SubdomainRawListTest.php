@@ -181,7 +181,7 @@ class SubdomainRawListTest extends TestCase
         $this->assertLessThan($export, $raw);
         $this->assertGreaterThan(strpos($page, 'if ($total_rows > 0) {'), $raw);
         // Its link has no custom field filters' key, since subdomains have none
-        $this->assertStringContainsString("'dt_type' => 'subdomains',\n            'dt_cfk' => ''));", $page);
+        $this->assertStringContainsString("'dt_type' => 'subdomains',\n            'dt_cfk' => ''), '', '&');", $page);
         $this->assertStringContainsString("\$_SESSION['s_raw_list_filter_keys'] = array();", $page);
     }
 

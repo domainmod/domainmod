@@ -29,7 +29,8 @@ class FilterToolbarTest extends TestCase
 {
     private $separator;
 
-    // The expected URLs join their values with "&", PHP's default, which http_build_query() takes from this setting
+    // The expected URLs join their values with "&", PHP's default (the class passes it itself, see
+    // testUrlsUseAPlainAmpersandWhateverTheServerSays())
     protected function setUp(): void
     {
         $this->separator = ini_get('arg_separator.output');
@@ -81,6 +82,40 @@ class FilterToolbarTest extends TestCase
         $this->assertSame('index.php?rid=7&search_for=a+b%26c%3Dd&tld=%D1%80%D1%84&expand=1',
             $toolbar->url(array(), array('rid' => 7, 'expand' => 1)));
         $this->assertFalse($toolbar->isActive('oid'));
+    }
+
+    /*
+     * On a server whose arg_separator.output is "&amp;", the list-data URL (stateUrl()) once came out with "&amp;"
+     * between its keys, which an address that's escaped when it's printed sends as a key named "amp;is_active", so
+     * paging or sorting a list opened in All Statuses fell back to Live (5.01.0 small fixes). The keys are always joined
+     * with a plain "&", by the class itself and by every page (_includes/init.inc.php).
+     */
+    public function testUrlsUseAPlainAmpersandWhateverTheServerSays()
+    {
+        ini_set('arg_separator.output', '&amp;');
+        $toolbar = $this->toolbar();
+        $toolbar->addFilter('is_active', 'ALL', 'LIVE', 'All', 'Status');
+        $toolbar->addFilter('rid', 5, '', 'A', 'Registrar');
+        $this->assertSame('index.php?is_active=ALL&rid=5', $toolbar->url());
+        $this->assertSame('index.php?is_active=ALL&rid=5&search_for=&daterange=&start=10',
+            $toolbar->stateUrl('search_for', 'daterange', array('start' => 10)));
+        $this->assertStringNotContainsString('&amp;', $toolbar->exportUrl());
+        // And the app sets the separator for every other URL it builds, such as the lists' data addresses, which add
+        // their own keys to stateUrl()'s
+        $init = file_get_contents(dirname(__DIR__, 2) . '/_includes/init.inc.php');
+        $this->assertStringContainsString("@ini_set('arg_separator.output', '&');", $init);
+        // A server can lock the setting, so the lists' data addresses also join their own keys with '&' themselves
+        foreach (array('domains/index.php', 'ssl/index.php', 'hosting/index.php', 'subdomains/index.php', 'watch/index.php') as $page) {
+            $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
+            $this->assertMatchesRegularExpression("/http_build_query\\(array\\('layout' => \\\$list_columns->layoutKey\\(\\)[^;]*, '', '&'\\);/", $source, $page);
+        }
+        // So do their Raw List links and the pager for when JavaScript is off (Layout::listPager())
+        foreach (array('domains/index.php', 'ssl/index.php', 'hosting/index.php', 'subdomains/index.php') as $page) {
+            $source = file_get_contents(dirname(__DIR__, 2) . '/' . $page);
+            $this->assertMatchesRegularExpression("/raw\\.php\\?' \\. http_build_query\\(array\\([^;]*, '', '&'\\);/", $source, $page);
+        }
+        $this->assertStringContainsString("'length' => \$length), '', '&'), ENT_QUOTES, 'UTF-8');",
+            file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/Layout.php'));
     }
 
     public function testStateUrlAlwaysCarriesTheKeywordAndRange()

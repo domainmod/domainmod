@@ -397,7 +397,7 @@ if ($watch_off) {
         $list_state_url = $filter_toolbar->stateUrl();
         $list_query = (string) parse_url($list_state_url, PHP_URL_QUERY);
         $list_data_url = $web_root . '/watch/list-data.php?' . ($list_query !== '' ? $list_query . '&' : '')
-            . http_build_query(array('layout' => $list_columns->layoutKey()));
+            . http_build_query(array('layout' => $list_columns->layoutKey()), '', '&');
         $list_config = array(
             'url' => $list_data_url,
             'columns' => array_map(function ($column) use ($list_columns) {
