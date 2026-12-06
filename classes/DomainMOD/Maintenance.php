@@ -58,11 +58,12 @@ class Maintenance
     {
         /*
          * The steps that change items run in one transaction, recorded in the Change History as one maintenance action:
-         * the domain names the clean-up lowercases (captured first, only the ones it changes), and every cost the fee
-         * recalculation really moves (captured into temporary tables, see ChangeHistoryOperation::captureCosts()), so an
-         * ordinary day records nothing
+         * every cost the fee recalculation really moves (captured into temporary tables, see
+         * ChangeHistoryOperation::captureCosts()), so an ordinary day records nothing. The domain names are lowercased
+         * first, in a short action of their own (see lowercaseDomainNames()).
          */
         $pdo = $this->deeb->cnxx;
+        $this->lowercaseDomainNames((int) $user_id);
         // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
         $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
         $pdo->beginTransaction();
@@ -72,15 +73,6 @@ class Maintenance
             $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
             // One fee change at a time (the fee pages take the same lock first), so they never deadlock
             $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
-            $stmt = $pdo->query("
-                SELECT id
-                FROM domains
-                WHERE BINARY domain <> BINARY LOWER(domain)
-                ORDER BY id
-                FOR UPDATE");
-            $history_names = $history_op->capture('domain', array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)),
-                array('domain'), false);
-            $stmt->closeCursor();
             $history_domain_costs = $history_op->captureCosts('domain');
             $history_ssl_costs = $history_op->captureCosts('ssl');
 
@@ -90,13 +82,11 @@ class Maintenance
             FeeAssign::recordCleared($history_op, 'domain', FeeAssign::clearDangling($pdo, 'domain'));
             FeeAssign::recordCleared($history_op, 'ssl', FeeAssign::clearDangling($pdo, 'ssl'));
 
-            $this->lowercaseDomains();
             $this->lowercaseTlds($history_op);
             $this->updateTlds();
             $this->updateSegments();
             $this->updateAllFees();
 
-            $history_op->compare($history_names);
             $history_op->compareCosts($history_domain_costs);
             $history_op->compareCosts($history_ssl_costs);
             $history_op->finish();
@@ -227,9 +217,79 @@ class Maintenance
         CustomFieldSchema::dropOrphans($pdo, 'hosting');
     }
 
-    public function lowercaseDomains()
+    /*
+     * The clean-up's domain names (lowercaseDomains()), in their own short transaction, recorded in the Change History
+     * as a maintenance action of their own (only the names it changes are captured, so a quiet day records nothing). The
+     * names that need it are found first with a plain read, which waits on no other request's row locks, so a day with
+     * none takes no lock at all. Otherwise it holds the hostname lock, taken before the transaction (the lock order in
+     * Subdomains), so no domain or subdomain is added or renamed meanwhile, and only for this step, never while the fee
+     * steps wait for their own lock. Inside it, only those rows are locked, by id. While the hostname lock stays busy, the
+     * names wait for the next run.
+     */
+    protected function lowercaseDomainNames($user_id)
     {
-        $this->deeb->cnxx->query("UPDATE domains SET domain = LOWER(domain)");
+        $pdo = $this->deeb->cnxx;
+        $found = array_map('intval', $pdo->query("
+            SELECT id
+            FROM domains
+            WHERE BINARY domain <> BINARY LOWER(domain)
+            ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN));
+        if (!$found) return;
+        if (!Subdomains::lockHostnames($pdo)) return;
+
+        try {
+
+            $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $pdo->beginTransaction();
+            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
+            // The same rows, locked by id, leaving out any renamed to lowercase in the meantime
+            $ids = array();
+            foreach (array_chunk($found, ChangeHistory::MAX_CHUNK) as $chunk) {
+                $stmt = $pdo->query("
+                    SELECT id
+                    FROM domains
+                    WHERE id IN (" . implode(',', $chunk) . ")
+                      AND BINARY domain <> BINARY LOWER(domain)
+                    ORDER BY id
+                    FOR UPDATE");
+                $ids = array_merge($ids, array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)));
+                $stmt->closeCursor();
+            }
+            $history_names = $history_op->capture('domain', $ids, array('domain'), false);
+            $this->lowercaseDomains($ids);
+            $history_op->compare($history_names);
+            $history_op->finish();
+            $pdo->commit();
+
+        } catch (\Throwable $e) {
+
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+
+        } finally {
+
+            Subdomains::unlockHostnames($pdo);
+
+        }
+    }
+
+    /*
+     * Lowercases the names of the domains $ids, inside lowercaseDomainNames()'s transaction and under its hostname lock,
+     * except a name whose lowercase form is already stored as a subdomain. Lowercasing that one would keep one hostname
+     * in two places (see Subdomains), so it keeps its case until the subdomain is renamed or deleted.
+     */
+    public function lowercaseDomains(array $ids)
+    {
+        $pdo = $this->deeb->cnxx;
+        $subdomain_check = Subdomains::isAvailable($pdo) ? "
+                  AND LOWER(domain) NOT IN (SELECT subdomain FROM subdomains)" : "";
+        foreach (array_chunk(array_map('intval', $ids), ChangeHistory::MAX_CHUNK) as $chunk) {
+            $pdo->query("
+                UPDATE domains
+                SET domain = LOWER(domain)
+                WHERE id IN (" . implode(',', $chunk) . ")
+                  AND BINARY domain <> BINARY LOWER(domain)" . $subdomain_check);
+        }
     }
 
     /*

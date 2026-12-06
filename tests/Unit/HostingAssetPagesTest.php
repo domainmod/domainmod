@@ -135,7 +135,7 @@ class HostingAssetPagesTest extends TestCase
     public function testTheCleanupRunsTheHostingFeeStepOnItsOwn()
     {
         $source = $this->source('classes/DomainMOD/Maintenance.php');
-        $cleanup = substr($source, strpos($source, 'public function performCleanup('), 8000);
+        $cleanup = substr($source, strpos($source, 'public function performCleanup('), 9000);
         // waiting only as long as a cron run's time limit allows (see Hosting::taskWait())
         $this->assertSame(1, substr_count($cleanup, '$this->updateHostingFees(Hosting::taskWait(\'cleanup\', (int) $user_id === 0)'));
         // after the domain and SSL fee steps have committed, never inside their transaction
