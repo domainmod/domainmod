@@ -386,7 +386,7 @@ class DenseListTableTest extends TestCase
         $this->assertSame(array('Host', 'Status', 'Domain', 'Expiry Date', 'Issuer', 'Added By', 'Added', 'Delete'), $this->headings($page, 'hosts'));
 
         // The rows' cells are in the same order: the name first, then the status
-        $this->assertMatchesRegularExpression('#<tr>\s*<td>\s*<\?php echo \$row_lists->registrar_name; \?>.*?</td>\s*<td>\s*<\?php\s*if \(\$row_lists->finished == \'1\'\)#s',
+        $this->assertMatchesRegularExpression('#<tr>\s*<td>\s*<\?php echo \$row_lists->registrar_name; \?>.*?</td>\s*<td><div class="domainmod-queue-status"><\?php\s*if \(\$row_lists->finished == \'1\'\)#s',
             $this->body($page, 'lists'));
         $this->assertMatchesRegularExpression('#<tr>\s*<td>\s*<\?php echo \$row_domains->domain; \?>\s*</td>\s*<td><div class="domainmod-queue-status">#',
             $this->body($page, 'domains'));
@@ -400,8 +400,9 @@ class DenseListTableTest extends TestCase
         $this->assertSame(4, array_search('Added', $this->headings($page, 'lists'), true));
         $this->assertSame(6, array_search('Added', $this->headings($page, 'hosts'), true));
 
-        // A long status wraps in both queues' tables, and the pinned name wraps through the shared style
-        $status = ':is(#queue-main-domains, #queue-main-hosts) .domainmod-queue-status';
+        // A long status wraps in all three tables (a pending list can show the registrar's own error message), and the
+        // pinned name wraps through the shared style
+        $status = ':is(#queue-main-lists, #queue-main-domains, #queue-main-hosts) .domainmod-queue-status';
         $queue_rules = $this->rules('/css/datatables/queue-main.css');
         $this->assertSame('normal', $this->value($queue_rules, $status, 'white-space'));
         $this->assertSame('anywhere', $this->value($queue_rules, $status, 'overflow-wrap'));

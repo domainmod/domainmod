@@ -59,7 +59,9 @@ class RegistrarExpiryTest extends TestCase
         $this->assertSame('2040-06-02', Instance::withoutConstructor(ResellerClub::class)->processExpiry('2222222222'));
     }
 
-    // A Namecheap refresh reads its expiry through processExpiry(), from a hand-written domains.getinfo answer
+    // A Namecheap refresh reads its expiry through processExpiry(), from a hand-written domains.getinfo answer (and its
+    // auto renewal from a getList answer, whose Domain elements carry Name and AutoRenew as attributes, as Namecheap
+    // gives them)
     public function testANamecheapRefreshReadsItsExpiry()
     {
         $namecheap = new class extends Namecheap {
@@ -79,8 +81,8 @@ class RegistrarExpiryTest extends TestCase
                 }
                 return '<?xml version="1.0" encoding="utf-8"?>
 <ApiResponse Status="OK"><CommandResponse><DomainGetListResult>
-  <Domain><Name>example.com</Name><AutoRenew>true</AutoRenew></Domain>
-  <Domain><Name>example.org</Name><AutoRenew>false</AutoRenew></Domain>
+  <Domain ID="1" Name="example.com" AutoRenew="true"/>
+  <Domain ID="2" Name="example.org" AutoRenew="false"/>
 </DomainGetListResult></CommandResponse></ApiResponse>';
             }
         };

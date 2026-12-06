@@ -28,6 +28,8 @@ namespace DomainMOD;
  */
 class RegistrarResponse
 {
+    // The longest registrar message xmlErrorText() gives, in characters
+    const MESSAGE_LENGTH = 500;
 
     // An XML body as an array, in the same shape as the registrar classes' convertToArray() (wrapped in array(...)),
     // or null if the body is empty or isn't XML (e.g. an HTML error page)
@@ -41,6 +43,56 @@ class RegistrarResponse
         if ($xml === false) return null;
         $decoded = json_decode(json_encode(array($xml)), true);
         return is_array($decoded) ? $decoded : null;
+    }
+
+    /*
+     * The error messages in a failed XML answer's <Errors><Error> elements (Namecheap's shape, under the root element),
+     * each with its error number when it has one, joined into one line, or '' if there are none or the body isn't XML.
+     * Each key in $mask is replaced with its value before anything is cut short, so a secret the registrar repeats back
+     * (such as an API key) is never kept in full, even percent-encoded (the message is then kept decoded). The result is
+     * plain text: escape it when printing.
+     */
+    public static function xmlErrorText($body, array $mask = array())
+    {
+        if (!is_string($body) || trim($body) === '') return '';
+        $previous = libxml_use_internal_errors(true);
+        $xml = simplexml_load_string($body);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if ($xml === false) return '';
+
+        $messages = array();
+        foreach ($xml->xpath('/*/*[local-name()="Errors"]/*[local-name()="Error"]') ?: array() as $error) {
+            $text = self::messageText((string) $error);
+            if ($text === '') continue;
+            $number = trim((string) $error['Number']);
+            $messages[] = ($number !== '' && ctype_digit($number)) ? $text . ' (' . $number . ')' : $text;
+        }
+
+        $message = implode(', ', $messages);
+        foreach ($mask as $secret => $replacement) {
+            if ((string) $secret === '') continue;
+            $message = str_replace((string) $secret, (string) $replacement, $message);
+            if (strpos(rawurldecode($message), (string) $secret) !== false) {
+                $message = str_replace((string) $secret, (string) $replacement, rawurldecode($message));
+            }
+        }
+        return self::messageText($message, self::MESSAGE_LENGTH);
+    }
+
+    /*
+     * A registrar's message as one line of plain text: invalid UTF-8 replaced, control characters and runs of white space
+     * turned into single spaces, trimmed, and cut to $length characters when it's given. Characters longer than three
+     * bytes (such as emoji) are replaced too, since the tables that keep these messages (the Debug Log and the Domain
+     * Queue) are utf8, which can't hold them.
+     */
+    public static function messageText($text, $length = 0)
+    {
+        $text = mb_scrub((string) $text, 'UTF-8');
+        $text = (string) preg_replace('/[\x{10000}-\x{10FFFF}]/u', "\u{FFFD}", $text);
+        $text = trim((string) preg_replace('/[\s\p{Cc}]+/u', ' ', $text));
+        if ($length > 0 && mb_strlen($text, 'UTF-8') > $length) $text = rtrim(mb_substr($text, 0, $length, 'UTF-8'));
+        return $text;
     }
 
     // A JSON body as an array, or null if the body is empty or doesn't decode to an array or object

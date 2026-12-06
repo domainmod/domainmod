@@ -1,5 +1,5 @@
 /* The Import Queue's tables have the dense list style (domainmod-dense-table, see css/base.css), with the name of each
    item (the registrar account, domain, or host) in bold in the pinned first column, where long ones wrap. A status in
-   the Domain Queue or the SSL Queue can carry a long reason (such as why a lookup failed), so it wraps within a
-   limited width instead of widening its column. */
-:is(#queue-main-domains, #queue-main-hosts) .domainmod-queue-status { min-width: 5rem; max-width: 13rem; white-space: normal; overflow-wrap: anywhere; }
+   the Domain Queue or the SSL Queue can carry a long reason (such as why a lookup failed, or the registrar's own error
+   message for a pending list), so it wraps within a limited width instead of widening its column. */
+:is(#queue-main-lists, #queue-main-domains, #queue-main-hosts) .domainmod-queue-status { min-width: 5rem; max-width: 13rem; white-space: normal; overflow-wrap: anywhere; }

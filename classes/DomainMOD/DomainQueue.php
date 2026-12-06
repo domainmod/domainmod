@@ -48,8 +48,23 @@ class DomainQueue
     // waiting for their details, so long lists can't use up the time those details calls need
     const DYNADOT_LIST_RESERVE = 10;
 
+    // The database version that adds domain_queue_list.last_error and domain_queue.last_error (see lastErrorAvailable())
+    const LAST_ERROR_FROM = '5.01.0';
+
+    // The last_error columns, with their expected shapes: type, nullability, and default (see DomainHealth::shapeProblems())
+    const LAST_ERROR_SHAPES = array(
+        'domain_queue_list' => array('last_error' => array('varchar(255)', 'NO', '')),
+        'domain_queue' => array('last_error' => array('varchar(255)', 'NO', '')));
+
+    // The longest reason the last_error columns hold, in characters
+    const LAST_ERROR_LENGTH = 255;
+
     // Whether domain_queue_list has its last_attempt column (added in 4.27.0), worked out once per request
     protected static $list_last_attempt = null;
+    // Whether the last_error columns are there, by connection (see lastErrorAvailable())
+    protected static $last_error_available = array();
+    // The registrar's own message from the last list or details call ('' when it gave none), as its class keeps it
+    protected $registrar_error = '';
     // Whether an import in this run met another request's write (see hadConflict())
     protected static $had_conflict = false;
     // Whether domains still has its pre-4.27.0 hosting_id column (Hosting::legacyDomainColumn()), asked when the queue
@@ -137,6 +152,10 @@ class DomainQueue
     {
         $pdo = $this->deeb->cnxx;
 
+        // Why the list is still pending, saved after the attempt (see finishListAttempt()): '' once it worked, and null
+        // to leave it as it is
+        $list_error = null;
+
         // Dynadot reports whether this list's first request was sent, and whether it fell back to the legacy API
         Dynadot::$last_list_sent = false;
         Dynadot::$last_list_fell_back = null;
@@ -145,6 +164,7 @@ class DomainQueue
 
             $pdo->beginTransaction();
 
+            $this->registrar_error = '';
             $result = $this->getRegistrarDomainList($row);
 
             if ($result === null) {
@@ -174,10 +194,12 @@ class DomainQueue
 
                 $this->markFinishedList($row->id);
                 $pdo->commit();
+                $list_error = '';
 
             } else {
 
                 $pdo->commit();
+                $list_error = $this->lastErrorValue($this->registrar_error, 'no_domain_list');
                 $this->markNotProcessingList($row->id);
 
             }
@@ -204,6 +226,9 @@ class DomainQueue
             // A write that met another request's (errors 1020 and 1213) is noted for hadConflict(), so Run Now can say so
             if (function_exists('domainmod_restore_is_conflict') && domainmod_restore_is_conflict($e)) self::$had_conflict = true;
 
+            // The error itself can name tables or servers, so the page only says that one stopped the list
+            $list_error = 'processing_error';
+
             // Recovery must never stop the other lists: roll back only if the transaction is still open (the server
             // may have rolled it back already, e.g. after a deadlock), log after the rollback so the entry is kept,
             // and put the list back to be retried
@@ -226,18 +251,19 @@ class DomainQueue
 
         } finally {
 
-            $this->finishListAttempt($row);
+            $this->finishListAttempt($row, $list_error);
 
         }
     }
 
     /*
      * After a list's transaction has ended (committed or rolled back), so neither entry can be lost with a rollback:
-     * logs a Dynadot list that went through the legacy API because Dynadot refused the API Secret, and stamps the list's
-     * last attempt, so a list that keeps failing waits behind lists not tried yet. A Dynadot list is only stamped when
-     * its first request was sent. Neither step can stop the other lists.
+     * logs a Dynadot list that went through the legacy API because Dynadot refused the API Secret, saves why the list is
+     * still pending ($list_error, see lastErrorValue(), or '' to clear it, and null to leave it), and stamps the list's
+     * last attempt, so a list that keeps failing waits behind lists not tried yet. A Dynadot list is only stamped, and
+     * its reason only saved, when its first request was sent. None of these steps can stop the other lists.
      */
-    protected function finishListAttempt($row)
+    protected function finishListAttempt($row, $list_error = null)
     {
         $is_dynadot = $row->api_registrar_name == 'Dynadot';
 
@@ -252,6 +278,8 @@ class DomainQueue
         }
 
         if ($is_dynadot && !Dynadot::$last_list_sent) return;
+
+        if ($list_error !== null) $this->saveLastError('domain_queue_list', $row->id, $list_error);
 
         try {
 
@@ -323,10 +351,139 @@ class DomainQueue
         }
     }
 
+    /*
+     * Whether the database has the last_error columns: version LAST_ERROR_FROM or later, and both columns in their
+     * expected type, nullability, and default. Worked out once per request for each connection, and false if it can't be
+     * read.
+     */
+    public static function lastErrorAvailable($pdo = null)
+    {
+        try {
+            $pdo = $pdo ?? Database::getInstance()->cnxx;
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_object($pdo)) return false;
+
+        $key = spl_object_id($pdo);
+        if (isset(self::$last_error_available[$key])) return self::$last_error_available[$key];
+
+        try {
+            $version = (string) $pdo->query("
+                SELECT db_version
+                FROM settings")->fetchColumn();
+            $available = $version !== '' && version_compare($version, self::LAST_ERROR_FROM, '>=')
+                && DomainHealth::shapeProblems($pdo, self::LAST_ERROR_SHAPES) === array();
+        } catch (\Throwable $e) {
+            $available = false;
+        }
+
+        return self::$last_error_available[$key] = $available;
+    }
+
+    // Forgets what lastErrorAvailable() worked out (after an upgrade, and for tests)
+    public static function resetLastErrorAvailable()
+    {
+        self::$last_error_available = array();
+    }
+
+    /*
+     * The reason to save for a list or domain that's still pending: the registrar's own message ('registrar|' and the
+     * message, as one line that fits the utf8 column, see RegistrarResponse::messageText()), or $code when it gave none
+     * (no_domain_list, no_domain_details, or processing_error)
+     */
+    public function lastErrorValue($registrar_error, $code)
+    {
+        $message = RegistrarResponse::messageText($registrar_error);
+        if ($message === '') return $code;
+        return rtrim(mb_substr('registrar|' . $message, 0, self::LAST_ERROR_LENGTH, 'UTF-8'));
+    }
+
+    /*
+     * Saves why a list ($table domain_queue_list) or a queued domain ($table domain_queue) is still pending, or clears it
+     * with ''. It's saved whether or not Debug Mode is on, since the Debug Log is off by default, and only once the
+     * database update has added the column. A failure is logged and never stops the run.
+     */
+    protected function saveLastError($table, $id, $last_error)
+    {
+        if (!in_array($table, array('domain_queue_list', 'domain_queue'), true)) return;
+
+        try {
+
+            if (!self::lastErrorAvailable($this->deeb->cnxx)) return;
+
+            $stmt = $this->deeb->cnxx->prepare("
+                UPDATE `" . $table . "`
+                SET last_error = :last_error
+                WHERE id = :id");
+            $stmt->bindValue('last_error', (string) $last_error, \PDO::PARAM_STR);
+            $stmt->bindValue('id', $id, \PDO::PARAM_INT);
+            $stmt->execute();
+
+        } catch (\Throwable $e) {
+
+            try {
+                $log_message = 'Unable to save why a Domain Queue item is still pending';
+                $log_extra = array('Table' => $table, 'ID' => $id, 'Error' => $e->getMessage());
+                $this->log->error($log_message, $log_extra);
+            } catch (\Throwable $log_error) {
+            }
+
+        }
+    }
+
+    // The text for a saved reason (see lastErrorValue()), translated for the viewing user (escape it when printing)
+    public function getLastErrorMessage($last_error)
+    {
+        $code_parts = explode('|', (string) $last_error, 2);
+
+        if ($code_parts[0] === '') {
+            $message = '';
+        } elseif ($code_parts[0] === 'registrar') {
+            // TRANSLATORS: On the Import Queue page, for a Domain Queue list or domain that's still pending. %s is the registrar's own error message, in the registrar's language.
+            $message = sprintf(_('Will retry: the registrar replied "%s"'), $code_parts[1] ?? '');
+        } elseif ($code_parts[0] === 'no_domain_list') {
+            $message = _("Will retry: the registrar didn't return a domain list");
+        } elseif ($code_parts[0] === 'no_domain_details') {
+            $message = _("Will retry: the registrar didn't return the domain's details");
+        } else {
+            $message = _('Will retry: an error stopped it from being processed');
+        }
+
+        return $message;
+    }
+
+    /*
+     * A pending list's or domain's saved reason as HTML for the Import Queue page's Status cell, escaped: a line break,
+     * the reason, then when it was last tried, in the user's time zone ('' when there's no reason). The registrar's
+     * message is isolated (<bdi>, which takes its direction from its own text), and the time is kept left to right, so
+     * in a right-to-left language neither is reordered, as the filter chips and the Change History do.
+     */
+    public function getLastErrorHtml($last_error, $last_attempt)
+    {
+        $message = $this->getLastErrorMessage($last_error);
+        if ($message === '') return '';
+
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+        $code_parts = explode('|', (string) $last_error, 2);
+        if ($code_parts[0] === 'registrar') {
+            $html = '<BR>' . sprintf($esc(_('Will retry: the registrar replied "%s"')), '<bdi>' . $esc($code_parts[1] ?? '') . '</bdi>');
+        } else {
+            $html = '<BR>' . $esc($message);
+        }
+
+        $last_tried = $this->time->toUserTimezone((string) $last_attempt);
+        // TRANSLATORS: On the Import Queue page, under the reason a Domain Queue list or domain is still pending. %s is a date and time.
+        if ($last_tried !== '') $html .= '<BR>' . sprintf($esc(_('Last tried: %s')), (new Layout())->ltr($last_tried));
+        return $html;
+    }
+
     // A list's domains from its registrar: array(count, domains), array('', '') if the call failed, or null for an
-    // unknown registrar
+    // unknown registrar. The registrar's own message for a failed call is kept in $registrar_error.
     protected function getRegistrarDomainList($row)
     {
+        $this->registrar_error = '';
+
         if ($row->api_registrar_name == 'Above.com') {
 
             $registrar = new AboveCom();
@@ -458,6 +615,8 @@ class DomainQueue
 
         }
 
+        $this->registrar_error = isset($registrar->last_error) ? (string) $registrar->last_error : '';
+
         return array($domain_count, $domain_list);
     }
 
@@ -511,6 +670,9 @@ class DomainQueue
     {
         $pdo = $this->deeb->cnxx;
 
+        // Whether the registrar was asked this time (see below), so an error only saves a reason for a real attempt
+        $attempted = false;
+
         try {
 
             // From the 5.0.0 update, a name stored as a subdomain is refused before the registrar is asked about it (see
@@ -523,8 +685,10 @@ class DomainQueue
             }
 
             // The row's last attempt is stamped even if the lookup throws, unless the registrar has no API class here
-            // or a Dynadot call's time budget stopped it before anything was sent (it then keeps its place)
+            // or a Dynadot call's time budget stopped it before anything was sent (it then keeps its place, and its
+            // saved reason)
             $registrar_info = null;
+            $this->registrar_error = '';
             Dynadot::$last_call_skipped = false;
 
             try {
@@ -535,6 +699,7 @@ class DomainQueue
 
                 if ($registrar_info !== false && !($row->api_registrar_name == 'Dynadot' && Dynadot::$last_call_skipped)) {
 
+                    $attempted = true;
                     $this->stampDomainAttempt($row->id);
 
                 }
@@ -556,6 +721,9 @@ class DomainQueue
             // make sure the domain details were successfully retrieved
             if ($expiration_date != '' && $expiration_date != '0000-00-00' && $expiration_date != '1970-01-01'
                 && $dns_servers != '' && $privacy_status != '' && $autorenew_status != '') {
+
+                // the registrar answered, so any earlier reason the domain was waiting no longer applies
+                $this->saveLastError('domain_queue', $row->id, '');
 
                 // REPEATABLE READ, so the import's locking reads' next-key locks hold even on a server whose default is READ
                 // COMMITTED
@@ -635,6 +803,11 @@ class DomainQueue
 
                     $this->markInvalidDomain($row->id);
 
+                } elseif ($attempted) {
+
+                    // it's looked up again on the next run, so the page says why it's still pending
+                    $this->saveLastError('domain_queue', $row->id, $this->lastErrorValue($this->registrar_error, 'no_domain_details'));
+
                 }
 
                 $this->markNotProcessingDomain($row->id);
@@ -674,6 +847,9 @@ class DomainQueue
             } catch (\Throwable $log_error) {
             }
 
+            // as for a list, the page only says that an error stopped it (saveLastError() never throws)
+            if ($attempted) $this->saveLastError('domain_queue', $row->id, 'processing_error');
+
             try {
                 $this->markNotProcessingDomain($row->id);
             } catch (\Throwable $reset_error) {
@@ -692,6 +868,8 @@ class DomainQueue
     {
         // Only some registrars report a domain status.
         $domain_status = '';
+        // The registrar's own message for a failed call, for registrar classes that keep one ($last_error)
+        $this->registrar_error = '';
 
         if ($api_registrar_name == 'Above.com') {
 
@@ -827,6 +1005,8 @@ class DomainQueue
             return false;
 
         }
+
+        $this->registrar_error = isset($registrar->last_error) ? (string) $registrar->last_error : '';
 
         return array($domain_status, $expiration_date, $dns_servers, $privacy_status, $autorenew_status);
     }

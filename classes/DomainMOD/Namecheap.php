@@ -24,8 +24,16 @@ namespace DomainMOD;
 
 class Namecheap
 {
+    // The auto renewal search's page size (see getFullInfo()), and the most pages it reads, so an answer that never
+    // ends can't keep the queue waiting
+    const SEARCH_PAGE_SIZE = 100;
+    const SEARCH_MAX_PAGES = 20;
+
     public $format;
     public $log;
+    // Namecheap's own error message from the last failed call to getDomainList() or getFullInfo(), with the API key
+    // masked ('' when the last call worked, or when Namecheap gave no message, such as when it couldn't be reached)
+    public $last_error = '';
 
     public function __construct()
     {
@@ -43,7 +51,7 @@ class Namecheap
         } elseif ($command == 'info') {
             return $base_url . '&Command=namecheap.domains.getinfo&ClientIp=' . $api_ip_address . '&DomainName=' . $domain;
         } elseif ($command == 'autorenewal') {
-            return $base_url . '&Command=namecheap.domains.getList&SearchTerm=' . $domain . '&ClientIp=' . $api_ip_address;
+            return $base_url . '&Command=namecheap.domains.getList&SearchTerm=' . $domain . '&ClientIp=' . $api_ip_address . '&PageSize=' . self::SEARCH_PAGE_SIZE . '&Page=' . ($page_number === '' ? 1 : $page_number);
         } else {
             return 'Unable to build API URL';
         }
@@ -62,6 +70,7 @@ class Namecheap
         $domain_list = array();
         $domain_count = 0;
         $page_count = 1;
+        $this->last_error = '';
 
         while (true) {
 
@@ -74,8 +83,10 @@ class Namecheap
             if (RegistrarResponse::get($array_results, 0, '@attributes', 'Status') !== 'OK'
                 || !is_array(RegistrarResponse::get($array_results, 0, 'CommandResponse', 'DomainGetListResult'))) {
 
+                $this->last_error = $this->errorMessage($api_results, $api_key);
+
                 $log_message = 'Unable to get domain list';
-                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count);
+                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count, 'Error' => $this->last_error);
                 $this->log->error($log_message, $log_extra);
 
                 return array('', '');
@@ -116,13 +127,14 @@ class Namecheap
         $dns_servers = array();
         $privacy_status = '';
         $autorenewal_status = '';
+        $this->last_error = '';
 
         $api_url = $this->getApiUrl($api_key, 'info', $domain, $account_username, $api_ip_address, '');
         $api_results = $this->apiCall($api_url);
-        $array_results = $this->convertToArray($api_results);
+        $array_results = RegistrarResponse::parseXml($api_results);
 
         // confirm that the api call was successful
-        if ($array_results[0]['@attributes']['Status'] == "OK") {
+        if (RegistrarResponse::get($array_results, 0, '@attributes', 'Status') === 'OK') {
 
             // get expiration date
             $expiration_date = $this->processExpiry($array_results[0]['CommandResponse']['DomainGetInfoResult']['DomainDetails']['ExpiredDate']);
@@ -137,45 +149,98 @@ class Namecheap
 
         } else {
 
+            $this->last_error = $this->errorMessage($api_results, $api_key);
+
             $log_message = 'Unable to get partial domain details';
-            $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address);
+            $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Error' => $this->last_error);
             $this->log->error($log_message, $log_extra);
 
         }
 
         // since the auto renewal status can only be retrieved through Namecheap's getList command, I have to re-run
-        // a new command just for this
-        $api_url = $this->getApiUrl($api_key, 'autorenewal', $domain, $account_username, $api_ip_address, '');
-        $api_results = $this->apiCall($api_url);
-        $array_results = $this->convertToArray($api_results);
+        // a new command just for this. The search term matches parts of names too (ab.com also finds cab.com), so the
+        // answer can hold several domains, over several pages, which are read until the domain is found or a short (or
+        // empty) page ends the list. A search with more than SEARCH_MAX_PAGES full pages fails (the domain is looked up
+        // again on the next run), rather than asking without end.
+        $page_number = 1;
+        // stays empty (manual renewal) if the domain isn't in the list
+        $autorenewal_result = '';
 
-        // confirm that the api call was successful
-        if ($array_results[0]['@attributes']['Status'] == "OK") {
+        while (true) {
 
-            // stays empty (manual renewal) if the domain isn't in the list
-            $autorenewal_result = '';
+            $api_url = $this->getApiUrl($api_key, 'autorenewal', $domain, $account_username, $api_ip_address, $page_number);
+            $api_results = $this->apiCall($api_url);
+            $array_results = RegistrarResponse::parseXml($api_results);
 
-            foreach ($array_results[0]['CommandResponse']['DomainGetListResult']['Domain'] as $value) {
+            // confirm that the api call was successful, as getDomainList() does
+            if (RegistrarResponse::get($array_results, 0, '@attributes', 'Status') !== 'OK'
+                || !is_array(RegistrarResponse::get($array_results, 0, 'CommandResponse', 'DomainGetListResult'))) {
 
-                if (Domain::sameDomain($value['Name'] ?? '', $domain)) {
+                $error = $this->errorMessage($api_results, $api_key);
+                // the first failure's message is kept, since it's the one that stopped the domain's details
+                if ($this->last_error === '') $this->last_error = $error;
 
-                    $autorenewal_result = $value['AutoRenew'];
+                $log_message = 'Unable to get auto renewal status';
+                $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_number, 'Error' => $error);
+                $this->log->error($log_message, $log_extra);
+
+                return array($expiration_date, $dns_servers, $privacy_status, $autorenewal_status);
+
+            }
+
+            // Each domain is read as a list item, as getDomainList() reads them, since XML converted to an array gives a
+            // single domain on its own rather than as a list of one
+            $matches = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'CommandResponse', 'DomainGetListResult', 'Domain'));
+            $found = false;
+
+            foreach ($matches as $value) {
+
+                if (Domain::sameDomain(RegistrarResponse::text(RegistrarResponse::get($value, '@attributes', 'Name')), $domain)) {
+
+                    $autorenewal_result = RegistrarResponse::text(RegistrarResponse::get($value, '@attributes', 'AutoRenew'));
+                    $found = true;
 
                 }
 
             }
 
-            $autorenewal_status = $this->processAutorenew($autorenewal_result);
+            // A found domain without a readable AutoRenew value leaves the status unknown, so it's looked up again on the
+            // next run rather than imported with auto renewal off
+            if ($found && !in_array($autorenewal_result, array('true', 'false'), true)) {
 
-        } else {
+                $log_message = 'Unable to read the auto renewal status';
+                $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address);
+                $this->log->error($log_message, $log_extra);
 
-            $log_message = 'Unable to get auto renewal status';
-            $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address);
-            $this->log->error($log_message, $log_extra);
+                return array($expiration_date, $dns_servers, $privacy_status, $autorenewal_status);
+
+            }
+
+            if ($found || count($matches) < self::SEARCH_PAGE_SIZE) break;
+
+            if ($page_number >= self::SEARCH_MAX_PAGES) {
+
+                $log_message = 'Unable to find the domain in the auto renewal search';
+                $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Pages' => $page_number);
+                $this->log->error($log_message, $log_extra);
+
+                return array($expiration_date, $dns_servers, $privacy_status, $autorenewal_status);
+
+            }
+
+            $page_number++;
 
         }
 
+        $autorenewal_status = $this->processAutorenew($autorenewal_result);
+
         return array($expiration_date, $dns_servers, $privacy_status, $autorenewal_status);
+    }
+
+    // Namecheap's error message from a failed answer (see RegistrarResponse::xmlErrorText()), with the API key masked
+    public function errorMessage($api_results, $api_key)
+    {
+        return RegistrarResponse::xmlErrorText($api_results, array((string) $api_key => $this->format->obfusc((string) $api_key)));
     }
 
     public function convertToArray($api_result)

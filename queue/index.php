@@ -48,6 +48,8 @@ $pdo = $deeb->cnxx;
 $queue_rdap_available = $queue->getRdapApiRegistrarId() > 0;
 $queue_fix_available = $queue->getEditedCreationTypeId() > 0;
 $ssl_queue_available = $ssl_queue->isAvailable();
+// From the 5.01.0 update, pending lists and domains keep why they're waiting (see DomainQueue::lastErrorValue())
+$queue_last_error_available = DomainMOD\DomainQueue::lastErrorAvailable($pdo);
 $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
 
 /*
@@ -70,7 +72,7 @@ $export_data = (int) ($_GET['export_data'] ?? 0);
 $result_lists = $pdo->query("
     SELECT dql.id, dql.api_registrar_id, dql.domain_count, dql.owner_id, dql.registrar_id, dql.account_id,
         dql.processing, dql.ready_to_import, dql.finished, dql.copied_to_history, dql.created_by,
-        dql.insert_time, r.name AS registrar_name, ra.username AS username, o.name AS owner, ar.name AS api_registrar_name
+        " . ($queue_last_error_available ? "dql.last_attempt, dql.last_error, " : "") . "dql.insert_time, r.name AS registrar_name, ra.username AS username, o.name AS owner, ar.name AS api_registrar_name
     FROM domain_queue_list AS dql, registrars AS r, registrar_accounts AS ra, owners AS o, api_registrars AS ar
     WHERE dql.registrar_id = r.id
       AND dql.account_id = ra.id
@@ -82,7 +84,8 @@ $result_domains = $pdo->query("
     SELECT dq.id, dq.api_registrar_id, dq.domain_id, dq.owner_id, dq.registrar_id, dq.account_id, dq.domain,
         dq.tld, dq.expiry_date, dq.cat_id, dq.dns_id, dq.ip_id, dq.autorenew, dq.privacy,
         dq.processing, dq.ready_to_import, dq.finished, dq.already_in_domains, dq.already_in_queue, dq.invalid_domain,
-        dq.copied_to_history, dq.message, dq.created_by, dq.insert_time, r.name AS registrar_name,
+        dq.copied_to_history, dq.message, " . ($queue_last_error_available ? "dq.last_attempt, dq.last_error, " : "") . "dq.created_by,
+        dq.insert_time, r.name AS registrar_name,
         ra.username AS username, o.name AS owner, ar.name AS api_registrar_name
     FROM domain_queue AS dq
     JOIN api_registrars AS ar ON dq.api_registrar_id = ar.id
@@ -137,6 +140,10 @@ if ($export_data === 1) {
                     } else {
 
                         $export_processing = _('Pending');
+                        // The registrar's message is stored as plain text, not HTML-escaped text, so it's never decoded
+                        // (Export::decoded() keeps the export from decoding an &amp; in it)
+                        $export_reason = $queue->getLastErrorMessage($row_lists->last_error ?? '');
+                        if ($export_reason != '') $export_processing = DomainMOD\Export::decoded($export_processing . ': ' . $export_reason);
 
                     }
 
@@ -242,7 +249,12 @@ if ($export_data === 1) {
                     } else {
 
                         $export_processing = _('Pending');
-                        if ($row_domains->message != '') $export_processing .= ': ' . $queue->getRdapMessage($row_domains->message);
+                        if ($row_domains->message != '') {
+                            $export_processing .= ': ' . $queue->getRdapMessage($row_domains->message);
+                        } elseif (($row_domains->last_error ?? '') != '') {
+                            // stored as plain text, as for the lists above
+                            $export_processing = DomainMOD\Export::decoded($export_processing . ': ' . $queue->getLastErrorMessage($row_domains->last_error));
+                        }
 
                     }
 
@@ -654,8 +666,7 @@ if ($result_lists) { ?>
                 <?php echo $row_lists->registrar_name; ?>, <?php echo $row_lists->owner; ?>
                 (<?php echo $row_lists->username; ?>)
             </td>
-            <td>
-                <?php
+            <td><div class="domainmod-queue-status"><?php
                 if ($row_lists->finished == '1') {
 
                     echo _('Domains Added To Queue');
@@ -669,10 +680,11 @@ if ($result_lists) { ?>
                     } else {
 
                         echo _('Pending');
+                        echo $queue->getLastErrorHtml($row_lists->last_error ?? '', $row_lists->last_attempt ?? '');
 
                     }
 
-                } ?>
+                } ?></div>
             </td>
             <td>
                 <?php
@@ -786,7 +798,11 @@ if ($result_domains) {
                     } else {
 
                         echo _('Pending');
-                        if ($row_domains->message != '') echo '<BR>' . $queue->getRdapMessageHtml($row_domains->message);
+                        if ($row_domains->message != '') {
+                            echo '<BR>' . $queue->getRdapMessageHtml($row_domains->message);
+                        } else {
+                            echo $queue->getLastErrorHtml($row_domains->last_error ?? '', $row_domains->last_attempt ?? '');
+                        }
 
                     }
 
