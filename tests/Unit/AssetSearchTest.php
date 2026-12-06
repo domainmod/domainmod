@@ -297,6 +297,12 @@ class AssetSearchTest extends TestCase
         $this->assertSame('See all 11 matching subdomains', AssetSearch::seeAllText('subdomains', 11));
         $this->assertSame('See all 12 matching hosting services', AssetSearch::seeAllText('hosting', 12));
         $this->assertSame('See all 13 matching SSL certificates', AssetSearch::seeAllText('ssl', 13));
+        // A single match reads "See the 1 ...", and a small count keeps "See all"
+        $this->assertSame('See the 1 matching domain', AssetSearch::seeAllText('domains', 1));
+        $this->assertSame('See the 1 matching subdomain', AssetSearch::seeAllText('subdomains', 1));
+        $this->assertSame('See the 1 matching hosting service', AssetSearch::seeAllText('hosting', 1));
+        $this->assertSame('See the 1 matching SSL certificate', AssetSearch::seeAllText('ssl', 1));
+        $this->assertSame('See all 2 matching domains', AssetSearch::seeAllText('domains', 2));
         $this->assertSame('No subdomains match.', AssetSearch::noMatches('subdomains'));
     }
 
@@ -325,6 +331,49 @@ class AssetSearchTest extends TestCase
             unlink($file);
         }
         return ob_get_clean();
+    }
+
+    // The page's sections from search/index.php, run with the given sections
+    private static function sectionsHtml(array $sections)
+    {
+        $page = file_get_contents(dirname(__DIR__, 2) . '/search/index.php');
+        $start = strpos($page, 'foreach ($sections as $type => $section) {');
+        $end = strpos($page, '</section><?php', $start) + strlen('</section><?php');
+        $file = tempnam(sys_get_temp_dir(), 'domainmod-search-sections-');
+        file_put_contents($file, '<?php ' . substr($page, $start, $end - $start) . "\n}\n");
+        ob_start();
+        try {
+            include $file;
+        } finally {
+            unlink($file);
+        }
+        return ob_get_clean();
+    }
+
+    // Every section with matches links to its list once, whatever its count, and an empty section has no link
+    public function testEverySectionWithMatchesLinksToItsList()
+    {
+        $table = array('headers' => array('<th>Name</th>'), 'cells' => array(array('a.com')), 'classes' => array('domainmod-list-name'));
+        // A section with more matches than it shows lists several rows, and still has one link
+        $full_table = array_merge($table, array('cells' => array_fill(0, AssetSearch::PER_TYPE, array('a.com'))));
+        $html = self::sectionsHtml(array(
+            'domains' => array('rows' => array(1), 'count' => 1, 'url' => '/dm/domains/?search_for=a', 'table' => $table),
+            'subdomains' => array('rows' => array(), 'count' => 0, 'url' => '/dm/subdomains/?search_for=a', 'table' => $table),
+            'hosting' => array('rows' => array(1), 'count' => 2, 'url' => '/dm/hosting/?search_for=a', 'table' => $table),
+            'ssl' => array('rows' => array_fill(0, AssetSearch::PER_TYPE, 1), 'count' => 25, 'url' => '/dm/ssl/?search_for=a', 'table' => $full_table)));
+        $xpath = self::parse($html);
+        $links = array();
+        foreach ($xpath->query('//section') as $section) {
+            $type = substr($section->getAttribute('aria-labelledby'), strlen('search-'), -strlen('-heading'));
+            $links[$type] = array();
+            foreach ($xpath->query('.//a', $section) as $link) $links[$type][] = array($link->textContent, $link->getAttribute('href'));
+        }
+        $this->assertSame(array('domains' => array(array('See the 1 matching domain', '/dm/domains/?search_for=a')),
+            'subdomains' => array(),
+            'hosting' => array(array('See all 2 matching hosting services', '/dm/hosting/?search_for=a')),
+            'ssl' => array(array('See all 25 matching SSL certificates', '/dm/ssl/?search_for=a'))), $links);
+        $this->assertSame('No subdomains match.', trim($xpath->query('//section[@aria-labelledby="search-subdomains-heading"]/p')->item(0)->textContent));
+        $this->assertSame(AssetSearch::PER_TYPE, $xpath->query('//table[@id="search-main-ssl"]/tbody/tr')->length);
     }
 
     /*
@@ -496,8 +545,9 @@ class AssetSearchTest extends TestCase
         $this->assertLessThan(strpos($page, 'SessionLock::release()'), strpos($page, 'AssetSearch::sessionSettings($_SESSION)'));
         // A custom field deleted while the search ran reads the search once more, and any other error isn't caught
         $this->assertMatchesRegularExpression('/catch \(Throwable \$e\) \{(\s*\/\/[^\n]*\n)+\s*if \(!DomainMOD\\\\CustomFieldFilter::fieldsChangedError\(\$e\)\) throw \$e;\s*\$sections = \$read\(\);\s*\}/', $page);
-        // "See all" shows only when there are more matches than the section lists
-        $this->assertStringContainsString("if (\$section['count'] > DomainMOD\\AssetSearch::PER_TYPE) {", $page);
+        // "See all" shows under every section with matches, whatever its count
+        $this->assertStringNotContainsString('AssetSearch::PER_TYPE', $page);
+        $this->assertLessThan(strpos($page, 'AssetSearch::seeAllText('), strpos($page, "if (!\$section['rows']) {"));
         $this->assertStringContainsString("\$_GET['q']", $page);
         $this->assertStringNotContainsString('$_POST', $page);
         $this->assertStringNotContainsString('$_REQUEST', $page);

@@ -316,14 +316,14 @@ class AssetSearch
     {
         $number = number_format($count);
         switch ($type) {
-            // TRANSLATORS: A link to the Domains list. %s is how many domains match the search (more than 10).
-            case 'domains': return sprintf(ngettext('See all %s matching domain', 'See all %s matching domains', $count), $number);
-            // TRANSLATORS: A link to the Subdomains list. %s is how many subdomains match the search (more than 10).
-            case 'subdomains': return sprintf(ngettext('See all %s matching subdomain', 'See all %s matching subdomains', $count), $number);
-            // TRANSLATORS: A link to the Hosting Services list. %s is how many hosting services match the search (more than 10).
-            case 'hosting': return sprintf(ngettext('See all %s matching hosting service', 'See all %s matching hosting services', $count), $number);
-            // TRANSLATORS: A link to the SSL Certificates list. %s is how many SSL certificates match the search (more than 10).
-            default: return sprintf(ngettext('See all %s matching SSL certificate', 'See all %s matching SSL certificates', $count), $number);
+            // TRANSLATORS: A link to the Domains list. %s is how many domains match the search.
+            case 'domains': return sprintf(ngettext('See the %s matching domain', 'See all %s matching domains', $count), $number);
+            // TRANSLATORS: A link to the Subdomains list. %s is how many subdomains match the search.
+            case 'subdomains': return sprintf(ngettext('See the %s matching subdomain', 'See all %s matching subdomains', $count), $number);
+            // TRANSLATORS: A link to the Hosting Services list. %s is how many hosting services match the search.
+            case 'hosting': return sprintf(ngettext('See the %s matching hosting service', 'See all %s matching hosting services', $count), $number);
+            // TRANSLATORS: A link to the SSL Certificates list. %s is how many SSL certificates match the search.
+            default: return sprintf(ngettext('See the %s matching SSL certificate', 'See all %s matching SSL certificates', $count), $number);
         }
     }
 

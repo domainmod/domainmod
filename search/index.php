@@ -159,13 +159,10 @@ if ($term_state['problem'] === 'empty') { ?>
                 } ?>
                 </tbody>
             </table>
-        </div><?php
+        </div>
 
-            if ($section['count'] > DomainMOD\AssetSearch::PER_TYPE) { ?>
-
+        <?php // Every section with matches links to its list, filtered to them ?>
         <p class="mt-2"><a href="<?php echo htmlspecialchars($section['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(DomainMOD\AssetSearch::seeAllText($type, $section['count']), ENT_QUOTES, 'UTF-8'); ?></a></p><?php
-
-            }
 
         } ?>
     </section><?php
