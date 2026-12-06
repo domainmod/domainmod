@@ -192,13 +192,23 @@ class SignInLogList extends ListQuery
 
     // ===== Cells =====
 
-    // A stored UTC time in the viewer's time zone, with or without its date
-    public function when($time, $with_date = true)
+    // A stored UTC time in the viewer's time zone, with or without its date, and with its UTC offset (such as UTC-04:00)
+    // when $with_offset
+    public function when($time, $with_date = true, $with_offset = false)
     {
         if (Time::isUnset($time)) return '';
         $date = new \DateTime((string) $time, new \DateTimeZone('UTC'));
         $date->setTimezone(Time::zone($this->zone));
-        return $date->format($with_date ? 'Y-m-d H:i' : 'H:i');
+        return $date->format(($with_date ? 'Y-m-d H:i' : 'H:i') . ($with_offset ? ' \U\T\CP' : ''));
+    }
+
+    // A stored UTC time's offset from UTC in the viewer's time zone, in seconds (0 for an unset time)
+    protected function offsetOf($time)
+    {
+        if (Time::isUnset($time)) return 0;
+        $date = new \DateTime((string) $time, new \DateTimeZone('UTC'));
+        $date->setTimezone(Time::zone($this->zone));
+        return $date->getOffset();
     }
 
     // Stored text as plain text (decoded once)
@@ -218,15 +228,18 @@ class SignInLogList extends ListQuery
     /*
      * The Details column's text: the detail's label, then, for a row of more than one attempt, a sentence with its count
      * and times, and for every overflow row (whatever its count) the hour it covers. Dates are shown with the times when
-     * the row's range crosses midnight in the viewer's time zone.
+     * the row's range crosses midnight in the viewer's time zone, and UTC offsets when it crosses a daylight saving time
+     * change, so a range that runs past the end of daylight saving time never reads as running backward.
      */
     public function detailsText($row)
     {
         $label = SignInLog::detailLabel((string) $row->event, (string) $row->detail);
         $attempts = (int) $row->attempts;
         $with_dates = $this->when($row->logged_time) !== '' && substr($this->when($row->logged_time), 0, 10) !== substr($this->when($row->last_time), 0, 10);
-        $first = $this->when($row->logged_time, $with_dates);
-        $last = $this->when($row->last_time, $with_dates);
+        $with_offsets = $this->when($row->logged_time) !== '' && $this->when($row->last_time) !== ''
+            && $this->offsetOf($row->logged_time) !== $this->offsetOf($row->last_time);
+        $first = $this->when($row->logged_time, $with_dates, $with_offsets);
+        $last = $this->when($row->last_time, $with_dates, $with_offsets);
         $count = number_format($attempts);
         // TRANSLATORS: a detail's label and the sentence after it, such as "Wrong Password. 4 attempts from 14:02 to
         // 14:09" (%1$s the label, %2$s the sentence)

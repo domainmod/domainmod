@@ -101,6 +101,25 @@ class SignInLogListTest extends TestCase
             'attempts' => 2, 'logged_time' => '2026-12-01 10:00:00', 'last_time' => '2026-12-01 16:00:00'))));
     }
 
+    /*
+     * A folded row whose attempts straddle the end of daylight saving time shows each time's UTC offset (5.01.0 small
+     * fixes): 05:58 and 06:02 UTC on 2026-11-01 are 01:58 EDT and 01:02 EST in New York, which read as running backward
+     */
+    public function testARangeAcrossADaylightSavingChangeShowsItsOffsets()
+    {
+        $list = new SignInLogList(new RecordingPdo(), 'America/New_York');
+        $this->assertSame('Wrong Password. 2 attempts from 01:58 UTC-04:00 to 01:02 UTC-05:00', $list->detailsText(self::row(array(
+            'detail' => 'wrong_password', 'attempts' => 2, 'logged_time' => '2026-11-01 05:58:00', 'last_time' => '2026-11-01 06:02:00'))));
+        // An overflow row covers one UTC hour, and a zone whose offset is a half hour off UTC changes inside one:
+        // Adelaide went from UTC+10:30 to UTC+09:30 at 16:30 UTC on 2026-04-04
+        $adelaide = new SignInLogList(new RecordingPdo(), 'Australia/Adelaide');
+        $this->assertStringContainsString('in the hour from 02:30 UTC+10:30, the last at 02:20 UTC+09:30', $adelaide->detailsText(self::row(array(
+            'detail' => 'many_unknown', 'attempts' => 3, 'logged_time' => '2026-04-04 16:00:00', 'last_time' => '2026-04-04 16:50:00'))));
+        // Without a change, no offsets
+        $this->assertSame('Wrong Password. 2 attempts from 08:58 to 09:02', $list->detailsText(self::row(array(
+            'detail' => 'wrong_password', 'attempts' => 2, 'logged_time' => '2026-12-01 13:58:00', 'last_time' => '2026-12-01 14:02:00'))));
+    }
+
     public function testExportCellsAreProtected()
     {
         $pdo = new RecordingPdo();
