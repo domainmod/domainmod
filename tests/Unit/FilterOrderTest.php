@@ -36,7 +36,8 @@ class FilterOrderTest extends TestCase
     {
         return array(
             'domains' => array('domains/index.php', array('search_for', 'segid', 'is_active', 'daterange', 'tld', 'rid', 'raid',
-                'dnsid', 'ipid', 'hsid', 'pcid', 'oid', 'autorenew', 'privacy', 'lock', 'livedns', 'health', 'redirect', 'sslcert', 'refresh')),
+                'dnsid', 'ipid', 'hsid', 'pcid', 'oid', 'autorenew', 'privacy', 'lock', 'livedns', 'health', 'redirect', 'sslcert', 'refresh',
+                'forsale', 'mpid')),
             'ssl' => array('ssl/index.php', array('search_for', 'is_active', 'daterange', 'did', 'sslpid', 'sslpaid', 'ssltid',
                 'sslipid', 'sslpcid', 'oid', 'lookup', 'refresh', 'order_date')),
             'hosting' => array('hosting/index.php', array('search_for', 'is_active', 'daterange', 'hterm', 'hid', 'hpaid', 'htid',

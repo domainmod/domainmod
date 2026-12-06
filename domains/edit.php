@@ -111,6 +111,9 @@ if ($del === 1) {
         $stmt->bindValue('did', $did, PDO::PARAM_INT);
         $stmt->execute();
 
+        // Its listings (see DomainMOD\DomainInvesting::deleteForDomains())
+        DomainMOD\DomainInvesting::deleteForDomains($pdo, array($did));
+
         // The Refresh Domains task's schedule for it, and its stored live DNS check (its history stays)
         (new DomainMOD\DomainRefresh())->deleteStatus(array($did));
         DomainMOD\SslFind::deleteStatus($pdo, array($did));
@@ -311,6 +314,21 @@ if ($redirect_shown && ($stored_domain ?? false) !== false) {
     }
 }
 
+/*
+ * The For Sale section (DomainMOD\DomainInvesting), once the 5.01.0 database update has added its columns. Only a post
+ * with the section's marker changes the for-sale details. The form carries the listings it was drawn with (as their
+ * fingerprint) and the restore generation, so a Save never overwrites listings changed since, and a form drawn before a
+ * restore saves nothing.
+ */
+$investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
+$for_sale_shown = $investing_available && isset($_POST[DomainMOD\DomainInvesting::MARKER]);
+$for_sale_state = $for_sale_shown ? DomainMOD\DomainInvesting::postedState($_POST) : null;
+$listings_drawn = is_string($_POST['new_listings_drawn'] ?? null) ? $_POST['new_listings_drawn'] : '';
+$for_sale_valid = true;
+$for_sale_save = null;
+$marketplaces = $investing_available ? DomainMOD\DomainInvesting::marketplaces($pdo) : array();
+$sale_currencies = $investing_available ? DomainMOD\DomainInvesting::currencies($pdo) : array();
+
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
 // settings above (such as notes) can't overwrite it (see DomainMOD\CustomField::inputName()).
 $custom_field = new DomainMOD\CustomField();
@@ -432,8 +450,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     // A custom Date or Time Stamp that isn't a real date or time is marked under its field, and nothing is saved
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
+    if ($for_sale_shown) {
+
+        // A form drawn before a restore saves nothing, since its ids may now name other marketplaces
+        if (!DomainMOD\DomainInvesting::generationHolds($_POST['new_for_sale_generation'] ?? '')) {
+            $_SESSION['s_message_danger'] .= DomainMOD\RestoreGeneration::changedMessage() . '<BR>';
+            header('Location: edit.php?did=' . $did);
+            exit;
+        }
+
+        $for_sale_save = DomainMOD\DomainInvesting::checkedState($form, $for_sale_state, $marketplaces,
+            array_column($sale_currencies, 'id'));
+        $for_sale_valid = $for_sale_save !== null;
+
+    }
+
     if ($date->checkDateFormat($new_expiry_date) && $new_cat_id !== 0 && $new_dns_id !== 0 && $new_ip_id !== 0 &&
-        $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid
+        $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid && $for_sale_valid
     ) {
 
         /*
@@ -542,6 +575,42 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 }
             }
 
+            /*
+             * The for-sale details, read under the domain's lock. A Save that changes the listings (they differ from the
+             * ones the form was drawn with) is refused when the stored ones changed since, and one that leaves them as
+             * drawn keeps whatever is stored now. Every marketplace it lists is locked, so none can be deleted meanwhile.
+             */
+            $investing_before = null;
+            $listings_current = array();
+            $listings_final = array();
+            if ($investing_available) {
+                $stmt = $pdo->prepare("
+                    SELECT for_sale
+                    FROM domains
+                    WHERE id = :did");
+                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                $stmt->execute();
+                $investing_before = (int) $stmt->fetchColumn();
+                $stmt->closeCursor();
+                $listings_current = DomainMOD\DomainInvesting::listings($pdo, array($did), 'update')[$did] ?? array();
+                $listings_final = $listings_current;
+                if ($for_sale_shown) {
+                    $listings_posted = $for_sale_save[3];
+                    if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_posted))) {
+                        if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_current))) {
+                            $pdo->rollback();
+                            throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::listingsChangedMessage());
+                        }
+                        $listings_final = $listings_posted;
+                    }
+                    $locked_marketplaces = DomainMOD\DomainInvesting::lockMarketplaces($pdo, array_keys($listings_final));
+                    if (count($locked_marketplaces) !== count($listings_final)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::marketplaceGoneMessage());
+                    }
+                }
+            }
+
             $stmt = $pdo->prepare("
                 SELECT registrar_id, owner_id
                 FROM registrar_accounts
@@ -636,6 +705,34 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             }
             if ($redirect_bump) DomainMOD\RedirectCheck::bumpRevision($pdo, array($did));
 
+            // The for-sale details. A domain saved as Sold or Expired is never for sale, and for_sale_date is the day it
+            // was last put up for sale (the user's date), set only when it goes from not for sale to for sale.
+            if ($investing_available) {
+                $for_sale_final = DomainMOD\DomainInvesting::isClosedStatus($new_active) ? 0
+                    : ($for_sale_shown ? $for_sale_state['on'] : $investing_before);
+                $for_sale_set = "for_sale = :for_sale";
+                $for_sale_params = array('for_sale' => $for_sale_final, 'did' => $did);
+                if ($for_sale_final === 1 && $investing_before !== 1) {
+                    $for_sale_set .= ", for_sale_date = :for_sale_date";
+                    $for_sale_params['for_sale_date'] = $time->userToday();
+                }
+                if ($for_sale_shown) {
+                    $for_sale_set .= ", asking_price = :asking_price, min_offer = :min_offer, sale_currency_id = :sale_currency_id";
+                    $for_sale_params['asking_price'] = $for_sale_save[0];
+                    $for_sale_params['min_offer'] = $for_sale_save[1];
+                    $for_sale_params['sale_currency_id'] = $for_sale_save[2];
+                }
+                $stmt = $pdo->prepare("
+                    UPDATE domains
+                    SET " . $for_sale_set . "
+                    WHERE id = :did");
+                $stmt->execute($for_sale_params);
+                if ($listings_final !== $listings_current) {
+                    DomainMOD\DomainInvesting::writeListings($pdo, $did, $listings_current, $listings_final, $timestamp);
+                    $history_op->recordListingsMany(array($did => array($listings_current, $listings_final)), $marketplaces);
+                }
+            }
+
             $result = $pdo->query("
                 SELECT field_name
                 FROM domain_fields
@@ -707,6 +804,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // current ones, which the next Save compares against
             $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
             $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
+        } catch (DomainMOD\ListingsChanged $e) {
+
+            // The listings changed since the form was opened, or a marketplace was deleted: the form shows again with the
+            // current listings, which the next Save compares against, and the rest of what was typed
+            $listings_now = DomainMOD\DomainInvesting::listings($pdo, array($did))[$did] ?? array();
+            $for_sale_state['listings'] = $listings_now;
+            $listings_drawn = DomainMOD\DomainInvesting::fingerprint($listings_now);
+            $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
+            $form->addFieldError('new_listed', $e->getMessage());
 
         } catch (DomainMOD\RedirectSettingsChanged $e) {
 
@@ -819,6 +926,30 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_privacy = $result->privacy;
         $new_active = $result->active;
         $new_account_id = $result->account_id;
+
+    }
+
+    if ($result && $investing_available) {
+
+        $stmt = $pdo->prepare("
+            SELECT for_sale, asking_price, min_offer, sale_currency_id
+            FROM domains
+            WHERE id = :did");
+        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $stmt->execute();
+        $for_sale_row = $stmt->fetch();
+        $stmt->closeCursor();
+        $listings_now = DomainMOD\DomainInvesting::listings($pdo, array($did))[$did] ?? array();
+        $for_sale_state = array('on' => (int) $for_sale_row->for_sale === 1 ? 1 : 0,
+            'asking' => DomainMOD\DomainInvesting::isZero($for_sale_row->asking_price) ? '' : (string) $for_sale_row->asking_price,
+            'min' => DomainMOD\DomainInvesting::isZero($for_sale_row->min_offer) ? '' : (string) $for_sale_row->min_offer,
+            'currency_id' => (int) $for_sale_row->sale_currency_id !== 0 ? (int) $for_sale_row->sale_currency_id
+                : DomainMOD\DomainInvesting::currencyId($pdo, $_SESSION['s_default_currency'] ?? ''),
+            'listings' => $listings_now);
+        $listings_drawn = DomainMOD\DomainInvesting::fingerprint($listings_now);
+        // Read again after the listings, so every marketplace they name has its row on the form (one added since the
+        // first read would otherwise be missing, and a Save would remove its listing without a conflict)
+        $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
 
     }
 
@@ -995,6 +1126,16 @@ if (DomainMOD\DomainStatus::isAvailable($pdo)) {
 $fee_status = new DomainMOD\FeeStatus();
 $fee_row = $fee_status->domainFee($did);
 if ($fee_row) echo $layout->formSection(_('Fee'), 'fee', $fee_status->domainSection($fee_row, ($_SESSION['s_read_only'] ?? '') != '1'));
+
+// For Sale (DomainMOD\DomainInvesting), part of the page's form, once the 5.01.0 database update has added its columns
+// (read-only users, who can't change it, see it as text)
+if ($investing_available && $for_sale_state !== null && ($_SESSION['s_read_only'] ?? '') == '1') {
+    echo $layout->formSection(_('For Sale'), 'for-sale', DomainMOD\DomainInvesting::viewText($for_sale_state, $marketplaces, $sale_currencies));
+} elseif ($investing_available && $for_sale_state !== null) {
+    echo $layout->formSection(_('For Sale'), 'for-sale', DomainMOD\DomainInvesting::editFields($form, $for_sale_state,
+        $marketplaces, $sale_currencies, $listings_drawn, (string) DomainMOD\RestoreGeneration::current(),
+        DomainMOD\DomainInvesting::isClosedStatus($new_active)));
+}
 
 ob_start();
 $result = $pdo->query("
@@ -1410,5 +1551,6 @@ $layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did, _('Delete 
 <script src="<?php echo $layout->assetUrl('js/domain-refresh.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/for-sale-section.js'); ?>"></script>
 </body>
 </html>

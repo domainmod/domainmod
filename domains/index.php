@@ -93,6 +93,11 @@ $autorenew = DomainMOD\DomainFilters::normalize('autorenew', $_REQUEST['autorene
 $privacy = DomainMOD\DomainFilters::normalize('privacy', $_REQUEST['privacy'] ?? '');
 $sslcert = DomainMOD\DomainFilters::normalize('sslcert', $_REQUEST['sslcert'] ?? '');
 $refresh = DomainMOD\DomainFilters::normalize('refresh', $_REQUEST['refresh'] ?? '');
+$forsale = DomainMOD\DomainFilters::normalize('forsale', $_REQUEST['forsale'] ?? '');
+// The Listed On filter (a marketplace's id, see DomainMOD\DomainInvesting), only once the 5.01.0 database update has added
+// the listings
+$mpid = DomainMOD\DomainList::normalizeMarketplace($_REQUEST['mpid'] ?? 0);
+$investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
 
 list($new_start_date, $new_end_date) = $date->splitAndCheckRange($daterange);
 
@@ -224,6 +229,17 @@ if ($export_data === 1 && (is_string($_GET['health'] ?? null) && $_GET['health']
 
 }
 
+// The same for an export with a For Sale or Listed On filter once a restore of an older backup has removed the for-sale
+// columns (see DomainMOD\DomainInvesting), which would otherwise drop the filter and download every domain
+if ($export_data === 1 && !$investing_available && (is_string($_GET['forsale'] ?? null) && $_GET['forsale'] !== ''
+        || (int) (is_scalar($_GET['mpid'] ?? null) ? $_GET['mpid'] : 0) !== 0)) {
+
+    $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainInvesting::exportRefusedMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+    header('Location: index.php?' . http_build_query(array_diff_key($back_filters, array('forsale' => true, 'mpid' => true))));
+    exit;
+
+}
+
 // A segment that no longer exists (a link or tab from before it was deleted) is dropped, as if none were chosen. Its
 // stored domain list is read once, here, and handed to the filters, so it can't change between this check and them.
 $segment_list = null;
@@ -304,7 +320,8 @@ $export_health = DomainMOD\DomainHealth::isAvailable($pdo);
 $domain_list->withHealth($export_data === 1 || ($_SESSION['s_display_domain_health'] ?? '') == '1');
 $list_state = array('pcid' => $pcid, 'oid' => $oid, 'dnsid' => $dnsid, 'ipid' => $ipid, 'hsid' => $hsid, 'rid' => $rid,
     'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns,
-    'health' => $health, 'redirect' => $redirect, 'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh);
+    'health' => $health, 'redirect' => $redirect, 'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh,
+    'forsale' => $forsale, 'mpid' => $mpid);
 $filter_parts = $domain_list->filterParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date,
     $segment_list);
 
@@ -647,6 +664,34 @@ if ($export_data == 1) {
 
         }
 
+        // The For Sale and Listed On filters (DomainMOD\DomainInvesting), in the panel's order
+        if ($forsale !== '') {
+
+            $search_filter_rows[] = array(
+                DomainMOD\DomainFilters::name('forsale') . ':',
+                DomainMOD\DomainFilters::filterChoices('forsale')[$forsale]
+            );
+
+        }
+
+        if ($mpid > 0) {
+
+            $stmt = $pdo->prepare("
+                SELECT `name`
+                FROM marketplaces
+                WHERE id = :mpid");
+            $stmt->bindValue('mpid', $mpid, PDO::PARAM_INT);
+            $stmt->execute();
+            $temp_marketplace = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            $search_filter_rows[] = array(
+                _('Listed On') . ':',
+                $temp_marketplace === false ? '' : $temp_marketplace
+            );
+
+        }
+
         if ($filter_start_date != '' && $filter_start_date != 'YYYY-MM-DD') {
 
             $row_contents = array(
@@ -982,6 +1027,15 @@ if ($export_data == 1) {
             $row_contents[$count++] = _('Redirect Checked');
         }
         if ($links_available) $row_contents[$count++] = _('Hosting Services');
+        // The for-sale columns (DomainMOD\DomainInvesting) come with the 5.01.0 database update. The prices are in their
+        // own currency, as saved.
+        if ($investing_available) {
+            $row_contents[$count++] = _('For Sale');
+            $row_contents[$count++] = _('Asking Price');
+            $row_contents[$count++] = _('Minimum Offer');
+            $row_contents[$count++] = _('Sale Currency');
+            $row_contents[$count++] = _('Listed On');
+        }
         $row_contents[$count++] = _('Category');
         $row_contents[$count++] = _('Category Stakeholder');
         $row_contents[$count++] = _('Owner');
@@ -1091,6 +1145,15 @@ if ($export_data == 1) {
                 }
                 if ($links_available) {
                     $row_contents[$count++] = implode(', ', array_column((array) ($row->service_names ?? array()), 'name'));
+                }
+                if ($investing_available) {
+                    $row_contents[$count++] = (int) ($row->for_sale ?? 0) === 1 ? _('Yes') : _('No');
+                    $row_contents[$count++] = DomainMOD\DomainInvesting::isZero($row->asking_price ?? '0') ? '' : (string) $row->asking_price;
+                    $row_contents[$count++] = DomainMOD\DomainInvesting::isZero($row->min_offer ?? '0') ? '' : (string) $row->min_offer;
+                    $row_contents[$count++] = (string) ($row->sale_currency ?? '');
+                    // The listings, as "Marketplace: URL", separated by " | " (a marketplace's name can't hold a |). The
+                    // URLs are stored as plain text, so the names are decoded here and the cell isn't decoded again.
+                    $row_contents[$count++] = DomainMOD\Export::decoded(DomainMOD\DomainInvesting::exportListings((array) ($row->listing_names ?? array())));
                 }
                 $row_contents[$count++] = $row->category_name;
                 $row_contents[$count++] = $row->stakeholder;
@@ -1288,6 +1351,8 @@ if ($health !== '') $filter_toolbar->addFilter('health', $health, '', DomainMOD\
 if ($redirect !== '') $filter_toolbar->addFilter('redirect', $redirect, '', DomainMOD\DomainHealth::redirectChoices()[$redirect], _('Redirect'));
 if ($sslcert !== '') $filter_toolbar->addFilter('sslcert', $sslcert, '', DomainMOD\DomainFilters::filterChoices('sslcert')[$sslcert], DomainMOD\DomainFilters::name('sslcert'));
 if ($refresh !== '') $filter_toolbar->addFilter('refresh', $refresh, '', DomainMOD\DomainFilters::filterChoices('refresh')[$refresh], DomainMOD\DomainFilters::name('refresh'));
+if ($forsale !== '') $filter_toolbar->addFilter('forsale', $forsale, '', DomainMOD\DomainFilters::filterChoices('forsale')[$forsale], DomainMOD\DomainFilters::name('forsale'));
+if ($mpid !== 0) $filter_toolbar->addFilter('mpid', $mpid, 0, $filter_name("SELECT `name` FROM marketplaces WHERE id = :id", $mpid), _('Listed On'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -1707,6 +1772,41 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 }
 
 
+                // FOR SALE and LISTED ON (DomainMOD\DomainFilters and DomainMOD\DomainInvesting), once the 5.01.0 database
+                // update has added the for-sale columns and listings
+                if ($investing_available) {
+
+                    echo $form->showDropdownTop('forsale', DomainMOD\DomainFilters::name('forsale'), '', '', '');
+                    echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('forsale') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainFilters::filterChoices('forsale') as $forsale_value => $forsale_label) {
+
+                        echo $form->showDropdownOption($forsale_value, $forsale_label, $forsale);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                    $result_marketplace = $menu_rows("
+                    SELECT m.id, m.name
+                    FROM marketplaces AS m
+                    WHERE EXISTS (SELECT 1 FROM domain_listings AS mdl, domains AS d
+                                  WHERE mdl.marketplace_id = m.id
+                                    AND d.id = mdl.domain_id
+                                    " . $menu_filters('mpid') . ")
+                    ORDER BY m.name asc");
+
+                    echo $form->showDropdownTop('mpid', _('Listed On'), '', '', '');
+                    echo $form->showDropdownOption('', _('Listed On') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach ($result_marketplace as $row_marketplace) {
+
+                        echo $form->showDropdownOption($row_marketplace->id, $row_marketplace->name, $mpid);
+
+                    }
+                    echo $filter_toolbar->keepOption('mpid', array_column($result_marketplace, 'id'));
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
                 // CUSTOM FIELDS
                 echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -1912,7 +2012,7 @@ if ($result) {
         $domain_filters_active = $segid !== 0 || $pcid !== 0 || $oid !== 0 || $dnsid !== 0 || $ipid !== 0 || $hsid !== 0
             || $rid !== 0 || $raid !== 0 || $tld != '' || $list_has_range || $list_has_search || $is_active != 'LIVE'
             || $cf_state !== array() || $lock !== '' || $livedns !== '' || $health !== '' || $redirect !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
-            || $refresh !== '';
+            || $refresh !== '' || $forsale !== '' || $mpid !== 0;
 
         // The list shows every domain, with or without a fee, so a domain the filters match that doesn't show was dropped
         // by one of the list's other joins (such as missing custom field data). This count reads
@@ -1967,6 +2067,12 @@ if ($result) {
 
     }
 
+}
+
+// While any domain is for sale, a For Sale button opens the Domains for Sale page (a page and a CSV to upload anywhere),
+// whatever the filters are. Like the Changes button, it stays when the filters leave the list empty.
+if ($investing_available && DomainMOD\DomainInvesting::forSaleCount($pdo) > 0) {
+    $layout->addPageAction(_('For Sale'), $web_root . '/domains/for-sale.php', 'bi-tag');
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php';  //@formatter:on ?>
 <?php require_once DIR_INC . '/layout/date-range-picker-footer.inc.php'; ?>

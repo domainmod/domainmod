@@ -75,6 +75,8 @@ class ChangeHistoryFieldNames
                 return array('name' => _('Owner Name'), 'notes' => $notes);
             case 'category':
                 return array('name' => _('Category Name'), 'stakeholder' => _('Stakeholder'), 'notes' => $notes);
+            case 'market':
+                return array('name' => _('Marketplace Name'), 'url' => _("Marketplace's URL"), 'notes' => $notes);
             case 'dns':
                 $names = array('name' => _('Profile Name'));
                 for ($n = 1; $n <= 10; $n++) {
@@ -114,7 +116,11 @@ class ChangeHistoryFieldNames
                     'two_factor_required' => _('Require MFA for All Users'),
                     'password_sign_in_admins_only' => _('Password Sign-In'),
                     'history_retention_months' => _('Keep change history for'), 'sign_in_log_days' => _('Keep the sign-in log for'), 'use_watch_list' => _('Use the Watch List'),
-                    'health_checks' => _('Domain Health Checks'), 'db_version' => _('Database Version')) + $defaults;
+                    'health_checks' => _('Domain Health Checks'), 'db_version' => _('Database Version'),
+                    'for_sale_title' => sprintf('%1$s (%2$s)', _('Title'), _('Domains for Sale')),
+                    'for_sale_intro' => sprintf('%1$s (%2$s)', _('Introduction'), _('Domains for Sale')),
+                    'for_sale_contact' => sprintf('%1$s (%2$s)', _('Contact Line'), _('Domains for Sale')),
+                    'for_sale_language' => sprintf('%1$s (%2$s)', _('Page Language'), _('Domains for Sale'))) + $defaults;
             case 'user':
                 return array('first_name' => _('First Name'), 'last_name' => _('Last Name'), 'username' => _('Username'),
                     'email_address' => _('Email Address'), 'admin' => _('Admin Privileges'), 'read_only' => _('Read-Only'),
@@ -161,6 +167,10 @@ class ChangeHistoryFieldNames
                     'display_domain_lock' => $column(_('Transfer Lock'), $domain_page),
                     'display_domain_live_dns' => $column(_('Live DNS'), $domain_page),
                     'display_domain_health' => $column(_('Health'), $domain_page),
+                    'display_domain_for_sale' => $column(_('For Sale'), $domain_page),
+                    'display_domain_asking_price' => $column(_('Asking Price'), $domain_page),
+                    'display_domain_min_offer' => $column(_('Minimum Offer'), $domain_page),
+                    'display_domain_listed_on' => $column(_('Listed On'), $domain_page),
                     'display_ssl_owner' => $column(_('Owner'), $ssl_page),
                     'display_ssl_provider' => $column(_('SSL Provider'), $ssl_page),
                     'display_ssl_account' => $column(_('Account'), $ssl_page),

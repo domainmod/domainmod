@@ -34,6 +34,13 @@ class Currency
 
     public function format($amount, $symbol, $order, $space)
     {
+        return $this->formatIn($amount, $symbol, $order, $space, null);
+    }
+
+    // format() for a language other than the request's ($language_code, such as the For Sale List's Page Language), or
+    // the request's own with null
+    public function formatIn($amount, $symbol, $order, $space, $language_code)
+    {
         $amount = $amount ?? 0.0;
         if ($order == "1" && $space == "1") {
             $formatted_output = number_format($amount, 2, '.', ',') . " " . $symbol;
@@ -49,7 +56,8 @@ class Currency
         // it), so a page keeps its characters in order: the currency symbol, even one written in Arabic script, and a
         // minus sign stay on their configured side in table cells and sentences. Export::writeRow() takes the marks out
         // again, so exported files are as before.
-        if ((new Layout())->isRtl()) {
+        // ($language_code, when given, is used instead of the request's language, for the For Sale List's Page Language)
+        if ((new Layout())->isRtl($language_code)) {
             $formatted_output = "\u{2066}" . $formatted_output . "\u{2069}";
         }
 

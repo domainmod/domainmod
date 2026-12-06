@@ -309,7 +309,9 @@ class ReportTypesTest extends TestCase
         }
         $this->assertSame(3, substr_count($costs, '->landingLinks('));
         $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), \$with_figures(DomainMOD\\ReportTypes::menu('costs', \$hosting_available),"));
-        $this->assertSame(0, substr_count($costs, '->landingTile('));
+        // and the one tile, Domains for Sale (from 5.01.0), after them
+        $this->assertSame(1, substr_count($costs, '->landingTile('));
+        $this->assertGreaterThan($last, strpos($costs, "->landingTile('/domains/for-sale.php', _('Domains for Sale')"));
         $start = strpos($source, "_('Needs Attention'); ?></h2>");
         $attention = substr($source, $start, strpos($source, "_('Renewals'); ?></h2>") - $start);
         $this->assertSame(1, substr_count($attention, "->landingLinks(_('At-Risk Renewals')"));

@@ -214,6 +214,11 @@ $_SESSION['s_display_domain_lock'] = $result->display_domain_lock ?? '0';
 // The Live DNS column (DomainMOD\LiveDns) comes with the 4.27.0 database update too, and is off until then
 $_SESSION['s_display_domain_live_dns'] = $result->display_domain_live_dns ?? '0';
 $_SESSION['s_display_domain_health'] = $result->display_domain_health ?? '0';
+// The for-sale columns (DomainMOD\DomainInvesting) come with the 5.01.0 database update, and are off until then
+$_SESSION['s_display_domain_for_sale'] = $result->display_domain_for_sale ?? '0';
+$_SESSION['s_display_domain_asking_price'] = $result->display_domain_asking_price ?? '0';
+$_SESSION['s_display_domain_min_offer'] = $result->display_domain_min_offer ?? '0';
+$_SESSION['s_display_domain_listed_on'] = $result->display_domain_listed_on ?? '0';
 $_SESSION['s_display_domain_registrar'] = $result->display_domain_registrar;
 $_SESSION['s_display_domain_account'] = $result->display_domain_account;
 $_SESSION['s_display_domain_expiry_date'] = $result->display_domain_expiry_date;

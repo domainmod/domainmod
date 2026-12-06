@@ -888,10 +888,12 @@ class Layout
      * The page's language for browsers and screen readers, from DomainMOD's language code (en_US.UTF-8 is en-US). Before
      * sign-in it can be the server's locale, such as C.UTF-8, which isn't a language, so that's English.
      */
-    public function languageTag()
+    public function languageTag($language_code = null)
     {
+        // $language_code, when given, is used instead of the request's language (the For Sale List's Page Language)
+        $language_code = $language_code ?? (defined('DEFAULT_LANGUAGE') ? (string) DEFAULT_LANGUAGE : '');
         $language = 'en';
-        if (preg_match('/^([a-z]{2,3})_([A-Z]{2})/', DEFAULT_LANGUAGE, $parts)) {
+        if (preg_match('/^([a-z]{2,3})_([A-Z]{2})/', (string) $language_code, $parts)) {
             $language = $parts[1] . '-' . $parts[2];
         }
         return $language;
@@ -910,9 +912,11 @@ class Layout
      * it as the page's dir attribute, head-tags.inc.php and offline.php load the mirrored stylesheets from it, and the
      * CSS and scripts read the dir attribute.
      */
-    public function isRtl()
+    public function isRtl($language_code = null)
     {
-        $language = defined('DEFAULT_LANGUAGE') ? (string) DEFAULT_LANGUAGE : '';
+        // $language_code, when given, is used instead of the request's language (the For Sale List's Page Language)
+        $language = $language_code ?? (defined('DEFAULT_LANGUAGE') ? (string) DEFAULT_LANGUAGE : '');
+        $language = (string) $language;
         return in_array(strtolower(substr($language, 0, 2)), array('ar', 'fa', 'ur', 'he', 'ps'), true);
     }
 

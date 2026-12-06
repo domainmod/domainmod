@@ -122,7 +122,9 @@ class Conversion
 
             }
 
-            if (!self::validRate($conversion_rate)) {
+            // An investing currency's rate that would store as 0.0000 (too small for the column's four decimals) counts as
+            // a failed lookup, with its wait, since missingRates() treats a stored 0.0000 as missing
+            if (!self::validRate($conversion_rate) || (!empty($row->investing) && !self::storable($conversion_rate))) {
 
                 if ($failed_file !== '') @touch($failed_file);
 
@@ -169,6 +171,27 @@ class Conversion
         }
     }
 
+    // Whether a usable rate is still above zero once stored with the column's four decimals (DECIMAL(12,4))
+    public static function storable($conversion_rate)
+    {
+        return self::validRate($conversion_rate) && round((float) $conversion_rate, 4) > 0;
+    }
+
+    /*
+     * The currencies domain investing uses (5.01.0, see DomainInvesting): the asking prices' sale_currency_id (part 1),
+     * as SQL selecting currency ids, or '' before the database update adds the column. The offers' and the ledger's
+     * currencies join it with their parts. They're rates for viewing only, never part of the fee currencies, so the
+     * Profile page's all-or-nothing batch (getActiveCurrencies() and lockedActiveCurrencyIds()) never waits on them.
+     */
+    public function investingCurrencies()
+    {
+        if (!DomainInvesting::isAvailable($this->deeb->cnxx)) return '';
+        return "
+               SELECT sale_currency_id
+               FROM domains
+               WHERE sale_currency_id <> 0";
+    }
+
     // Whether a rate lookup gave a usable rate: a failed one gives false, null, or 0, and a broken answer can give text,
     // a negative number, INF, or a rate too big to store.
     public static function validRate($conversion_rate)
@@ -187,28 +210,62 @@ class Conversion
 
     // The currencies any domain, SSL, or hosting fee uses (whether or not an asset uses that fee yet, so the fee
     // comparisons can convert every fee) that a user has no conversion rate for. Hosting fees count once the database
-    // has the hosting tables (see Hosting::isAvailable()).
+    // has the hosting tables (see Hosting::isAvailable()). Domain investing's currencies (investingCurrencies()) count
+    // too, each row marked with investing = 1 when no fee uses it, and for those a stored 0.0000 rate counts as missing.
+    // A currency a fee uses follows the fee rules even when an asking price uses it too, so a 0.0000 rate the fee rules
+    // save isn't looked up again on every page load.
     public function missingRates($user_id)
     {
         $hosting_fees = Hosting::isAvailable($this->deeb->cnxx) ? "
                UNION
                SELECT currency_id
                FROM hosting_fees" : '';
-        $stmt = $this->deeb->cnxx->prepare("
-            SELECT c.id, c.currency
-            FROM currencies AS c
-            WHERE c.id IN
-            (  SELECT currency_id
+        $fee_currencies = "
+               SELECT currency_id
                FROM fees
                UNION
                SELECT currency_id
-               FROM ssl_fees" . $hosting_fees . "
-            )
-              AND NOT EXISTS (
-                SELECT 1
-                FROM currency_conversions AS cc
-                WHERE cc.currency_id = c.id
-                  AND cc.user_id = :user_id)");
+               FROM ssl_fees" . $hosting_fees;
+        $investing = $this->investingCurrencies();
+        if ($investing === '') {
+            $stmt = $this->deeb->cnxx->prepare("
+                SELECT c.id, c.currency, 0 AS investing
+                FROM currencies AS c
+                WHERE c.id IN
+                (" . $fee_currencies . "
+                )
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM currency_conversions AS cc
+                    WHERE cc.currency_id = c.id
+                      AND cc.user_id = :user_id)");
+        } else {
+            $stmt = $this->deeb->cnxx->prepare("
+                SELECT c.id, c.currency, IF(c.id IN (" . $fee_currencies . "
+                ), 0, 1) AS investing
+                FROM currencies AS c
+                WHERE (c.id IN
+                (" . $fee_currencies . "
+                )
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM currency_conversions AS cc
+                    WHERE cc.currency_id = c.id
+                      AND cc.user_id = :user_id))
+                   OR (c.id IN
+                (" . $investing . "
+                )
+                  AND c.id NOT IN
+                (" . $fee_currencies . "
+                )
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM currency_conversions AS cc
+                    WHERE cc.currency_id = c.id
+                      AND cc.user_id = :investing_user_id
+                      AND cc.`conversion` > 0))");
+            $stmt->bindValue('investing_user_id', (int) $user_id, \PDO::PARAM_INT);
+        }
         $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
         $stmt->execute();
 
@@ -216,12 +273,66 @@ class Conversion
     }
 
     /*
+     * Domain investing's currencies that no fee uses, as rows (id, currency), for updateRates() to refresh after the fee
+     * currencies, each on its own
+     */
+    protected function investingOnlyCurrencies()
+    {
+        $investing = $this->investingCurrencies();
+        if ($investing === '') return array();
+        $hosting_fees = Hosting::isAvailable($this->deeb->cnxx) ? "
+               UNION
+               SELECT currency_id
+               FROM hosting_fees" : '';
+        return $this->deeb->cnxx->query("
+            SELECT c.id, c.currency
+            FROM currencies AS c
+            WHERE c.id IN (" . $investing . "
+            )
+              AND c.id NOT IN
+            (  SELECT currency_id
+               FROM fees
+               UNION
+               SELECT currency_id
+               FROM ssl_fees" . $hosting_fees . "
+            )
+            ORDER BY c.currency")->fetchAll();
+    }
+
+    /*
+     * After a default currency change (Settings -> User Profile), inside its transaction: deletes every one of the user's
+     * rates except the currencies in $kept_ids (the ones it just wrote), so no rate into the old currency is left behind.
+     * A currency left without a rate shows "No rate" until ensureRates() or the update task fetches it again.
+     */
+    public function dropOtherRates($user_id, array $kept_ids)
+    {
+        $kept_ids = array_values(array_unique(array_map('intval', $kept_ids)));
+        $sql = "
+            DELETE FROM currency_conversions
+            WHERE user_id = ?";
+        if ($kept_ids) $sql .= "
+              AND currency_id NOT IN (" . implode(', ', array_fill(0, count($kept_ids), '?')) . ")";
+        $stmt = $this->deeb->cnxx->prepare($sql);
+        $stmt->execute(array_merge(array((int) $user_id), $kept_ids));
+        return $stmt->rowCount();
+    }
+
+    /*
      * Looks up and saves a rate for every currency in use. A rate that can't be fetched is skipped (counted in $skipped)
      * and the one saved before is kept. The lookups run under the overall time limit unless $budget is false, which
      * Maintenance -> Update Conversion Rates, the Task Scheduler's Run Now, and cron.php pass, since they're refreshes
-     * run on purpose. $from_cron only says where the converter setting is read from (see getConvRate()).
+     * run on purpose. The fee currencies' lookups and the investing currencies' share that one limit. $from_cron only
+     * says where the converter setting is read from (see getConvRate()).
      */
     public function updateRates($default_currency, $user_id, $from_cron = false, $budget = true)
+    {
+        return $this->withBudget($budget, function () use ($default_currency, $user_id, $from_cron, $budget) {
+            return $this->updateRatesWithin($default_currency, $user_id, $from_cron, $budget);
+        });
+    }
+
+    // updateRates()' work, under its time limit (each withBudget() inside keeps to the sooner deadline it's given)
+    protected function updateRatesWithin($default_currency, $user_id, $from_cron, $budget)
     {
         $result_message = '';
         $skipped = 0;
@@ -272,9 +383,32 @@ class Conversion
 
         }
 
+        // Domain investing's currencies (viewing rates only), after the fee currencies, each on its own, so one the rate
+        // service can't price is only skipped and logged. They're refreshed even when no fee uses any currency yet.
+        $this->updateInvestingRates($default_currency, $user_id, $from_cron, $budget);
+
         $this->skipped = $skipped;
 
         return $result_message;
+    }
+
+    // updateRates()' refresh of domain investing's currencies that no fee uses (see investingOnlyCurrencies())
+    protected function updateInvestingRates($default_currency, $user_id, $from_cron, $budget)
+    {
+        $rows = $this->investingOnlyCurrencies();
+        if (!$rows) return;
+        $this->withBudget($budget, function () use ($rows, $default_currency, $user_id, $from_cron) {
+            foreach ($rows as $row) {
+                $conversion_rate = $this->lookupOne($row, $default_currency, $from_cron);
+                if (!self::storable($conversion_rate)) {
+                    $log_message = 'Unable to get a conversion rate for a domain investing currency, so it wasn\'t changed';
+                    $log_extra = array('User ID' => $user_id, 'Currency' => $row->currency, 'Default Currency' => $default_currency);
+                    $this->log->warning($log_message, $log_extra);
+                    continue;
+                }
+                $this->updateConversionRate($conversion_rate, $this->rateExists((int) $row->id, $user_id) ? '1' : '0', (int) $row->id, $user_id);
+            }
+        });
     }
 
     /*

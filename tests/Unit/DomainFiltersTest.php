@@ -66,12 +66,13 @@ class DomainFiltersTest extends TestCase
                 $this->assertStringNotContainsString(':', str_replace(DomainRefreshSchedule::UNSET_TIME, '', DomainFilters::condition($key, $value)));
             }
         }
-        $this->assertCount(4, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
+        $this->assertCount(5, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
         // Each choice's label, so the menu, the chips, and Export say what the filter does
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('autorenew'));
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('privacy'));
         $this->assertSame(array('live' => 'Has a Live Certificate', 'none' => 'No Live Certificate'), DomainFilters::filterChoices('sslcert'));
         $this->assertSame(array('ok' => 'OK', 'failing' => 'Failing', 'never' => 'Never Refreshed'), DomainFilters::filterChoices('refresh'));
+        $this->assertSame(array('yes' => 'For Sale', 'no' => 'Not for Sale'), DomainFilters::filterChoices('forsale'));
     }
 
     public function testTheConditions()

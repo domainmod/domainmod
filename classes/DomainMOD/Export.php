@@ -50,12 +50,13 @@ class Export
     // be written. A direct export closes the session here, before anything is sent, so a long export doesn't hold up
     // the user's other tabs. A streamed export has already closed it in openStream(). The pages write nothing to the
     // session after this.
+    // $append_data null names the file exactly $base_filename.csv, with no suffix (the For Sale List's for-sale.csv).
     public function openFile($base_filename, $append_data)
     {
         if (!$this->streaming) $this->closeSession();
         $this->sendHeader('Content-Encoding: UTF-8');
         $this->sendHeader('Content-Type: text/csv; charset=UTF-8');
-        $this->sendHeader("Content-Disposition: attachment; filename=\"" . $base_filename . "_" . $append_data . ".csv\"");
+        $this->sendHeader("Content-Disposition: attachment; filename=\"" . $base_filename . ($append_data === null ? '' : "_" . $append_data) . ".csv\"");
         $this->sendHeader('Content-Transfer-Encoding: binary');
         $this->sendHeader('Cache-Control: must-revalidate, post-check=0, pre-check=0');
         $this->sendHeader("Pragma: no-cache");

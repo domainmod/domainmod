@@ -187,6 +187,16 @@
                         <p><?php echo _('Segments') ?></p>
                     </a>
                 </li>
+                <?php
+                // The Marketplaces list comes with the 5.01.0 update (see DomainMOD\DomainInvesting)
+                if (DomainMOD\DomainInvesting::isAvailable()) { ?>
+                <li class="nav-item">
+                    <a href="<?php echo $web_root; ?>/assets/marketplaces.php" class="nav-link<?php if ($slug == "assets-marketplaces" || $slug == "assets-add-marketplace" || $slug == "assets-edit-marketplace") echo " active"; ?>" aria-label="<?php echo _('Marketplaces'); ?>">
+                        <i class="nav-icon bi"></i>
+                        <p><?php echo _('Marketplaces') ?></p>
+                    </a>
+                </li>
+                <?php } ?>
                 <?php if (DomainMOD\Hosting::isAvailable()) { ?>
                 <li class="nav-header"><?php echo _('Hosting') ?></li>
                 <li class="nav-item">

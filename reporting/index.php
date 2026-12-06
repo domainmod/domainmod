@@ -195,7 +195,14 @@ if ($attention_clear) { ?>
         array('/reporting/ssl/ssl-pricing.php', _('SSL Certificates'), _('SSL Price Comparison'), 'bi-lock',
             // The potential yearly saving, as SSL Price Comparison's Potential Savings totals it, when there is one
             $ssl_saving !== null && round($ssl_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($ssl_saving['total'])),
-                'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags'); ?>
+                'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags');
+    // The domains for sale (from the 5.01.0 database update, see DomainMOD\DomainInvesting), a tile that opens the
+    // Domains for Sale page with its downloads
+    $for_sale_count = $figures->forSaleCount();
+    if ($for_sale_count !== null) {
+        echo $layout->landingTile('/domains/for-sale.php', _('Domains for Sale'), _('Your domains for sale, with a page and a CSV to upload anywhere'), 'bi-shop', 'secondary',
+            sprintf(ngettext('%s domain for sale', '%s domains for sale', $for_sale_count), number_format($for_sale_count)));
+    } ?>
 </div>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

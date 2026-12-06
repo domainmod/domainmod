@@ -136,8 +136,30 @@ class DomainList extends ListQuery
         foreach (array_keys(DomainFilters::FILTERS) as $key) {
             $state[$key] = DomainFilters::normalize($key, $request[$key] ?? '');
         }
+        // The Listed On filter (a marketplace's id, see DomainInvesting), only once the 5.01.0 update has added listings
+        $state['mpid'] = self::normalizeMarketplace($single('mpid'));
 
         return $state;
+    }
+
+    // A Listed On filter value as the list uses it: a marketplace's id, or 0 (no filter) for anything else, or for any
+    // value before the 5.01.0 database update adds the listings (see DomainInvesting::isAvailable())
+    public static function normalizeMarketplace($mpid)
+    {
+        $mpid = is_scalar($mpid) ? (int) $mpid : 0;
+        return $mpid > 0 && DomainInvesting::isAvailable() ? $mpid : 0;
+    }
+
+    /*
+     * The Listed On filter's condition for a value (checked with normalizeMarketplace()), written on the domains table
+     * alone (as d): '' for 0 (no filter), and the domains with a listing on that marketplace
+     */
+    public static function marketplaceCondition($mpid)
+    {
+        $mpid = (int) $mpid;
+        if ($mpid <= 0) return '';
+        return " AND EXISTS (SELECT 1 FROM domain_listings AS fdl WHERE fdl.domain_id = d.id"
+            . " AND fdl.marketplace_id = '" . $mpid . "') ";
     }
 
     // A Hosting Service filter value as the list uses it: a service's id, NO_SERVICE, or 0 (no filter) for any other
@@ -257,6 +279,7 @@ class DomainList extends ListQuery
         foreach (array_keys(DomainFilters::FILTERS) as $key) {
             $parts[$key . '_string'] = DomainFilters::condition($key, $state[$key] ?? '');
         }
+        $parts['mpid_string'] = self::marketplaceCondition($state['mpid'] ?? 0);
         // The Health and Redirect filters (DomainMOD\DomainHealth) join only when they apply, since health may not be
         // available, and their conditions can't be built without a database
         $health_string = DomainHealth::filterCondition($state['health'] ?? '');
@@ -504,7 +527,8 @@ class DomainList extends ListQuery
             . $parts['raid_string'] . $parts['range_string'] . $parts['tld_string'] . $parts['search_string']
             . ($parts['autorenew_string'] ?? '') . ($parts['privacy_string'] ?? '') . ($parts['sslcert_string'] ?? '')
             . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '')
-            . ($parts['health_string'] ?? '') . ($parts['redirect_string'] ?? '');
+            . ($parts['health_string'] ?? '') . ($parts['redirect_string'] ?? '') . ($parts['forsale_string'] ?? '')
+            . ($parts['mpid_string'] ?? '');
     }
 
     /*
@@ -618,7 +642,14 @@ class DomainList extends ListQuery
         return "SELECT " . self::SELECT_COLUMNS
             . ($this->hasStatusColumns() ? DomainStatus::selectSql('d') : '')
             . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '')
-            . ($this->with_health ? DomainHealth::listSelect() : '') . $this->field_columns;
+            . ($this->with_health ? DomainHealth::listSelect() : '')
+            . ($this->forSaleAvailable() ? DomainInvesting::listSelect($this->user_id) : '') . $this->field_columns;
+    }
+
+    // Whether the database has the 5.01.0 update's for-sale columns and listings (see DomainInvesting::isAvailable())
+    public function forSaleAvailable()
+    {
+        return DomainInvesting::isAvailable($this->pdo);
     }
 
     /*
@@ -639,7 +670,8 @@ class DomainList extends ListQuery
     // reserved), whatever the database's version
     public static function builtInColumnNames()
     {
-        return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name', 'service_names'));
+        return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name', 'service_names', 'for_sale',
+            'asking_price', 'min_offer', 'sale_currency_id', 'sale_currency', 'sale_conversion', 'listing_names'));
     }
 
     /*
@@ -656,29 +688,48 @@ class DomainList extends ListQuery
         return $rows;
     }
 
-    // One page of rows (see ListQuery::rows()), with their hosting services
+    // One page of rows (see ListQuery::rows()), with their hosting services and listings
     public function rows($filter_sql, array $search, $order_sql, $start, $length, array $filter_params = array())
     {
-        return $this->attachServices(parent::rows($filter_sql, $search, $order_sql, $start, $length, $filter_params));
+        return $this->attachListings($this->attachServices(parent::rows($filter_sql, $search, $order_sql, $start, $length,
+            $filter_params)));
+    }
+
+    // Adds each row's listings (DomainInvesting::attachListings()) once the 5.01.0 update has added them
+    public function attachListings(array $rows)
+    {
+        return $rows && $this->forSaleAvailable() ? DomainInvesting::attachListings($this->pdo, $rows) : $rows;
     }
 
     /*
-     * The export's groups (see ListQuery::exportChunks()), each with its rows' hosting services once the link table is
-     * there: a group is read in full first, which its byte estimate already bounds (see rowBytesSql())
+     * The export's groups (see ListQuery::exportChunks()), each with its rows' hosting services and listings once their
+     * tables are there: a group is read in full first, which its byte estimate already bounds (see rowBytesSql())
      */
     public function exportChunks($filter_sql, array $params, $keys_per_chunk = null)
     {
         foreach (parent::exportChunks($filter_sql, $params, $keys_per_chunk) as $group) {
-            yield $this->linksAvailable() ? $this->attachServices(iterator_to_array($group, false)) : $group;
+            if (!$this->linksAvailable() && !$this->forSaleAvailable()) {
+                yield $group;
+                continue;
+            }
+            yield $this->attachListings($this->attachServices(iterator_to_array($group, false)));
         }
     }
 
     // Each row's size in bytes, as SQL (see ListQuery::rowBytesSql()), with an allowance for each hosting service link
     protected function rowBytesSql()
     {
-        if (!$this->linksAvailable()) return parent::rowBytesSql();
-        return "(" . parent::rowBytesSql() . " + (SELECT COUNT(*) FROM domain_hosting_services AS bdh WHERE bdh.domain_id = d.id) * "
-            . DomainHostingLinks::EXPORT_BYTES_PER_LINK . ")";
+        $bytes = parent::rowBytesSql();
+        if ($this->linksAvailable()) {
+            $bytes = "(" . $bytes . " + (SELECT COUNT(*) FROM domain_hosting_services AS bdh WHERE bdh.domain_id = d.id) * "
+                . DomainHostingLinks::EXPORT_BYTES_PER_LINK . ")";
+        }
+        // and for each listing, its URL and its marketplace's name (see DomainInvesting::MAX_NAME)
+        if ($this->forSaleAvailable()) {
+            $bytes = "(" . $bytes . " + (SELECT COALESCE(SUM(LENGTH(bdl.listing_url)), 0) + COUNT(*) * "
+                . (DomainInvesting::MAX_NAME * 3 + 8) . " FROM domain_listings AS bdl WHERE bdl.domain_id = d.id))";
+        }
+        return $bytes;
     }
 
     // The search box's conditions (see ListQuery::searchSql()), where the domain always shows, so it always also matches

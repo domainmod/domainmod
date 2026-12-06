@@ -238,11 +238,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
                 if ($complete) {
                     $currency_to_save = $new_currency;
                     $conversion->writeRates($_SESSION['s_user_id'], $looked_up);
-                    // The new currency's own rate, when no fee uses it yet
+                    $kept_rate_ids = array_keys($looked_up);
+                    // The new currency's own rate, 1, always written (updating a row that's already there), so a
+                    // same-currency amount never shows "No rate"
                     $new_currency_id = (new DomainMOD\Currency())->getCurrencyId($new_currency);
-                    if ($new_currency_id && !$conversion->checkForConvRate($_SESSION['s_user_id'], $new_currency)) {
+                    if ($new_currency_id) {
                         $conversion->writeRates($_SESSION['s_user_id'], array((int) $new_currency_id => 1));
+                        $kept_rate_ids[] = (int) $new_currency_id;
                     }
+                    // Every other rate of the user's converts into the old currency, so it goes (see
+                    // Conversion::dropOtherRates()), and ensureRates() or the update task fetches it again
+                    $conversion->dropOtherRates($_SESSION['s_user_id'], $kept_rate_ids);
                 } else {
                     $currency_failed = true;
                 }

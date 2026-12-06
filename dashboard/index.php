@@ -182,6 +182,13 @@ if ($hosting_available) {
 }
 $totals[] = array('/ssl/index.php?is_active=LIVE', 'bi-lock', number_format($total_live_ssl), ngettext('SSL Certificate', 'SSL Certificates', $total_live_ssl),
     sprintf(ngettext('%s SSL Certificate', '%s SSL Certificates', $total_live_ssl), number_format($total_live_ssl)));
+// The domains for sale, before Sold Domains, shown only while any is for sale (from the 5.01.0 update, see
+// DomainMOD\DomainInvesting), opening the Domains for Sale page
+$total_for_sale = (int) $figures->forSaleCount();
+if ($total_for_sale) {
+    $totals[] = array('/domains/for-sale.php', 'bi-tag', number_format($total_for_sale), ngettext('Domain for Sale', 'Domains for Sale', $total_for_sale),
+        sprintf(ngettext('%s Domain for Sale', '%s Domains for Sale', $total_for_sale), number_format($total_for_sale)));
+}
 if ($total_sold_domains) {
     $totals[] = array('/domains/index.php?is_active=10', 'bi-cart', number_format($total_sold_domains), ngettext('Sold Domain', 'Sold Domains', $total_sold_domains),
         sprintf(ngettext('%s Sold Domain', '%s Sold Domains', $total_sold_domains), number_format($total_sold_domains)));

@@ -62,7 +62,7 @@ if ($system->authCheckResult() !== 'valid') {
 
 // The request's shape: every value is a single value, and order is a short list of column and direction pairs
 $single_keys = array('draw', 'start', 'length', 'layout', 'pcid', 'oid', 'dnsid', 'ipid', 'hsid', 'rid', 'raid', 'tld',
-    'segid', 'is_active', 'search_for', 'daterange', 'lock', 'livedns');
+    'segid', 'is_active', 'search_for', 'daterange', 'mpid', 'lock', 'livedns');
 $single_keys = array_merge($single_keys, array_keys(DomainMOD\DomainFilters::FILTERS));
 // Every custom field filter key (current field or not), cff, and cfk are single values too
 $single_keys = array_merge($single_keys, DomainMOD\CustomFieldFilter::incomingKeys($_GET));
@@ -119,7 +119,15 @@ try {
         && !hash_equals(DomainMOD\DomainHealth::signature(), is_string($_GET['hsig'] ?? null) ? $_GET['hsig'] : '')) {
         $respond(409, array('error' => DomainMOD\DomainHealth::changedMessage(), 'reload' => true, 'reason' => 'health'));
     }
-    $columns = new DomainMOD\DomainListColumns($settings, $dfd_fields);
+    // The fourth check: a For Sale or Listed On filter drawn while domain investing was there, and gone since (a restore
+    // of an older backup), asks for a reload too, rather than a table that silently drops the filter while its chip still
+    // shows. It uses the health reply's handling in js/server-list.js (this endpoint's own message, and a Reload that keeps
+    // the list's state), and the reloaded page leaves both filters out (see DomainMOD\DomainFilters::normalize())
+    if ((is_string($_GET['forsale'] ?? null) && $_GET['forsale'] !== '' || (int) (is_scalar($_GET['mpid'] ?? null) ? $_GET['mpid'] : 0) !== 0)
+        && !DomainMOD\DomainInvesting::isAvailable($pdo)) {
+        $respond(409, array('error' => DomainMOD\DomainInvesting::filtersGoneMessage(), 'reload' => true, 'reason' => 'health'));
+    }
+    $columns = (new DomainMOD\DomainListColumns($settings, $dfd_fields))->useSortUser($user_id);
 
     $sort_map = $columns->sortMap();
     if (count($order) > count($sort_map)) $respond(400, array('error' => $generic_error));

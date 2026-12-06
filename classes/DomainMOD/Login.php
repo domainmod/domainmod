@@ -103,6 +103,8 @@ class Login
                 (DomainStatus::isAvailable($pdo) ? ", us.display_domain_lock" : "") .
                 (LiveDns::isAvailable($pdo) ? ", us.display_domain_live_dns" : "") .
                 (DomainHealth::isAvailable($pdo) ? ", us.display_domain_health" : "") .
+                (DomainInvesting::isAvailable($pdo) ? ", us.display_domain_for_sale, us.display_domain_asking_price,
+                us.display_domain_min_offer, us.display_domain_listed_on" : "") .
                 (SslOrderDate::isAvailable($pdo) ? ", us.display_ssl_order_expiry_date" : "") .
                 (Hosting::isAvailable($pdo) ? ", us.default_category_hosting, us.default_ip_address_hosting,
                 us.default_owner_hosting, us.default_hosting_provider_account, us.default_hosting_type,

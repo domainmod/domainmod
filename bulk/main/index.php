@@ -79,6 +79,23 @@ $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
 $new_active = (int) ($_POST['new_active'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+// Mark as For Sale and Remove from Sale (DomainMOD\DomainInvesting), once the 5.01.0 database update has added the
+// for-sale columns. Mark as For Sale's prices are replaced only with "Set prices" ticked, and its listings are added to
+// each domain's own, never removing any.
+$bulk_investing = DomainMOD\DomainInvesting::isAvailable($pdo);
+$new_set_prices = (int) ($_POST['new_set_prices'] ?? 0) === 1 ? 1 : 0;
+$new_asking_price = is_scalar($_POST['new_asking_price'] ?? null) ? trim((string) $_POST['new_asking_price']) : '';
+$new_min_offer = is_scalar($_POST['new_min_offer'] ?? null) ? trim((string) $_POST['new_min_offer']) : '';
+$new_sale_currency_id = (int) ($_POST['new_sale_currency_id'] ?? 0);
+$new_listed = DomainMOD\DomainInvesting::postedListings($_POST['new_listed'] ?? null, array());
+// A Mark as For Sale post from a form drawn before a restore is refused, and its marketplace and currency ids, which may
+// name others now, are dropped here, before any other check can draw the form again with them and a fresh restore token
+$bulk_for_sale_stale = $_SERVER['REQUEST_METHOD'] == 'POST' && $action == 'MFS'
+    && !DomainMOD\DomainInvesting::generationHolds($_POST['new_for_sale_generation'] ?? '');
+if ($bulk_for_sale_stale) {
+    $new_listed = array();
+    $new_sale_currency_id = 0;
+}
 
 /*
  * For the Change History: locks the domains on the list in id order and reads their recorded columns before an action's
@@ -169,7 +186,7 @@ $bulk_pasted_order = function (array $ids, array $domain_names) use (&$bulk_know
     return $ids;
 };
 
-$bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $domain_names) use ($new_notes, $action, $bulk_lock_ids, $bulk_pasted_order) {
+$bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $domain_names) use ($new_notes, $action, $bulk_lock_ids, $bulk_pasted_order, $bulk_investing, $new_set_prices) {
     // The listed domains, locked by $bulk_lock_ids, then captured in the order they were pasted
     $ids = $bulk_pasted_order($bulk_lock_ids($domain_names), $domain_names);
     // The fields each action writes (every status action writes only the status)
@@ -179,6 +196,14 @@ $bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $d
         'CRA' => array('account_id', 'owner_id', 'registrar_id', 'total_cost'), 'AURNE' => array('autorenew'),
         'AURND' => array('autorenew'), 'PRVE' => array('privacy', 'total_cost'), 'PRVD' => array('privacy', 'total_cost'),
         'CED' => array('expiry_date'), 'AN' => array('notes'));
+    // The for-sale actions, and Mark as Expired and Mark as Sold, which take a domain off sale (from 5.01.0)
+    if ($bulk_investing) {
+        $action_fields['MFS'] = $new_set_prices ? array('for_sale', 'for_sale_date', 'asking_price', 'min_offer', 'sale_currency_id')
+            : array('for_sale', 'for_sale_date');
+        $action_fields['RFS'] = array('for_sale');
+        $action_fields['E'] = array('active', 'for_sale');
+        $action_fields['S'] = array('active', 'for_sale');
+    }
     $fields = $action_fields[$action] ?? array('active');
     if ($new_notes !== '') $fields[] = 'notes';
     return $op->capture('domain', $ids, array_values(array_unique($fields)), false);
@@ -1458,6 +1483,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             DomainMOD\RedirectCheck::deleteRows($pdo, $domain_id_list);
                             // and their hosting links (their delete rows' snapshots list them)
                             if ($links_available) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains($domain_id_list);
+                            // and their listings (see DomainMOD\DomainInvesting::deleteForDomains())
+                            DomainMOD\DomainInvesting::deleteForDomains($pdo, $domain_id_list);
 
 
                         }
@@ -1538,6 +1565,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $stmt = $pdo->prepare("
                                 UPDATE domains
                                 SET active = '0',
+                                    " . ($bulk_investing ? "for_sale = '0'," : "") . "
                                     notes = CONCAT(:new_notes, '\r\n\r\n', notes),
                                     update_time = :timestamp
                                 WHERE domain = :each_domain");
@@ -1556,6 +1584,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $stmt = $pdo->prepare("
                                 UPDATE domains
                                 SET active = '0',
+                                    " . ($bulk_investing ? "for_sale = '0'," : "") . "
                                     update_time = :timestamp
                                 WHERE domain = :each_domain");
                             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
@@ -1613,6 +1642,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $stmt = $pdo->prepare("
                                 UPDATE domains
                                 SET active = '10',
+                                    " . ($bulk_investing ? "for_sale = '0'," : "") . "
                                     notes = CONCAT(:new_notes, '\r\n\r\n', notes),
                                     update_time = :timestamp
                                 WHERE domain = :each_domain");
@@ -1631,6 +1661,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             $stmt = $pdo->prepare("
                                 UPDATE domains
                                 SET active = '10',
+                                    " . ($bulk_investing ? "for_sale = '0'," : "") . "
                                     update_time = :timestamp
                                 WHERE domain = :each_domain");
                             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
@@ -1658,6 +1689,203 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         if ($pdo->InTransaction()) $pdo->rollback();
 
                         $log_message = 'Unable to mark domains as sold';
+                        $log_extra = array('Error' => $e);
+                        $log->critical($log_message, $log_extra);
+
+                        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                        throw $e;
+
+                    }
+
+                } elseif (($action == "MFS" || $action == "RFS") && !$bulk_investing) {
+
+                    // A form drawn before the 5.01.0 database update was undone (a restore of an older backup)
+                    $_SESSION['s_message_danger'] .= DomainMOD\DomainInvesting::unavailableMessage() . '<BR>';
+                    $submission_failed = 1;
+
+                } elseif ($action == "MFS") {
+
+                    // The prices and listings, checked before anything is locked, and refused as a whole when the form was
+                    // drawn before a restore (its ids may name other marketplaces now)
+                    $bulk_marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
+                    $bulk_save = array('0.00', '0.00', 0, array());
+                    if ($bulk_for_sale_stale) {
+                        $_SESSION['s_message_danger'] .= DomainMOD\RestoreGeneration::changedMessage() . '<BR>';
+                        $submission_failed = 1;
+                    } else {
+                        $bulk_save = DomainMOD\DomainInvesting::checkedState($form, array('on' => 1,
+                            'asking' => $new_set_prices ? $new_asking_price : '', 'min' => $new_set_prices ? $new_min_offer : '',
+                            'currency_id' => $new_sale_currency_id, 'listings' => $new_listed), $bulk_marketplaces,
+                            array_column(DomainMOD\DomainInvesting::currencies($pdo), 'id'));
+                        // With "Set prices" ticked, the Currency is required, so a kept amount is never relabelled
+                        if ($bulk_save !== null && $new_set_prices && $new_sale_currency_id === 0) {
+                            $form->addFieldError('new_sale_currency_id', _('Choose the Currency'));
+                            $bulk_save = null;
+                        }
+                        if ($bulk_save === null) $submission_failed = 1;
+                    }
+
+                    if (($submission_failed ?? 0) != 1) {
+
+                        try {
+
+                            // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+                            $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+                            $pdo->beginTransaction();
+
+                            // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+                            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_MFS', $new_notes);
+                            // The domains are locked by the capture, then the marketplaces, then the domains' listings
+                            $history_before = $bulk_history_capture($history_op, $domain_array);
+                            // The listed domains' ids, locked in id order (again, as the capture above locked them), so the
+                            // rows written are the rows captured, even when one was added or replaced since the lookup
+                            $bulk_ids = $bulk_lock_ids($domain_array);
+                            if (count(DomainMOD\DomainInvesting::lockMarketplaces($pdo, array_keys($bulk_save[3]))) !== count($bulk_save[3])) {
+                                throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::marketplaceGoneMessage());
+                            }
+
+                            // Sold and Expired domains are skipped and listed, since a domain marked either is never for sale
+                            $bulk_rows = array();
+                            foreach (array_chunk($bulk_ids, 1000) as $bulk_chunk) {
+                                $stmt = $pdo->prepare("
+                                    SELECT id, domain, active, for_sale
+                                    FROM domains
+                                    WHERE id IN (" . implode(', ', array_fill(0, count($bulk_chunk), '?')) . ")
+                                    ORDER BY id
+                                    FOR UPDATE");
+                                $stmt->execute($bulk_chunk);
+                                foreach ($stmt->fetchAll() as $row) $bulk_rows[(int) $row->id] = $row;
+                            }
+                            $bulk_skipped = array();
+                            $bulk_open = array();
+                            foreach ($bulk_rows as $bulk_id => $row) {
+                                if (DomainMOD\DomainInvesting::isClosedStatus($row->active)) {
+                                    $bulk_skipped[] = $row->domain;
+                                } else {
+                                    $bulk_open[] = $bulk_id;
+                                }
+                            }
+                            $bulk_listings = DomainMOD\DomainInvesting::listings($pdo, $bulk_open, 'update');
+
+                            // for_sale_date comes first: MySQL sets a single-table UPDATE's columns left to right, so
+                            // its IF() has to read for_sale before it's changed
+                            $bulk_set = "for_sale_date = IF(for_sale = '1', for_sale_date, :for_sale_date),
+                                    for_sale = '1',
+                                    update_time = :timestamp";
+                            $bulk_params = array('for_sale_date' => $time->userToday(), 'timestamp' => $timestamp);
+                            if ($new_set_prices) {
+                                $bulk_set .= ",
+                                    asking_price = :asking_price,
+                                    min_offer = :min_offer,
+                                    sale_currency_id = :sale_currency_id";
+                                $bulk_params += array('asking_price' => $bulk_save[0], 'min_offer' => $bulk_save[1],
+                                    'sale_currency_id' => $bulk_save[2]);
+                            }
+                            if ($new_notes != "") {
+                                $bulk_set .= ",
+                                    notes = CONCAT(:new_notes, '\r\n\r\n', notes)";
+                                $bulk_params['new_notes'] = $new_notes;
+                            }
+                            $stmt = $pdo->prepare("
+                                UPDATE domains
+                                SET " . $bulk_set . "
+                                WHERE id = :domain_id");
+                            $bulk_listing_sets = array();
+                            foreach ($bulk_open as $bulk_id) {
+                                $stmt->execute($bulk_params + array('domain_id' => $bulk_id));
+                                // The ticked marketplaces are added, keeping each existing listing and its Listing URL
+                                $bulk_old = $bulk_listings[$bulk_id] ?? array();
+                                $bulk_new = $bulk_old + $bulk_save[3];
+                                ksort($bulk_new);
+                                if ($bulk_new !== $bulk_old) {
+                                    DomainMOD\DomainInvesting::writeListings($pdo, $bulk_id, $bulk_old, $bulk_new, $timestamp);
+                                    $bulk_listing_sets[$bulk_id] = array($bulk_old, $bulk_new);
+                                }
+                            }
+                            $history_op->recordListingsMany($bulk_listing_sets, $bulk_marketplaces);
+
+                            $maint->updateSegments();
+
+                            $history_op->compare($history_before);
+                            $history_op->finish();
+
+                            if ($pdo->InTransaction()) $pdo->commit();
+
+                            if ($bulk_open) $_SESSION['s_message_success'] .= _('Domains marked as for sale') . '<BR>';
+                            if ($bulk_skipped) {
+                                $_SESSION['s_message_warning'] .= sprintf(ngettext("%s domain was skipped, since it's Sold or Expired:",
+                                    "%s domains were skipped, since they're Sold or Expired:", count($bulk_skipped)), number_format(count($bulk_skipped)))
+                                    . ' ' . htmlentities(implode(', ', $bulk_skipped), ENT_QUOTES, 'UTF-8') . '<BR>';
+                            }
+
+                        } catch (DomainMOD\ListingsChanged $e) {
+
+                            if ($pdo->InTransaction()) $pdo->rollback();
+                            $form->addFieldError('new_listed', $e->getMessage());
+                            $submission_failed = 1;
+
+                        } catch (Exception $e) {
+
+                            if ($pdo->InTransaction()) $pdo->rollback();
+
+                            $log_message = 'Unable to mark domains as for sale';
+                            $log_extra = array('Error' => $e);
+                            $log->critical($log_message, $log_extra);
+
+                            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                            throw $e;
+
+                        }
+
+                    }
+
+                } elseif ($action == "RFS") {
+
+                    try {
+
+                        // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+                        $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+                        $pdo->beginTransaction();
+
+                        // The action is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+                        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_BULK, $_SESSION['s_user_id'], 'bulk_RFS', $new_notes);
+                        $history_before = $bulk_history_capture($history_op, $domain_array);
+
+                        // The prices and listings are kept, so a domain can go back on sale in one step
+                        $stmt = $pdo->prepare("
+                            UPDATE domains
+                            SET for_sale = '0',
+                                " . ($new_notes != "" ? "notes = CONCAT(:new_notes, '\r\n\r\n', notes)," : "") . "
+                                update_time = :timestamp
+                            WHERE domain = :each_domain");
+                        if ($new_notes != "") $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+                        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                        $stmt->bindParam('each_domain', $bind_each_domain, PDO::PARAM_STR);
+
+                        foreach ($domain_array as $bind_each_domain) {
+
+                            $stmt->execute();
+
+                        }
+
+                        $maint->updateSegments();
+
+                        $history_op->compare($history_before);
+                        $history_op->finish();
+
+                        if ($pdo->InTransaction()) $pdo->commit();
+
+                        $_SESSION['s_message_success'] .= _('Domains removed from sale') . '<BR>';
+
+                    } catch (Exception $e) {
+
+                        if ($pdo->InTransaction()) $pdo->rollback();
+
+                        $log_message = 'Unable to remove domains from sale';
                         $log_extra = array('Error' => $e);
                         $log->critical($log_message, $log_extra);
 
@@ -2486,6 +2714,10 @@ if ($action == "AD") {
     $breadcrumb_text = _('Mark as Expired');
 } elseif ($action == "S") {
     $breadcrumb_text = _('Mark as Sold');
+} elseif ($action == "MFS") {
+    $breadcrumb_text = _('Mark as For Sale');
+} elseif ($action == "RFS") {
+    $breadcrumb_text = _('Remove from Sale');
 } elseif ($action == "A") {
     $breadcrumb_text = _('Mark as Active');
 } elseif ($action == "T") {
@@ -2554,6 +2786,10 @@ echo $layout->calloutTop() . _("The Bulk Updater allows you to add or modify mul
             <h2 class="h5"><?php echo _('The following domains were marked as expired'); ?></h2>
         <?php } elseif ($action == "S") { ?>
             <h2 class="h5"><?php echo _('The following domains were marked as sold'); ?></h2>
+        <?php } elseif ($action == "MFS") { ?>
+            <h2 class="h5"><?php echo _('The following domains were marked as for sale, apart from any skipped above'); ?></h2>
+        <?php } elseif ($action == "RFS") { ?>
+            <h2 class="h5"><?php echo _('The following domains were removed from sale'); ?></h2>
         <?php } elseif ($action == "A") { ?>
             <h2 class="h5"><?php echo _('The following domains were marked as active'); ?></h2>
         <?php } elseif ($action == "T") { ?>
@@ -2649,6 +2885,11 @@ if ($bulk_confirm !== null) {
         echo $form->showDropdownOption('PO', _('Mark as Pending (Other)'), $action);
         echo $form->showDropdownOption('E', _('Mark as Expired'), $action);
         echo $form->showDropdownOption('S', _('Mark as Sold'), $action);
+        // The for-sale actions need the 5.01.0 database update's columns
+        if ($bulk_investing) {
+            echo $form->showDropdownOption('MFS', _('Mark as For Sale'), $action);
+            echo $form->showDropdownOption('RFS', _('Remove from Sale'), $action);
+        }
         echo $form->showDropdownOption('AURNE', _('Mark as Auto-Renewal'), $action);
         echo $form->showDropdownOption('AURND', _('Mark as Manual Renewal'), $action);
         echo $form->showDropdownOption('PRVE', _('Mark as Private WHOIS'), $action);
@@ -2982,6 +3223,31 @@ if ($bulk_confirm !== null) {
         }
         echo $form->showDropdownBottom('', 'new_service_id');
 
+    } elseif ($action == "MFS" && $bulk_investing) {
+
+        // The prices, replaced only with "Set prices" ticked (both together, a blank one meaning no price), and the
+        // marketplaces to add to each domain's listings (see DomainMOD\DomainInvesting)
+        echo $form->showCheckbox('new_set_prices', '1', _('Set prices'), htmlspecialchars(_("Replaces both prices and the currency on every listed domain. Leave it unticked to keep each domain's prices."), ENT_QUOTES, 'UTF-8'), (string) $new_set_prices, '', '');
+        echo $form->showInputText('new_asking_price', _('Asking Price'), htmlspecialchars(_('Optional. Leave it blank for "Make an offer".'), ENT_QUOTES, 'UTF-8'), $new_asking_price, '14', '', '', '', '', '', 'ltr');
+        echo $form->showInputText('new_min_offer', _('Minimum Offer'), '', $new_min_offer, '14', '', '', '', '', '', 'ltr');
+        $bulk_currencies = DomainMOD\DomainInvesting::currencies($pdo);
+        $bulk_currency_id = $_SERVER['REQUEST_METHOD'] == 'POST' ? $new_sale_currency_id : DomainMOD\DomainInvesting::currencyId($pdo, $_SESSION['s_default_currency'] ?? '');
+        echo $form->showDropdownTop('new_sale_currency_id', _('Currency'), '', '', '');
+        echo $form->showDropdownOption('', _('Choose the Currency'), $bulk_currency_id ?: '');
+        foreach ($bulk_currencies as $row) {
+            echo $form->showDropdownOption($row->id, $row->name . ' (' . $row->currency . ')', $bulk_currency_id);
+        }
+        echo $form->showDropdownBottom('', 'new_sale_currency_id');
+        echo '<div class="mb-3"><strong>' . htmlspecialchars(_('Add Listings On'), ENT_QUOTES, 'UTF-8') . '</strong><BR>'
+            . '<span class="form-text">' . htmlspecialchars(_("Added to each domain's listings. Existing listings are kept."), ENT_QUOTES, 'UTF-8') . '</span>'
+            . $form->errorFeedback('new_listed', 'new_listed');
+        foreach (DomainMOD\DomainInvesting::marketplaces($pdo) as $marketplace_id => $marketplace_name) {
+            echo '<div class="form-check"><input class="form-check-input" type="checkbox" name="new_listed[' . (int) $marketplace_id . ']" id="new_listed_' . (int) $marketplace_id . '" value="1"'
+                . (isset($new_listed[(int) $marketplace_id]) ? ' checked' : '') . '><label class="form-check-label" for="new_listed_' . (int) $marketplace_id . '"><bdi>' . $marketplace_name . '</bdi></label></div>';
+        }
+        echo '</div>';
+        echo $form->showInputHidden('new_for_sale_generation', (string) DomainMOD\RestoreGeneration::current());
+
     } elseif ($action == "CED") {
 
         if ($new_expiry_date != "") {
@@ -3154,6 +3420,14 @@ if ($bulk_confirm !== null) {
         } elseif ($action == "S") {
 
             echo $form->showSubmitButton(_('Mark as Sold'), '', '');
+
+        } elseif ($action == "MFS") {
+
+            echo $form->showSubmitButton(_('Mark as For Sale'), '', '');
+
+        } elseif ($action == "RFS") {
+
+            echo $form->showSubmitButton(_('Remove from Sale'), '', '');
 
         } elseif ($action == "AURNE") {
 

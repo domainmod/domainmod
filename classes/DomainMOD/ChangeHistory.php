@@ -128,6 +128,8 @@ class ChangeHistory
         'host_acct' => array('table' => 'hosting_provider_accounts', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'owner' => array('table' => 'owners', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'category' => array('table' => 'categories', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
+        // From the 5.01.0 update, the Marketplaces list (DomainInvesting)
+        'market' => array('table' => 'marketplaces', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'dns' => array('table' => 'dns', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'ip' => array('table' => 'ip_addresses', 'name' => 'name', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
         'dom_fee' => array('table' => 'fees', 'name' => '', 'field_data' => '', 'field_id' => '', 'fields' => '', 'fee_table' => ''),
@@ -177,7 +179,7 @@ class ChangeHistory
     const TYPE_GROUPS = array(
         'items' => array('domain', 'subdomain', 'hosting', 'ssl', 'watch'),
         'assets' => array('registrar', 'reg_acct', 'host_prov', 'host_acct', 'ssl_prov', 'ssl_acct', 'owner', 'category',
-            'dns', 'ip', 'dom_fee', 'host_fee', 'ssl_fee', 'host_type', 'ssl_type'),
+            'market', 'dns', 'ip', 'dom_fee', 'host_fee', 'ssl_fee', 'host_type', 'ssl_type'),
         'segments' => array('segment'),
         'fields' => array('dom_field', 'host_field', 'ssl_field'),
         'admin' => array('setting', 'sso', 'user', 'user_set', 'task', 'system'));
@@ -196,7 +198,8 @@ class ChangeHistory
         'domain' => array('domain' => 'text', 'account_id' => 'id', 'owner_id' => 'id', 'registrar_id' => 'id',
             'expiry_date' => 'date', 'cat_id' => 'id', 'dns_id' => 'id', 'ip_id' => 'id', 'service_id' => 'id',
             'function' => 'text', 'notes' => 'long', 'autorenew' => 'int', 'privacy' => 'int', 'active' => 'int',
-            'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int'),
+            'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int', 'for_sale' => 'int',
+            'asking_price' => 'text', 'min_offer' => 'text', 'sale_currency_id' => 'id', 'for_sale_date' => 'date'),
         'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
             'order_expiry_date' => 'date', 'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
@@ -219,6 +222,7 @@ class ChangeHistory
             'reseller' => 'int'),
         'owner' => array('name' => 'text', 'notes' => 'long'),
         'category' => array('name' => 'text', 'stakeholder' => 'text', 'notes' => 'long'),
+        'market' => array('name' => 'text', 'url' => 'text', 'notes' => 'long'),
         'dns' => array('name' => 'text', 'dns1' => 'text', 'dns2' => 'text', 'dns3' => 'text', 'dns4' => 'text', 'dns5' => 'text',
             'dns6' => 'text', 'dns7' => 'text', 'dns8' => 'text', 'dns9' => 'text', 'dns10' => 'text', 'ip1' => 'text',
             'ip2' => 'text', 'ip3' => 'text', 'ip4' => 'text', 'ip5' => 'text', 'ip6' => 'text', 'ip7' => 'text', 'ip8' => 'text',
@@ -246,7 +250,8 @@ class ChangeHistory
             'default_owner_domains' => 'id', 'default_owner_ssl' => 'id', 'default_owner_hosting' => 'id',
             'default_registrar' => 'id', 'default_registrar_account' => 'id', 'default_ssl_provider_account' => 'id',
             'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
-            'default_hosting_type' => 'id', 'health_checks' => 'text'),
+            'default_hosting_type' => 'id', 'health_checks' => 'text', 'for_sale_title' => 'text', 'for_sale_intro' => 'text',
+            'for_sale_contact' => 'text', 'for_sale_language' => 'text'),
         'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
             'admin' => 'int', 'read_only' => 'int', 'active' => 'int', 'password_sign_in' => 'int', 'sso_allowed' => 'int'),
         // The single sign-on provider's settings (from 5.0.0, see Sso)
@@ -266,7 +271,8 @@ class ChangeHistory
             'display_domain_expiry_date' => 'int', 'display_domain_category' => 'int', 'display_domain_dns' => 'int',
             'display_domain_host' => 'int', 'display_domain_ip' => 'int', 'display_domain_tld' => 'int',
             'display_domain_fee' => 'int', 'display_domain_lock' => 'int', 'display_domain_live_dns' => 'int',
-            'display_domain_health' => 'int',
+            'display_domain_health' => 'int', 'display_domain_for_sale' => 'int', 'display_domain_asking_price' => 'int',
+            'display_domain_min_offer' => 'int', 'display_domain_listed_on' => 'int',
             'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
             'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
             'display_ssl_order_expiry_date' => 'int',
@@ -319,6 +325,7 @@ class ChangeHistory
         'host_acct' => array('id', 'update_time'),
         'owner' => array('id', 'update_time'),
         'category' => array('id', 'update_time'),
+        'market' => array('id', 'update_time'),
         // Counted from dns1 to dns10 whenever a profile is saved
         'dns' => array('id', 'number_of_servers', 'update_time'),
         'ip' => array('id', 'update_time'),
@@ -362,7 +369,7 @@ class ChangeHistory
     const FOLLOWS_ACCOUNT = array('domain' => array('owner_id', 'registrar_id'), 'ssl' => array('owner_id', 'ssl_provider_id'),
         'hosting' => array('owner_id', 'hosting_id'), 'watch' => array(), 'subdomain' => array(), 'registrar' => array(),
         'reg_acct' => array(), 'ssl_prov' => array(), 'ssl_acct' => array(), 'host_prov' => array(), 'host_acct' => array(),
-        'owner' => array(), 'category' => array(), 'dns' => array(), 'ip' => array(), 'dom_fee' => array(), 'ssl_fee' => array(),
+        'owner' => array(), 'category' => array(), 'market' => array(), 'dns' => array(), 'ip' => array(), 'dom_fee' => array(), 'ssl_fee' => array(),
         'host_fee' => array(), 'ssl_type' => array(), 'host_type' => array(), 'dom_field' => array(), 'ssl_field' => array(),
         'host_field' => array(), 'segment' => array(), 'setting' => array(), 'sso' => array(), 'user' => array(), 'user_set' => array(),
         'task' => array(), 'system' => array());
@@ -387,6 +394,7 @@ class ChangeHistory
         'host_acct' => array('creation_type_id', 'created_by', 'insert_time'),
         'owner' => array('creation_type_id', 'created_by', 'insert_time'),
         'category' => array('creation_type_id', 'created_by', 'insert_time'),
+        'market' => array('creation_type_id', 'created_by', 'insert_time'),
         'dns' => array('creation_type_id', 'created_by', 'insert_time'),
         'ip' => array('creation_type_id', 'created_by', 'insert_time'),
         'dom_fee' => array('insert_time'),
@@ -410,7 +418,7 @@ class ChangeHistory
     // a segment's domain list)
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
         'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services', 'fee_id', 'db_version', 'domains',
-        'redirect_state', 'redirect_found_http', 'redirect_found_https');
+        'redirect_state', 'redirect_found_http', 'redirect_found_https', 'listings');
 
     /*
      * The fields stored as plain ASCII rather than HTML-escaped text (from 5.01.0, a domain's Redirects To and the
@@ -479,16 +487,17 @@ class ChangeHistory
             'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
             'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
-        // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), and sign_in_log, the
-        // Sign-in Log (SignInLog). sign_in_limits is a runtime table, backed up empty (see RUNTIME_TABLES).
+        // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), sign_in_log, the
+        // Sign-in Log (SignInLog), and marketplaces and domain_listings, the Marketplaces list and each domain's listings
+        // (DomainInvesting). sign_in_limits is a runtime table, backed up empty (see RUNTIME_TABLES).
         '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
-            'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history', 'domain_queue_temp',
-            'domain_redirect_check', 'domain_refresh_status',
+            'domain_listings', 'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history',
+            'domain_queue_temp', 'domain_redirect_check', 'domain_refresh_status',
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
             'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
-            'languages', 'log', 'owners',
+            'languages', 'log', 'marketplaces', 'owners',
             'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'sign_in_log', 'ssl_accounts',
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
             'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
@@ -616,6 +625,14 @@ class ChangeHistory
         // (SslOrderDate), each recorded only while they're there
         if (in_array($type, array('ssl', 'user_set'), true) && !SslOrderDate::isAvailable()) {
             unset($fields['order_expiry_date'], $fields['display_ssl_order_expiry_date']);
+        }
+        // A domain's for-sale details, the For Sale List's text, and the four for-sale columns' Display Settings come with
+        // the 5.01.0 update's domain investing columns (DomainInvesting), each recorded only while they're there
+        if (in_array($type, array('domain', 'setting', 'user_set'), true) && !DomainInvesting::isAvailable()) {
+            unset($fields['for_sale'], $fields['asking_price'], $fields['min_offer'], $fields['sale_currency_id'],
+                $fields['for_sale_date'], $fields['for_sale_title'], $fields['for_sale_intro'], $fields['for_sale_contact'],
+                $fields['for_sale_language'], $fields['display_domain_for_sale'], $fields['display_domain_asking_price'],
+                $fields['display_domain_min_offer'], $fields['display_domain_listed_on']);
         }
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);

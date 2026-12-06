@@ -21,6 +21,7 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\DomainInvesting;
 use DomainMOD\DomainListColumns;
 use DomainMOD\Tests\Support\FieldRows;
 use DomainMOD\Tests\Support\UnconnectedDatabase;
@@ -89,7 +90,8 @@ class DomainListColumnsTest extends TestCase
         $expected = array('s_display_domain_expiry_date', 's_display_domain_fee', 's_display_domain_tld',
             's_display_domain_registrar', 's_display_domain_account', 's_display_domain_dns', 's_display_domain_ip',
             's_display_domain_host', 's_display_domain_category', 's_display_domain_owner', 's_display_domain_lock',
-            's_display_domain_live_dns', 's_display_domain_health', 's_cdf_data', 's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
+            's_display_domain_live_dns', 's_display_domain_health', 's_display_domain_for_sale', 's_display_domain_asking_price',
+            's_display_domain_min_offer', 's_display_domain_listed_on', 's_cdf_data', 's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
             's_default_currency_symbol_space', 's_read_only');
         sort($expected);
         $this->assertSame($expected, $keys);
@@ -163,6 +165,18 @@ class DomainListColumnsTest extends TestCase
         $this->assertSame(array(DomainListColumns::SERVICE_SEARCH), $columns->searchExpressions()['exists']);
         $this->assertStringStartsWith('EXISTS (SELECT 1 FROM domain_hosting_services AS', DomainListColumns::SERVICE_SEARCH);
         $this->assertStringContainsString(' LIKE :word ESCAPE ', DomainListColumns::SERVICE_SEARCH);
+    }
+
+    // The Listed On column is searched by its marketplace names, the same way
+    public function testTheListedOnSearchMatchesMarketplaceNames()
+    {
+        $columns = new DomainListColumns(self::settings(array('s_cdf_data' => array())), array());
+        $property = new \ReflectionProperty(DomainListColumns::class, 'columns');
+        $property->setValue($columns, array(array('key' => 'domain'), array('key' => 'listed_on')));
+
+        $this->assertSame(array(DomainInvesting::LISTED_SEARCH), $columns->searchExpressions()['exists']);
+        $this->assertStringStartsWith('EXISTS (SELECT 1 FROM domain_listings AS', DomainInvesting::LISTED_SEARCH);
+        $this->assertStringContainsString(' LIKE :word ESCAPE ', DomainInvesting::LISTED_SEARCH);
     }
 
     // Each of a domain's services, linked and in name order, separated by commas, and blank for none

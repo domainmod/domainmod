@@ -723,7 +723,7 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting links', the subdomains', the fees' (see feeCleanup()), then
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting links', the subdomains', domain investing's, the fees' (see feeCleanup()), then
      * every user's new two-factor stamp (so sessions opened before the restore end), each safe to
      * run twice. Returns what administrators should be told.
      */
@@ -741,6 +741,7 @@ class RestoreRecovery
         self::sslOrderDateCleanup($pdo);
         $notices = self::hostingLinksCleanup($pdo, $restore_id);
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
+        $notices = array_merge($notices, self::investingCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::ssoCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::feeCleanup($pdo));
         self::signInLogCleanup($pdo, $restore_id);
@@ -980,6 +981,186 @@ class RestoreRecovery
         }
 
         DomainHostingLinks::forgetAvailability();
+        return $notices;
+    }
+
+    // Each domain investing table's columns, and the unique key its writes rely on (see investingCleanup())
+    const INVESTING_TABLE_SHAPES = array(
+        'marketplaces' => array(array('id', 'name', 'url', 'notes', 'creation_type_id', 'created_by', 'insert_time', 'update_time'), 'name'),
+        'domain_listings' => array(array('id', 'domain_id', 'marketplace_id', 'listing_url', 'insert_time', 'update_time'), 'domain_id,marketplace_id'));
+
+    /*
+     * Domain investing (part 1, the for-sale details, see DomainInvesting) after a restore of a 5.01.0 or later database.
+     * An older one is left alone: the next Upgrade Database drops and creates the tables as leftovers, and
+     * DomainInvesting::isAvailable() is false until then, so no stale row is ever read.
+     * - Each new column (DomainInvesting::COLUMN_DEFINITIONS) is repaired as healthCleanup() repairs its own: added when
+     *   missing, and changed back to its shape, step by step, only when every saved value fits.
+     * - Each table (marketplaces and domain_listings) is decided as hostingLinksCleanup() decides its own: with a saved
+     *   result, its rows are kept only when the import succeeded, the dump created the table, the table has its columns
+     *   (those DomainInvesting::COLUMN_SHAPES lists in their expected shapes) and unique key, is one inserts can rely on
+     *   (DomainHealth::tableIsSound()), and either there was no manifest or the manifest's row count matches. The decisions are saved in
+     *   the result under 'investing_kept', so a retry makes the same choice. The listings are kept only when the
+     *   marketplaces and domains came from the same dump too, as subdomainsCleanup() requires of its own tables. Otherwise
+     *   the table is emptied (or created
+     *   empty when it's missing or misshapen) and administrators are told. With no saved result, the marketplaces are left,
+     *   but domain_listings is emptied, since its links are published, and a listing left from the overwritten database
+     *   could pair a restored domain with another domain's buy link.
+     * - Then listings whose domain or marketplace no longer exists are deleted.
+     * Returns the notices. A database error throws, as the other recovery steps' errors do.
+     */
+    public static function investingCleanup(\PDO $pdo, $restore_id)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, DomainInvesting::AVAILABLE_FROM, '<')) return array();
+
+        $tables = array_map('strtolower', $pdo->query("
+            SELECT TABLE_NAME
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings')")->fetchAll(\PDO::FETCH_COLUMN));
+
+        // The new columns on existing tables, repaired as healthCleanup() repairs its own
+        $added = 0;
+        $left = array();
+        $mode = (string) $pdo->query("SELECT @@SESSION.sql_mode")->fetchColumn();
+        $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
+        try {
+            foreach (DomainInvesting::COLUMN_DEFINITIONS[DomainInvesting::FOR_SALE] as $table => $columns) {
+                if (!in_array($table, $tables, true)) continue;
+                foreach ($columns as $column => $definition) {
+                    list($type_sql, $default_sql, , $fits) = $definition;
+                    $shape = DomainInvesting::COLUMN_SHAPES[DomainInvesting::FOR_SALE][$table][$column];
+                    $have = self::columnShape($pdo, $table, $column);
+                    if ($have === null) {
+                        $pdo->exec("ALTER TABLE `" . $table . "` ADD `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                        $added++;
+                        continue;
+                    }
+                    if ($have === $shape) continue;
+                    if ($have[0] !== $shape[0]) {
+                        $unfit = (int) $pdo->query("
+                            SELECT COUNT(*)
+                            FROM `" . $table . "`
+                            WHERE `" . $column . "` IS NOT NULL
+                              AND NOT (" . $fits . ")")->fetchColumn();
+                        if ($unfit > 0) {
+                            $left[] = $table . '.' . $column;
+                            continue;
+                        }
+                    }
+                    try {
+                        if ($have[0] !== $shape[0]) {
+                            $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NULL DEFAULT " . $default_sql);
+                        }
+                        $pdo->exec("UPDATE `" . $table . "` SET `" . $column . "` = " . $default_sql . " WHERE `" . $column . "` IS NULL");
+                        $pdo->exec("ALTER TABLE `" . $table . "` MODIFY `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
+                    } catch (\PDOException $e) {
+                        if (!self::isDataError($e)) throw $e;
+                        $left[] = $table . '.' . $column;
+                    }
+                }
+            }
+        } finally {
+            $stmt = $pdo->prepare("SET SESSION sql_mode = :mode");
+            $stmt->bindValue('mode', $mode, \PDO::PARAM_STR);
+            $stmt->execute();
+        }
+        if ($added > 0 || $left) {
+            (new Log('restore'))->warning('Domain investing columns repaired after a restore', array('Added' => $added,
+                'Left as they are' => implode(', ', $left)));
+        }
+
+        // Each table's shape: its columns and its unique key
+        $shape_ok = array();
+        foreach (self::INVESTING_TABLE_SHAPES as $table => $expected) {
+            $stmt = $pdo->prepare("
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name");
+            $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+            $stmt->execute();
+            $have = array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+            $stmt->closeCursor();
+            $ok = $have && !array_diff($expected[0], $have);
+            if ($ok) {
+                $stmt = $pdo->prepare("
+                    SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)
+                    FROM INFORMATION_SCHEMA.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = :table_name
+                      AND NON_UNIQUE = 0
+                    GROUP BY INDEX_NAME");
+                $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+                $stmt->execute();
+                $ok = in_array($expected[1], array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
+                $stmt->closeCursor();
+            }
+            // and the columns the code reads and writes in the shapes DomainInvesting::isAvailable() expects, so a table
+            // it would refuse is created again rather than leaving the whole feature off
+            if ($ok) {
+                $ok = DomainHealth::shapeProblems($pdo, array($table => DomainInvesting::COLUMN_SHAPES[DomainInvesting::FOR_SALE][$table])) === array();
+            }
+            // and one inserts can rely on (DomainHealth::tableIsSound()): InnoDB, since its writes roll back with the
+            // domain's, its primary key on an id that fills itself in, and no other column an insert would fail on
+            if ($ok) {
+                $ok = DomainHealth::tableIsSound($pdo, $table, 'id', array_values(array_diff($expected[0], array('id'))));
+            }
+            $shape_ok[$table] = $ok;
+        }
+
+        // Whether each table's rows are the backup's own (decided once, and saved, so a retry makes the same choice)
+        $result = self::readResult($restore_id, true);
+        if ($result !== null) {
+            if (is_array($result['investing_kept'] ?? null)) {
+                $kept = array();
+                foreach (array_keys(self::INVESTING_TABLE_SHAPES) as $table) $kept[$table] = !empty($result['investing_kept'][$table]);
+            } else {
+                $manifest = $result['manifest'] ?? null;
+                $from_dump = function ($table) use ($pdo, $result, $manifest, $tables) {
+                    if (empty($result['import_ok']) || !in_array($table, (array) ($result['tables'] ?? array()), true)) return false;
+                    if (!in_array($table, $tables, true)) return false;
+                    if (!is_array($manifest)) return true;
+                    return array_key_exists($table, $manifest)
+                        && (int) $pdo->query("SELECT count(*) FROM `" . $table . "`")->fetchColumn() === (int) $manifest[$table];
+                };
+                // A listing pairs a domain with a marketplace, so it's kept only when both of those came from the dump
+                // too (a partial dump with listings but not domains could pair a buy link with another domain)
+                $kept = array('marketplaces' => $shape_ok['marketplaces'] && $from_dump('marketplaces'));
+                $kept['domain_listings'] = $shape_ok['domain_listings'] && $from_dump('domain_listings') && $kept['marketplaces']
+                    && $from_dump('domains');
+                if (!self::writeResult($result + array('investing_kept' => $kept))) {
+                    throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
+                }
+            }
+        } else {
+            $kept = array('marketplaces' => true, 'domain_listings' => false);
+        }
+
+        $notices = array();
+        foreach (array_keys(self::INVESTING_TABLE_SHAPES) as $table) {
+            if (!$shape_ok[$table]) {
+                $pdo->exec("DROP TABLE IF EXISTS `" . $table . "`");
+                $pdo->exec(DomainInvesting::tableSql($table));
+            } elseif (!$kept[$table]) {
+                $pdo->exec("DELETE FROM `" . $table . "`");
+            }
+        }
+        if (!$shape_ok['marketplaces'] || !$kept['marketplaces']) {
+            $notices[] = _("The marketplaces couldn't be restored, so the Marketplaces list is empty, and no domain is listed on one. Add them again under Assets -> Marketplaces.");
+        } elseif (!$shape_ok['domain_listings'] || !$kept['domain_listings']) {
+            $notices[] = _("The domains' marketplace listings couldn't be restored, so no domain is listed on a marketplace. List them again on each domain's edit page or with the Bulk Updater.");
+        }
+
+        // Listings whose domain or marketplace no longer exists
+        if (in_array('domains', $tables, true)) {
+            $pdo->exec("
+                DELETE FROM domain_listings
+                WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = domain_listings.domain_id)
+                   OR NOT EXISTS (SELECT 1 FROM marketplaces AS m WHERE m.id = domain_listings.marketplace_id)");
+        }
+
+        DomainInvesting::resetAvailable();
         return $notices;
     }
 

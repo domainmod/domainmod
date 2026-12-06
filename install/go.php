@@ -284,6 +284,10 @@ try {
             `display_domain_lock` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_live_dns` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_health` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_for_sale` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_asking_price` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_min_offer` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_listed_on` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_owner` TINYINT(1) NOT NULL DEFAULT '1',
             `display_ssl_provider` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_account` TINYINT(1) NOT NULL DEFAULT '1',
@@ -667,6 +671,11 @@ try {
             `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `autorenew` TINYINT(1) NOT NULL DEFAULT '0',
             `privacy` TINYINT(1) NOT NULL DEFAULT '0',
+            `for_sale` TINYINT(1) NOT NULL DEFAULT '0',
+            `asking_price` DECIMAL(12,2) NOT NULL DEFAULT '0.00',
+            `min_offer` DECIMAL(12,2) NOT NULL DEFAULT '0.00',
+            `sale_currency_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `for_sale_date` DATE NOT NULL DEFAULT '1970-01-01',
             `redirect_url` VARCHAR(2048) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             `redirect_type` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0',
             `redirect_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
@@ -685,8 +694,15 @@ try {
             KEY `expiry_date` (`expiry_date`, `domain`),
             KEY `registrar_id` (`registrar_id`, `tld`),
             KEY `fee_id` (`fee_id`),
-            KEY `account_id` (`account_id`)
+            KEY `account_id` (`account_id`),
+            KEY `for_sale` (`for_sale`, `domain`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
+
+    // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, and each domain's listings
+    // (DomainMOD\DomainInvesting::tableSql(), which a unit test compares with the update block's)
+    $pdo->query(DomainMOD\DomainInvesting::tableSql('marketplaces'));
+    DomainMOD\DomainInvesting::seedMarketplaces($pdo, $timestamp);
+    $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_listings'));
 
     $pdo->query("
         CREATE TABLE IF NOT EXISTS `domain_hosting_services` (
@@ -1984,6 +2000,10 @@ try {
             `key_history` TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
             `password_sign_in_admins_only` TINYINT(1) NOT NULL DEFAULT '0',
             `health_checks` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT 'renewal,lock,registry,dns,ssl,refresh,redirect',
+            `for_sale_title` VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `for_sale_intro` VARCHAR(1000) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `for_sale_contact` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `for_sale_language` VARCHAR(50) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 

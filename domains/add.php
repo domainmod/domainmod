@@ -105,6 +105,21 @@ if ($redirect_shown) {
 }
 
 /*
+ * The For Sale section (DomainMOD\DomainInvesting), once the 5.01.0 database update has added its columns, only from a
+ * form drawn with the section (one opened before the update adds the domain not for sale). The form carries the restore
+ * generation it was drawn under, so a form drawn before a restore never lists the domain on another marketplace.
+ */
+$investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
+$for_sale_shown = $investing_available && isset($_POST[DomainMOD\DomainInvesting::MARKER]);
+$marketplaces = $investing_available ? DomainMOD\DomainInvesting::marketplaces($pdo) : array();
+$sale_currencies = $investing_available ? DomainMOD\DomainInvesting::currencies($pdo) : array();
+$for_sale_state = $for_sale_shown ? DomainMOD\DomainInvesting::postedState($_POST) : array('on' => 0, 'asking' => '',
+    'min' => '', 'currency_id' => $investing_available ? DomainMOD\DomainInvesting::currencyId($pdo, $_SESSION['s_default_currency'] ?? '') : 0,
+    'listings' => array());
+$for_sale_valid = true;
+$for_sale_save = array('0.00', '0.00', 0, array());
+
+/*
  * Adding a domain from the Watch List (watch=ID, from a watched domain's "I own this now"): the entry is read by its id,
  * and its domain, known expiry date, and notes fill in the form when it's first shown. The id travels in a hidden field,
  * and an add of that entry's own domain is recorded with the Watch List as its source. Nothing is archived from the link
@@ -147,8 +162,24 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     // A custom Date or Time Stamp that isn't a real date or time is marked under its field, and nothing is saved
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
 
+    // The For Sale section's values, checked, and refused as a whole when the form was drawn before a restore
+    if ($for_sale_shown) {
+        if (!DomainMOD\DomainInvesting::generationHolds($_POST['new_for_sale_generation'] ?? '')) {
+            $_SESSION['s_message_danger'] .= DomainMOD\RestoreGeneration::changedMessage() . '<BR>';
+            $for_sale_valid = false;
+            // The posted marketplace and currency ids may name others now, so the form is drawn again without them
+            $for_sale_state['listings'] = array();
+            $for_sale_state['currency_id'] = 0;
+        } else {
+            $for_sale_save = DomainMOD\DomainInvesting::checkedState($form, $for_sale_state, $marketplaces,
+                array_column($sale_currencies, 'id'));
+            $for_sale_valid = $for_sale_save !== null;
+        }
+    }
+
     if ($date->checkDateFormat($new_expiry_date) && $domain->checkFormat($new_domain) && $new_cat_id !== 0 &&
-        $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid) {
+        $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid
+        && $for_sale_valid) {
 
         $stmt = $pdo->prepare("
             SELECT domain
@@ -309,6 +340,42 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $stmt->execute();
                 }
 
+                /*
+                 * The for-sale details, before the create row's snapshot is read, so it lists them. A domain added as Sold
+                 * or Expired is never for sale (the message says so). Every marketplace it's listed on is locked first, so
+                 * none can be deleted meanwhile, and one that's gone refuses the add.
+                 */
+                $for_sale_listings = array();
+                if ($for_sale_shown) {
+                    $for_sale_on = DomainMOD\DomainInvesting::isClosedStatus($new_active) ? 0 : $for_sale_state['on'];
+                    $for_sale_listings = $for_sale_save[3];
+                    if (count(DomainMOD\DomainInvesting::lockMarketplaces($pdo, array_keys($for_sale_listings))) !== count($for_sale_listings)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::marketplaceGoneMessage());
+                    }
+                    $stmt = $pdo->prepare("
+                        UPDATE domains
+                        SET for_sale = :for_sale,
+                            asking_price = :asking_price,
+                            min_offer = :min_offer,
+                            sale_currency_id = :sale_currency_id,
+                            for_sale_date = :for_sale_date
+                        WHERE id = :domain_id");
+                    $stmt->bindValue('for_sale', $for_sale_on, PDO::PARAM_INT);
+                    $stmt->bindValue('asking_price', $for_sale_save[0], PDO::PARAM_STR);
+                    $stmt->bindValue('min_offer', $for_sale_save[1], PDO::PARAM_STR);
+                    $stmt->bindValue('sale_currency_id', $for_sale_save[2], PDO::PARAM_INT);
+                    $stmt->bindValue('for_sale_date', $for_sale_on === 1 ? $time->userToday() : DomainMOD\DomainInvesting::NOT_SET, PDO::PARAM_STR);
+                    $stmt->bindValue('domain_id', (int) $temp_domain_id, PDO::PARAM_INT);
+                    $stmt->execute();
+                    if ($for_sale_listings) {
+                        DomainMOD\DomainInvesting::writeListings($pdo, (int) $temp_domain_id, array(), $for_sale_listings, $timestamp);
+                    }
+                    if ($for_sale_on !== $for_sale_state['on']) {
+                        $_SESSION['s_message_warning'] .= _("A domain that's Sold or Expired is saved as not for sale.") . '<BR>';
+                    }
+                }
+
                 $history_op->created('domain', $temp_domain_id);
 
                 // The domain's hosting services (its create row's snapshot lists them)
@@ -380,6 +447,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             } catch (DomainMOD\HostingServiceRefused $e) {
 
                 $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
+            } catch (DomainMOD\ListingsChanged $e) {
+
+                // A marketplace was deleted while the form was open: the form shows again with the current list
+                $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
+                $for_sale_state['listings'] = array_intersect_key($for_sale_state['listings'], $marketplaces);
+                $form->addFieldError('new_listed', $e->getMessage());
 
             } catch (Exception $e) {
 
@@ -662,6 +736,13 @@ if ($redirect_available) {
         $new_redirect_url, $new_redirect_type, '', DomainMOD\RedirectCheck::TYPE_ANY));
 }
 
+// The For Sale section (DomainMOD\DomainInvesting), once the 5.01.0 database update is done, so a name bought to resell
+// is set up in one step. It starts off, with the user's currency.
+if ($investing_available) {
+    echo $layout->formSection(_('For Sale'), 'for-sale', DomainMOD\DomainInvesting::editFields($form, $for_sale_state,
+        $marketplaces, $sale_currencies, '', (string) DomainMOD\RestoreGeneration::current()));
+}
+
 ob_start();
 echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($new_notes), '', '<div class="domainmod-span-all">', '</div>');
 echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
@@ -746,5 +827,6 @@ echo $form->showFormBottom('');
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/for-sale-section.js'); ?>"></script>
 </body>
 </html>

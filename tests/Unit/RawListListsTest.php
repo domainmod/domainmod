@@ -94,7 +94,10 @@ class RawListListsTest extends TestCase
         $this->assertGreaterThan($refused, strpos($source, "} elseif (\$list_class === null) {"));
         $this->assertGreaterThan($refused, strpos($source, '->beginSnapshot()'));
         // The Domains list's checks stay with the Domains list, and the SSL list's with the SSL list
-        $this->assertSame(4, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
+        $this->assertSame(5, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
+        // ...including domain investing's (5.01.0): a saved query naming the for-sale columns or domain_listings isn't run
+        // once a restore of an older backup has removed them
+        $this->assertStringContainsString('DomainMOD\\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) && !DomainMOD\\DomainInvesting::isAvailable($pdo)', $source);
         // ...including health's (5.01.0): a saved query with health or redirect SQL isn't run once health or the redirect
         // table is gone, or under another health signature than the one it was written for
         $this->assertStringContainsString('DomainMOD\\DomainHealth::sqlUsesHealth($raw_list_from_sql)', $source);

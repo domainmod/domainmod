@@ -44,14 +44,16 @@ class AuditTrailColumnsTest extends TestCase
     /*
      * The columns of a table as install/go.php creates it. A table a release adds reaches install/go.php only at the
      * release's version bump, so until then it's read from the code that creates it on upgrade (subdomains, from
-     * Subdomains::tableSql(), and sso_providers, from Sso::tableSql()).
+     * Subdomains::tableSql(), sso_providers, from Sso::tableSql(), and marketplaces, which install/go.php creates through
+     * DomainInvesting::tableSql()).
      */
     private function installedColumns($table)
     {
         $install = file_get_contents(DIR_ROOT . '/install/go.php');
         if (!preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \((.*?)\) ENGINE/s', $install, $match)) {
             $pending = array('subdomains' => \DomainMOD\Subdomains::tableSql(),
-                'sso_providers' => \DomainMOD\Sso::tableSql()['sso_providers']);
+                'sso_providers' => \DomainMOD\Sso::tableSql()['sso_providers'],
+                'marketplaces' => \DomainMOD\DomainInvesting::tableSql('marketplaces'));
             $this->assertArrayHasKey($table, $pending, $table . ' is in neither install/go.php nor the pending tables');
             $this->assertSame(1, preg_match('/CREATE TABLE IF NOT EXISTS `' . $table . '` \((.*?)\) ENGINE/s', $pending[$table], $match), $table);
         }

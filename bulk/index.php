@@ -106,6 +106,11 @@ if ($action == '') {
     echo $form->showDropdownOption('PO', _('Mark as Pending (Other)'), $action);
     echo $form->showDropdownOption('E', _('Mark as Expired'), $action);
     echo $form->showDropdownOption('S', _('Mark as Sold'), $action);
+    // The for-sale actions need the 5.01.0 database update's columns
+    if (DomainMOD\DomainInvesting::isAvailable()) {
+        echo $form->showDropdownOption('MFS', _('Mark as For Sale'), $action);
+        echo $form->showDropdownOption('RFS', _('Remove from Sale'), $action);
+    }
     echo $form->showDropdownOption('AURNE', _('Mark as Auto-Renewal'), $action);
     echo $form->showDropdownOption('AURND', _('Mark as Manual Renewal'), $action);
     echo $form->showDropdownOption('PRVE', _('Mark as Private WHOIS'), $action);

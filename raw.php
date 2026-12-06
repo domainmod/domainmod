@@ -209,6 +209,15 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' 
     }
 }
 
+// The same for a list saved with a For Sale or Listed On filter or a for-sale column (5.01.0, see
+// DomainMOD\DomainInvesting), when a restore of an older backup has removed the for-sale columns or domain_listings
+if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)
+    && DomainMOD\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) && !DomainMOD\DomainInvesting::isAvailable($pdo)) {
+
+    $raw_list_message = $raw_list_mismatch;
+
+}
+
 // The same for an SSL Certificates list saved with a Site Lookup or Refresh Status filter, when the table it reads has
 // gone since
 if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'ssl-certs' && is_string($raw_list_from_sql)) {

@@ -272,7 +272,7 @@ class ChangeHistoryListColumns extends ListColumns
         // From 5.0.0, the audit trail's types, by the names their pages use
         $names = array('registrar' => _('Registrar'), 'reg_acct' => _('Registrar Account'), 'ssl_prov' => _('SSL Provider'),
             'ssl_acct' => _('SSL Provider Account'), 'host_prov' => _('Hosting Provider'), 'host_acct' => _('Hosting Account'),
-            'owner' => _('Owner'), 'category' => _('Category'), 'dns' => _('DNS Profile'), 'ip' => _('IP Address'),
+            'owner' => _('Owner'), 'category' => _('Category'), 'market' => _('Marketplace'), 'dns' => _('DNS Profile'), 'ip' => _('IP Address'),
             'dom_fee' => _('Domain Fee'), 'ssl_fee' => _('SSL Fee'), 'host_fee' => _('Hosting Fee'), 'ssl_type' => _('SSL Type'),
             'host_type' => _('Service Type'), 'dom_field' => _('Custom Domain Field'), 'ssl_field' => _('Custom SSL Field'),
             'host_field' => _('Custom Hosting Field'), 'segment' => _('Segment'), 'setting' => _('System Settings'),
@@ -306,7 +306,8 @@ class ChangeHistoryListColumns extends ListColumns
             'reg_acct' => '/assets/edit/registrar-account.php?raid=', 'ssl_prov' => '/assets/edit/ssl-provider.php?sslpid=',
             'ssl_acct' => '/assets/edit/ssl-provider-account.php?sslpaid=', 'host_prov' => '/assets/edit/host.php?whid=',
             'host_acct' => '/assets/edit/hosting-provider-account.php?hpaid=', 'owner' => '/assets/edit/account-owner.php?oid=',
-            'category' => '/assets/edit/category.php?pcid=', 'dns' => '/assets/edit/dns.php?dnsid=',
+            'category' => '/assets/edit/category.php?pcid=', 'market' => '/assets/edit/marketplace.php?mpid=',
+            'dns' => '/assets/edit/dns.php?dnsid=',
             'ip' => '/assets/edit/ip-address.php?ipid=', 'dom_fee' => '/assets/edit/registrar-fee.php?fee_id=',
             'ssl_fee' => '/assets/edit/ssl-provider-fee.php?fee_id=', 'host_fee' => '/assets/edit/hosting-fee.php?fee_id=',
             'ssl_type' => '/assets/edit/ssl-type.php?ssltid=', 'host_type' => '/assets/edit/hosting-type.php?htid=',
@@ -437,7 +438,9 @@ class ChangeHistoryListColumns extends ListColumns
             'registry_problem' => _('Registry Problem'), 'epp_status' => _('Registry Status'), 'live_ns' => _('Live DNS Servers'),
             'live_ips' => _('Live IP Addresses'), 'redirect_url' => _('Redirects To'), 'redirect_type' => _('Redirect Type'),
             'redirect_state' => _('Redirect State'), 'redirect_found_http' => _('Redirect Found (HTTP)'),
-            'redirect_found_https' => _('Redirect Found (HTTPS)'));
+            'redirect_found_https' => _('Redirect Found (HTTPS)'), 'for_sale' => _('For Sale'),
+            'asking_price' => _('Asking Price'), 'min_offer' => _('Minimum Offer'), 'sale_currency_id' => _('Sale Currency'),
+            'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'));
     }
 
     protected function fieldCell($row)
@@ -618,6 +621,13 @@ class ChangeHistoryListColumns extends ListColumns
         }
         if ($field === 'epp_status' && $value === '') return _('None');
         if ($field === 'autorenew' || $field === 'privacy') return (int) $value === 1 ? _('Yes') : _('No');
+        // A domain's for-sale details (from 5.01.0, see DomainInvesting): the switch as Yes or No, a price of 0.00 as
+        // None, and its listings as "Marketplace: URL" lines, or None
+        if ($type === 'domain' && $field === 'for_sale') return (int) $value === 1 ? _('Yes') : _('No');
+        if ($type === 'domain' && ($field === 'asking_price' || $field === 'min_offer')) {
+            return (float) $value == 0.0 ? _('None') : $this->plain($value);
+        }
+        if ($type === 'domain' && $field === 'listings') return $value === '' ? _('None') : $this->plain($value);
         if ($type === 'hosting' && $field === 'billing_term') return Hosting::termLabel((int) $value);
         if ($kind === 'id') {
             if ($display !== '') return $this->plain($display);
@@ -996,6 +1006,8 @@ class ChangeHistoryListColumns extends ListColumns
             'bulk_RWH' => _('Remove a Hosting Service'),
             'bulk_DD' => _('Delete Domains'),
             'bulk_AN' => _('Add a Note'),
+            'bulk_MFS' => _('Mark as For Sale'),
+            'bulk_RFS' => _('Remove from Sale'),
             'bulk_CF' => _('Update Custom Domain Field'),
             'bulk_ssl_AN' => _('Add a Note'),
             'bulk_ssl_FR' => _('Renew SSL Certificates (Update Expiry Date, Mark as Active, Add Note)'),

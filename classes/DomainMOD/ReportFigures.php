@@ -376,6 +376,12 @@ class ReportFigures
         }
     }
 
+    // How many domains are for sale, or null before the 5.01.0 database update (see DomainInvesting::forSaleCount())
+    public function forSaleCount()
+    {
+        return DomainInvesting::forSaleCount($this->pdo);
+    }
+
     // TLD Price Comparison's or SSL Price Comparison's potential yearly saving from Reporting::tldSavings() or
     // Reporting::sslSavings() (the sum of every domain's or certificate's saving)
     public static function totalSaving($savings)

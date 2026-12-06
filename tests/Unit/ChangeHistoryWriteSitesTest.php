@@ -43,6 +43,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'assets/add/registrar-fee.php', 'assets/add/ssl-provider-fee.php', 'assets/edit/registrar-account.php',
         'assets/edit/registrar-fee.php', 'assets/edit/registrar.php', 'assets/edit/ssl-provider-account.php',
         'assets/edit/ssl-provider-fee.php', 'assets/edit/ssl-provider.php', 'assets/edit/ssl-type.php',
+        // The Domains for Sale page's text and language (5.01.0), captured and compared as settings
+        'domains/for-sale.php',
         'assets/zero-out-domain-fees.php', 'assets/zero-out-ssl-fees.php', 'bulk/cf/step-two/index.php',
         'bulk/main/index.php', 'classes/DomainMOD/CustomFieldSchema.php', 'classes/DomainMOD/Domain.php',
         'classes/DomainMOD/DomainQueue.php', 'classes/DomainMOD/DomainRefresh.php', 'classes/DomainMOD/Maintenance.php',

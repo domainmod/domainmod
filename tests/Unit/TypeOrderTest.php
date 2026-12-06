@@ -81,8 +81,8 @@ class TypeOrderTest extends TestCase
     /*
      * The sidebar's main items: Domains, then Subdomains right after it (from the 5.0.0 update), Hosting and SSL
      * Certificates, then the Import Queue right after SSL Certificates (it imports into Domains and SSL Certificates),
-     * the Watch List, the Bulk Updater, Reporting, Change History, and Assets. Segments is the last item of Assets'
-     * Domains group.
+     * the Watch List, the Bulk Updater, Reporting, Change History, and Assets. Assets' Domains group ends with Segments,
+     * then Marketplaces (from the 5.01.0 update), as the Assets page's tiles do.
      */
     public function testTheSidebarsMainItemsAreInOrder()
     {
@@ -93,11 +93,14 @@ class TypeOrderTest extends TestCase
         $this->assertLessThan(strpos($source, "aria-label=\"<?php echo _('Assets'); ?>\""), strpos($source, '/history/"'));
         $this->assertSame(1, substr_count($source, '/segments/"'));
         $this->assertLessThan(strpos($source, '/segments/"'), strpos($source, '/reporting/domains/registrar-fees.php'));
-        // Only its own link lies between it and the Hosting heading
+        // Only its own link and Marketplaces lie between it and the Hosting heading
         $start = strpos($source, '/segments/"');
         $end = strpos($source, "<li class=\"nav-header\"><?php echo _('Hosting') ?>");
         $this->assertLessThan($end, $start);
-        $this->assertSame(1, substr_count(substr($source, $start, $end - $start), 'class="nav-link'));
+        $between = substr($source, $start, $end - $start);
+        $this->assertSame(2, substr_count($between, 'class="nav-link'));
+        $this->assertSame(1, substr_count($between, '/assets/marketplaces.php"'));
+        $this->assertStringContainsString('if (DomainMOD\\DomainInvesting::isAvailable()) {', $between);
     }
 
     #[DataProvider('orders')]

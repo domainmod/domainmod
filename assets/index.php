@@ -123,6 +123,11 @@ $counts = $pdo->query("
     UNION ALL
     SELECT 'ip_addresses', COUNT(*) FROM ip_addresses AS a" . $either_used('ip_id', 'a.id') . $hosting_counts)->fetchAll(PDO::FETCH_KEY_PAIR);
 
+// The Marketplaces list comes with the 5.01.0 update (see DomainMOD\DomainInvesting). It counts every marketplace, since
+// the Marketplaces page lists them all, used or not.
+$investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
+if ($investing_available) $counts['marketplaces'] = (int) $pdo->query("SELECT COUNT(*) FROM marketplaces")->fetchColumn();
+
 // Each tile's count line is its own ngettext() call with literal strings, so gettext finds both forms
 $total = function ($asset) use ($counts) {
     return (int) ($counts[$asset] ?? 0);
@@ -150,7 +155,8 @@ $total = function ($asset) use ($counts) {
     if (!$hosting_available) echo $layout->landingTile('/assets/hosting.php', _('Hosting Providers'), _('Where your websites are hosted'), 'bi-hdd-rack', 'secondary', sprintf(ngettext('%s hosting provider', '%s hosting providers', $total('hosting')), number_format($total('hosting'))));
     // Each fee tile counts every fee, so it opens its report's View All, which lists them all
     echo $layout->landingTile('/reporting/domains/registrar-fees.php?all=1', _('Domain Fees'), _('What each registrar charges for each TLD'), 'bi-cash-coin', 'secondary', sprintf(ngettext('%s fee', '%s fees', $total('fees')), number_format($total('fees'))));
-    echo $layout->landingTile('/segments/', _('Segments'), _('Saved lists of domains you can filter by'), 'bi-collection', 'secondary', sprintf(ngettext('%s segment', '%s segments', $total('segments')), number_format($total('segments')))); ?>
+    echo $layout->landingTile('/segments/', _('Segments'), _('Saved lists of domains you can filter by'), 'bi-collection', 'secondary', sprintf(ngettext('%s segment', '%s segments', $total('segments')), number_format($total('segments'))));
+    if ($investing_available) echo $layout->landingTile('/assets/marketplaces.php', _('Marketplaces'), _('Where you list domains for sale'), 'bi-shop', 'secondary', sprintf(ngettext('%s marketplace', '%s marketplaces', $total('marketplaces')), number_format($total('marketplaces')))); ?>
 </div>
 
 <?php
