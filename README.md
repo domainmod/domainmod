@@ -33,7 +33,7 @@ There are currently four options for downloading DomainMOD.
 
 **Option #1 -- Using Docker**
 
-Please see our official DomainMOD container on Docker Hub for more information: https://hub.docker.com/r/domainmod/domainmod
+Please see the Docker page on our website for more information: <https://domainmod.org/docker/>
 
 **Option #2 -- Downloading a .zip file**   
 
@@ -49,13 +49,13 @@ To download using Git, change to the directory that will hold DomainMOD and run 
 
 Softaculous is the web hosting industry's leading software auto-installer, and it has helped millions of users install applications with a few clicks of a mouse. Softaculous easily integrates into the leading control panels like cPanel, Plesk, DirectAdmin, InterWorx, H-Sphere, and more. Check your hosting control panel or contact your web host if you're not sure if they offer Softaculous.
 
-To install DomainMOD simply open Softaculous, use the search feature to find DomainMOD, and then click the "Install Now" button. After you answer a few questions about your installation Softaculous will do the rest.
+To install DomainMOD, simply open Softaculous, use the search feature to find DomainMOD, and then click the "Install Now" button. After you answer a few questions about your installation, Softaculous will do the rest.
 
 More Information: <http://www.softaculous.com/softaculous/apps/others/DomainMOD/>
 
 Installing
 ----------
-If you installed DomainMOD using Docker or Softaculous in the previous step you can ignore the rest of this *Installing* section, as you should already have DomainMOD up-and-running.
+If you installed DomainMOD using Softaculous in the previous step, you can ignore the rest of this *Installing* section, as you should already have DomainMOD up and running. If you used Docker, run the installer as described in First Run in the User Guide (<https://domainmod.org/docs/userguide/docker/#first-run>), and then you can ignore the rest of this section too.
 
 If you downloaded the .zip file in the previous step, you will now need to upload the archive to your web server and then unpack it into the folder where you wish to install (or unpack it and then upload it, whichever you prefer).
 
@@ -63,7 +63,7 @@ If you used Git to retrieve the source code in the previous step, just change to
 
 **Installation Steps**
 
-1. Create a MySQL database that will be used to store DomainMOD's data.
+1. Create a MariaDB or MySQL database that will be used to store DomainMOD's data.
 
 2. In the '_includes' folder, copy config.SAMPLE.inc.php to config.inc.php and then update config.inc.php to reflect your web server's settings (including the recommended `$secret_key`, which encrypts MFA secrets and saved credentials).
 
@@ -91,7 +91,7 @@ To stop anyone else from running cron.php, you can give it a key by adding `$cro
 
 Security
 --------
-Although we've done our best to secure DomainMOD, unfortunately there are many factors that could cause security holes, such as the software being run on insecure hardware, software like PHP and MySQL having out-of-date versions with known vulnerabilities, easy-to-guess passwords being used, and so on. Due to these factors we recommend the following steps to help secure your DomainMOD installation.
+Although we've done our best to secure DomainMOD, unfortunately there are many factors that could cause security holes, such as the software being run on insecure hardware, software like PHP and your database server (MariaDB or MySQL) having out-of-date versions with known vulnerabilities, easy-to-guess passwords being used, and so on. Due to these factors we recommend the following steps to help secure your DomainMOD installation.
 
 1. Secure your installation with an SSL Certificate.
 
@@ -101,28 +101,26 @@ Although we've done our best to secure DomainMOD, unfortunately there are many f
 
 4. Turn on MFA (multi-factor authentication) in **Settings** -> **Security**, and set `$secret_key` in config.inc.php (or `DOMAINMOD_SECRET_KEY` for Docker), ideally when you install, so DomainMOD encrypts each user's MFA secret and every saved credential. See config.SAMPLE.inc.php for details. If people sign in with single sign-on, require MFA at your identity provider too, since those sign-ins skip DomainMOD's own MFA.
 
-5. Although DomainMOD has its own authentication system, we recommend that you also use HTTP authentication on your installation directory to add an extra layer of security.
+5. Only save account passwords and API keys in DomainMOD if you need them. When `$secret_key` is set, DomainMOD encrypts them, but anyone who gets both your database and config.inc.php can still read them, and the risk is higher if you host DomainMOD on a server that is accessible to the outside world.
 
-6. Do not store your account passwords or API keys in DomainMOD. Although the ability to save this information exists, **use it at your own risk**. This information is fairly secure if you run DomainMOD on your local computer, but there's a much higher risk of someone gaining access to it if you host the site on a server that is accessible to the outside world.
+    **NOTE:** Saving your API keys (and other relevant API connection information) in DomainMOD is only necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto renewal. If you don't need those, we recommend that you only save your API keys while you're using the Domain Queue, and remove them as soon as you're done.
 
-    **WARNING:** Saving your API keys (and other relevant API connection information) in DomainMOD is only necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto renewal. If you don't need those, we recommend that you only save your API keys while you're using the Domain Queue, and remove them as soon as you're done.
-
-7. Do not host DomainMOD on a public website or on an easy-to-guess URL.
+6. Do not host DomainMOD on a public website or on an easy-to-guess URL.
 
    If you do end up hosting DomainMOD on a public website, DomainMOD asks search engines not to index its pages. Don't block its URL in your website's robots.txt file, since search engines then can't see that request, and your DomainMOD URL may still end up in public search results.
 
-8. Do not give the URL to anyone who does not need to access DomainMOD. You should treat the URL like a password.
+7. Do not give the URL to anyone who does not need to access DomainMOD. You should treat the URL like a password.
 
-9. Always use the most up-to-date version of DomainMOD. This will help protect you from any security vulnerabilities that are found and fixed.
+8. Always use the most up-to-date version of DomainMOD. This will help protect you from any security vulnerabilities that are found and fixed.
 
 Upgrading
 ---------
-**WARNING:** Before upgrading it's **strongly** recommended that you backup your DomainMOD installation directory and database. If something goes wrong during the upgrade there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your previous version. The Backup & Restore documentation can be found here: <https://domainmod.org/docs/userguide/backup-restore/>
+**WARNING:** Before upgrading, it's **strongly** recommended that you back up your DomainMOD installation directory and database. If something goes wrong during the upgrade, there may be no way to recover your data, and having a backup of your installation directory and database will allow you to easily restore your previous version. The Backup & Restore documentation can be found here: <https://domainmod.org/docs/userguide/backup-restore/>
 
 As of v4.27.0, administrators can open **Administration** -> **Upgrade** to see the installed and latest versions, and the upgrade steps for the way DomainMOD was installed. The steps for each method are also below.
 
 **Option #1 -- Docker Install**  
-If you installed DomainMOD using Docker, please see our official DomainMOD container on Docker Hub for upgrade information: <https://hub.docker.com/r/domainmod/domainmod>  
+If you installed DomainMOD using Docker, please see the Docker page on our website for upgrade information: <https://domainmod.org/docker/>  
 
 **Option #2 -- .zip File Install**  
 If you installed DomainMOD by downloading the .zip file, visit the following URL to download the most up-to-date version: <https://domainmod.org/download/>
@@ -135,7 +133,7 @@ If you installed DomainMOD using Git right from your web server, just run the fo
     git pull
     
 **Option #4 -- Softaculous Install**  
-If you installed DomainMOD using Softaculous you're just a few clicks away from upgrading to the newest version. Please see the upgrade instructions on the Softaculous Wiki: <https://www.softaculous.com/docs/How_to_upgrade_installations>
+If you installed DomainMOD using Softaculous, you're just a few clicks away from upgrading to the newest version. Please see the upgrade instructions on the Softaculous Wiki: <https://www.softaculous.com/docs/How_to_upgrade_installations>
 
 **After Upgrading**  
 To finish the upgrade, sign in as an administrator and click **Upgrade Database** when DomainMOD asks.
