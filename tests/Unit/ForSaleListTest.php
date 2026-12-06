@@ -170,6 +170,8 @@ class ForSaleListTest extends TestCase
     {
         return array(
             'ten' => array('10.1.2.3'),
+            '192.0.0.0/24' => array('192.0.0.8'),
+            '192.0.0.0/24, after the anycast pair' => array('192.0.0.11'),
             'carrier-grade NAT' => array('100.64.0.1'),
             'loopback' => array('127.0.0.1'),
             'zero network' => array('0.0.0.0'),
@@ -204,7 +206,9 @@ class ForSaleListTest extends TestCase
 
     public function testPublicHostsAreNotPrivate(): void
     {
+        // 192.0.0.9 and 192.0.0.10 are the two globally reachable anycast addresses in 192.0.0.0/24 (5.01.0 small fixes)
         foreach (array('172.15.0.1', '172.32.0.1', '100.128.0.1', '8.8.8.8', '2001:4860:4860::8888', '::ffff:8.8.8.8',
+            '192.0.0.9', '192.0.0.10', '::ffff:192.0.0.9',
             'sedo.com', 'local.example', 'lan.example.com', 'market.localhost.example') as $host) {
             $this->assertFalse(ForSaleList::isPrivateHost($host), $host);
         }

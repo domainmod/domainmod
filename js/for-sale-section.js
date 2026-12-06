@@ -24,6 +24,10 @@
  * (a Save still saves them). Typing a Listing URL ticks its marketplace, since a URL is only saved with its box ticked
  * (unticking keeps the URL in the field, so a listing can still be removed). Without JavaScript, the page shows them as
  * they were drawn, and the switch still decides whether the domain is for sale.
+ *
+ * A Save sends only the Listing URLs it reads, the ticked marketplaces' ones that aren't blank (a ticked marketplace
+ * without one is saved with no URL either way, and blank means only the characters PHP's trim() removes), so a site with very many marketplaces doesn't reach PHP's
+ * max_input_vars with empty fields and lose the end of the form.
  */
 (function () {
     'use strict';
@@ -47,6 +51,15 @@
                     if (box && url.value.trim() !== '') box.checked = true;
                 });
             });
+            var form = section.closest('form');
+            if (form) {
+                form.addEventListener('formdata', function (event) {
+                    section.querySelectorAll('input[id^="new_listing_url_"]').forEach(function (url) {
+                        var box = document.getElementById('new_listed_' + url.id.slice('new_listing_url_'.length));
+                        if (!box || !box.checked || /^[ \t\n\r\0\x0B]*$/.test(url.value)) event.formData.delete(url.name);
+                    });
+                });
+            }
             sync(section);
         });
     });

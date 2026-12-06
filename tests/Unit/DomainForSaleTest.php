@@ -255,6 +255,47 @@ class DomainForSaleTest extends TestCase
         $this->assertStringContainsString("if (box && url.value.trim() !== '') box.checked = true;", $script);
     }
 
+    /*
+     * A Save sends only the ticked marketplaces' Listing URLs that aren't blank (5.01.0 small fixes): every
+     * marketplace's field was posted, so a site with very many marketplaces and a low max_input_vars could lose the
+     * form's end marker and refuse every save. The server reads only the ticked ones anyway (postedListings()).
+     */
+    public function testUntickedListingUrlsAreNotPosted(): void
+    {
+        $script = (string) file_get_contents(dirname(__DIR__, 2) . '/js/for-sale-section.js');
+        $this->assertStringContainsString("form.addEventListener('formdata', function (event) {", $script);
+        // (blank only as PHP's trim() sees it, so a URL of a non-breaking space still reaches the server's check)
+        $this->assertStringContainsString('if (!box || !box.checked || /^[ \\t\\n\\r\\0\\x0B]*$/.test(url.value)) event.formData.delete(url.name);', $script);
+        // The script's selectors and the name it deletes match the fields the section draws, inside a form
+        $html = DomainInvesting::editFields(new Form(), array('on' => 1, 'asking' => '', 'min' => '', 'currency_id' => 0,
+            'listings' => array()), array(2 => 'Sedo'), array(), '', '');
+        $this->assertStringContainsString('name="new_listed[2]" id="new_listed_2"', $html);
+        $this->assertMatchesRegularExpression('/name="new_listing_url\[2\]" id="new_listing_url_2"/', $html);
+        $this->assertStringContainsString('data-domainmod-for-sale-section', $html);
+        $this->assertStringContainsString("var form = section.closest('form');", $script);
+        // An unticked marketplace's URL is never read, and a ticked one without a URL is saved with none, so leaving them
+        // out changes nothing that's saved
+        $this->assertSame(array(2 => 'https://sedo.com/x', 5 => ''), DomainInvesting::postedListings(array('2' => '1', '5' => '1'),
+            array('2' => 'https://sedo.com/x')));
+    }
+
+    /*
+     * The Marketplaces page counts every listed domain, Sold and Expired ones too (5.01.0 small fixes): their listings
+     * are kept and still stop the marketplace being deleted, so a page that left them out could show a dash while Delete
+     * said a domain was still listed, with no way to find it. The count's link opens the Domains list in All Statuses.
+     */
+    public function testTheMarketplacesPageCountsRetainedListings(): void
+    {
+        $page = (string) file_get_contents(dirname(__DIR__, 2) . '/assets/marketplaces.php');
+        // (nothing follows the join's condition on its line, whatever SQL the page adds after it)
+        $this->assertMatchesRegularExpression('/LEFT JOIN domains AS d ON d\.id = dl\.domain_id(?="|\n)/', $page);
+        $this->assertStringNotContainsString("d.active NOT IN ('0', '10')", $page);
+        $this->assertStringContainsString('<a href="../domains/index.php?mpid=<?php echo (int) $row->id; ?>&amp;is_active=ALL">', $page);
+        // The delete counts the same listings
+        $edit = (string) file_get_contents(dirname(__DIR__, 2) . '/assets/edit/marketplace.php');
+        $this->assertStringContainsString("SELECT count(*)\n            FROM domain_listings\n            WHERE marketplace_id = :mpid", $edit);
+    }
+
     // Mark For Sale's success notice is shown only when a domain was marked (every one could be Sold or Expired)
     public function testTheBulkUpdaterSaysSoOnlyWhenADomainWasMarked(): void
     {

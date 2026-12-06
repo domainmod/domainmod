@@ -46,16 +46,17 @@ $available = DomainMOD\DomainInvesting::isAvailable($pdo);
 $offers_available = $available && DomainMOD\DomainOffers::isAvailable($pdo);
 
 /*
- * Every marketplace, with how many domains are listed on it (domains that aren't Sold or Expired), and how many offers
- * and inquiries came from it (every one, from its own grouped subquery, so the listings join can't multiply it). Every
- * marketplace is shown, used or not, since the edit page offers them all.
+ * Every marketplace, with how many domains are listed on it, whatever their status: a Sold or Expired domain keeps its
+ * listings, which still stop the marketplace being deleted, so they're counted and the count's link shows every status.
+ * Its offers and inquiries, every one, are counted in their own grouped subquery, so the listings join can't multiply
+ * them. Every marketplace is shown, used or not, since the edit page offers them all.
  */
 $result = $available ? $pdo->query("
     SELECT m.id, m.`name`, m.url, m.notes, m.creation_type_id, m.created_by, m.insert_time, m.update_time,
         COUNT(d.id) AS listed" . ($offers_available ? ", COALESCE(MAX(mo.offers), 0) AS offers" : ", 0 AS offers") . "
     FROM marketplaces AS m
     LEFT JOIN domain_listings AS dl ON dl.marketplace_id = m.id
-    LEFT JOIN domains AS d ON d.id = dl.domain_id AND d.active NOT IN ('0', '10')" . ($offers_available ? "
+    LEFT JOIN domains AS d ON d.id = dl.domain_id" . ($offers_available ? "
     LEFT JOIN (SELECT marketplace_id, COUNT(*) AS offers
                FROM domain_offers
                GROUP BY marketplace_id) AS mo ON mo.marketplace_id = m.id" : "") . "
@@ -185,7 +186,7 @@ if (!$available) {
 
                     if ((int) $row->listed >= 1) { ?>
 
-                        <a href="../domains/index.php?mpid=<?php echo (int) $row->id; ?>"><?php echo number_format((int) $row->listed); ?></a><?php
+                        <a href="../domains/index.php?mpid=<?php echo (int) $row->id; ?>&amp;is_active=ALL"><?php echo number_format((int) $row->listed); ?></a><?php
 
                     } else {
 

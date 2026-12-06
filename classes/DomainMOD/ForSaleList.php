@@ -68,6 +68,9 @@ class ForSaleList
         array('169.254.0.0', 16), array('172.16.0.0', 12), array('192.0.0.0', 24), array('192.168.0.0', 16),
         array('198.18.0.0', 15), array('224.0.0.0', 3));
 
+    // Addresses inside those ranges that IANA lists as globally reachable (two anycast services in 192.0.0.0/24)
+    const PUBLIC_IPV4 = array('192.0.0.9', '192.0.0.10');
+
     // The same for IPv6: unspecified, loopback, unique local, link-local, site-local, and multicast
     const PRIVATE_IPV6 = array(array('::', 128), array('::1', 128), array('fc00::', 7), array('fe80::', 10),
         array('fec0::', 10), array('ff00::', 8));
@@ -295,8 +298,9 @@ class ForSaleList
 
     /*
      * Whether a host, in canonical form (see canonicalHost()), is private or internal: an address in one of the
-     * PRIVATE_IPV4 or PRIVATE_IPV6 ranges (an IPv6 address that carries an IPv4 one, mapped, compatible, or NAT64, is
-     * judged by that IPv4 address), a single-label name such as nas, or a name ending in one of the PRIVATE_SUFFIXES
+     * PRIVATE_IPV4 or PRIVATE_IPV6 ranges, apart from the PUBLIC_IPV4 addresses (an IPv6 address that carries an IPv4
+     * one, mapped, compatible, or NAT64, is judged by that IPv4 address), a single-label name such as nas, or a name
+     * ending in one of the PRIVATE_SUFFIXES
      */
     public static function isPrivateHost($host)
     {
@@ -310,19 +314,26 @@ class ForSaleList
                 || $prefix === "\x00\x64\xff\x9b" . str_repeat("\0", 8)) {
                 // ::ffff:a.b.c.d, ::a.b.c.d, and 64:ff9b::a.b.c.d, judged by their IPv4 address (:: and ::1 included)
                 if ($packed === str_repeat("\0", 16) || $packed === str_repeat("\0", 15) . "\x01") return true;
-                return self::inRanges(substr($packed, 12), self::PRIVATE_IPV4);
+                return self::isPrivateIpv4(substr($packed, 12));
             }
             return self::inRanges($packed, self::PRIVATE_IPV6);
         }
         if (preg_match('/^[0-9]+(\.[0-9]+){3}$/', $host)) {
             $packed = @inet_pton($host);
-            return $packed === false || self::inRanges($packed, self::PRIVATE_IPV4);
+            return $packed === false || self::isPrivateIpv4($packed);
         }
         if (strpos($host, '.') === false) return true;
         foreach (self::PRIVATE_SUFFIXES as $suffix) {
             if ($host === $suffix || substr($host, -strlen($suffix) - 1) === '.' . $suffix) return true;
         }
         return false;
+    }
+
+    // Whether a packed IPv4 address (as inet_pton() returns it) is private: in a PRIVATE_IPV4 range, and not a PUBLIC_IPV4 one
+    private static function isPrivateIpv4($packed)
+    {
+        if (in_array(inet_ntop($packed), self::PUBLIC_IPV4, true)) return false;
+        return self::inRanges($packed, self::PRIVATE_IPV4);
     }
 
     // Whether a packed address ($packed, as inet_pton() returns it) is in one of $ranges, each array(network, prefix length)
