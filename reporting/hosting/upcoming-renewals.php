@@ -71,22 +71,24 @@ $money = function ($amount) use ($currency) {
     return $currency->format($amount, $_SESSION['s_default_currency_symbol'], $_SESSION['s_default_currency_symbol_order'], $_SESSION['s_default_currency_symbol_space']);
 };
 
-// The 90 days' renewals: the stored dates that have passed (overdue, or waiting for the renewal to be confirmed), then
-// each projected renewal from today on
-$rows = DomainMOD\HostingReport::renewalList($services, $today, DomainMOD\Hosting::addDays($today, 90));
-
 // The 30, 60, and 90 day windows' tiles count the renewals from today through that many days ahead (a passed date isn't
-// in them), and the chosen window's list has the passed dates, then the renewals by the window's end
-$windows = DomainMOD\HostingReport::windowTotals($rows, $today, array(30, 60, 90));
+// in them). The renewals are read one at a time (see DomainMOD\HostingReport::eachRenewal()), so many monthly services
+// don't run the page out of memory.
+$windows = DomainMOD\HostingReport::windowTotals(DomainMOD\HostingReport::eachRenewal($services, $today,
+    DomainMOD\Hosting::addDays($today, 90)), $today, array(30, 60, 90));
 
+// The chosen window's list: the stored dates that have passed (overdue, or waiting for the renewal to be confirmed),
+// then each projected renewal from today through the window's end, read afresh for each pass over it
 $window_end = DomainMOD\Hosting::addDays($today, $days);
-$list = array_values(array_filter($rows, function ($row) use ($window_end) {
-    return $row->renewal_date <= $window_end;
-}));
+$list = function () use ($services, $today, $window_end) {
+    return DomainMOD\HostingReport::eachRenewal($services, $today, $window_end);
+};
 
+$list_count = 0;
 $list_cost = 0.0;
 $list_missing = 0;
-foreach ($list as $row) {
+foreach ($list() as $row) {
+    $list_count++;
     if ($row->has_fee && $row->has_rate) {
         $list_cost += (float) $row->converted_cost;
     } else {
@@ -123,7 +125,7 @@ $term_text = function ($row) {
 
 $window_title = sprintf(_('Hosting service renewals that have passed or are due in the next %s days'), $days);
 
-if ($export_data === 1 && $list) {
+if ($export_data === 1 && $list_count > 0) {
 
     $export = new DomainMOD\Export();
     // Its rows write names, notes, and other text as stored, so they're decoded (see Export::decodesStoredText())
@@ -135,7 +137,7 @@ if ($export_data === 1 && $list) {
 
     $export->writeBlankRow($export_file);
 
-    $row_contents = array($window_title . ':', number_format(count($list)));
+    $row_contents = array($window_title . ':', number_format($list_count));
     $export->writeRow($export_file, $row_contents);
 
     $row_contents = array(_('Renewal Cost') . ':', $money($list_cost), $_SESSION['s_default_currency']);
@@ -160,7 +162,7 @@ if ($export_data === 1 && $list) {
     );
     $export->writeRow($export_file, $row_contents);
 
-    foreach ($list as $row) {
+    foreach ($list() as $row) {
         $row_contents = array(
             $row->name,
             $row->renewal_date,
@@ -206,7 +208,7 @@ $hosting_available = true;
 <?php
 // The page's actions, drawn in the page header (see Layout::renderPageActions())
 $layout->addPageAction(_('View Full Report'), $report_filename, 'bi-arrow-counterclockwise');
-if ($list) $layout->addPageAction(_('Export Report'), $report_filename . '?export_data=1&days=' . $days, 'bi-download'); ?>
+if ($list_count > 0) $layout->addPageAction(_('Export Report'), $report_filename . '?export_data=1&days=' . $days, 'bi-download'); ?>
 
 <div class="row gy-4"><?php
     foreach ($windows as $window_days => $window) {
@@ -237,10 +239,10 @@ if ($services) {
 </div>
 
 <?php
-if ($list) { ?>
+if ($list_count > 0) { ?>
 
     <strong><?php echo _('Renewal Cost'); ?>:</strong> <?php echo $money($list_cost); ?> <?php echo $_SESSION['s_default_currency']; ?><BR>
-    <strong><?php echo _('Number of Renewals'); ?>:</strong> <?php echo number_format(count($list)); ?><BR><?php
+    <strong><?php echo _('Number of Renewals'); ?>:</strong> <?php echo number_format($list_count); ?><BR><?php
 
     if ($list_missing > 0) { ?>
         <em><?php echo sprintf(ngettext('%s renewal has no fee or rate and is left out of the cost.', '%s renewals have no fee or rate and are left out of the cost.', $list_missing), number_format($list_missing)); ?></em><BR><?php
@@ -264,7 +266,7 @@ if ($list) { ?>
         </thead>
         <tbody><?php
 
-        foreach ($list as $row) { ?>
+        foreach ($list() as $row) { ?>
 
             <tr>
                 <td><a href="<?php echo WEB_ROOT; ?>/hosting/edit.php?hsid=<?php echo (int) $row->id; ?>"><?php echo $row->name; ?></a></td>

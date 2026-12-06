@@ -287,7 +287,7 @@ class ReportFigures
                 // Hosting's projected renewals, as Hosting Renewals lists them
                 $today = $this->today($type);
                 $end = Hosting::addDays($today, self::UPCOMING_DAYS);
-                $totals = HostingReport::windowTotals(HostingReport::renewalList($this->rows($type), $today, $end),
+                $totals = HostingReport::windowTotals(HostingReport::eachRenewal($this->rows($type), $today, $end),
                     $today, array(self::UPCOMING_DAYS));
                 $figures[$type] = $totals[self::UPCOMING_DAYS];
             } else {

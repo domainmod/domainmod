@@ -253,15 +253,24 @@ class HostingReport
      * hosting date) once, with its renewal state (Hosting::renewalState(), Overdue or Confirm renewal), then every
      * projected renewal from $today through $end, each a copy of its service row with renewal_date, projected, state,
      * overdue, and confirm set. The passed stored dates come first, by date (as $services is sorted), then the rest by
-     * date, which is the order the page's default sort by Renewal Date gives too.
+     * date, which is the order the page's default sort by Renewal Date gives too. eachRenewal() gives the same rows one
+     * at a time.
      */
     public static function renewalList($services, $today, $end)
     {
-        $passed = array();
-        $valid = array();
-        foreach ($services as $service) {
-            // A billing term DomainMOD doesn't know gives no projected renewals, but a passed stored date is still listed
-            if (Hosting::validTerm($service->billing_term)) $valid[] = $service;
+        return iterator_to_array(self::eachRenewal($services, $today, $end), false);
+    }
+
+    /*
+     * renewalList()'s rows one at a time, in the same order, so a page with many monthly services never holds a copy of
+     * a service for each of its renewals at once (with 50,000 monthly services, Hosting Renewals ran out of memory at
+     * 128 MB). Each projected renewal is kept only as its service's key in $services (an array), grouped by date, until
+     * its row is given. It can be read only once: call it again for another pass.
+     */
+    public static function eachRenewal($services, $today, $end)
+    {
+        $by_date = array();
+        foreach ($services as $index => $service) {
             if ($service->expiry_date < $today) {
                 $row = clone $service;
                 $row->renewal_date = $service->expiry_date;
@@ -269,33 +278,54 @@ class HostingReport
                 $row->state = self::state($service, $today);
                 $row->overdue = $row->state === Hosting::STATE_OVERDUE;
                 $row->confirm = $row->state === Hosting::STATE_CONFIRM;
-                $passed[] = $row;
+                yield $row;
+            }
+            // A billing term DomainMOD doesn't know gives no projected renewals, but a passed stored date is still listed
+            if (!Hosting::validTerm($service->billing_term)) continue;
+            foreach (Hosting::renewalsInRange($service->expiry_date, $service->billing_term, $service->renewal_day,
+                $today, $end) as $date) {
+                $by_date[$date][] = $index;
             }
         }
 
-        $upcoming = self::payments($valid, $today, $end);
-        foreach ($upcoming as $row) {
-            $row->state = '';
-            $row->overdue = false;
-            $row->confirm = false;
+        // By date, then name and ID, as payments() sorts them
+        ksort($by_date, SORT_STRING);
+        foreach ($by_date as $date => $indexes) {
+            usort($indexes, function ($a, $b) use ($services) {
+                return array(strtolower((string) $services[$a]->name), (int) $services[$a]->id) <=>
+                    array(strtolower((string) $services[$b]->name), (int) $services[$b]->id);
+            });
+            foreach ($indexes as $index) {
+                $row = clone $services[$index];
+                $row->renewal_date = $date;
+                $row->projected = $date !== $services[$index]->expiry_date;
+                $row->state = '';
+                $row->overdue = false;
+                $row->confirm = false;
+                yield $row;
+            }
+            unset($by_date[$date]);
         }
-
-        return array_merge($passed, $upcoming);
     }
 
     /*
-     * Hosting Renewals' tiles from renewalList() rows: for each of $windows (numbers of days), the renewals from $today
-     * (the hosting date) through that many days ahead ('count'), the cost of those with a fee and a rate ('cost'), and
-     * how many have neither ('missing'). A stored date that has passed (Overdue or Confirm renewal) is never in them, so
-     * a service due yesterday adds only its next renewal.
+     * Hosting Renewals' tiles from renewalList() or eachRenewal() rows: for each of $windows (numbers of days), the
+     * renewals from $today (the hosting date) through that many days ahead ('count'), the cost of those with a fee and a
+     * rate ('cost'), and how many have neither ('missing'). A stored date that has passed (Overdue or Confirm renewal) is
+     * never in them, so a service due yesterday adds only its next renewal.
      */
     public static function windowTotals($rows, $today, array $windows)
     {
         $totals = array();
+        $ends = array();
         foreach ($windows as $days) {
-            $end = Hosting::addDays($today, (int) $days);
+            $ends[$days] = Hosting::addDays($today, (int) $days);
             $totals[$days] = array('count' => 0, 'cost' => 0.0, 'missing' => 0);
-            foreach ($rows as $row) {
+        }
+        // One pass, so $rows can be eachRenewal()'s rows, which are read once. Each window still adds its rows in list
+        // order.
+        foreach ($rows as $row) {
+            foreach ($ends as $days => $end) {
                 if ($row->renewal_date < $today || $row->renewal_date > $end) continue;
                 $totals[$days]['count']++;
                 if ($row->has_fee && $row->has_rate) {
