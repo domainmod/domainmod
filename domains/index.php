@@ -1913,7 +1913,7 @@ if ($segid !== 0) {
     }
     // The segment's domains that the Total Yearly Cost leaves out, said under its summary, as under the list's own total
     $segment_left_out = $result ? (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('domains',
-        $no_fee_count, $no_rate_count, $no_currency_count) : '';
+        $no_fee_count, $no_rate_count, $no_currency_count, $filter_toolbar->activeCount() > 0) : '';
     foreach (array('inactive' => array(_('Matching But Inactive Domains'), $totalrows_inactive),
                  'filtered' => array(_('Matching But Filtered Domains'), $totalrows_filtered),
                  'missing' => array(_('Missing Domains'), $totalrows_missing)) as $results_type => $results_fact) {
@@ -1960,7 +1960,7 @@ if ($result) {
         // The domains with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed,
         // so the total leaves them out (see DomainMOD\FeeNotes)
         $list_left_out = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('domains', $no_fee_count,
-            $no_rate_count, $no_currency_count);
+            $no_rate_count, $no_currency_count, $filter_toolbar->activeCount() > 0);
         if ($list_left_out !== '') echo '<BR>' . $list_left_out; ?>
         <BR>
 

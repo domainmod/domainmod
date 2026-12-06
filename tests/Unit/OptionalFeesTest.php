@@ -277,9 +277,24 @@ class OptionalFeesTest extends TestCase
         $this->assertStringNotContainsString('tries again', $this->notes(true)->listLines('hosting', 0, 1, 1));
 
         $this->assertSame('', $this->notes(false)->listLines('domains', 0, 0));
+        $this->assertSame('', $this->notes(false)->listLines('domains', 0, 0, 0, true));
         $this->assertStringContainsString('3 domains have no fee, so their costs are left out of this report.', $this->notes(false)->reportLines('domains', 3, 0));
         $this->assertStringContainsString('1 SSL certificate has no fee, so its cost is left out of this report.', $this->notes(false)->reportLines('ssl', 1, 0));
         $this->assertStringContainsString('It tries again when this report loads, at most once an hour.', $this->notes(true)->reportLines('hosting', 0, 2));
+    }
+
+    // With a filter or keyword on, the lines say the counts cover only the results shown, since Missing Fees lists the
+    // missing fees of every item
+    public function testFilteredListsSayTheCountsAreTheResults()
+    {
+        $html = $this->notes(false)->listLines('domains', 2, 1, 0, true);
+        $this->assertStringContainsString("2 domains in these results have no fee and aren&#039;t in the total. <a href=\"/dm/reporting/domains/registrar-fees.php?all=0#missing\">Add the missing fees</a>", $html);
+        $this->assertStringContainsString("The cost of 1 domain in these results is left out of the total because there&#039;s no conversion rate for its fee currency.", $html);
+        $this->assertStringContainsString('1 SSL certificate in these results has no fee', $this->notes(true)->listLines('ssl', 1, 0, 0, true));
+        $this->assertStringContainsString('The costs of 3 hosting services in these results are left out of the total because there are no conversion rates for their fee currencies.',
+            $this->notes(false)->listLines('hosting', 0, 3, 0, true));
+        // Unfiltered, the lines read as before
+        $this->assertStringNotContainsString('in these results', $this->notes(false)->listLines('domains', 2, 1, 0));
     }
 
     // Each list and the segment summary show the lines, whether the Fee column is on or off
@@ -288,9 +303,12 @@ class OptionalFeesTest extends TestCase
         foreach (array('domains/index.php' => 'domains', 'ssl/index.php' => 'ssl', 'hosting/index.php' => 'hosting') as $page => $type) {
             $source = self::source($page);
             $this->assertStringContainsString("->listLines('" . $type . "', \$no_fee_count", $source, $page);
+            // Every list says whether a filter or keyword is on (any active filter, the keyword included)
+            $this->assertStringContainsString("\$no_rate_count, \$no_currency_count, \$filter_toolbar->activeCount() > 0);", $source, $page);
             $this->assertStringNotContainsString("s_display_" . ($type === 'ssl' ? 'ssl' : 'domain') . "_fee'] == '1' && \$list_left_out", $source);
         }
         $this->assertStringContainsString('$segment_left_out', self::source('domains/index.php'));
+        $this->assertStringContainsString("\$no_fee_count, \$no_rate_count, \$no_currency_count, \$filter_toolbar->activeCount() > 0) : '';", self::source('domains/index.php'));
     }
 
     // The cost reports and All Costs say how many matching items they leave out (see CostReport::leftOut())

@@ -1209,7 +1209,7 @@ if ($result) {
     // The certificates with no fee or no conversion rate are listed, with "No fee" or "No rate", but can't be costed, so
     // the total leaves them out (see DomainMOD\FeeNotes)
     $list_left_out = (new DomainMOD\FeeNotes(($_SESSION['s_read_only'] ?? '') == '1'))->listLines('ssl', $no_fee_count,
-        $no_rate_count, $no_currency_count);
+        $no_rate_count, $no_currency_count, $filter_toolbar->activeCount() > 0);
     if ($list_left_out !== '') echo '<BR>' . $list_left_out; ?>
     <BR><?php
 

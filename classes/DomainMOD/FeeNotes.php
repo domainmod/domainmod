@@ -50,11 +50,25 @@ class FeeNotes
 
     /*
      * The sentence for a type's items with no fee under a list's total, such as "3 domains have no fee and aren't in the
-     * total.", plain text
+     * total.", plain text. With $filtered (a filter or keyword is on), it says the count covers only the results shown,
+     * such as "3 domains in these results have no fee and aren't in the total.", since the Missing Fees section it links
+     * to lists the missing fees of every item, not only those results.
      */
-    public static function listNoFeeText($type, $count)
+    public static function listNoFeeText($type, $count, $filtered = false)
     {
         $number = number_format((int) $count);
+        if ($filtered) {
+            if ($type === 'ssl') {
+                return sprintf(ngettext("%s SSL certificate in these results has no fee and isn't in the total.",
+                    "%s SSL certificates in these results have no fee and aren't in the total.", (int) $count), $number);
+            }
+            if ($type === 'hosting') {
+                return sprintf(ngettext("%s hosting service in these results has no fee and isn't in the total.",
+                    "%s hosting services in these results have no fee and aren't in the total.", (int) $count), $number);
+            }
+            return sprintf(ngettext("%s domain in these results has no fee and isn't in the total.",
+                "%s domains in these results have no fee and aren't in the total.", (int) $count), $number);
+        }
         if ($type === 'ssl') {
             return sprintf(ngettext("%s SSL certificate has no fee and isn't in the total.",
                 "%s SSL certificates have no fee and aren't in the total.", (int) $count), $number);
@@ -67,10 +81,26 @@ class FeeNotes
             (int) $count), $number);
     }
 
-    // The sentence for a type's items with a fee but no conversion rate under a list's total, plain text
-    public static function listNoRateText($type, $count)
+    // The sentence for a type's items with a fee but no conversion rate under a list's total, plain text, saying the
+    // count covers only the results shown with $filtered (see listNoFeeText())
+    public static function listNoRateText($type, $count, $filtered = false)
     {
         $number = number_format((int) $count);
+        if ($filtered) {
+            if ($type === 'ssl') {
+                return sprintf(ngettext("The cost of %s SSL certificate in these results is left out of the total because there's no conversion rate for its fee currency.",
+                    "The costs of %s SSL certificates in these results are left out of the total because there are no conversion rates for their fee currencies.",
+                    (int) $count), $number);
+            }
+            if ($type === 'hosting') {
+                return sprintf(ngettext("The cost of %s hosting service in these results is left out of the total because there's no conversion rate for its fee currency.",
+                    "The costs of %s hosting services in these results are left out of the total because there are no conversion rates for their fee currencies.",
+                    (int) $count), $number);
+            }
+            return sprintf(ngettext("The cost of %s domain in these results is left out of the total because there's no conversion rate for its fee currency.",
+                "The costs of %s domains in these results are left out of the total because there are no conversion rates for their fee currencies.",
+                (int) $count), $number);
+        }
         if ($type === 'ssl') {
             return sprintf(ngettext("%s SSL certificate's cost is left out of the total because there's no conversion rate for its fee currency.",
                 "%s SSL certificates' costs are left out of the total because there are no conversion rates for their fee currencies.",
@@ -204,11 +234,12 @@ class FeeNotes
      * The lines under a list's total: how many of its items have no fee, with a link to the missing fees, and how many
      * have no conversion rate, with the way to get one ($no_currency_count of those have a fee whose currency no longer
      * exists). Each line only when it has items, and '' when neither has. $type is 'domains', 'ssl', or 'hosting'.
+     * $filtered is whether any filter or keyword is on, so the lines say the counts cover only the results shown.
      */
-    public function listLines($type, $no_fee_count, $no_rate_count, $no_currency_count = 0)
+    public function listLines($type, $no_fee_count, $no_rate_count, $no_currency_count = 0, $filtered = false)
     {
-        return $this->lines($type, (int) $no_fee_count > 0 ? self::listNoFeeText($type, $no_fee_count) : '',
-            (int) $no_rate_count > 0 ? self::listNoRateText($type, $no_rate_count) : '', $no_rate_count, $no_currency_count,
+        return $this->lines($type, (int) $no_fee_count > 0 ? self::listNoFeeText($type, $no_fee_count, $filtered) : '',
+            (int) $no_rate_count > 0 ? self::listNoRateText($type, $no_rate_count, $filtered) : '', $no_rate_count, $no_currency_count,
             _('It tries again when this list loads, at most once an hour.'));
     }
 
