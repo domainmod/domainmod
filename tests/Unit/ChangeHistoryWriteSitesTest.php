@@ -489,7 +489,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         $this->assertStringContainsString('            if ($new_service_ids) {' . "\n" . '                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {',
             file_get_contents($root . '/queue/edit/index.php'));
         $edit = file_get_contents($root . '/domains/edit.php');
-        $this->assertStringContainsString('            if ($services_change) {' . "\n" . '                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {', $edit);
+        // (inside the Save's retry loop, see EditDomainSaveRetryTest)
+        $this->assertStringContainsString('                if ($services_change) {' . "\n" . '                    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {', $edit);
         // The domain is locked and captured before its link rows, which are read with a locking read before the check
         $capture = strpos($edit, "\$history_before = \$history_op->capture('domain', array(\$did));");
         $this->assertLessThan(strpos($edit, '$domain_links->lockedForDomains(array($did))'), $capture);

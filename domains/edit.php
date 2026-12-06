@@ -488,384 +488,408 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
          * (see DomainMOD\Hosting).
          */
         $services_change = $services_shown && !DomainMOD\DomainHostingLinks::sameIds($new_service_ids, $services_original);
-        $hosting_locked = false;
 
-        try {
+        /*
+         * The Save is tried once more when its first try meets a deadlock or a lock wait timeout, either of which rolls it
+         * back cleanly. Two Saves of different domains that each add a first listing lock the same gap in domain_listings
+         * (see DomainMOD\DomainInvesting::listings()), and one of them is chosen as the deadlock's victim. The retry is
+         * the same as DomainMOD\DomainList::writeSegmentFlags()'s.
+         */
+        for ($save_attempt = 1; ; $save_attempt++) {
 
-            if ($services_change) {
-                if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
-                    throw new DomainMOD\HostingServiceRefused(DomainMOD\Hosting::busyMessage(), DomainMOD\HostingServiceRefused::BUSY);
+            $hosting_locked = false;
+            // Once the Save has committed, a later error (such as the live DNS recompare's) never runs it again
+            $save_committed = false;
+
+            try {
+
+                if ($services_change) {
+                    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+                        throw new DomainMOD\HostingServiceRefused(DomainMOD\Hosting::busyMessage(), DomainMOD\HostingServiceRefused::BUSY);
+                    }
+                    $hosting_locked = true;
                 }
-                $hosting_locked = true;
-            }
 
-            $pdo->beginTransaction();
+                $pdo->beginTransaction();
 
-            // The Save is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
+                // The Save is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+                $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
 
-            // The record may have been deleted while the form was open, and then nothing is saved. A locking read, so it
-            // never opens the transaction's snapshot before the capture's locking read of the same row.
-            $stmt = $pdo->prepare("
-                SELECT id
-                FROM domains
-                WHERE id = :record_id
-                FOR UPDATE");
-            $stmt->bindValue('record_id', $did, PDO::PARAM_INT);
-            $stmt->execute();
-            $record_exists = $stmt->fetchColumn();
-            $stmt->closeCursor();
-
-            if (!$record_exists) {
-
-                if ($pdo->InTransaction()) $pdo->rollback();
-                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That domain no longer exists.') . '<BR>';
-                header("Location: ../domains/index.php");
-                exit;
-
-            }
-
-            // The domain as it was, locked, so only what this Save really changes is recorded
-            $history_before = $history_op->capture('domain', array($did));
-
-            /*
-             * The redirect, read under the domain's lock: a Save that leaves the fields as they were drawn keeps whatever
-             * is saved now, and one that changes them while the saved settings differ from the drawn ones is refused.
-             * The settings that would be saved are checked again against the stored name, so no combination of tabs
-             * can leave a domain redirecting to itself. Changing them, or moving the status into or out of Expired or
-             * Sold, raises redirect_revision below, so an earlier check's result is never shown for the new settings.
-             */
-            $redirect_write = false;
-            $redirect_bump = false;
-            if ($redirect_available) {
+                // The record may have been deleted while the form was open, and then nothing is saved. A locking read, so it
+                // never opens the transaction's snapshot before the capture's locking read of the same row.
                 $stmt = $pdo->prepare("
-                    SELECT domain, active, redirect_url, redirect_type
+                    SELECT id
                     FROM domains
-                    WHERE id = :did");
-                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                    WHERE id = :record_id
+                    FOR UPDATE");
+                $stmt->bindValue('record_id', $did, PDO::PARAM_INT);
                 $stmt->execute();
-                $redirect_saved = $stmt->fetch();
+                $record_exists = $stmt->fetchColumn();
                 $stmt->closeCursor();
-                $redirect_final = array((string) $redirect_saved->redirect_url, (int) $redirect_saved->redirect_type);
-                if ($redirect_shown) {
-                    $redirect_drawn = array($redirect_drawn_url, $redirect_drawn_url === '' ? DomainMOD\RedirectCheck::TYPE_ANY : $redirect_drawn_type);
-                    if ($redirect_save !== $redirect_drawn) {
-                        if ($redirect_final !== $redirect_drawn) {
-                            $pdo->rollback();
-                            throw new DomainMOD\RedirectSettingsChanged(_("Someone else changed this domain's redirect since you opened this page."));
-                        }
-                        $redirect_write = $redirect_save !== $redirect_final;
-                        $redirect_final = $redirect_save;
-                    }
-                }
-                if (DomainMOD\RedirectCheck::pointsAtItself($redirect_final[0], $redirect_saved->domain)) {
-                    $pdo->rollback();
-                    throw new DomainMOD\RedirectSettingsChanged(DomainMOD\RedirectCheck::targetErrorMessage('self'));
-                }
-                $redirect_bump = $redirect_write || DomainMOD\RedirectCheck::statusCrossesLive($redirect_saved->active, $new_active);
-            }
 
-            /*
-             * The hosting services, when this Save changes them: the domain's links, locked after the domain, must still
-             * be the ones the form was drawn with, or someone changed them since, and nothing is saved (the form shows
-             * again with the current links). Then every chosen service must still exist, and a cancelled one is kept
-             * only when the domain already has it. Nothing is saved, and the form shows again with the services marked,
-             * when one can't be used.
-             */
-            $services_current = array();
-            if ($services_change) {
-                $domain_links = new DomainMOD\DomainHostingLinks($pdo);
-                $services_current = $domain_links->lockedForDomains(array($did))[$did] ?? array();
-                if (!DomainMOD\DomainHostingLinks::sameIds($services_current, $services_original)) {
-                    $pdo->rollback();
-                    throw new DomainMOD\HostingLinksChanged(_("This domain's hosting services were changed since the page was opened. Check them, then save again."));
-                }
-                $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids, $services_current);
-                if ($service_errors) {
-                    $pdo->rollback();
-                    throw new DomainMOD\HostingServiceRefused(reset($service_errors));
-                }
-            }
+                if (!$record_exists) {
 
-            /*
-             * The for-sale details, read under the domain's lock. A Save that changes the listings (they differ from the
-             * ones the form was drawn with) is refused when the stored ones changed since, and one that leaves them as
-             * drawn keeps whatever is stored now. Every marketplace it lists is locked, so none can be deleted meanwhile.
-             */
-            $investing_before = null;
-            $listings_current = array();
-            $listings_final = array();
-            if ($investing_available) {
-                $stmt = $pdo->prepare("
-                    SELECT for_sale
-                    FROM domains
-                    WHERE id = :did");
-                $stmt->bindValue('did', $did, PDO::PARAM_INT);
-                $stmt->execute();
-                $investing_before = (int) $stmt->fetchColumn();
-                $stmt->closeCursor();
-                $listings_current = DomainMOD\DomainInvesting::listings($pdo, array($did), 'update')[$did] ?? array();
-                $listings_final = $listings_current;
-                if ($for_sale_shown) {
-                    $listings_posted = $for_sale_save[3];
-                    if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_posted))) {
-                        if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_current))) {
-                            $pdo->rollback();
-                            throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::listingsChangedMessage());
-                        }
-                        $listings_final = $listings_posted;
-                    }
-                    $locked_marketplaces = DomainMOD\DomainInvesting::lockMarketplaces($pdo, array_keys($listings_final));
-                    if (count($locked_marketplaces) !== count($listings_final)) {
-                        $pdo->rollback();
-                        throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::marketplaceGoneMessage());
-                    }
-                }
-            }
-
-            $stmt = $pdo->prepare("
-                SELECT registrar_id, owner_id
-                FROM registrar_accounts
-                WHERE id = :new_account_id");
-            $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
-            $stmt->execute();
-            $result = $stmt->fetch();
-            $stmt->closeCursor();
-
-            if (!$result) {
-
-                // the account was deleted while the form was open (or the form was changed), so nothing is saved
-                if ($pdo->InTransaction()) $pdo->rollback();
-                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The registrar account you chose no longer exists. Please choose another one.') . '<BR>';
-                header("Location: edit.php?did=" . $did . "");
-                exit;
-
-            }
-
-            $new_registrar_id = $result->registrar_id;
-            $new_owner_id = $result->owner_id;
-
-            /*
-             * The domain's fee and cost by the shared rules (see DomainMOD\FeeAssign::itemFee()): it keeps its current fee
-             * when that's valid for the registrar and TLD it's saved with, and otherwise gets that group's fee (or none),
-             * with the cost worked out from the same fee row the domain is saved with
-             */
-            $stmt = $pdo->prepare("
-                SELECT fee_id
-                FROM domains
-                WHERE id = :did");
-            $stmt->bindValue('did', $did, PDO::PARAM_INT);
-            $stmt->execute();
-            $current_fee_id = (int) $stmt->fetchColumn();
-            $stmt->closeCursor();
-
-            list($temp_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
-                array('registrar_id' => $new_registrar_id, 'tld' => $new_tld), $current_fee_id, $new_privacy);
-            $temp_fee_fixed = $temp_fee_id !== 0 ? 1 : 0;
-
-            $stmt = $pdo->prepare("
-                UPDATE domains
-                SET owner_id = :new_owner_id,
-                    registrar_id = :new_registrar_id,
-                    account_id = :new_account_id,
-                    tld = :new_tld,
-                    expiry_date = :new_expiry_date,
-                    cat_id = :new_cat_id,
-                    dns_id = :new_dns_id,
-                    ip_id = :new_ip_id,
-                    fee_id = :temp_fee_id,
-                    total_cost = :new_total_cost,
-                    `function` = :new_function,
-                    notes = :new_notes,
-                    autorenew = :new_autorenew,
-                    privacy = :new_privacy,
-                    active = :new_active,
-                    fee_fixed = :temp_fee_fixed,
-                    update_time = :timestamp
-                WHERE id = :did");
-            $stmt->bindValue('new_owner_id', $new_owner_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
-            $stmt->bindValue('new_expiry_date', $new_expiry_date, PDO::PARAM_STR);
-            $stmt->bindValue('new_cat_id', $new_cat_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_dns_id', $new_dns_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_ip_id', $new_ip_id, PDO::PARAM_INT);
-            $stmt->bindValue('temp_fee_id', $temp_fee_id, PDO::PARAM_INT);
-            $stmt->bindValue('new_total_cost', strval($new_total_cost), PDO::PARAM_STR);
-            $stmt->bindValue('new_function', $new_function, PDO::PARAM_STR);
-            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-            $stmt->bindValue('new_autorenew', $new_autorenew, PDO::PARAM_INT);
-            $stmt->bindValue('new_privacy', $new_privacy, PDO::PARAM_INT);
-            $stmt->bindValue('new_active', $new_active, PDO::PARAM_INT);
-            $stmt->bindValue('temp_fee_fixed', $temp_fee_fixed, PDO::PARAM_INT);
-            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt->bindValue('did', $did, PDO::PARAM_INT);
-            $stmt->execute();
-
-            // The redirect settings (see above), and its revision raised, which also drops its saved check
-            if ($redirect_write) {
-                $stmt = $pdo->prepare("
-                    UPDATE domains
-                    SET redirect_url = :redirect_url,
-                        redirect_type = :redirect_type
-                    WHERE id = :did");
-                $stmt->bindValue('redirect_url', $redirect_final[0], PDO::PARAM_STR);
-                $stmt->bindValue('redirect_type', $redirect_final[1], PDO::PARAM_INT);
-                $stmt->bindValue('did', $did, PDO::PARAM_INT);
-                $stmt->execute();
-            }
-            if ($redirect_bump) DomainMOD\RedirectCheck::bumpRevision($pdo, array($did));
-
-            // The for-sale details. A domain saved as Sold or Expired is never for sale, and for_sale_date is the day it
-            // was last put up for sale (the user's date), set only when it goes from not for sale to for sale.
-            if ($investing_available) {
-                $for_sale_final = DomainMOD\DomainInvesting::isClosedStatus($new_active) ? 0
-                    : ($for_sale_shown ? $for_sale_state['on'] : $investing_before);
-                $for_sale_set = "for_sale = :for_sale";
-                $for_sale_params = array('for_sale' => $for_sale_final, 'did' => $did);
-                if ($for_sale_final === 1 && $investing_before !== 1) {
-                    $for_sale_set .= ", for_sale_date = :for_sale_date";
-                    $for_sale_params['for_sale_date'] = $time->userToday();
-                }
-                if ($for_sale_shown) {
-                    $for_sale_set .= ", asking_price = :asking_price, min_offer = :min_offer, sale_currency_id = :sale_currency_id";
-                    $for_sale_params['asking_price'] = $for_sale_save[0];
-                    $for_sale_params['min_offer'] = $for_sale_save[1];
-                    $for_sale_params['sale_currency_id'] = $for_sale_save[2];
-                }
-                $stmt = $pdo->prepare("
-                    UPDATE domains
-                    SET " . $for_sale_set . "
-                    WHERE id = :did");
-                $stmt->execute($for_sale_params);
-                if ($listings_final !== $listings_current) {
-                    DomainMOD\DomainInvesting::writeListings($pdo, $did, $listings_current, $listings_final, $timestamp);
-                    $history_op->recordListingsMany(array($did => array($listings_current, $listings_final)), $marketplaces);
-                }
-            }
-
-            $result = $pdo->query("
-                SELECT field_name
-                FROM domain_fields
-                ORDER BY `name`
-                LOCK IN SHARE MODE")->fetchAll();
-
-            if ($result) {
-
-                $count = 0;
-
-                foreach ($result as $row) {
-
-                    $field_array[$count] = $row->field_name;
-                    $count++;
+                    if ($pdo->InTransaction()) $pdo->rollback();
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That domain no longer exists.') . '<BR>';
+                    header("Location: ../domains/index.php");
+                    exit;
 
                 }
 
-                foreach ($field_array as $field) {
+                // The domain as it was, locked, so only what this Save really changes is recorded
+                $history_before = $history_op->capture('domain', array($did));
 
+                /*
+                 * The redirect, read under the domain's lock: a Save that leaves the fields as they were drawn keeps whatever
+                 * is saved now, and one that changes them while the saved settings differ from the drawn ones is refused.
+                 * The settings that would be saved are checked again against the stored name, so no combination of tabs
+                 * can leave a domain redirecting to itself. Changing them, or moving the status into or out of Expired or
+                 * Sold, raises redirect_revision below, so an earlier check's result is never shown for the new settings.
+                 */
+                $redirect_write = false;
+                $redirect_bump = false;
+                if ($redirect_available) {
                     $stmt = $pdo->prepare("
-                        UPDATE domain_field_data
-                        SET `" . $field . "` = :full_field,
-                            update_time = :timestamp
-                        WHERE domain_id = :did");
-                    $stmt->bindValue('full_field', $new_custom_fields[$field] ?? '', PDO::PARAM_STR);
-                    $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                        SELECT domain, active, redirect_url, redirect_type
+                        FROM domains
+                        WHERE id = :did");
                     $stmt->bindValue('did', $did, PDO::PARAM_INT);
                     $stmt->execute();
+                    $redirect_saved = $stmt->fetch();
+                    $stmt->closeCursor();
+                    $redirect_final = array((string) $redirect_saved->redirect_url, (int) $redirect_saved->redirect_type);
+                    if ($redirect_shown) {
+                        $redirect_drawn = array($redirect_drawn_url, $redirect_drawn_url === '' ? DomainMOD\RedirectCheck::TYPE_ANY : $redirect_drawn_type);
+                        if ($redirect_save !== $redirect_drawn) {
+                            if ($redirect_final !== $redirect_drawn) {
+                                $pdo->rollback();
+                                throw new DomainMOD\RedirectSettingsChanged(_("Someone else changed this domain's redirect since you opened this page."));
+                            }
+                            $redirect_write = $redirect_save !== $redirect_final;
+                            $redirect_final = $redirect_save;
+                        }
+                    }
+                    if (DomainMOD\RedirectCheck::pointsAtItself($redirect_final[0], $redirect_saved->domain)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\RedirectSettingsChanged(DomainMOD\RedirectCheck::targetErrorMessage('self'));
+                    }
+                    $redirect_bump = $redirect_write || DomainMOD\RedirectCheck::statusCrossesLive($redirect_saved->active, $new_active);
+                }
+
+                /*
+                 * The hosting services, when this Save changes them: the domain's links, locked after the domain, must still
+                 * be the ones the form was drawn with, or someone changed them since, and nothing is saved (the form shows
+                 * again with the current links). Then every chosen service must still exist, and a cancelled one is kept
+                 * only when the domain already has it. Nothing is saved, and the form shows again with the services marked,
+                 * when one can't be used.
+                 */
+                $services_current = array();
+                if ($services_change) {
+                    $domain_links = new DomainMOD\DomainHostingLinks($pdo);
+                    $services_current = $domain_links->lockedForDomains(array($did))[$did] ?? array();
+                    if (!DomainMOD\DomainHostingLinks::sameIds($services_current, $services_original)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\HostingLinksChanged(_("This domain's hosting services were changed since the page was opened. Check them, then save again."));
+                    }
+                    $service_errors = DomainMOD\Hosting::servicesErrors($pdo, $new_service_ids, $services_current);
+                    if ($service_errors) {
+                        $pdo->rollback();
+                        throw new DomainMOD\HostingServiceRefused(reset($service_errors));
+                    }
+                }
+
+                /*
+                 * The for-sale details, read under the domain's lock. A Save that changes the listings (they differ from the
+                 * ones the form was drawn with) is refused when the stored ones changed since, and one that leaves them as
+                 * drawn keeps whatever is stored now. Every marketplace it lists is locked, so none can be deleted meanwhile.
+                 */
+                $investing_before = null;
+                $listings_current = array();
+                $listings_final = array();
+                if ($investing_available) {
+                    $stmt = $pdo->prepare("
+                        SELECT for_sale
+                        FROM domains
+                        WHERE id = :did");
+                    $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                    $stmt->execute();
+                    $investing_before = (int) $stmt->fetchColumn();
+                    $stmt->closeCursor();
+                    $listings_current = DomainMOD\DomainInvesting::listings($pdo, array($did), 'update')[$did] ?? array();
+                    $listings_final = $listings_current;
+                    if ($for_sale_shown) {
+                        $listings_posted = $for_sale_save[3];
+                        if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_posted))) {
+                            if (!hash_equals($listings_drawn, DomainMOD\DomainInvesting::fingerprint($listings_current))) {
+                                $pdo->rollback();
+                                throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::listingsChangedMessage());
+                            }
+                            $listings_final = $listings_posted;
+                        }
+                        $locked_marketplaces = DomainMOD\DomainInvesting::lockMarketplaces($pdo, array_keys($listings_final));
+                        if (count($locked_marketplaces) !== count($listings_final)) {
+                            $pdo->rollback();
+                            throw new DomainMOD\ListingsChanged(DomainMOD\DomainInvesting::marketplaceGoneMessage());
+                        }
+                    }
+                }
+
+                $stmt = $pdo->prepare("
+                    SELECT registrar_id, owner_id
+                    FROM registrar_accounts
+                    WHERE id = :new_account_id");
+                $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
+                $stmt->execute();
+                $result = $stmt->fetch();
+                $stmt->closeCursor();
+
+                if (!$result) {
+
+                    // the account was deleted while the form was open (or the form was changed), so nothing is saved
+                    if ($pdo->InTransaction()) $pdo->rollback();
+                    $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('The registrar account you chose no longer exists. Please choose another one.') . '<BR>';
+                    header("Location: edit.php?did=" . $did . "");
+                    exit;
 
                 }
 
-            }
+                $new_registrar_id = $result->registrar_id;
+                $new_owner_id = $result->owner_id;
 
-            // The hosting services, recorded as one change to the set
-            if ($services_change) {
-                $domain_links->set($did, $new_service_ids, $services_current, $timestamp);
-                $history_op->recordServices($did, $services_current, $new_service_ids);
-            }
+                /*
+                 * The domain's fee and cost by the shared rules (see DomainMOD\FeeAssign::itemFee()): it keeps its current fee
+                 * when that's valid for the registrar and TLD it's saved with, and otherwise gets that group's fee (or none),
+                 * with the cost worked out from the same fee row the domain is saved with
+                 */
+                $stmt = $pdo->prepare("
+                    SELECT fee_id
+                    FROM domains
+                    WHERE id = :did");
+                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                $stmt->execute();
+                $current_fee_id = (int) $stmt->fetchColumn();
+                $stmt->closeCursor();
 
-            $maint->updateSegments();
+                list($temp_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
+                    array('registrar_id' => $new_registrar_id, 'tld' => $new_tld), $current_fee_id, $new_privacy);
+                $temp_fee_fixed = $temp_fee_id !== 0 ? 1 : 0;
 
-            $queryB = new DomainMOD\QueryBuild();
+                $stmt = $pdo->prepare("
+                    UPDATE domains
+                    SET owner_id = :new_owner_id,
+                        registrar_id = :new_registrar_id,
+                        account_id = :new_account_id,
+                        tld = :new_tld,
+                        expiry_date = :new_expiry_date,
+                        cat_id = :new_cat_id,
+                        dns_id = :new_dns_id,
+                        ip_id = :new_ip_id,
+                        fee_id = :temp_fee_id,
+                        total_cost = :new_total_cost,
+                        `function` = :new_function,
+                        notes = :new_notes,
+                        autorenew = :new_autorenew,
+                        privacy = :new_privacy,
+                        active = :new_active,
+                        fee_fixed = :temp_fee_fixed,
+                        update_time = :timestamp
+                    WHERE id = :did");
+                $stmt->bindValue('new_owner_id', $new_owner_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_tld', $new_tld, PDO::PARAM_STR);
+                $stmt->bindValue('new_expiry_date', $new_expiry_date, PDO::PARAM_STR);
+                $stmt->bindValue('new_cat_id', $new_cat_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_dns_id', $new_dns_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_ip_id', $new_ip_id, PDO::PARAM_INT);
+                $stmt->bindValue('temp_fee_id', $temp_fee_id, PDO::PARAM_INT);
+                $stmt->bindValue('new_total_cost', strval($new_total_cost), PDO::PARAM_STR);
+                $stmt->bindValue('new_function', $new_function, PDO::PARAM_STR);
+                $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+                $stmt->bindValue('new_autorenew', $new_autorenew, PDO::PARAM_INT);
+                $stmt->bindValue('new_privacy', $new_privacy, PDO::PARAM_INT);
+                $stmt->bindValue('new_active', $new_active, PDO::PARAM_INT);
+                $stmt->bindValue('temp_fee_fixed', $temp_fee_fixed, PDO::PARAM_INT);
+                $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                $stmt->execute();
 
-            $sql = $queryB->missingFees('domains');
-            $_SESSION['s_missing_domain_fees'] = $system->checkForRows($sql);
+                // The redirect settings (see above), and its revision raised, which also drops its saved check
+                if ($redirect_write) {
+                    $stmt = $pdo->prepare("
+                        UPDATE domains
+                        SET redirect_url = :redirect_url,
+                            redirect_type = :redirect_type
+                        WHERE id = :did");
+                    $stmt->bindValue('redirect_url', $redirect_final[0], PDO::PARAM_STR);
+                    $stmt->bindValue('redirect_type', $redirect_final[1], PDO::PARAM_INT);
+                    $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                    $stmt->execute();
+                }
+                if ($redirect_bump) DomainMOD\RedirectCheck::bumpRevision($pdo, array($did));
 
-            $history_op->compare($history_before);
-            $history_op->finish();
+                // The for-sale details. A domain saved as Sold or Expired is never for sale, and for_sale_date is the day it
+                // was last put up for sale (the user's date), set only when it goes from not for sale to for sale.
+                if ($investing_available) {
+                    $for_sale_final = DomainMOD\DomainInvesting::isClosedStatus($new_active) ? 0
+                        : ($for_sale_shown ? $for_sale_state['on'] : $investing_before);
+                    $for_sale_set = "for_sale = :for_sale";
+                    $for_sale_params = array('for_sale' => $for_sale_final, 'did' => $did);
+                    if ($for_sale_final === 1 && $investing_before !== 1) {
+                        $for_sale_set .= ", for_sale_date = :for_sale_date";
+                        $for_sale_params['for_sale_date'] = $time->userToday();
+                    }
+                    if ($for_sale_shown) {
+                        $for_sale_set .= ", asking_price = :asking_price, min_offer = :min_offer, sale_currency_id = :sale_currency_id";
+                        $for_sale_params['asking_price'] = $for_sale_save[0];
+                        $for_sale_params['min_offer'] = $for_sale_save[1];
+                        $for_sale_params['sale_currency_id'] = $for_sale_save[2];
+                    }
+                    $stmt = $pdo->prepare("
+                        UPDATE domains
+                        SET " . $for_sale_set . "
+                        WHERE id = :did");
+                    $stmt->execute($for_sale_params);
+                    if ($listings_final !== $listings_current) {
+                        DomainMOD\DomainInvesting::writeListings($pdo, $did, $listings_current, $listings_final, $timestamp);
+                        $history_op->recordListingsMany(array($did => array($listings_current, $listings_final)), $marketplaces);
+                    }
+                }
 
-            if ($pdo->InTransaction()) $pdo->commit();
+                $result = $pdo->query("
+                    SELECT field_name
+                    FROM domain_fields
+                    ORDER BY `name`
+                    LOCK IN SHARE MODE")->fetchAll();
 
-            // The domain's live DNS states, worked out again from its stored check for its DNS profile and IP Address
-            // as saved (in their own short transaction, and a failure never fails the save)
-            DomainMOD\LiveDns::recompare($pdo, $did);
+                if ($result) {
 
-            $_SESSION['s_message_success'] .= sprintf(_('Domain %s updated'), $new_domain) . '<BR>';
+                    // Started afresh, so a retried Save never keeps a field the first try read
+                    $field_array = array();
+                    $count = 0;
 
-            // A domain saved without a fee can't be costed, so the save says so (DomainMOD\FeeStatus)
-            $fee_status = new DomainMOD\FeeStatus();
-            $fee_row = $fee_status->domainFee($did);
-            if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->domainWarning($fee_row, true) . '<BR>';
+                    foreach ($result as $row) {
 
-            header('Location: edit.php?did=' . $did);
-            exit;
+                        $field_array[$count] = $row->field_name;
+                        $count++;
 
-        } catch (DomainMOD\HostingLinksChanged $e) {
+                    }
 
-            // Someone changed the domain's hosting services since the form was opened: the form shows again with the
-            // current ones, which the next Save compares against
-            $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
-            $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+                    foreach ($field_array as $field) {
 
-        } catch (DomainMOD\ListingsChanged $e) {
+                        $stmt = $pdo->prepare("
+                            UPDATE domain_field_data
+                            SET `" . $field . "` = :full_field,
+                                update_time = :timestamp
+                            WHERE domain_id = :did");
+                        $stmt->bindValue('full_field', $new_custom_fields[$field] ?? '', PDO::PARAM_STR);
+                        $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                        $stmt->execute();
 
-            // The listings changed since the form was opened, or a marketplace was deleted: the form shows again with the
-            // current listings, which the next Save compares against, and the rest of what was typed
-            $listings_now = DomainMOD\DomainInvesting::listings($pdo, array($did))[$did] ?? array();
-            $for_sale_state['listings'] = $listings_now;
-            $listings_drawn = DomainMOD\DomainInvesting::fingerprint($listings_now);
-            $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
-            $form->addFieldError('new_listed', $e->getMessage());
+                    }
 
-        } catch (DomainMOD\RedirectSettingsChanged $e) {
+                }
 
-            // The redirect changed since the form was opened, or would point at the domain itself: the form shows again
-            // with the saved settings, which the next Save compares against
-            $redirect_refused = true;
-            $form->addFieldError('new_redirect_url', $e->getMessage());
+                // The hosting services, recorded as one change to the set
+                if ($services_change) {
+                    $domain_links->set($did, $new_service_ids, $services_current, $timestamp);
+                    $history_op->recordServices($did, $services_current, $new_service_ids);
+                }
 
-        } catch (DomainMOD\HostingServiceRefused $e) {
+                $maint->updateSegments();
 
-            // The hosting lock was busy (nothing was written), or a service can't be used (marked on the menu)
-            if ($e->getCode() === DomainMOD\HostingServiceRefused::BUSY) {
-                $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
-            } else {
+                $queryB = new DomainMOD\QueryBuild();
+
+                $sql = $queryB->missingFees('domains');
+                $missing_domain_fees = $system->checkForRows($sql);
+
+                $history_op->compare($history_before);
+                $history_op->finish();
+
+                if ($pdo->InTransaction()) $pdo->commit();
+                $save_committed = true;
+                // Set only once the Save has committed, so a try that's rolled back never leaves it wrong
+                $_SESSION['s_missing_domain_fees'] = $missing_domain_fees;
+
+                // The domain's live DNS states, worked out again from its stored check for its DNS profile and IP Address
+                // as saved (in their own short transaction, and a failure never fails the save)
+                DomainMOD\LiveDns::recompare($pdo, $did);
+
+                $_SESSION['s_message_success'] .= sprintf(_('Domain %s updated'), $new_domain) . '<BR>';
+
+                // A domain saved without a fee can't be costed, so the save says so (DomainMOD\FeeStatus)
+                $fee_status = new DomainMOD\FeeStatus();
+                $fee_row = $fee_status->domainFee($did);
+                if ($fee_row && !$fee_status->hasFee($fee_row)) $_SESSION['s_message_warning'] .= $fee_status->domainWarning($fee_row, true) . '<BR>';
+
+                header('Location: edit.php?did=' . $did);
+                exit;
+
+            } catch (DomainMOD\HostingLinksChanged $e) {
+
+                // Someone changed the domain's hosting services since the form was opened: the form shows again with the
+                // current ones, which the next Save compares against
+                $new_service_ids = $services_original = (new DomainMOD\DomainHostingLinks($pdo))->idsForDomain($did);
                 $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
+            } catch (DomainMOD\ListingsChanged $e) {
+
+                // The listings changed since the form was opened, or a marketplace was deleted: the form shows again with the
+                // current listings, which the next Save compares against, and the rest of what was typed
+                $listings_now = DomainMOD\DomainInvesting::listings($pdo, array($did))[$did] ?? array();
+                $for_sale_state['listings'] = $listings_now;
+                $listings_drawn = DomainMOD\DomainInvesting::fingerprint($listings_now);
+                $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
+                $form->addFieldError('new_listed', $e->getMessage());
+
+            } catch (DomainMOD\RedirectSettingsChanged $e) {
+
+                // The redirect changed since the form was opened, or would point at the domain itself: the form shows again
+                // with the saved settings, which the next Save compares against
+                $redirect_refused = true;
+                $form->addFieldError('new_redirect_url', $e->getMessage());
+
+            } catch (DomainMOD\HostingServiceRefused $e) {
+
+                // The hosting lock was busy (nothing was written), or a service can't be used (marked on the menu)
+                if ($e->getCode() === DomainMOD\HostingServiceRefused::BUSY) {
+                    $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+                } else {
+                    $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+                }
+
+            } catch (Exception $e) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+
+                // A deadlock or a lock wait timeout on the first try rolled everything back, so it's tried once more
+                if (!$save_committed && $save_attempt < 2 && $e instanceof PDOException
+                    && in_array((int) ($e->errorInfo[1] ?? 0), array(1205, 1213), true)) continue;
+
+                // Another request changed the same rows at the same moment: nothing was saved, and the form shows again with
+                // what was typed (see domainmod_restore_is_conflict())
+                if (domainmod_restore_is_conflict($e)) {
+                    $_SESSION['s_message_danger'] .= domainmod_restore_conflict_form_message() . '<BR>';
+                } else {
+
+                    $log_message = 'Unable to edit domain';
+                    $log_extra = array('Error' => $e);
+                    $log->critical($log_message, $log_extra);
+
+                    $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                    throw $e;
+
+                }
+
+            } finally {
+
+                if ($hosting_locked) DomainMOD\Hosting::unlock($pdo);
+
             }
 
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            // Another request changed the same rows at the same moment: nothing was saved, and the form shows again with
-            // what was typed (see domainmod_restore_is_conflict())
-            if (domainmod_restore_is_conflict($e)) {
-                $_SESSION['s_message_danger'] .= domainmod_restore_conflict_form_message() . '<BR>';
-            } else {
-
-                $log_message = 'Unable to edit domain';
-                $log_extra = array('Error' => $e);
-                $log->critical($log_message, $log_extra);
-
-                $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-                throw $e;
-
-            }
-
-        } finally {
-
-            if ($hosting_locked) DomainMOD\Hosting::unlock($pdo);
+            break;
 
         }
 
