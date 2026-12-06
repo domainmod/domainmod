@@ -65,7 +65,9 @@ if ($queue_rdap_available) {
     echo _('All you have to do is choose the registrar account, supply a list of domains, and the rest of the work is done for you. Depending on the registrar, you may not even have to supply the list of domains.') . '</p>';
 
 } ?>
-<p><?php echo sprintf(_("If you use a registrar that isn't already supported, and they have an API, send us an email at %s and we'll see what we can do about adding it."), '<a href="mailto:suggestions@domainmod.org">suggestions@domainmod.org</a>'); ?></p>
+<?php
+// TRANSLATORS: %1$s and %2$s are the start and end of the link to the Support Portal.
+echo '<p>' . sprintf(_("Does your registrar have an API that isn't supported yet? Request an integration in our %1\$sSupport Portal%2\$s, where other users can vote on it."), '<a href="https://support.domainmod.org" target="_blank" rel="noopener">', '</a>') . '</p>'; ?>
 <?php
 if ($ssl_queue_available) {
 
