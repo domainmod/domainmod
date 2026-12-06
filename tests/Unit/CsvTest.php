@@ -225,15 +225,32 @@ class CsvTest extends TestCase
         $this->assertMatchesRegularExpression('/\$' . $variable . '\b/', $call);
     }
 
-    // The credentials are still stored as they are in the file, as checkCredentials() reads them
-    public function testCredentialColumnsAreStoredAsTheyCame()
+    /*
+     * The credentials are HTML-escaped as the Add and Edit Registrar Account forms store them (5.01.0 small fixes), since
+     * the registrar API code decodes them when it uses them: stored as they came, a password with "&amp;" in it reached
+     * the registrar as "&". checkCredentials() still reads the file as it is.
+     */
+    public function testCredentialColumnsAreStoredAsTheFormsStoreThem()
     {
         $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Csv.php');
         foreach (array(26 => 'registrar_password', 27 => 'registrar_account_id', 32 => 'api_key',
                      33 => 'api_secret') as $column => $variable) {
             $this->assertContains($column, Csv::CREDENTIAL_COLUMNS);
-            $this->assertStringContainsString('$' . $variable . ' = $row[' . $column . '];', $source);
+            $this->assertStringContainsString('$' . $variable . ' = $this->storedCredential($row[' . $column . ']);', $source);
+            $this->assertStringNotContainsString('$' . $variable . ' = $row[' . $column . '];', $source);
         }
+
+        // What the API code reads back is what the file had, and what's stored is what a form stores for it
+        $csv = Instance::withoutConstructor(Csv::class);
+        foreach (array('p&amp;ss', 'a<b>"c\'d&e', 'plain-Key_123', 'pässwörd&€') as $credential) {
+            $this->assertSame((new Sanitize())->text($credential), $csv->storedCredential($credential), $credential);
+            $this->assertSame($credential, (new Unsanitize())->text($csv->storedCredential($credential)), $credential);
+        }
+
+        // A byte that isn't UTF-8 (a file saved as Windows-1252) is kept, rather than replaced or emptying the field
+        $windows_1252 = "caf\xE9&1";
+        $this->assertSame("caf\xE9&amp;1", $csv->storedCredential($windows_1252));
+        $this->assertSame($windows_1252, (new Unsanitize())->text($csv->storedCredential($windows_1252)));
     }
 
     // A file's "R&D" is looked up as the "R&amp;D" the Categories form stored, so the existing category is found

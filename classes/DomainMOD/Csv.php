@@ -138,9 +138,10 @@ class Csv
                 /*
                  * The category, registrar, owner, account, IP address, and DNS profile columns are HTML-escaped too, as
                  * their asset forms store them, so an existing asset is matched by its stored value ("R&D" finds the
-                 * "R&amp;D" the Categories form saved) instead of being added again. The credentials (the password,
-                 * Account ID, API key, and API secret) are still stored as they are in the file (see
-                 * checkCredentials()).
+                 * "R&amp;D" the Categories form saved) instead of being added again. So are the credentials (the
+                 * password, Account ID, API key, and API secret), as the Add and Edit Registrar Account forms store them
+                 * before they're sealed, since the registrar API code decodes them when it uses them: stored as they
+                 * came, a password with "&amp;" in it reached the registrar as "&".
                  */
                 $category = $this->storedText($row[13]);
                 $stakeholder = $this->storedText($row[14]);
@@ -155,14 +156,14 @@ class Csv
                 $registrar_account_owner_notes = $this->storedText($row[23]);
                 $registrar_account_email_address = $this->storedText($row[24]);
                 $registrar_username = $this->storedText($row[25]);
-                $registrar_password = $row[26];
-                $registrar_account_id = $row[27];
+                $registrar_password = $this->storedCredential($row[26]);
+                $registrar_account_id = $this->storedCredential($row[27]);
                 $registrar_reseller = $row[28];
                 $registrar_reseller_id = $this->storedText($row[29]);
                 $registrar_account_notes = $this->storedText($row[30]);
                 $api_app_name = $this->storedText($row[31]);
-                $api_key = $row[32];
-                $api_secret = $row[33];
+                $api_key = $this->storedCredential($row[32]);
+                $api_secret = $this->storedCredential($row[33]);
                 $api_ip_address_name = $this->storedText($row[34]);
                 $api_ip_address = $this->storedText($row[35]);
                 $api_ip_address_rdns = $this->storedText($row[36]);
@@ -292,9 +293,21 @@ class Csv
     }
 
     /*
-     * Whether no row's credential starts with SecretBox's prefix. Credentials are imported as they are in the file, so
-     * one that starts with it would be taken for a sealed value, and the first such row is named instead
-     * ($encrypted_row). Blank lines are skipped.
+     * A credential from the file (a password, Account ID, API key, or API secret), HTML-escaped as the Add and Edit
+     * Registrar Account forms store it (see Sanitize::text()), since the registrar API code decodes it when it uses it
+     * (see Api): stored as it came, a password with "&amp;" in it reached the registrar as "&". Every other byte is kept
+     * as it is, even one that isn't UTF-8, which storedText() would replace, so a credential reaches the registrar as
+     * the file had it. For UTF-8 text, the result is what Sanitize::text() gives.
+     */
+    public function storedCredential($value)
+    {
+        return strtr((string) $value, array('&' => '&amp;', '"' => '&quot;', "'" => '&#039;', '<' => '&lt;', '>' => '&gt;'));
+    }
+
+    /*
+     * Whether no row's credential starts with SecretBox's prefix, read from the file as it is: a credential that starts
+     * with it is a sealed value copied from a database or a backup, which can't be used as a credential, so the first
+     * such row is named instead ($encrypted_row). Blank lines are skipped.
      */
     public function checkCredentials($filename)
     {
