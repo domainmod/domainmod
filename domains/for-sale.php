@@ -175,13 +175,27 @@ $built = $available ? $for_sale_list->build() : null;
 $rows = $available ? $for_sale_list->rows() : array();
 
 // The page's own table shows each domain's offers (the offers log, see DomainMOD\DomainOffers), for signed-in users
-// only, never in the downloads: how many, and the highest in the user's currency, with any missing rate looked up
-// first, as the Domains list does
+// only, never in the downloads: how many, and the highest in the user's currency. Its prices sort by their value in the
+// user's currency too, so any missing rate is looked up first, as the Domains list does.
 $offers_available = $available && DomainMOD\DomainOffers::isAvailable($pdo);
 $offer_summaries = array();
-if ($offers_available && $rows) {
+$price_sorts = array();
+if ($rows) {
     (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
-    $offer_summaries = DomainMOD\DomainOffers::summaries($pdo, array_column($rows, 'id'), $_SESSION['s_user_id'] ?? 0);
+    // For the table's sort (see DomainMOD\DomainInvesting::priceOrder()), by domain id: each domain's sale currency and
+    // prices, and its prices in the user's currency as exact decimals (null for no price, or when the currency has no
+    // rate, see DomainMOD\DomainInvesting::conversionSql())
+    $rate_sql = DomainMOD\DomainInvesting::conversionSql($_SESSION['s_user_id'] ?? 0);
+    $price_sorts = $pdo->query("
+        SELECT d.id, c.currency, d.asking_price, d.min_offer,
+            (CASE WHEN d.asking_price > 0 THEN CAST(d.asking_price AS DECIMAL(65,2)) * CAST(" . $rate_sql . " AS DECIMAL(65,4)) END) AS asking_price_order,
+            (CASE WHEN d.min_offer > 0 THEN CAST(d.min_offer AS DECIMAL(65,2)) * CAST(" . $rate_sql . " AS DECIMAL(65,4)) END) AS min_offer_order
+        FROM domains AS d
+        LEFT JOIN currencies AS c ON c.id = d.sale_currency_id
+        WHERE d.for_sale = '1'")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    if ($offers_available) {
+        $offer_summaries = DomainMOD\DomainOffers::summaries($pdo, array_column($rows, 'id'), $_SESSION['s_user_id'] ?? 0);
+    }
 }
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
@@ -212,17 +226,18 @@ if (!$available) {
 
     } else { ?>
 
+        <?php // The table's scroll box, for when JavaScript is off (domainmodTable() gives DataTables its own) ?>
         <div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Domains for Sale'), ENT_QUOTES, 'UTF-8'); ?>">
-        <table class="table domainmod-dense-table domainmod-table-start">
+        <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">
             <thead>
             <tr>
                 <th><?php echo _('Domain'); ?></th>
-                <th><?php echo _('Asking Price'); ?></th>
-                <th><?php echo _('Minimum Offer'); ?></th>
+                <th class="domainmod-col-amount"><?php echo _('Asking Price'); ?></th>
+                <th class="domainmod-col-amount"><?php echo _('Minimum Offer'); ?></th>
                 <th><?php echo _('Listed On'); ?></th><?php
                 if ($offers_available) { ?>
                 <th><?php echo _('Offers'); ?></th>
-                <th><?php echo htmlspecialchars(_('Highest Offer') . ' (' . ($_SESSION['s_default_currency'] ?? '') . ')', ENT_QUOTES, 'UTF-8'); ?></th><?php
+                <th class="domainmod-col-amount"><?php echo htmlspecialchars(_('Highest Offer') . ' (' . ($_SESSION['s_default_currency'] ?? '') . ')', ENT_QUOTES, 'UTF-8'); ?></th><?php
                 } ?>
             </tr>
             </thead>
@@ -237,14 +252,15 @@ if (!$available) {
                 foreach ($row['listings'] as $listing) $listed[] = DomainMOD\DomainInvesting::listingLink($listing['name'], $listing['url']); ?>
                 <tr>
                     <td><a href="edit.php?did=<?php echo (int) $row['id']; ?>"><?php echo $layout->ltr(html_entity_decode($row['domain'], ENT_QUOTES, 'UTF-8')); ?></a></td>
-                    <td><?php echo $price($row['asking_price']) !== '' ? $price($row['asking_price']) : htmlspecialchars(_('Make an offer'), ENT_QUOTES, 'UTF-8'); ?></td>
-                    <td><?php echo $price($row['min_offer']); ?></td>
-                    <td><?php echo implode(', ', $listed); ?></td><?php
+                    <td data-order="<?php echo DomainMOD\DomainInvesting::priceOrder($row, 'asking_price', $price_sorts[(int) $row['id']] ?? null); ?>"><?php echo $price($row['asking_price']) !== '' ? $price($row['asking_price']) : htmlspecialchars(_('Make an offer'), ENT_QUOTES, 'UTF-8'); ?></td>
+                    <td data-order="<?php echo DomainMOD\DomainInvesting::priceOrder($row, 'min_offer', $price_sorts[(int) $row['id']] ?? null); ?>"><?php echo $price($row['min_offer']) !== '' ? $price($row['min_offer']) : '-'; ?></td>
+                    <td><?php echo $listed ? implode(', ', $listed) : '-'; ?></td><?php
                     if ($offers_available) {
-                        $offer_summary = $offer_summaries[(int) $row['id']] ?? null; ?>
-                    <td><?php echo $offer_summary === null ? '' : number_format((int) $offer_summary['count']); ?></td>
-                    <td><?php echo $offer_summary === null ? '' : htmlspecialchars(DomainMOD\DomainOffers::highestText($offer_summary['offer_rows'],
-                        $offer_summary['highest'], $_SESSION, $currency), ENT_QUOTES, 'UTF-8'); ?></td><?php
+                        $offer_summary = $offer_summaries[(int) $row['id']] ?? null;
+                        $highest_text = $offer_summary === null ? '' : DomainMOD\DomainOffers::highestText($offer_summary['offer_rows'],
+                            $offer_summary['highest'], $_SESSION, $currency); ?>
+                    <td data-order="<?php echo $offer_summary === null ? 0 : (int) $offer_summary['count']; ?>"><?php echo $offer_summary === null ? '-' : number_format((int) $offer_summary['count']); ?></td>
+                    <td data-order="<?php echo DomainMOD\DomainOffers::highestOrder($offer_summary); ?>"><?php echo $highest_text !== '' ? htmlspecialchars($highest_text, ENT_QUOTES, 'UTF-8') : '-'; ?></td><?php
                     } ?>
                 </tr><?php
             } ?>

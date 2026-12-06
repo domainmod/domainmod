@@ -24,3 +24,27 @@ $page_title = _('Domains for Sale');
 $breadcrumb = $page_title;
 $software_section = "domains";
 $slug = "domains-for-sale";
+// The page's own table has the dense list style (see css/base.css), as the other lists do: every column in a box that
+// scrolls sideways, and DataTables puts just the table in a box of its own (js/datatables.js). The prices and offers
+// sort by their cells' data-order (see domains/for-sale.php): the money columns as the Domains list sorts them, with
+// "No rate" last whichever way they're sorted (see DomainMOD\DomainInvesting::priceOrder()), and the offer count by
+// number. Rows that tie stay in domain order both ways, as they do on the Domains list.
+$datatable_class = 'table domainmod-dense-table domainmod-table-start';
+$datatable_options = 'domainmodTable(\'#' . $slug . '\', {
+                          "paging": true,
+                          "lengthChange": true,
+                          "lengthMenu": [ 25, 50, 75, 100, -1 ],
+                          "searching": true,
+                          "info": true,
+                          "autoWidth": true,
+                          "bAutoWidth": false,
+                          "columnDefs": [ {
+                                           type: "domainmod-in-group",
+                                           targets:   ".domainmod-col-amount"
+                                           } ],
+                          "ordering": true,
+                          "order": [[ 0, "asc" ]],
+                          "orderDescReverse": false,
+                          "bSortClasses": false,
+                          "dom": \'<"top"lif>r<"domainmod-list-scroll"t><"bottom"ip><"clear">\'
+                      });';

@@ -707,6 +707,24 @@ class DomainInvesting
             "(CASE WHEN " . $column . " > 0 THEN " . $column . " * " . $rate . " ELSE 0 END)");
     }
 
+    /*
+     * A price cell's sort value on the Domains for Sale page's table ($key 'asking_price' or 'min_offer'), sorted as the
+     * Domains list sorts its price columns (see priceSort()). It's "place|value" for DataTables' domainmod-in-group type
+     * (see js/datatables.js), which sorts the place first, always ascending, then the value in the chosen direction. A
+     * price that can't be converted ("1|") sorts last whichever way the column is sorted: its currency has no rate, or
+     * $sort is missing or no longer matches the row, so a row never sorts by a value it doesn't show. Otherwise it's the
+     * price in the user's currency, with no price (shown as "-" or "Make an offer") counting as 0. $row is a
+     * ForSaleList::rows() row, and $sort the domain's row from the page's sort query: its sale currency's code, its
+     * prices, and each price in the user's currency as "<key>_order" (null when there's no price or no rate).
+     */
+    public static function priceOrder(array $row, $key, ?array $sort)
+    {
+        if (self::isZero($row[$key]) || $row['currency'] === '') return '0|0';
+        if ($sort === null || (string) $sort['currency'] !== $row['currency'] || (string) $sort[$key] !== $row[$key]
+            || $sort[$key . '_order'] === null) return '1|';
+        return '0|' . $sort[$key . '_order'];
+    }
+
     // The Listed On column's sort: a domain's first marketplace name, so a domain with none sorts first ascending
     const LISTED_SORT = "(SELECT MIN(lsm.name) FROM domain_listings AS lsdl JOIN marketplaces AS lsm ON lsm.id = lsdl.marketplace_id WHERE lsdl.domain_id = d.id)";
 

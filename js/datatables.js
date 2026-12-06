@@ -109,6 +109,8 @@ function domainmodTable(selector, options, settings) {
 // together and in order. The other cells have "place|value": the group's place as the table opens, always first and
 // in that order, then the value in the chosen direction. Numbers come before text when ascending and after it when
 // descending, numbers by value and text alphabetically, so the order doesn't depend on which pairs are compared.
+// The Domains for Sale table's money columns use the "place|value" type too, with place 1 for an amount that can't be
+// converted ("No rate"), so it stays last whichever way the column is sorted (DomainInvesting::priceOrder()).
 (function () {
     if (typeof DataTable === 'undefined' || typeof DataTable.type !== 'function') return;
     var split = function (data) {

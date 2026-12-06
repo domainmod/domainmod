@@ -21,6 +21,8 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Currency;
+use DomainMOD\DomainInvesting;
+use DomainMOD\DomainOffers;
 use DomainMOD\ForSaleList;
 use DomainMOD\Tests\Support\Instance;
 use DomainMOD\Tests\Support\RecordingPdo;
@@ -338,8 +340,9 @@ class ForSaleListTest extends TestCase
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/domains/for-sale.php');
         $this->assertLessThan(strpos($source, "\$download === 'html'"), strpos($source, '$system->authCheck();'));
-        // The signed-in table sits in the dense tables' own scrolling box (see css/base.css)
-        $this->assertMatchesRegularExpression('#<div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<\?php echo htmlspecialchars\(_\(\'Domains for Sale\'\), ENT_QUOTES, \'UTF-8\'\); \?>">\n\s*<table class="table domainmod-dense-table#', $source);
+        // The signed-in table sits in the dense tables' own scrolling box (see css/base.css), as a DataTable (see
+        // testTheSignedInTableIsADataTable())
+        $this->assertMatchesRegularExpression('#<div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<\?php echo htmlspecialchars\(_\(\'Domains for Sale\'\), ENT_QUOTES, \'UTF-8\'\); \?>">\n\s*<table id="<\?php echo \$slug; \?>" class="<\?php echo \$datatable_class; \?>">#', $source);
         // The missing-URL warning names the menu the setting is in
         $this->assertStringContainsString('Administration -> System Settings', ForSaleList::problemText(ForSaleList::LEFT_OUT_NO_HOST));
         $this->assertStringContainsString("header('Content-Security-Policy: ' . DomainMOD\\ForSaleList::CSP", $source);
@@ -350,6 +353,146 @@ class ForSaleListTest extends TestCase
         $this->assertNotFalse($post);
         $this->assertLessThan(strpos($source, 'UPDATE settings'), strpos($source, '$system->checkAdminUser(', $post));
         $this->assertLessThan(strpos($source, 'UPDATE settings'), strpos($source, '$system->readOnlyCheck(', $post));
+    }
+
+    // The signed-in table is a standard DataTable, as the other lists are (see DenseListTableTest): sortable headings,
+    // a search, entries per page, and paging, with its prices and offers sorted by the numbers in their data-order (the
+    // prices in the user's currency). The public page and CSV stay plain, with none of it.
+    public function testTheSignedInTableIsADataTable(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $settings = (string) file_get_contents($root . '/_includes/settings/domains-for-sale.inc.php');
+        $this->assertStringContainsString('$slug = "domains-for-sale";', $settings);
+        $this->assertStringContainsString("\$datatable_class = 'table domainmod-dense-table domainmod-table-start';", $settings);
+        // The footer starts the table from $datatable_options (see _includes/layout/footer.inc.php)
+        $this->assertSame(1, substr_count($settings, "domainmodTable("));
+        $this->assertStringContainsString("\$datatable_options = 'domainmodTable(\\'#' . \$slug . '\\', {", $settings);
+        $this->assertStringContainsString('<?php echo $datatable_options ?? \'\'; ?>', (string) file_get_contents($root . '/_includes/layout/footer.inc.php'));
+        foreach (array('"paging": true,', '"lengthChange": true,', '"searching": true,', '"info": true,', '"ordering": true,',
+                     '"order": [[ 0, "asc" ]],') as $option) {
+            $this->assertStringContainsString($option, $settings, $option);
+        }
+
+        $source = (string) file_get_contents($root . '/domains/for-sale.php');
+        $this->assertSame(1, substr_count($source, '<table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">'));
+        $this->assertStringContainsString('<td data-order="<?php echo DomainMOD\\DomainInvesting::priceOrder($row, \'asking_price\', $price_sorts[(int) $row[\'id\']] ?? null); ?>">', $source);
+        $this->assertStringContainsString('<td data-order="<?php echo DomainMOD\\DomainInvesting::priceOrder($row, \'min_offer\', $price_sorts[(int) $row[\'id\']] ?? null); ?>">', $source);
+        $this->assertStringContainsString('<td data-order="<?php echo $offer_summary === null ? 0 : (int) $offer_summary[\'count\']; ?>">', $source);
+        $this->assertStringContainsString('<td data-order="<?php echo DomainMOD\\DomainOffers::highestOrder($offer_summary); ?>">', $source);
+        // The money columns sort "place|value" (see testTheMoneyColumnsSortAsTheDomainsListDoes()): the three headings
+        // carry the class the settings give that sort type to
+        $this->assertMatchesRegularExpression('/"columnDefs": \[ \{\s+type: "domainmod-in-group",\s+targets: +"\.domainmod-col-amount"\s+\} \],/', $settings);
+        $this->assertSame(3, substr_count($source, '<th class="domainmod-col-amount">'));
+        // Ties stay in the table's opening order (by domain) when a column is sorted descending too, as the Domains list
+        // breaks them (DomainList::TIE_BREAK), where DataTables would otherwise reverse them
+        $this->assertStringContainsString('"orderDescReverse": false,', $settings);
+        foreach (array("_('Asking Price')", "_('Minimum Offer')", "_('Highest Offer')") as $heading) {
+            $this->assertMatchesRegularExpression('/<th class="domainmod-col-amount"><\?php echo (htmlspecialchars\()?' . preg_quote($heading, '/') . '/', $source, $heading);
+        }
+        $this->assertStringContainsString("DataTable.type('domainmod-in-group', {", (string) file_get_contents($root . '/js/datatables.js'));
+        // The rates are read only once the downloads have been served
+        $this->assertGreaterThan(strpos($source, "if (\$available && \$download === 'csv') {"),
+            strpos($source, 'DomainMOD\\DomainInvesting::conversionSql('));
+
+        $class = (string) file_get_contents($root . '/classes/DomainMOD/ForSaleList.php');
+        foreach (array('data-order', 'domainmodTable', 'datatable', 'dataTable') as $text) {
+            $this->assertStringNotContainsString($text, $class, $text);
+        }
+    }
+
+    // The signed-in table's money columns sort as the Domains list sorts its matching columns (see
+    // DomainInvesting::priceSort() and DomainOffers::highestSort()): an amount that can't be converted ("No rate") last
+    // whichever way the column is sorted, then the converted amount, with no price or no offer counting as 0, then the
+    // domain. Each cell's data-order is "place|value", which js/datatables.js's domainmod-in-group type sorts as the
+    // place ascending, then the value in the chosen direction, with DataTables keeping ties in the table's order (by
+    // domain) both ways, as sorted() does here.
+    public function testTheMoneyColumnsSortAsTheDomainsListDoes(): void
+    {
+        $row = function ($domain, $asking, $min, $currency) {
+            return array('id' => $domain, 'domain' => $domain . '.com', 'asking_price' => $asking, 'min_offer' => $min,
+                'currency' => $currency);
+        };
+        $sort = function ($currency, $asking, $min, $asking_order, $min_order) {
+            return array('currency' => $currency, 'asking_price' => $asking, 'min_offer' => $min,
+                'asking_price_order' => $asking_order, 'min_offer_order' => $min_order);
+        };
+        // Domain 1: $1,200 (USD), 2: no price ("Make an offer"), 3: Lek100.00 (no rate), 4: EUR 1,000 (= $1,334.60),
+        // 5: a price with no currency (shown as "Make an offer"), 6: £800 (= $1,252.64), 7: Lek5,000.00 (no rate)
+        $rows = array($row(1, '1200.00', '1000.00', 'USD'), $row(2, '0.00', '0.00', 'USD'), $row(3, '100.00', '50.00', 'ALL'),
+            $row(4, '1000.00', '0.00', 'EUR'), $row(5, '700.00', '0.00', ''), $row(6, '800.00', '500.00', 'GBP'),
+            $row(7, '5000.00', '0.00', 'ALL'));
+        $sorts = array(1 => $sort('USD', '1200.00', '1000.00', '1200.000000', '1000.000000'),
+            2 => $sort('USD', '0.00', '0.00', null, null), 3 => $sort('ALL', '100.00', '50.00', null, null),
+            4 => $sort('EUR', '1000.00', '0.00', '1334.600000', null), 5 => $sort(null, '700.00', '0.00', null, null),
+            6 => $sort('GBP', '800.00', '500.00', '1252.640000', '782.900000'), 7 => $sort('ALL', '5000.00', '0.00', null, null));
+        $orders = function ($key) use ($rows, $sorts) {
+            $values = array();
+            foreach ($rows as $index => $row) $values[$index + 1] = DomainInvesting::priceOrder($row, $key, $sorts[$row['id']]);
+            return $values;
+        };
+
+        $asking = $orders('asking_price');
+        $this->assertSame(array(1 => '0|1200.000000', 2 => '0|0', 3 => '1|', 4 => '0|1334.600000', 5 => '0|0',
+            6 => '0|1252.640000', 7 => '1|'), $asking);
+        $this->assertSame(array(2, 5, 1, 6, 4, 3, 7), $this->sorted($asking, 1));
+        $this->assertSame(array(4, 6, 1, 2, 5, 3, 7), $this->sorted($asking, -1));
+
+        // Minimum Offer: no minimum (shown as "-") counts as 0, and Lek50.00 has no rate
+        $min = $orders('min_offer');
+        $this->assertSame(array(2, 4, 5, 7, 6, 1, 3), $this->sorted($min, 1));
+        $this->assertSame(array(1, 6, 2, 4, 5, 7, 3), $this->sorted($min, -1));
+
+        // A price or currency that changed after the sort query read it can't be compared, so it sorts with "No rate",
+        // never by a value the row doesn't show. A price with no sort row at all sorts with "No rate" too, and no price
+        // still counts as 0.
+        $this->assertSame('1|', DomainInvesting::priceOrder($row(1, '1300.00', '0.00', 'USD'), 'asking_price', $sorts[1]));
+        $this->assertSame('1|', DomainInvesting::priceOrder($row(1, '1200.00', '0.00', 'EUR'), 'asking_price', $sorts[1]));
+        $this->assertSame('1|', DomainInvesting::priceOrder($row(1, '1200.00', '0.00', 'USD'), 'asking_price', null));
+        $this->assertSame('0|0', DomainInvesting::priceOrder($row(1, '0.00', '0.00', 'USD'), 'asking_price', null));
+
+        // Highest Offer: no offers, or inquiries only (shown as "-"), count as 0, "No rate" sorts last, and 0.00 is an amount
+        $summary = function ($offer_rows, $highest) {
+            return array('count' => $offer_rows + 1, 'offer_rows' => $offer_rows, 'highest' => $highest);
+        };
+        $highest = array(1 => DomainOffers::highestOrder($summary(2, '1800.00')), 2 => DomainOffers::highestOrder(null),
+            3 => DomainOffers::highestOrder($summary(1, null)), 4 => DomainOffers::highestOrder($summary(0, null)),
+            5 => DomainOffers::highestOrder($summary(1, '80.08')), 6 => DomainOffers::highestOrder($summary(1, '0.00')));
+        $this->assertSame(array(1 => '0|1800.00', 2 => '0|0', 3 => '1|', 4 => '0|0', 5 => '0|80.08', 6 => '0|0.00'), $highest);
+        $this->assertSame(array(2, 4, 6, 5, 1, 3), $this->sorted($highest, 1));
+        $this->assertSame(array(1, 5, 2, 4, 6, 3), $this->sorted($highest, -1));
+    }
+
+    // The row numbers of $values (row => "place|value") sorted as domainmod-in-group sorts them in $direction (1 or -1):
+    // the place ascending, then the value (all numbers here) in the direction, then the row's place in the table
+    private function sorted(array $values, $direction)
+    {
+        $rows = array_keys($values);
+        usort($rows, function ($a, $b) use ($values, $direction) {
+            list($a_place, $a_value) = explode('|', $values[$a], 2);
+            list($b_place, $b_value) = explode('|', $values[$b], 2);
+            $a_value = $a_value === '' ? null : (float) $a_value;
+            $b_value = $b_value === '' ? null : (float) $b_value;
+            if ((int) $a_place !== (int) $b_place) return (int) $a_place - (int) $b_place;
+            if ($a_value !== null && $b_value !== null && $a_value != $b_value) return $direction * ($a_value <=> $b_value);
+            return $a - $b;
+        });
+        return $rows;
+    }
+
+    // Empty cells on the signed-in table show "-", as the Marketplaces list's do: a missing Minimum Offer, Listed On,
+    // Offers, or Highest Offer (none, or inquiries only). Asking Price always shows something ("Make an offer").
+    public function testTheSignedInTableMarksEmptyCells(): void
+    {
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/domains/for-sale.php');
+        $this->assertStringContainsString("<?php echo \$price(\$row['min_offer']) !== '' ? \$price(\$row['min_offer']) : '-'; ?></td>", $source);
+        $this->assertStringContainsString("<td><?php echo \$listed ? implode(', ', \$listed) : '-'; ?></td>", $source);
+        $this->assertStringContainsString("<?php echo \$offer_summary === null ? '-' : number_format((int) \$offer_summary['count']); ?></td>", $source);
+        $this->assertStringContainsString("<?php echo \$highest_text !== '' ? htmlspecialchars(\$highest_text, ENT_QUOTES, 'UTF-8') : '-'; ?></td>", $source);
+        // The table's body has no cell left empty
+        $body = substr($source, strpos($source, '<tbody>'), strpos($source, '</tbody>') - strpos($source, '<tbody>'));
+        $this->assertSame(0, preg_match("/: '' ?;? ?\?><\/td>/", $body));
+        $this->assertStringContainsString("DomainMOD\\DomainOffers::highestText(", $body);
+        $this->assertSame('', DomainOffers::highestText(0, null, array()));
     }
 
     /*

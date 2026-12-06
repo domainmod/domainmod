@@ -185,6 +185,19 @@ class DomainOffers
     }
 
     /*
+     * A summary's Highest Offer sort value on the Domains for Sale page's table ($summary is summaries()'s value, or null
+     * with no offers), sorted as highestSort() sorts the Domains list's column. It's "place|value" for DataTables'
+     * domainmod-in-group type (see DomainInvesting::priceOrder()): "No rate" ("1|") last whichever way the column is
+     * sorted, then the exact amount shown, with no Offer row (shown as "-") counting as 0.
+     */
+    public static function highestOrder(?array $summary)
+    {
+        if ($summary === null || (int) $summary['offer_rows'] < 1) return '0|0';
+        if ($summary['highest'] === null || (string) $summary['highest'] === '') return '1|';
+        return '0|' . $summary['highest'];
+    }
+
+    /*
      * The domains' offer summaries for a user, as domain id => array('count' (rows, inquiries included), 'offer_rows',
      * 'open' (Open or Countered), 'latest' (the latest offer_date, or ''), 'highest' (the highest Offer row converted for
      * the user, as an exact two-decimal string, or null when no Offer row has a rate), 'highest_amount' and
