@@ -288,7 +288,7 @@ class DashboardMemoryTest extends TestCase
     public function testTheDashboardAndTheFiguresDontHoldEveryRenewal()
     {
         $dashboard = file_get_contents(DIR_ROOT . '/dashboard/index.php');
-        $this->assertStringContainsString("\$renewal_months = \$reporting->renewalMonthsBoth(\$reporting->renewalDomainsEach(\$renewal_chart_end),\n    \$reporting->renewalCertsEach(\$renewal_chart_end), \$today, \$hosting_available ? \$renewal_hosting_months : null);", $dashboard);
+        $this->assertStringContainsString("\$renewal_months = \$reporting->renewalMonthsBoth(\$reporting->renewalDomainsEach(\$renewal_chart_end),\n    \$reporting->renewalCertsEach(\$renewal_chart_end, 'renewal_date'), \$today, \$hosting_available ? \$renewal_hosting_months : null);", $dashboard);
         $this->assertStringContainsString("if (\$renewal_count || \$renewal_hosting_months) {", $dashboard);
         $this->assertStringContainsString("\$figures->useToday(\$today);", $dashboard);
         foreach (array('renewalDomainsWithStatus(', 'renewalCerts(', 'renewalDomains(', '->useRows(') as $whole) {

@@ -268,6 +268,17 @@ class Reporting
     }
 
     /*
+     * The first day of the Dashboard chart's hosting payments: $hosting_today (the hosting date, see
+     * Hosting::hostingDate()), as Hosting Renewals and All Renewals count from it, so a projected renewal earlier this
+     * month that has already passed isn't in this month's bar. While the hosting date is still in the month before
+     * $today's (the user's date), the chart's months start with $today's, so it's the first of that month.
+     */
+    public function hostingChartStart($today, $hosting_today)
+    {
+        return max(substr($today, 0, 7) . '-01', (string) $hosting_today);
+    }
+
+    /*
      * The renewal chart's bars from renewalDomains() rows (an array, or renewalDomainsEach()'s generator): Overdue
      * (expiring before $today, shown only when there are some), then one per month from $today's month through the
      * 11th month after it. Each bar has its label, the number of domains, the cost of those with a fee and a rate, and

@@ -22,6 +22,8 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\Database;
+use DomainMOD\Hosting;
+use DomainMOD\HostingReport;
 use DomainMOD\Reporting;
 use DomainMOD\Tests\Support\Instance;
 use PHPUnit\Framework\TestCase;
@@ -313,6 +315,62 @@ class RenewalChartHostingTest extends TestCase
     {
         $dashboard = file_get_contents(dirname(__DIR__, 2) . '/dashboard/index.php');
         $this->assertStringContainsString('$hosting_today = $hosting_available ? DomainMOD\\Hosting::hostingDate($pdo) : \'\';', $dashboard);
-        $this->assertStringContainsString("\$reporting->renewalHostingMonths(substr(\$today, 0, 7) . '-01',\n    DomainMOD\\Hosting::addDays(\$reporting->renewalChartEnd(\$today), -1), \$hosting_today)", $dashboard);
+        $this->assertStringContainsString("\$reporting->renewalHostingMonths(\$reporting->hostingChartStart(\$today,\n    \$hosting_today), DomainMOD\\Hosting::addDays(\$reporting->renewalChartEnd(\$today), -1), \$hosting_today)", $dashboard);
+    }
+
+    // The hosting payments start at the hosting date, or at the first of the user's month while the hosting date is
+    // still in the month before
+    public function testTheHostingPaymentsStartAtTheHostingDate()
+    {
+        $reporting = new Reporting();
+        $this->assertSame('2026-11-20', $reporting->hostingChartStart('2026-11-20', '2026-11-20'));
+        $this->assertSame('2026-12-01', $reporting->hostingChartStart('2026-11-30', '2026-12-01'));
+        $this->assertSame('2026-12-01', $reporting->hostingChartStart('2026-12-01', '2026-11-30'));
+    }
+
+    /*
+     * A monthly service whose renewal on November 5 has passed (it's November 20) is in November's bar only from the
+     * hosting date: before 5.01.0 the Dashboard counted from November 1, so its passed renewal was in this month's bar
+     * while Hosting Renewals and All Renewals left it out. Each month's figures now match Hosting Renewals' chart.
+     */
+    public function testTheDashboardsHostingBarsMatchHostingRenewals()
+    {
+        $reporting = new Reporting();
+        $today = '2026-11-20';
+        $passed = $this->service('2026-10-05', 1, 5, '10.00', 1, 1, 1);
+        $start = $reporting->hostingChartStart($today, $today);
+        $end = Hosting::addDays($reporting->renewalChartEnd($today), -1);
+
+        $months = $reporting->hostingMonths(array($passed), $start, $end, $today);
+        $this->assertArrayNotHasKey('2026-11', $months, 'its November 5 renewal has passed');
+        $this->assertSame(1, $months['2026-12']['count']);
+
+        mt_srand(502);
+        $services = array($passed);
+        foreach (range(1, 300) as $i) {
+            $date = Hosting::addDays($today, mt_rand(-50, 200));
+            $services[] = $this->service($date, array(1, 1, 3, 6, 12, 24, 2)[mt_rand(0, 6)], (int) substr($date, 8, 2),
+                (string) (mt_rand(100, 99999) / 100 * 1.2345), mt_rand(0, 9) ? 1 : 0, mt_rand(0, 19) ? 1 : 0, mt_rand(0, 1));
+        }
+        $dashboard = $reporting->hostingMonths($services, $start, $end, $today);
+        $report = HostingReport::renewalMonths($services, $today);
+        $this->assertTrue($report[0]['overdue'], 'the made-up services have overdue ones');
+        $this->assertSame($report[0]['count'], $dashboard['overdue']['count']);
+        $this->assertSame($report[0]['cost'], $dashboard['overdue']['cost']);
+        foreach (array_slice($report, 1) as $index => $month) {
+            $key = date('Y-m', strtotime('2026-11-01 +' . $index . ' months'));
+            $this->assertSame($month['count'], $dashboard[$key]['count'] ?? 0, $key);
+            // Added up in the same order, so it's the same float, not just a close one
+            $this->assertSame($month['cost'], $dashboard[$key]['cost'] ?? 0.0, $key);
+        }
+    }
+
+    // The chart reads the SSL certificates in renewal date order, as SSL Renewals and All Renewals do, so a month's
+    // costs add up in the same order and don't differ by a cent
+    public function testTheDashboardReadsTheCertificatesInRenewalDateOrder()
+    {
+        $dashboard = file_get_contents(dirname(__DIR__, 2) . '/dashboard/index.php');
+        $this->assertStringContainsString("\$reporting->renewalCertsEach(\$renewal_chart_end, 'renewal_date')", $dashboard);
+        $this->assertStringNotContainsString("\$reporting->renewalCertsEach(\$renewal_chart_end)", $dashboard);
     }
 } //@formatter:on

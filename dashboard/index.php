@@ -53,9 +53,10 @@ $today = $time->userToday();
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);
 $hosting_today = $hosting_available ? DomainMOD\Hosting::hostingDate($pdo) : '';
 // The hosting services' payments in the chart's months, matched to them by year and month. The months follow the
-// user's date, as the domains' and certificates' do, while the hosting date decides which services are overdue.
-$renewal_hosting_months = $hosting_available ? $reporting->renewalHostingMonths(substr($today, 0, 7) . '-01',
-    DomainMOD\Hosting::addDays($reporting->renewalChartEnd($today), -1), $hosting_today) : array();
+// user's date, as the domains' and certificates' do, while the hosting date decides which services are overdue and
+// where the payments start, as Hosting Renewals and All Renewals count them.
+$renewal_hosting_months = $hosting_available ? $reporting->renewalHostingMonths($reporting->hostingChartStart($today,
+    $hosting_today), DomainMOD\Hosting::addDays($reporting->renewalChartEnd($today), -1), $hosting_today) : array();
 // The Reporting page's figures for Needs Attention (see ReportFigures), for the same day as the rest of the page: the
 // domains and SSL certificates at risk, as their At-Risk reports list them (read one at a time, so a very large
 // installation's renewals are never all in memory), and the items with no fee, which the fees reports' Missing Fees
@@ -490,8 +491,9 @@ if ($pill_blocks) { ?>
 // certificates renewing in them, as SSL Renewals counts them, each read one at a time and added to its month's bar, so
 // a very large installation's renewals are never all in memory. The chart shows once it has anything to show.
 $renewal_chart_end = $reporting->renewalChartEnd($today);
+// The certificates are read in renewal date order, as SSL Renewals reads them, so their costs add up the same
 $renewal_months = $reporting->renewalMonthsBoth($reporting->renewalDomainsEach($renewal_chart_end),
-    $reporting->renewalCertsEach($renewal_chart_end), $today, $hosting_available ? $renewal_hosting_months : null);
+    $reporting->renewalCertsEach($renewal_chart_end, 'renewal_date'), $today, $hosting_available ? $renewal_hosting_months : null);
 $renewal_count = 0;
 foreach ($renewal_months as $renewal_month) $renewal_count += $renewal_month['domains']['count'] + $renewal_month['certs']['count'];
 
