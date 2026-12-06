@@ -127,8 +127,8 @@ if (!$result) {
 
     // The page's actions, drawn in the page header (see Layout::renderPageActions()). Clearing can't be undone, so it
     // asks first, and afterwards comes back to this page rather than going to Maintenance.
-    $layout->addPageAction(_('Clear Debug Log'), '../maintenance/clear-log.php?' . (new DomainMOD\Csrf())->query() . '&return=debug-log', 'bi-trash',
-        array('confirm' => _("Clear the debug log? This can't be undone.")));
+    $layout->addPageAction(_('Clear Debug Log'), '../maintenance/clear-log.php', 'bi-trash',
+        array('confirm' => _("Clear the debug log? This can't be undone."), 'fields' => array('return' => 'debug-log')));
     $layout->addPageAction(_('Export'), 'index.php?export_data=1', 'bi-download'); ?>
 
     <table id="<?php echo $slug; ?>" class="<?php echo $datatable_class; ?>">

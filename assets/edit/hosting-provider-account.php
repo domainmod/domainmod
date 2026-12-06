@@ -53,7 +53,7 @@ if (!DomainMOD\Hosting::isAvailable($pdo)) {
 
 }
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $hpaid = (int) ($_GET['hpaid'] ?? 0);
 $new_owner_id = (int) ($_POST['new_owner_id'] ?? 0);
@@ -64,6 +64,134 @@ $new_reseller = (int) ($_POST['new_reseller'] ?? 0);
 $new_reseller_id = isset($_POST['new_reseller_id']) ? $sanitize->text($_POST['new_reseller_id']) : '';
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_hpaid = (int) ($_POST['new_hpaid'] ?? 0);
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/hosting-provider-account.php?hpaid=' . $hpaid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    // The check and the delete hold the hosting lock, so a hosting service can't be given this account between
+    // the two
+    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+
+        $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
+        header("Location: hosting-provider-account.php?hpaid=" . $hpaid);
+        exit;
+
+    }
+
+    // '' when it's refused, 'deleted' once it's deleted, or 'gone' when it was already deleted
+    $outcome = '';
+
+    try {
+
+        $stmt = $pdo->prepare("
+            SELECT account_id
+            FROM hosting_services
+            WHERE account_id = :hpaid
+            LIMIT 1");
+        $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
+        $stmt->execute();
+        $result = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        if ($result) {
+
+            $_SESSION['s_message_danger'] .= _('This Hosting Account has hosting services associated with it and cannot be deleted.') . '<BR>';
+
+        } else {
+
+            $stmt = $pdo->prepare("
+                SELECT a.username AS username, o.name AS owner_name, h.name AS hosting_name
+                FROM hosting_provider_accounts AS a, owners AS o, hosting AS h
+                WHERE a.owner_id = o.id
+                  AND a.hosting_id = h.id
+                  AND a.id = :hpaid");
+            $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
+            $stmt->execute();
+            $result = $stmt->fetch();
+            $stmt->closeCursor();
+
+            if (!$result) {
+
+                // already deleted, or the link was changed
+                $outcome = 'gone';
+
+            } else {
+
+                $temp_username = $result->username;
+                $temp_owner_name = $result->owner_name;
+                $temp_hosting_name = $result->hosting_name;
+
+                try {
+
+                    $pdo->beginTransaction();
+                    // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
+                    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+                    $history_op->deleting('host_acct', array($hpaid));
+
+                    $stmt = $pdo->prepare("
+                        DELETE FROM hosting_provider_accounts
+                        WHERE id = :hpaid");
+                    $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
+                    $stmt->execute();
+
+                    $history_op->finish();
+                    if ($pdo->InTransaction()) $pdo->commit();
+
+                } catch (Exception $e) {
+
+                    if ($pdo->InTransaction()) $pdo->rollback();
+
+                    $log_message = 'Unable to delete hosting account';
+                    $log_extra = array('Error' => $e);
+                    $log->critical($log_message, $log_extra);
+
+                    // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                    if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                    throw $e;
+
+                }
+
+                $outcome = 'deleted';
+
+            }
+
+        }
+
+    } finally {
+
+        DomainMOD\Hosting::unlock($pdo);
+
+    }
+
+    if ($outcome === 'gone') {
+
+        $_SESSION['s_message_danger'] .= _('That hosting account no longer exists.') . '<BR>';
+        header("Location: ../hosting-accounts.php");
+        exit;
+
+    }
+
+    if ($outcome === 'deleted') {
+
+        $_SESSION['s_message_success'] .= sprintf(_('Hosting Account %s (%s, %s) deleted'), $temp_username, $temp_hosting_name, $temp_owner_name) . '<BR>';
+
+        $system->checkExistingAssets();
+
+        header("Location: ../hosting-accounts.php");
+        exit;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -318,128 +446,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    // The check and the delete hold the hosting lock, so a hosting service can't be given this account between
-    // the two
-    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
-
-        $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
-        header("Location: hosting-provider-account.php?hpaid=" . $hpaid);
-        exit;
-
-    }
-
-    // '' when it's refused, 'deleted' once it's deleted, or 'gone' when it was already deleted
-    $outcome = '';
-
-    try {
-
-        $stmt = $pdo->prepare("
-            SELECT account_id
-            FROM hosting_services
-            WHERE account_id = :hpaid
-            LIMIT 1");
-        $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
-        $stmt->execute();
-        $result = $stmt->fetchColumn();
-        $stmt->closeCursor();
-
-        if ($result) {
-
-            $_SESSION['s_message_danger'] .= _('This Hosting Account has hosting services associated with it and cannot be deleted.') . '<BR>';
-
-        } else {
-
-            $stmt = $pdo->prepare("
-                SELECT a.username AS username, o.name AS owner_name, h.name AS hosting_name
-                FROM hosting_provider_accounts AS a, owners AS o, hosting AS h
-                WHERE a.owner_id = o.id
-                  AND a.hosting_id = h.id
-                  AND a.id = :hpaid");
-            $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
-            $stmt->execute();
-            $result = $stmt->fetch();
-            $stmt->closeCursor();
-
-            if (!$result) {
-
-                // already deleted, or the link was changed
-                $outcome = 'gone';
-
-            } else {
-
-                $temp_username = $result->username;
-                $temp_owner_name = $result->owner_name;
-                $temp_hosting_name = $result->hosting_name;
-
-                try {
-
-                    $pdo->beginTransaction();
-                    // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
-                    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-                    $history_op->deleting('host_acct', array($hpaid));
-
-                    $stmt = $pdo->prepare("
-                        DELETE FROM hosting_provider_accounts
-                        WHERE id = :hpaid");
-                    $stmt->bindValue('hpaid', $hpaid, PDO::PARAM_INT);
-                    $stmt->execute();
-
-                    $history_op->finish();
-                    if ($pdo->InTransaction()) $pdo->commit();
-
-                } catch (Exception $e) {
-
-                    if ($pdo->InTransaction()) $pdo->rollback();
-
-                    $log_message = 'Unable to delete hosting account';
-                    $log_extra = array('Error' => $e);
-                    $log->critical($log_message, $log_extra);
-
-                    // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-                    if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-                    throw $e;
-
-                }
-
-                $outcome = 'deleted';
-
-            }
-
-        }
-
-    } finally {
-
-        DomainMOD\Hosting::unlock($pdo);
-
-    }
-
-    if ($outcome === 'gone') {
-
-        $_SESSION['s_message_danger'] .= _('That hosting account no longer exists.') . '<BR>';
-        header("Location: ../hosting-accounts.php");
-        exit;
-
-    }
-
-    if ($outcome === 'deleted') {
-
-        $_SESSION['s_message_success'] .= sprintf(_('Hosting Account %s (%s, %s) deleted'), $temp_username, $temp_hosting_name, $temp_owner_name) . '<BR>';
-
-        $system->checkExistingAssets();
-
-        header("Location: ../hosting-accounts.php");
-        exit;
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -508,7 +514,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_acct', (int) $hpaid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Hosting Account'), $new_username, 'hosting-provider-account.php?hpaid=' . $hpaid . '&del=1', _('Delete this hosting account'), sprintf(_('This removes %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Hosting Account'), $new_username, 'hosting-provider-account.php?hpaid=' . $hpaid, _('Delete this hosting account'), sprintf(_('This removes %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

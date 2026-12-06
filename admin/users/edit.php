@@ -43,12 +43,12 @@ require_once DIR_INC . '/settings/admin-users-edit.inc.php';
 
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
-if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
+$uid = (int) ($_GET['uid'] ?? 0);
+// A refused user goes back to this page, since the Referer can be missing or another site's
+if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck(WEB_ROOT . '/admin/users/edit.php?uid=' . $uid); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
-
-$uid = (int) ($_GET['uid'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $new_first_name = isset($_POST['new_first_name']) ? $sanitize->text($_POST['new_first_name']) : '';
 $new_last_name = isset($_POST['new_last_name']) ? $sanitize->text($_POST['new_last_name']) : '';
@@ -144,6 +144,136 @@ $merged = function ($submitted, $baseline, $locked) {
 $too_long = function ($value, $max) {
     return mb_strlen((string) $value, 'UTF-8') > $max || preg_match('/[\x{10000}-\x{10FFFF}]/u', (string) $value) === 1;
 };
+
+// The Danger Zone's delete (a POST, see DomainMOD\Layout::dangerZone()) comes before any other POST handling, so it's
+// never read as a save, and a save never deletes anyone
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/admin/users/edit.php?uid=' . $uid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    // The user's name for the message, read here, since the form's values are loaded only for a GET
+    $stmt = $pdo->prepare("
+        SELECT first_name, last_name, username
+        FROM users
+        WHERE id = :user_id");
+    $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+    $stmt->execute();
+    $deleted_user = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if (!$deleted_user) {
+
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That user no longer exists.') . '<BR>';
+        header("Location: index.php");
+        exit;
+
+    }
+
+    $temp_uid = $pdo->query("
+        SELECT id
+        FROM users
+        WHERE username = 'admin'")->fetchColumn();
+
+    if ($uid == $temp_uid || $uid == $_SESSION['s_user_id']) {
+
+        if ($uid == $temp_uid) $_SESSION['s_message_danger'] .= _('The admin user cannot be deleted.') . '<BR>';
+        if ($uid == $_SESSION['s_user_id']) $_SESSION['s_message_danger'] .= _("You can't delete yourself.") . '<BR>';
+
+    } else {
+
+        // With two-factor sign-in, the user's recovery codes and remembered devices go too, in one transaction that
+        // locks the user's row first, so nothing can add more while the user is being deleted
+        // The delete is one administration action (administrators only), with a delete row for the user and each of
+        // their settings rows
+        $two_factor = new DomainMOD\TwoFactor();
+        $two_factor_available = $two_factor->isAvailableNow();
+        $pdo->beginTransaction();
+        try {
+
+            // In the save's lock order: the settings row and the provider's row, then the administrators' rows. Nothing
+            // is deleted if it would leave no active administrator who isn't read-only (see DomainMOD\LastAdministrator),
+            // or if the acting administrator no longer passes the administration writes' check on the locked rows,
+            // session and all (see Sso::actorProblem())
+            list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+            if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage($pdo));
+            }
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider) !== '') {
+                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
+            }
+
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            if ($two_factor_available) $two_factor->deleteUserDataIn($uid);
+
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM user_settings
+                WHERE user_id = :user_id
+                ORDER BY id
+                FOR UPDATE");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
+            $stmt->closeCursor();
+            $history_op->deleting('user_set', $history_settings_ids);
+            $history_op->deleting('user', array($uid));
+
+            $stmt = $pdo->prepare("
+                DELETE FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            // The user's single sign-on links go in the same transaction
+            if (DomainMOD\Sso::hasProviderTable($pdo) && !empty(DomainMOD\Sso::schema($pdo)['tables']['user_identities'])) {
+                $stmt = $pdo->prepare("
+                    DELETE FROM user_identities
+                    WHERE user_id = :user_id");
+                $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+                $stmt->execute();
+            }
+
+            $stmt = $pdo->prepare("
+                DELETE FROM users
+                WHERE id = :user_id");
+            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $history_op->finish();
+            $pdo->commit();
+
+        } catch (DomainMOD\LastAdministratorException $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+            header("Location: index.php");
+            exit;
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $log->critical('Unable to delete user', array('Error' => $e));
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Unable to delete user') . '<BR>';
+            throw $e;
+
+        }
+
+        $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s) deleted'), $deleted_user->first_name, $deleted_user->last_name, $deleted_user->username) . '<BR>';
+
+        header("Location: index.php");
+        exit;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 /*
  * Unlink and Make Link Code, each its own POST with the session's token, in a locked transaction that checks the acting
@@ -596,112 +726,6 @@ if ($_SERVER['REQUEST_METHOD'] != 'POST') {
 
 }
 
-// A delete comes only from the Danger Zone's link, a GET, and no other request deletes, so a save posted to an address
-// with del=1 in it (one that was refused, or failed its checks) never deletes anyone
-if ($del === 1 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    $temp_uid = $pdo->query("
-        SELECT id
-        FROM users
-        WHERE username = 'admin'")->fetchColumn();
-
-    if ($uid == $temp_uid || $uid == $_SESSION['s_user_id']) {
-
-        if ($uid == $temp_uid) $_SESSION['s_message_danger'] .= _('The admin user cannot be deleted.') . '<BR>';
-        if ($uid == $_SESSION['s_user_id']) $_SESSION['s_message_danger'] .= _("You can't delete yourself.") . '<BR>';
-
-    } else {
-
-        // With two-factor sign-in, the user's recovery codes and remembered devices go too, in one transaction that
-        // locks the user's row first, so nothing can add more while the user is being deleted
-        // The delete is one administration action (administrators only), with a delete row for the user and each of
-        // their settings rows
-        $two_factor = new DomainMOD\TwoFactor();
-        $two_factor_available = $two_factor->isAvailableNow();
-        $pdo->beginTransaction();
-        try {
-
-            // In the save's lock order: the settings row and the provider's row, then the administrators' rows. Nothing
-            // is deleted if it would leave no active administrator who isn't read-only (see DomainMOD\LastAdministrator),
-            // or if the acting administrator no longer passes the administration writes' check on the locked rows,
-            // session and all (see Sso::actorProblem())
-            list($sso_settings, $sso_provider) = DomainMOD\Sso::lockForAdmin($pdo);
-            if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {
-                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::deleteMessage($pdo));
-            }
-            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $sso_settings, $sso_provider) !== '') {
-                throw new DomainMOD\LastAdministratorException(DomainMOD\LastAdministrator::actorMessage());
-            }
-
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
-            if ($two_factor_available) $two_factor->deleteUserDataIn($uid);
-
-            $stmt = $pdo->prepare("
-                SELECT id
-                FROM user_settings
-                WHERE user_id = :user_id
-                ORDER BY id
-                FOR UPDATE");
-            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-            $stmt->execute();
-            $history_settings_ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
-            $stmt->closeCursor();
-            $history_op->deleting('user_set', $history_settings_ids);
-            $history_op->deleting('user', array($uid));
-
-            $stmt = $pdo->prepare("
-                DELETE FROM user_settings
-                WHERE user_id = :user_id");
-            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-            $stmt->execute();
-
-            // The user's single sign-on links go in the same transaction
-            if (DomainMOD\Sso::hasProviderTable($pdo) && !empty(DomainMOD\Sso::schema($pdo)['tables']['user_identities'])) {
-                $stmt = $pdo->prepare("
-                    DELETE FROM user_identities
-                    WHERE user_id = :user_id");
-                $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-                $stmt->execute();
-            }
-
-            $stmt = $pdo->prepare("
-                DELETE FROM users
-                WHERE id = :user_id");
-            $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
-            $stmt->execute();
-
-            $history_op->finish();
-            $pdo->commit();
-
-        } catch (DomainMOD\LastAdministratorException $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-            $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
-            header("Location: index.php");
-            exit;
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-            $log->critical('Unable to delete user', array('Error' => $e));
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= _('Unable to delete user') . '<BR>';
-            throw $e;
-
-        }
-
-        $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s) deleted'), $new_first_name, $new_last_name, $new_username) . '<BR>';
-
-        header("Location: index.php");
-        exit;
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -862,11 +886,13 @@ echo $form->showFormBottom('');
 <?php if ($uid == ($_SESSION['s_user_id'] ?? 0)) { // resetting your own password here would log you out ?>
 <?php echo sprintf(_('To change your own password, use the %sSecurity%s page under Settings.'), '<a href="' . WEB_ROOT . '/settings/security/">', '</a>'); ?><BR><BR>
 <?php } else { ?>
-<?php // The two ways to reset the user's password, as outline buttons beside each other, wrapping on phones ?>
+<?php // The two ways to reset the user's password, as outline buttons beside each other, wrapping on phones. Each posts
+      // the reset with the session's security token, since following a link never runs an action. ?>
 <div class="d-flex flex-wrap gap-2 mb-3"><?php
-$reset_csrf = (new DomainMOD\Csrf())->query();
-echo $layout->linkButton('reset-password.php?new_username=' . urlencode($new_username) . '&display=1&' . $reset_csrf, _('Reset and Display Password'));
-echo $layout->linkButton('reset-password.php?new_username=' . urlencode($new_username) . '&' . $reset_csrf, _('Reset and Email New Password to User')); ?>
+echo $layout->postButton('reset-password.php', _('Reset and Display Password'), 'secondary', '',
+    array('new_username' => $new_username, 'display' => '1'));
+echo $layout->postButton('reset-password.php', _('Reset and Email New Password to User'), 'secondary', '',
+    array('new_username' => $new_username)); ?>
 </div>
 <?php
     // The user's two-factor sign-in, and the reset for a user who has it on (never on the demo)
@@ -957,7 +983,7 @@ if ($sso_available && DEMO_INSTALLATION == false) {
 <?php
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'user', (int) $uid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('User'), $new_first_name . ' ' . $new_last_name, 'edit.php?uid=' . $uid . '&del=1', _('Delete this user'), sprintf(_('This removes %s and their settings. It can\'t be undone. The admin user and your own account can\'t be deleted.'), '<strong>' . htmlentities(html_entity_decode($new_first_name . ' ' . $new_last_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2); ?>
+$layout->dangerZone(_('User'), $new_first_name . ' ' . $new_last_name, 'edit.php?uid=' . $uid, _('Delete this user'), sprintf(_('This removes %s and their settings. It can\'t be undone. The admin user and your own account can\'t be deleted.'), '<strong>' . htmlentities(html_entity_decode($new_first_name . ' ' . $new_last_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2); ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <script src="<?php echo $layout->assetUrl('js/password-sign-in-roles.js'); ?>"></script>
 </body>

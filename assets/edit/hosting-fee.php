@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 } else {
     $fee_id = is_string($_GET['fee_id'] ?? null) && ctype_digit($_GET['fee_id']) ? (int) $_GET['fee_id'] : 0;
 }
-$del = is_string($_GET['del'] ?? null) && $_GET['del'] === '1' ? 1 : 0;
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 // The fees as typed, so a refused one shows again in its field (each is checked and turned into cents on submit)
 // A fee posted as anything but text (such as an array) counts as empty, as the login form's fields do
 $new_initial_fee = is_string($_POST['new_initial_fee'] ?? '0') ? trim($_POST['new_initial_fee'] ?? '0') : '';
@@ -70,9 +70,10 @@ $new_currency_id = is_string($_POST['new_currency_id'] ?? null) && ctype_digit($
     ? (int) $_POST['new_currency_id'] : 0;
 $has_errors = false;
 
+// A refused user goes back to this fee's page, since the Referer can be missing or another site's
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    $system->readOnlyCheck(WEB_ROOT . '/assets/edit/hosting-fee.php?fee_id=' . $fee_id);
 
 }
 
@@ -105,9 +106,11 @@ $fee_label = $assets->getHostingType($type_id) . ' (' . DomainMOD\Hosting::termL
 
 if ($del === 1) {
 
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/hosting-fee.php?hosting_id=' . $hosting_id . '&fee_id=' . $fee_id;
     $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
 
     /*
      * Only a fee no hosting service uses can be deleted, so no service's cost ever changes. The delete holds the hosting
@@ -511,7 +514,8 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_fee', (int) $fee_id, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Fee'), $fee_label, 'hosting-fee.php?hosting_id=' . $hosting_id . '&fee_id=' . $fee_id . '&del=1', _('Delete this fee'), sprintf(_('This removes the fee for %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($fee_label, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Fee'), $fee_label, 'hosting-fee.php?hosting_id=' . $hosting_id . '&fee_id=' . $fee_id, _('Delete this fee'), sprintf(_('This removes the fee for %s. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($fee_label, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
+    array('fee_id' => (string) $fee_id)); // a POST reads the fee's id from the form, as the save does
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

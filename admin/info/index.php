@@ -112,18 +112,19 @@ $timezone_advice = DomainMOD\Time::isTzdbOutdated()
 // the same <bdi> by hand to keep its emphasis. The connection status is translated text, so it isn't isolated.
 $esc = function ($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
 
-// The Remote IP Address comes from an outside service (ipify), so it's looked up only when asked: Look up fetches it in
-// place with htmx (remote-ip.php), and the address replaces the button. Without JavaScript, remote-ip.php comes back
-// here with the answer, shown once. The wrapper takes focus back and is read out when the answer arrives.
+// The Remote IP Address comes from an outside service (ipify), so it's looked up only when asked: Look up posts to
+// remote-ip.php in place with htmx, and the address replaces the button. Without JavaScript, remote-ip.php comes back
+// here with the answer, shown once. The wrapper takes focus back and is read out when the answer arrives. The button is
+// a form, which can't go inside a span, so the wrapper and the row's value are divs (the row's fourth item, below). The
+// wrapper is an inline block, so the spinner after it stays beside the button.
 if (isset($_SESSION['s_remote_ip_lookup'])) {
     $remote_ip_value = $_SESSION['s_remote_ip_lookup'] !== '' ? $layout->ltr($_SESSION['s_remote_ip_lookup']) : $esc(_('Unknown'));
     unset($_SESSION['s_remote_ip_lookup']);
 } else {
-    $remote_ip_value = '<span id="domainmod-remote-ip" tabindex="-1" data-domainmod-focus data-domainmod-refocus>'
-        . $layout->htmxTaskLink('remote-ip.php?' . (new DomainMOD\Csrf())->query(),
-            '<i class="bi bi-search me-1" aria-hidden="true"></i>' . $esc(_('Look up')), '#domainmod-remote-ip', 'innerHTML',
-            'domainmod-remote-ip-working', ' class="btn btn-sm btn-outline-secondary domainmod-css-button"')
-        . '</span>' . $layout->htmxSpinner('domainmod-remote-ip-working');
+    $remote_ip_value = '<div id="domainmod-remote-ip" class="d-inline-block" tabindex="-1" data-domainmod-focus data-domainmod-refocus>'
+        . $layout->htmxTaskButton('remote-ip.php', _('Look up'), '#domainmod-remote-ip', 'innerHTML',
+            'domainmod-remote-ip-working', ' class="btn btn-sm btn-outline-secondary domainmod-css-button"', array(), 'bi-search')
+        . '</div>' . $layout->htmxSpinner('domainmod-remote-ip-working');
 }
 $domainmod_rows = array(
     array(_('Version'), '<bdi dir="ltr">' . $esc(SOFTWARE_VERSION) . ' (<em>' . $esc($_SESSION['s_system_db_version']) . '</em>)</bdi>'));
@@ -186,7 +187,7 @@ $info_groups = array(
     array(SOFTWARE_TITLE, $domainmod_rows),
     array(_('Web Server'), array(
         array(_('Local IP Address'), $layout->ltr($_SERVER['SERVER_ADDR'] ?? '')),
-        array(_('Remote IP Address'), $remote_ip_value),
+        array(_('Remote IP Address'), $remote_ip_value, '', true),
         array(_('Web Server OS'), $layout->ltr(php_uname())),
         array(_('Web Server Software'), $layout->ltr($_SERVER['SERVER_SOFTWARE'] ?? '')))),
     array('PHP', array(
@@ -208,7 +209,8 @@ $info_groups = array(
             <li>
                 <div>
                     <span class="domainmod-requirements-name"><?php echo $esc($row[0]); ?><span class="visually-hidden">:</span></span>
-                    <span class="domainmod-system-info-value"><?php echo $row[1]; ?></span><?php
+                    <?php $value_tag = !empty($row[3]) ? 'div' : 'span'; ?>
+                    <<?php echo $value_tag; ?> class="domainmod-system-info-value"><?php echo $row[1]; ?></<?php echo $value_tag; ?>><?php
                     if (!empty($row[2])) { ?>
                     <span class="domainmod-requirements-fix"><?php echo $row[2]; ?></span><?php
                     } ?>

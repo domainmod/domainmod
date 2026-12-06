@@ -141,7 +141,7 @@ class NoticeHostingLinksTest extends TestCase
         define('SOFTWARE_VERSION', '4.27.0');
         define('SOFTWARE_TITLE', 'DomainMOD');
 
-        $body = (new Notice())->upgradeBody('4.26.0', '', 'csrf_token=abc', self::database(self::ALL_COLUMNS, '3'));
+        $body = (new Notice())->upgradeBody('4.26.0', '', self::database(self::ALL_COLUMNS, '3'));
         $this->assertSame(1, substr_count($body, 'alert alert-danger'));
         $message = strpos($body, '<p class="mt-4">This upgrade replaces each domain&#039;s Web Hosting Provider field with a Hosting Service. 3 domains will each be linked');
         $this->assertNotFalse($message);
@@ -149,11 +149,11 @@ class NoticeHostingLinksTest extends TestCase
         $this->assertStringContainsString('We strongly recommend that you back up', $body);
         $this->assertStringContainsString('Upgrade Database', $body);
 
-        $fallback = (new Notice())->upgradeBody('4.26.0', '', 'csrf_token=abc', new FakeDatabase(array('INFORMATION_SCHEMA' => new \PDOException('no access'))));
+        $fallback = (new Notice())->upgradeBody('4.26.0', '', new FakeDatabase(array('INFORMATION_SCHEMA' => new \PDOException('no access'))));
         $this->assertStringContainsString('if that provider still exists and isn&#039;t one of DomainMOD&#039;s placeholders', $fallback);
         $this->assertStringContainsString('Upgrade Database', $fallback);
 
-        $none = (new Notice())->upgradeBody('4.26.0', '', 'csrf_token=abc', self::database(self::ALL_COLUMNS, '0'));
+        $none = (new Notice())->upgradeBody('4.26.0', '', self::database(self::ALL_COLUMNS, '0'));
         $this->assertStringNotContainsString('Web Hosting Provider', $none);
     }
 

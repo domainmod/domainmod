@@ -24,7 +24,7 @@ namespace DomainMOD\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /*
- * Deleting a registrar account (assets/edit/registrar-account.php?del=1) starts its own transaction, so the read
+ * Deleting a registrar account (its Danger Zone posts del=1 to assets/edit/registrar-account.php) starts its own transaction, so the read
  * snapshot the edit form is drawn in must not be open by then. 5.0.0's first build started it for every GET, including
  * the delete, so beginTransaction() threw "There is already an active transaction" and every delete gave a 500.
  */
@@ -35,18 +35,20 @@ class RegistrarAccountDeleteTest extends TestCase
         return file_get_contents(dirname(__DIR__, 2) . '/assets/edit/registrar-account.php');
     }
 
-    // Every start of the snapshot before the delete skips a delete
+    // The delete comes before anything that starts the snapshot, and always ends with a redirect, so the snapshot is
+    // never started for a delete (each later start still skips a delete too)
     public function testTheSnapshotIsNeverStartedBeforeADelete()
     {
         $page = $this->page();
         $delete = strpos($page, "if (\$del === 1) {\n");
         $this->assertNotFalse($delete);
-        $before = substr($page, 0, $delete);
+        $this->assertSame(0, preg_match_all('/^.*\$start_draw_snapshot\(\);$/m', substr($page, 0, $delete)));
+        $end = strpos($page, "    header('Location: ' . \$edit_page);\n    exit;\n\n}\n", $delete);
+        $this->assertNotFalse($end);
+        $this->assertStringNotContainsString('$start_draw_snapshot();', substr($page, $delete, $end - $delete));
 
-        $this->assertSame(2, preg_match_all('/^.*\$start_draw_snapshot\(\);$/m', $before, $calls));
-        foreach ($calls[0] as $call) {
-            $this->assertStringContainsString('$del !== 1', $call, 'Unguarded: ' . trim($call));
-        }
+        // The two starts that came before the delete when it was a link still skip one
+        $this->assertSame(2, preg_match_all('/^.*\$del !== 1\) \$start_draw_snapshot\(\);$/m', substr($page, $end)));
     }
 
     // The delete still opens its own transaction, which is what the snapshot would collide with

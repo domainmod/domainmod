@@ -48,7 +48,7 @@ $pdo = $deeb->cnxx;
 // Before the database update there are no hosting tables, so there's nothing to edit yet
 $hosting_available = DomainMOD\Hosting::isAvailable($pdo);
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $hsid = DomainMOD\Hosting::postedInt($_REQUEST['hsid'] ?? null);
 $new_name = is_string($_POST['new_name'] ?? null) ? $sanitize->text(trim($_POST['new_name'])) : '';
@@ -67,11 +67,11 @@ $new_ip_id = DomainMOD\Hosting::postedInt($_POST['new_ip_id'] ?? null, -1);
 $new_cat_id = DomainMOD\Hosting::postedInt($_POST['new_cat_id'] ?? null);
 $new_notes = isset($_POST['new_notes']) && is_string($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 
-// The service's revision and insert time from when the form (or the Renew form, or the delete link) was drawn, so a
-// form left open while the service changed, or a link to a service that was deleted and whose id was given to a new
+// The service's revision and insert time from when the form (or the Renew form, or the Danger Zone's delete) was drawn,
+// so a form left open while the service changed, or one for a service that was deleted and whose id was given to a new
 // one, changes nothing (see the stale form message below)
 $form_revision = DomainMOD\Hosting::postedInt($_POST['revision'] ?? null, -1);
-$form_insert_time = is_string($_REQUEST['insert_time'] ?? null) ? $_REQUEST['insert_time'] : '';
+$form_insert_time = is_string($_POST['insert_time'] ?? null) ? $_POST['insert_time'] : '';
 $stale_message = _('This hosting service was changed since you opened it. Reload to see the changes.');
 $gone_message = _('That hosting service no longer exists.');
 
@@ -99,6 +99,156 @@ $lock_custom_fields = function () use ($pdo) {
 $refresh_missing_fees = function () use ($system) {
     $_SESSION['s_missing_hosting_fees'] = $system->checkForRows((new DomainMOD\QueryBuild())->missingFees('hosting_services'));
 };
+
+if ($hosting_available && $del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/hosting/edit.php?hsid=' . $hsid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
+
+        $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
+        header('Location: edit.php?hsid=' . $hsid);
+        exit;
+
+    }
+
+    $service_delete = new DomainMOD\HostingServiceDelete($pdo);
+
+    try {
+
+        /*
+         * One attempt, in its own transaction. The locks are taken in the Change History's order: the hosting custom
+         * field list (in share mode), then the service's domains (see HostingServiceDelete::unlinkDomains()), then the
+         * service row. Every hosting service write holds the hosting lock, so the plain read that finds the service
+         * first can't be overtaken before its row is locked. A deadlock with a domain delete runs it again from the
+         * start (see HostingServiceDelete::withDeadlockRetry()), so the domain count is never counted twice.
+         */
+        $deleted = $service_delete->withDeadlockRetry(function () use ($pdo, $hsid, $form_insert_time, $lock_custom_fields,
+            $service_delete, $system) {
+
+            $pdo->beginTransaction();
+
+            // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
+
+            $lock_custom_fields();
+
+            $find_service = function ($lock) use ($pdo, $hsid, $form_insert_time) {
+                $stmt = $pdo->prepare("
+                    SELECT id, `name`
+                    FROM hosting_services
+                    WHERE id = :hsid
+                      AND insert_time = :form_insert_time" . ($lock ? "
+                    FOR UPDATE" : ""));
+                $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
+                $stmt->bindValue('form_insert_time', $form_insert_time, PDO::PARAM_STR);
+                $stmt->execute();
+                $record = $stmt->fetch();
+                $stmt->closeCursor();
+                return $record;
+            };
+
+            if (!$find_service(false)) {
+
+                $pdo->rollback();
+                return false;
+
+            }
+
+            // The service's domains are kept, without a hosting service, each recorded as a side effect of the delete
+            $domains_kept = $service_delete->unlinkDomains($hsid, $history_op);
+
+            $delete_record = $find_service(true);
+            if (!$delete_record) {
+
+                $pdo->rollback();
+                return false;
+
+            }
+
+            // The delete row, with a snapshot read under the service's lock
+            $history_op->deleting('hosting', array($hsid));
+
+            $stmt = $pdo->prepare("
+                DELETE FROM hosting_services
+                WHERE id = :hsid
+                  AND insert_time = :form_insert_time");
+            $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
+            $stmt->bindValue('form_insert_time', $form_insert_time, PDO::PARAM_STR);
+            $stmt->execute();
+
+            $stmt = $pdo->prepare("
+                DELETE FROM hosting_service_field_data
+                WHERE service_id = :hsid");
+            $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $system->checkExistingAssets();
+
+            $history_op->finish();
+
+            $pdo->commit();
+
+            return array('name' => $delete_record->name, 'domains_kept' => $domains_kept);
+
+        });
+
+        if ($deleted === false) {
+
+            $_SESSION['s_message_danger'] .= $gone_message . '<BR>';
+            DomainMOD\Hosting::unlock($pdo);
+            header("Location: index.php");
+            exit;
+
+        }
+
+        $refresh_missing_fees();
+
+        $_SESSION['s_message_success'] .= sprintf(_('Hosting Service %s deleted'), $deleted['name']) . '<BR>';
+        if ($deleted['domains_kept'] > 0) {
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s domain was kept, and only its link to this hosting service was removed.',
+                '%s domains were kept, and only their links to this hosting service were removed.', $deleted['domains_kept']),
+                number_format($deleted['domains_kept'])) . '<BR>';
+        }
+        // The subdomains unlinked by the run that went through (from the 5.0.0 update)
+        $subdomains_kept = $service_delete->subdomains_unlinked;
+        if ($subdomains_kept > 0) {
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was kept, and only its link to this hosting service was removed.',
+                '%s subdomains were kept, and only their links to this hosting service were removed.', $subdomains_kept),
+                number_format($subdomains_kept)) . '<BR>';
+        }
+
+        DomainMOD\Hosting::unlock($pdo);
+        header("Location: index.php");
+        exit;
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+
+        $log_message = 'Unable to delete hosting service';
+        $log_extra = array('Error' => $e);
+        $log->critical($log_message, $log_extra);
+
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+        throw $e;
+
+    } finally {
+
+        DomainMOD\Hosting::unlock($pdo);
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 /*
  * Mark Renewed: moves the renewal date forward one term from the current one, landing on the service's "Renews On Day"
@@ -451,150 +601,6 @@ if ($hosting_available && $_SERVER['REQUEST_METHOD'] == 'POST') {
  * deleted, even if it changed since (the revision isn't checked, as on the SSL certificate page), and never a new
  * service given the same id after a delete. Its domains are kept, without a hosting service.
  */
-if ($hosting_available && $del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    if (!DomainMOD\Hosting::lock($pdo, DomainMOD\Hosting::PAGE_WAIT)) {
-
-        $_SESSION['s_message_danger'] .= DomainMOD\Hosting::busyMessage() . '<BR>';
-        header('Location: edit.php?hsid=' . $hsid);
-        exit;
-
-    }
-
-    $service_delete = new DomainMOD\HostingServiceDelete($pdo);
-
-    try {
-
-        /*
-         * One attempt, in its own transaction. The locks are taken in the Change History's order: the hosting custom
-         * field list (in share mode), then the service's domains (see HostingServiceDelete::unlinkDomains()), then the
-         * service row. Every hosting service write holds the hosting lock, so the plain read that finds the service
-         * first can't be overtaken before its row is locked. A deadlock with a domain delete runs it again from the
-         * start (see HostingServiceDelete::withDeadlockRetry()), so the domain count is never counted twice.
-         */
-        $deleted = $service_delete->withDeadlockRetry(function () use ($pdo, $hsid, $form_insert_time, $lock_custom_fields,
-            $service_delete, $system) {
-
-            $pdo->beginTransaction();
-
-            // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
-
-            $lock_custom_fields();
-
-            $find_service = function ($lock) use ($pdo, $hsid, $form_insert_time) {
-                $stmt = $pdo->prepare("
-                    SELECT id, `name`
-                    FROM hosting_services
-                    WHERE id = :hsid
-                      AND insert_time = :form_insert_time" . ($lock ? "
-                    FOR UPDATE" : ""));
-                $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
-                $stmt->bindValue('form_insert_time', $form_insert_time, PDO::PARAM_STR);
-                $stmt->execute();
-                $record = $stmt->fetch();
-                $stmt->closeCursor();
-                return $record;
-            };
-
-            if (!$find_service(false)) {
-
-                $pdo->rollback();
-                return false;
-
-            }
-
-            // The service's domains are kept, without a hosting service, each recorded as a side effect of the delete
-            $domains_kept = $service_delete->unlinkDomains($hsid, $history_op);
-
-            $delete_record = $find_service(true);
-            if (!$delete_record) {
-
-                $pdo->rollback();
-                return false;
-
-            }
-
-            // The delete row, with a snapshot read under the service's lock
-            $history_op->deleting('hosting', array($hsid));
-
-            $stmt = $pdo->prepare("
-                DELETE FROM hosting_services
-                WHERE id = :hsid
-                  AND insert_time = :form_insert_time");
-            $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
-            $stmt->bindValue('form_insert_time', $form_insert_time, PDO::PARAM_STR);
-            $stmt->execute();
-
-            $stmt = $pdo->prepare("
-                DELETE FROM hosting_service_field_data
-                WHERE service_id = :hsid");
-            $stmt->bindValue('hsid', $hsid, PDO::PARAM_INT);
-            $stmt->execute();
-
-            $system->checkExistingAssets();
-
-            $history_op->finish();
-
-            $pdo->commit();
-
-            return array('name' => $delete_record->name, 'domains_kept' => $domains_kept);
-
-        });
-
-        if ($deleted === false) {
-
-            $_SESSION['s_message_danger'] .= $gone_message . '<BR>';
-            DomainMOD\Hosting::unlock($pdo);
-            header("Location: index.php");
-            exit;
-
-        }
-
-        $refresh_missing_fees();
-
-        $_SESSION['s_message_success'] .= sprintf(_('Hosting Service %s deleted'), $deleted['name']) . '<BR>';
-        if ($deleted['domains_kept'] > 0) {
-            $_SESSION['s_message_success'] .= sprintf(ngettext('%s domain was kept, and only its link to this hosting service was removed.',
-                '%s domains were kept, and only their links to this hosting service were removed.', $deleted['domains_kept']),
-                number_format($deleted['domains_kept'])) . '<BR>';
-        }
-        // The subdomains unlinked by the run that went through (from the 5.0.0 update)
-        $subdomains_kept = $service_delete->subdomains_unlinked;
-        if ($subdomains_kept > 0) {
-            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was kept, and only its link to this hosting service was removed.',
-                '%s subdomains were kept, and only their links to this hosting service were removed.', $subdomains_kept),
-                number_format($subdomains_kept)) . '<BR>';
-        }
-
-        DomainMOD\Hosting::unlock($pdo);
-        header("Location: index.php");
-        exit;
-
-    } catch (Exception $e) {
-
-        if ($pdo->InTransaction()) $pdo->rollback();
-
-        $log_message = 'Unable to delete hosting service';
-        $log_extra = array('Error' => $e);
-        $log->critical($log_message, $log_extra);
-
-        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-        throw $e;
-
-    } finally {
-
-        DomainMOD\Hosting::unlock($pdo);
-
-    }
-
-}
 
 // The service as it's saved (even after a failed Save, which shows the posted values): its revision and insert time
 // for the forms, and its renewal details for Renew and the Renews On Day choice
@@ -1026,9 +1032,10 @@ if (!$hosting_available) {
     // The hosting service's Change History, read-only and outside the forms, at the same width as the cards above it
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'hosting', $hsid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 
-    $layout->dangerZone(_('Hosting Service'), $new_name, 'edit.php?hsid=' . $hsid . '&del=1&insert_time=' . rawurlencode((string) $saved_record->insert_time), _('Delete this hosting service'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($saved_record->name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE)
+    $layout->dangerZone(_('Hosting Service'), $new_name, 'edit.php?hsid=' . $hsid, _('Delete this hosting service'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($saved_record->name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE)
         . ' ' . (DomainMOD\Subdomains::isAvailable($pdo) ? _('Any linked domains and subdomains are kept, and only their links to this hosting service are removed.')
-            : _('Any linked domains are kept, and only their links to this hosting service are removed.')));
+            : _('Any linked domains are kept, and only their links to this hosting service are removed.')), 2,
+        array('insert_time' => (string) $saved_record->insert_time)); // so a delete never reaches a new service given the same id
 
 }
 ?>

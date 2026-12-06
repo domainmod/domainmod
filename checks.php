@@ -29,11 +29,12 @@ require_once DIR_ROOT . '/vendor/autoload.php';
 /*
  * The restore lock (see _includes/restore-gate.inc.php), taken before anything reads the database. Every sign-in
  * comes through here, and only an upgrade request takes the lock exclusively: it's recognised without the database, by
- * its upgrade action and its security token checked against the session (not the session's administrator flag, which
- * this page sets only after the upgrade, on a fresh sign-in), and the sign-in and live administrator checks below
- * then run under the lock. Everything else takes it shared, as any page does.
+ * its posted upgrade action (Upgrade Database posts u=1, see DomainMOD\Notice::upgradeBody()) and its security token
+ * checked against the session (not the session's administrator flag, which this page sets only after the upgrade, on a
+ * fresh sign-in), and the sign-in and live administrator checks below then run under the lock. Everything else takes it
+ * shared, as any page does. The upgrade below reads the same posted action, so it never runs under the shared lock.
  */
-$upgrade_request = ($_GET['u'] ?? '') === '1' && ($_SESSION['s_is_logged_in'] ?? 0) == 1 && (new DomainMOD\Csrf())->isValid();
+$upgrade_request = DomainMOD\Form::postedAction('u') && ($_SESSION['s_is_logged_in'] ?? 0) == 1 && (new DomainMOD\Csrf())->isValid();
 if ($upgrade_request) {
     // The session is let go while the lock is waited for, so a restore in another tab that needs this session to send
     // its answer (Backup & Restore, see there) never waits on this request while it waits on the restore
@@ -67,7 +68,8 @@ $legacy_temp_files = $system->removeLegacyTempFiles();
 
 $_SESSION['s_running_login_checks'] = '1';
 
-$upgrade_approved = $_GET['u'] ?? '';
+// Following a link never runs an action, so only Upgrade Database's POST approves the upgrade, never u=1 in an address
+$upgrade_approved = DomainMOD\Form::postedAction('u') ? '1' : '';
 
 /*
  * If the database and software versions are different and the user hasn't already approved the upgrade, send them to
@@ -109,7 +111,7 @@ if ($upgrade_waiting && $upgrade_approved != '1') {
 
 } elseif ($upgrade_waiting && $upgrade_approved == '1') {
 
-    // Approving the upgrade changes the database, so the "Upgrade Database" link carries the security token.
+    // Approving the upgrade changes the database, so the "Upgrade Database" button posts the security token.
     $csrf = new DomainMOD\Csrf();
     $csrf->check('notice.php?a=u');
 

@@ -47,18 +47,6 @@ if ($missing_step !== '') {
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-
-    // The installer runs while signed out, so it checks the security token itself (see DomainMOD\Csrf). install/go.php
-    // checks it again, along with every answer, before it changes anything.
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['REQUEST_URI'] ?? '');
-
-    header("Location: ../go.php?" . $csrf->query());
-    exit;
-
-}
-
 /*
  * The MFA key (see DomainMOD\SecretKey and .data/plans/MFA-SECRET-KEY-PLAN.local.md): with no key set, a short section
  * above the Install form suggests one, freshly made on each load and never saved, shown only when the web server itself
@@ -137,7 +125,9 @@ $summary = array(
 <?php // The Install button shows a spinner while the installation runs (js/install-ready.js), like the CSV Importer's, and
       // the status line below tells screen readers it has started ?>
 <div class="visually-hidden" role="status" id="domainmod-install-status"></div>
-<form method="post" class="domainmod-form domainmod-install-ready-form" data-busy-text="<?php echo htmlspecialchars(_('Installing…'), ENT_QUOTES, 'UTF-8'); ?>">
+<?php // The Install form posts straight to install/go.php, which checks the security token (the installer runs while
+      // signed out, so it checks it itself, see DomainMOD\Csrf), along with every answer, before it changes anything ?>
+<form method="post" action="../go.php" class="domainmod-form domainmod-install-ready-form" data-busy-text="<?php echo htmlspecialchars(_('Installing…'), ENT_QUOTES, 'UTF-8'); ?>">
     <?php echo $form->showCsrfField(); ?>
 <?php
 $install_back_url = WEB_ROOT . '/install/email-system/';

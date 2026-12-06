@@ -35,7 +35,9 @@ require_once DIR_INC . '/debug.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+// A refused request (an old Clear Debug Log link, which is a GET, or a post with a stale token) changes nothing and lands
+// back where it came from: the Debug Log for its own link or form (the one value accepted), or Maintenance
+$csrf->checkPost(WEB_ROOT . (($_REQUEST['return'] ?? '') === 'debug-log' ? '/admin/debug-log/' : '/admin/maintenance/'));
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
@@ -67,9 +69,9 @@ if ($system->isHtmxRequest()) {
     exit;
 }
 
-// The Debug Log's own Clear Debug Log comes back to the (now empty) log. Only that one value is accepted, so the link
+// The Debug Log's own Clear Debug Log comes back to the (now empty) log. Only that one value is accepted, so the form
 // can't be pointed anywhere else.
-if (($_GET['return'] ?? '') === 'debug-log') {
+if (($_POST['return'] ?? '') === 'debug-log') {
     header("Location: ../debug-log/");
     exit;
 }

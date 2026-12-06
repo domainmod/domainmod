@@ -36,7 +36,7 @@ require_once DIR_INC . '/debug.inc.php';
 
 $system->authCheck();
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? '');
+$csrf->checkPost(WEB_ROOT . '/maintenance/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 
 $result_message = $conversion->updateRates($_SESSION['s_default_currency'], $_SESSION['s_user_id'], false, false) . '<BR>';

@@ -260,7 +260,10 @@ class OptionalFeesTest extends TestCase
         $html = $this->notes(false)->listLines('domains', 1, 3, 0);
         $this->assertStringContainsString("1 domain has no fee and isn&#039;t in the total. <a href=\"/dm/reporting/domains/registrar-fees.php?all=0#missing\">Add the missing fees</a>", $html);
         $this->assertStringContainsString("3 domains&#039; costs are left out of the total because there are no conversion rates for their fee currencies.", $html);
-        $this->assertMatchesRegularExpression('#fee currencies\. <a href="/dm/maintenance/update-conversions\.php\?' . \DomainMOD\Csrf::FIELD . '=[0-9a-z]+">Update Conversion Rates</a>#', $html);
+        // The rate's way out goes to the Maintenance page and names its button, which runs the update (a link never
+        // runs one)
+        $this->assertStringContainsString('fee currencies. Update the rates with Update Conversion Rates on the <a href="/dm/maintenance/">Maintenance</a> page.', $html);
+        $this->assertStringNotContainsString(\DomainMOD\Csrf::FIELD, $html);
 
         $read_only = $this->notes(true)->listLines('ssl', 2, 1, 0);
         $this->assertStringContainsString('2 SSL certificates have no fee and aren&#039;t in the total. <a href="/dm/reporting/ssl/provider-fees.php?all=0#missing">View the missing fees</a>', $read_only);

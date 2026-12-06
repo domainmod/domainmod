@@ -330,6 +330,9 @@
         </li>
         <?php
         // Maintenance has the fee and rate updates. Read-only users can't run them, so they don't get the section at all.
+        // Each entry runs its update with one click, as a button posting the session's security token (following a link
+        // never runs an action), drawn like the menu's links, as the SSO sign-out entry is. The button stays a direct
+        // child of its menu item, with its form beside it (the form attribute), so Filter the Menu still finds it.
         if (($_SESSION['s_read_only'] ?? '') != '1') {
             $menu_maintenance_open = $software_section == "maintenance"; ?>
         <li class="nav-item domainmod-menu-parent<?php if ($menu_maintenance_open) echo " menu-open"; ?>">
@@ -342,30 +345,34 @@
             </button>
             <ul class="nav nav-treeview" id="menu-maintenance">
                 <li class="nav-item">
-                    <a href="<?php echo $web_root; ?>/maintenance/update-domain-fees.php?<?php echo (new DomainMOD\Csrf())->query(); ?>" class="nav-link" aria-label="<?php echo _('Update Domain Fees'); ?>">
+                    <button type="submit" form="domainmod-menu-update-domain-fees" class="nav-link w-100 text-start border-0 bg-transparent" aria-label="<?php echo _('Update Domain Fees'); ?>">
                         <i class="nav-icon bi"></i>
                         <p><?php echo _('Update Domain Fees') ?></p>
-                    </a>
+                    </button>
+                    <form method="post" action="<?php echo $web_root; ?>/maintenance/update-domain-fees.php" id="domainmod-menu-update-domain-fees" class="d-none"><?php echo (new DomainMOD\Csrf())->field(); ?></form>
                 </li>
                 <?php if (DomainMOD\Hosting::isAvailable()) { ?>
                 <li class="nav-item">
-                    <a href="<?php echo $web_root; ?>/maintenance/update-hosting-fees.php?<?php echo (new DomainMOD\Csrf())->query(); ?>" class="nav-link" aria-label="<?php echo _('Update Hosting Fees'); ?>">
+                    <button type="submit" form="domainmod-menu-update-hosting-fees" class="nav-link w-100 text-start border-0 bg-transparent" aria-label="<?php echo _('Update Hosting Fees'); ?>">
                         <i class="nav-icon bi"></i>
                         <p><?php echo _('Update Hosting Fees') ?></p>
-                    </a>
+                    </button>
+                    <form method="post" action="<?php echo $web_root; ?>/maintenance/update-hosting-fees.php" id="domainmod-menu-update-hosting-fees" class="d-none"><?php echo (new DomainMOD\Csrf())->field(); ?></form>
                 </li>
                 <?php } ?>
                 <li class="nav-item">
-                    <a href="<?php echo $web_root; ?>/maintenance/update-ssl-fees.php?<?php echo (new DomainMOD\Csrf())->query(); ?>" class="nav-link" aria-label="<?php echo _('Update SSL Fees'); ?>">
+                    <button type="submit" form="domainmod-menu-update-ssl-fees" class="nav-link w-100 text-start border-0 bg-transparent" aria-label="<?php echo _('Update SSL Fees'); ?>">
                         <i class="nav-icon bi"></i>
                         <p><?php echo _('Update SSL Fees') ?></p>
-                    </a>
+                    </button>
+                    <form method="post" action="<?php echo $web_root; ?>/maintenance/update-ssl-fees.php" id="domainmod-menu-update-ssl-fees" class="d-none"><?php echo (new DomainMOD\Csrf())->field(); ?></form>
                 </li>
                 <li class="nav-item">
-                    <a href="<?php echo $web_root; ?>/maintenance/update-conversions.php?<?php echo (new DomainMOD\Csrf())->query(); ?>" class="nav-link" aria-label="<?php echo _('Update Conversion Rates'); ?>">
+                    <button type="submit" form="domainmod-menu-update-conversions" class="nav-link w-100 text-start border-0 bg-transparent" aria-label="<?php echo _('Update Conversion Rates'); ?>">
                         <i class="nav-icon bi"></i>
                         <p><?php echo _('Update Conversion Rates') ?></p>
-                    </a>
+                    </button>
+                    <form method="post" action="<?php echo $web_root; ?>/maintenance/update-conversions.php" id="domainmod-menu-update-conversions" class="d-none"><?php echo (new DomainMOD\Csrf())->field(); ?></form>
                 </li>
             </ul>
         </li>

@@ -155,6 +155,17 @@ class Form
     }
 
     /*
+     * Whether this request posts the action named $name (such as a Danger Zone's del, or the Import Queue's
+     * really_clear): true only for a POST whose $name field is the string '1'. Following a link never runs an action,
+     * so the same name in an address (an old action link, a bookmark, or a prefetch) is ignored. The caller still
+     * checks the token (see DomainMOD\Csrf).
+     */
+    public static function postedAction($name)
+    {
+        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST[$name] ?? null) === '1';
+    }
+
+    /*
      * The end of a form. The top of the page only says how many fields have mistakes (see addFieldError()), so any
      * mistake whose field wasn't drawn with its message (such as a menu left out because it has nothing to choose
      * from) is spelled out here instead, at the bottom of the form.

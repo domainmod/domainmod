@@ -58,17 +58,23 @@ class Layout
      * such as 'bi-download'). $label is plain translated text and $url a plain URL (not HTML-escaped), both escaped
      * when drawn. $options can set a 'target' (such as '_blank'), a 'rel', and an 'id'.
      *
-     * For an action that changes data straight away (such as Clear Debug Log), $options can also set 'confirm': the
-     * action is then a button that opens a confirmation (see modal()), and only its Yes button follows $url, which
-     * must already carry the CSRF token. 'confirm' is the question as plain translated text, or an array with the
-     * question as 'message' and, optionally, the confirmation's 'title' and its Yes 'button' (both the action's label
-     * when left out), all escaped when drawn. A confirmed action stays on the page, so 'target' and 'rel' don't apply
-     * to it. Read-only users can't change data, so a confirmed action isn't added for them (the action's page turns
-     * them away too).
+     * Following a link never runs an action, so an action that changes something is posted instead, with the
+     * session's security token (see DomainMOD\Csrf), and $options says how:
+     *   'confirm'      the action is a button that opens a confirmation (see modal()), whose Yes button posts to $url.
+     *                  It's the question as plain translated text, or an array with the question as 'message' and,
+     *                  optionally, the confirmation's 'title' and its Yes 'button' (both the action's label when left
+     *                  out), all escaped when drawn. For an action that changes data at once, such as Clear Debug Log.
+     *   'post'         true for an action posted by the button itself, with no confirmation (such as Hide Inactive).
+     *   'fields'       for either, the values posted with it (name => value), such as array('a' => 'da').
+     *   'read_only_ok' true for a posted action read-only users can use too, since it only changes a display choice
+     *                  (the inactive assets toggle).
+     * A posted action stays on the page, so 'target' and 'rel' don't apply to it. Read-only users can't change data,
+     * so a posted action isn't added for them unless it's marked 'read_only_ok' (the action's page turns them away
+     * too).
      */
     public function addPageAction($label, $url, $icon, $options = array())
     {
-        if (isset($options['confirm']) && $this->isReadOnly()) return;
+        if ((isset($options['confirm']) || !empty($options['post'])) && empty($options['read_only_ok']) && $this->isReadOnly()) return;
         self::$page_actions[] = array('label' => $label, 'url' => $url, 'icon' => $icon, 'options' => $options);
     }
 
@@ -134,8 +140,8 @@ class Layout
         $yes = isset($confirm['button']) && $confirm['button'] !== '' ? $confirm['button'] : $action['label'];
         // Without a question the title is shown instead, so the confirmation never falls back to asking about a delete
         $message = isset($confirm['message']) && $confirm['message'] !== '' ? $confirm['message'] : $title;
-        $modal = $this->modal($escape($title), '', $escape($action['url']), Format::toUpper(_('Cancel')),
-            $escape(Format::toUpper($yes)), $escape($message), $modal_id);
+        $modal = $this->modal($escape($title), '', $action['url'], Format::toUpper(_('Cancel')),
+            $escape(Format::toUpper($yes)), $escape($message), $modal_id, $action['options']['fields'] ?? array());
 
         return array($button, $modal);
     }
@@ -172,7 +178,10 @@ class Layout
         $items = array();
         $confirmations = '';
         foreach (self::$page_actions as $index => $action) {
-            if (empty($action['options']['confirm'])) {
+            if (!empty($action['options']['post']) && empty($action['options']['confirm'])) {
+                $items[] = $this->postButton($action['url'], $action['label'], 'secondary', $action['icon'],
+                    $action['options']['fields'] ?? array(), array('id' => $action['options']['id'] ?? '', 'class' => $outline));
+            } elseif (empty($action['options']['confirm'])) {
                 $items[] = $this->pageActionLink($action, $outline);
             } else {
                 list($items[], $modal) = $this->pageActionConfirm($action, $first + $index + 1, $outline);
@@ -212,6 +221,39 @@ class Layout
         $class = $variant === 'primary' ? 'btn btn-danger' : 'btn btn-outline-secondary';
         return $this->pageActionLink(array('label' => $label, 'url' => $url, 'icon' => $icon, 'options' => $options),
             $class . ' domainmod-css-button');
+    }
+
+    /*
+     * A button that posts an action, for an action in a page's body that changes something (such as Upgrade
+     * Database), since following a link never runs one: a small form posting to $url with the session's security token
+     * (see DomainMOD\Csrf) and $fields (name => value, each a fixed name in the code) as hidden fields, and a submit
+     * button that looks like linkButton()'s. $variant, $label, and $icon are as in linkButton(), and everything is
+     * escaped here. $options can set an 'id' for the button, and a 'class' to draw it another way (such as a menu
+     * link's, see the sidebar's Maintenance entries).
+     */
+    public function postButton($url, $label, $variant = 'secondary', $icon = '', $fields = array(), $options = array())
+    {
+        $escape = function ($value) {
+            return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        };
+        $class = !empty($options['class']) ? $options['class']
+            : ($variant === 'primary' ? 'btn btn-danger' : 'btn btn-outline-secondary') . ' domainmod-css-button';
+        $attributes = ' type="submit" class="' . $escape($class) . '"';
+        if (!empty($options['id'])) $attributes .= ' id="' . $escape($options['id']) . '"';
+        $icon = $icon !== '' ? '<i class="bi ' . $escape($icon) . ' me-1" aria-hidden="true"></i>' : '';
+        return '<form method="post" action="' . $escape($url) . '" class="d-inline">' . $this->postFields($fields)
+            . '<button' . $attributes . '>' . $icon . $escape($label) . '</button></form>';
+    }
+
+    // The security token's hidden field, then a hidden field for each of $fields (name => value), for a posted action
+    private function postFields($fields)
+    {
+        $form = new Form();
+        $html = $form->showCsrfField();
+        foreach ($fields as $name => $value) {
+            $html .= $form->showInputHidden($name, (string) $value);
+        }
+        return $html;
     }
 
     /*
@@ -320,20 +362,30 @@ class Layout
     }
 
     /*
-     * A link to a task that runs in place with htmx: the result replaces $target (with $swap, such as innerHTML or
-     * outerHTML), and the spinner with $spinner_id (see htmxSpinner()) shows while it runs. A click while it's running is
-     * dropped, not queued. Without JavaScript it's an ordinary link to the same page. $url must already carry the CSRF
-     * token. $attributes adds any extra attributes, already escaped, starting with a space (such as Run Now's
-     * data-domainmod-refocus, so focus comes back to the new link after its card is replaced).
+     * A button for a task that runs in place with htmx: a small form that posts to $url with the session's security
+     * token (see DomainMOD\Csrf) and $fields (name => value, each a fixed name in the code), since following a link
+     * never runs a task. The result replaces $target (with $swap, such as innerHTML or outerHTML), and the spinner with
+     * $spinner_id (see htmxSpinner()) shows while it runs. A click while it's running is dropped, not queued. Without
+     * JavaScript the form posts to $url as a plain POST, and the handler sends the browser back to its page. As in
+     * linkButton(), $label is plain translated text and $icon an optional Bootstrap Icons class, and they, $url,
+     * $target, $swap, and $spinner_id are escaped here. The button looks like an inline link (as the Dashboard's Hide
+     * this checklist does) unless $attributes gives it a class. $attributes adds any extra attributes to the button,
+     * already escaped, starting with a space (such as Run Now's small outline button class and data-domainmod-refocus,
+     * so focus comes back to the new button after its card is replaced).
      */
-    public function htmxTaskLink($url, $text, $target, $swap, $spinner_id, $attributes = '')
+    public function htmxTaskButton($url, $label, $target, $swap, $spinner_id, $attributes = '', $fields = array(), $icon = '')
     {
-        ob_start(); ?><a href="<?php echo $url; ?>" hx-get="<?php echo $url; ?>" hx-target="<?php echo $target; ?>" hx-swap="<?php echo $swap; ?>" hx-trigger="click queue:none" hx-indicator="#<?php echo $spinner_id; ?>"<?php echo $attributes; ?>><?php echo $text; ?></a><?php
+        $escape = function ($value) {
+            return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        };
+        if (strpos($attributes, ' class=') === false) $attributes = ' class="btn btn-link p-0 align-baseline"' . $attributes;
+        $icon = $icon !== '' ? '<i class="bi ' . $escape($icon) . ' me-1" aria-hidden="true"></i>' : '';
+        ob_start(); ?><form method="post" action="<?php echo $escape($url); ?>" class="d-inline" hx-post="<?php echo $escape($url); ?>" hx-target="<?php echo $escape($target); ?>" hx-swap="<?php echo $escape($swap); ?>" hx-sync="this:drop" hx-indicator="#<?php echo $escape($spinner_id); ?>"><?php echo $this->postFields($fields); ?><button type="submit"<?php echo $attributes; ?>><?php echo $icon . $escape($label); ?></button></form><?php
         return ob_get_clean();
     }
 
     /*
-     * The spinner for an htmxTaskLink(), hidden until its task runs, with a little space before it. It's separate from
+     * The spinner for an htmxTaskButton(), hidden until its task runs, with a little space before it. It's separate from
      * the link so it can go where it reads best, such as after the brackets around Run Now.
      */
     public function htmxSpinner($spinner_id)
@@ -385,16 +437,6 @@ class Layout
         return $html . '</ul></nav>';
     }
 
-    public function deleteButton($item_type, $item_name, $url)
-    {
-        // Deleting changes data, so the link carries the session's security token (see DomainMOD\Csrf).
-        $csrf = new Csrf();
-        $url .= (strpos($url, '?') === false ? '?' : '&') . $csrf->query();
-
-        echo $this->modalButton(Format::toUpper(_('Delete This')) . ' ' . Format::toUpper($item_type));
-        echo $this->modal(sprintf(_('Delete %s'), $item_type), $item_name, $url, Format::toUpper(_('Cancel')), Format::toUpper(_('Yes, Delete')));
-    }
-
     /*
      * A titled card that groups some of an edit form's fields (the edit domain and SSL certificate pages): a section
      * named by its heading, with the fields in two columns on wider screens and one on phones. $body is the fields'
@@ -424,16 +466,18 @@ class Layout
     /*
      * A page's delete action in its own "Danger Zone" section at the bottom of the page: a heading, then a box with a
      * soft red tint and a thin red border, with what the delete does on the left and a DELETE button on the right
-     * (under the text on phones), which opens the same confirmation modal as deleteButton(). $action and $description
-     * are already translated, and $description is already escaped for the page. $heading_level is 2 by default, a
-     * section of its own under the page's h1, or 3 where it sits inside an h2 section, and the heading looks the same at
-     * either level. The section stops at the same width as the forms (.domainmod-form).
+     * (under the text on phones), which opens a confirmation (see modal()). Its Yes button posts del=1 and $fields (any
+     * value the delete needs, name => value) to $url with the session's security token, so following a link never
+     * deletes anything. $url is the edit page's own plain address with the item's id (such as 'edit.php?did=7'),
+     * escaped when drawn. The page reads the delete with Form::postedAction('del'). $action and $description are
+     * already translated, and $description is already escaped for the page. $heading_level is 2 by default, a section
+     * of its own under the page's h1, or 3 where it sits inside an h2 section, and the heading looks the same at either
+     * level. The section stops at the same width as the forms (.domainmod-form). Read-only users can't delete
+     * anything, so it's left out for them (the page turns them away too).
      */
-    public function dangerZone($item_type, $item_name, $url, $action, $description, $heading_level = 2)
+    public function dangerZone($item_type, $item_name, $url, $action, $description, $heading_level = 2, $fields = array())
     {
-        // Deleting changes data, so the link carries the session's security token (see DomainMOD\Csrf).
-        $csrf = new Csrf();
-        $url .= (strpos($url, '?') === false ? '?' : '&') . $csrf->query();
+        if ($this->isReadOnly()) return;
 
         ob_start(); ?>
 
@@ -453,7 +497,8 @@ class Layout
         </div><?php
 
         echo ob_get_clean();
-        echo $this->modal(sprintf(_('Delete %s'), $item_type), $item_name, $url, Format::toUpper(_('Cancel')), Format::toUpper(_('Yes, Delete')));
+        echo $this->modal(sprintf(_('Delete %s'), $item_type), $item_name, $url, Format::toUpper(_('Cancel')),
+            Format::toUpper(_('Yes, Delete')), '', 'myModal', array('del' => '1') + $fields);
     }
 
     /*
@@ -572,10 +617,11 @@ class Layout
      * A confirmation, opened by a button whose data-bs-target is its id (see modalButton()). By default it asks whether
      * to delete $item_name, with the id myModal. $message replaces that question with another (such as one for a page
      * action, see addPageAction()), and $id gives the confirmation another id, so a page can have more than one. The
-     * title, item name, message, and button labels are HTML, so callers escape anything that isn't theirs, and $url is
-     * drawn as given.
+     * title, item name, message, and button labels are HTML, so callers escape anything that isn't theirs. Its Yes
+     * button posts to $url, a plain URL escaped here, with the session's security token and $fields (name => value,
+     * each a fixed name in the code) as hidden fields, since every confirmation is for an action that changes data.
      */
-    public function modal($title, $item_name, $url, $left_button, $right_button, $message = '', $id = 'myModal')
+    public function modal($title, $item_name, $url, $left_button, $right_button, $message = '', $id = 'myModal', $fields = array())
     {
         $id = htmlspecialchars((string) $id, ENT_QUOTES, 'UTF-8');
         ob_start(); ?>
@@ -592,7 +638,9 @@ class Layout
                         </div>
                         <div class="modal-footer justify-content-between">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><?php echo $left_button; ?></button>
-                            <a href="<?php echo $url; ?>" class="btn btn-danger"><?php echo $right_button; ?></a>
+                            <form method="post" action="<?php echo htmlspecialchars((string) $url, ENT_QUOTES, 'UTF-8'); ?>" class="d-inline"><?php echo $this->postFields($fields); ?>
+                                <button type="submit" class="btn btn-danger"><?php echo $right_button; ?></button>
+                            </form>
                         </div>
                     </div>
                     <!-- /.modal-content -->

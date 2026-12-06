@@ -46,7 +46,7 @@ require_once DIR_INC . '/settings/ssl-edit.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $sslcid = (int) ($_REQUEST['sslcid'] ?? 0);
 $new_domain_id = (int) ($_POST['new_domain_id'] ?? 0);
@@ -81,6 +81,93 @@ $order_date_refused = false;
 $custom_field = new DomainMOD\CustomField();
 $custom_field_types = $custom_field->getFieldTypes('ssl_cert_fields');
 $new_custom_fields = DomainMOD\CustomField::postedValues(array_keys($custom_field_types), $_POST);
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/ssl/edit.php?sslcid=' . $sslcid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    try {
+
+        $pdo->beginTransaction();
+
+        // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
+
+        // If the record was deleted while the form was open, nothing is deleted. The delete form posts only del and the
+        // token, so the success message's name and type come from the row.
+        $stmt = $pdo->prepare("
+            SELECT `name`, type_id
+            FROM ssl_certs
+            WHERE id = :record_id");
+        $stmt->bindValue('record_id', $sslcid, PDO::PARAM_INT);
+        $stmt->execute();
+        $record = $stmt->fetch();
+        $stmt->closeCursor();
+
+        if (!$record) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL certificate no longer exists.') . '<BR>';
+            header("Location: index.php");
+            exit;
+
+        }
+
+        // The delete row, with a snapshot read under the certificate's lock
+        $history_op->deleting('ssl', array($sslcid));
+
+        $stmt = $pdo->prepare("
+            DELETE FROM ssl_certs
+            WHERE id = :sslcid");
+        $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $stmt = $pdo->prepare("
+            DELETE FROM ssl_cert_field_data
+            WHERE ssl_id = :sslcid");
+        $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $ssl_queue->deleteStatus(array($sslcid));
+
+        $new_name = (string) $record->name;
+        $temp_type = $assets->getSslType((int) $record->type_id);
+
+        $system->checkExistingAssets();
+
+        $history_op->finish();
+
+        if ($pdo->InTransaction()) $pdo->commit();
+
+        $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
+        $_SESSION['s_message_success'] .= sprintf(_('SSL Certificate %s (%s) deleted.'), $new_name, $temp_type) . '<BR>';
+
+        header("Location: index.php");
+        exit;
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+
+        $log_message = 'Unable to delete SSL certificate';
+        $log_extra = array('Error' => $e);
+        $log->critical($log_message, $log_extra);
+
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+        throw $e;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 // The Refresh form posts here too, and is handled on its own, before the save handler.
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_ssl'] ?? '') === '1') {
@@ -709,86 +796,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    try {
-
-        $pdo->beginTransaction();
-
-        // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
-        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
-
-        // the record may have been deleted while the form was open; then nothing is saved
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM ssl_certs
-            WHERE id = :record_id");
-        $stmt->bindValue('record_id', $sslcid, PDO::PARAM_INT);
-        $stmt->execute();
-        $record_exists = $stmt->fetchColumn();
-        $stmt->closeCursor();
-
-        if (!$record_exists) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL certificate no longer exists.') . '<BR>';
-            header("Location: index.php");
-            exit;
-
-        }
-
-        // The delete row, with a snapshot read under the certificate's lock
-        $history_op->deleting('ssl', array($sslcid));
-
-        $stmt = $pdo->prepare("
-            DELETE FROM ssl_certs
-            WHERE id = :sslcid");
-        $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $stmt = $pdo->prepare("
-            DELETE FROM ssl_cert_field_data
-            WHERE ssl_id = :sslcid");
-        $stmt->bindValue('sslcid', $sslcid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $ssl_queue->deleteStatus(array($sslcid));
-
-        $temp_type = $assets->getSslType($new_type_id);
-
-        $system->checkExistingAssets();
-
-        $history_op->finish();
-
-        if ($pdo->InTransaction()) $pdo->commit();
-
-        $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
-        $_SESSION['s_message_success'] .= sprintf(_('SSL Certificate %s (%s) deleted.'), $new_name, $temp_type) . '<BR>';
-
-        header("Location: index.php");
-        exit;
-
-    } catch (Exception $e) {
-
-        if ($pdo->InTransaction()) $pdo->rollback();
-
-        $log_message = 'Unable to delete SSL certificate';
-        $log_extra = array('Error' => $e);
-        $log->critical($log_message, $log_extra);
-
-        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-        throw $e;
-
-    }
-
-}
-
 // The certificate as it's saved (even after a failed Save, which shows the posted values): Refresh checks the saved
 // name's host, and the domain menu always lists the saved domain, so a changed domain can be put back
 $stmt = $pdo->prepare("
@@ -1148,7 +1155,7 @@ echo $form->showFormBottom('');
 // The certificate's Change History, read-only and outside the form, at the same width as the cards above it
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl', $sslcid, (int) ($system->authFlags()['admin'] ?? 0) === 1, false, DomainMOD\SslRefresh::statusLine($pdo, $sslcid)) . '</div>';
 
-$layout->dangerZone(_('SSL Certificate'), $new_name, 'edit.php?sslcid=' . $sslcid . '&del=1', _('Delete this SSL certificate'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE));
+$layout->dangerZone(_('SSL Certificate'), $new_name, 'edit.php?sslcid=' . $sslcid, _('Delete this SSL certificate'), sprintf(_('This removes %s and its details from %s. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>', SOFTWARE_TITLE));
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 <?php require_once DIR_INC . '/layout/date-picker-footer.inc.php'; ?>

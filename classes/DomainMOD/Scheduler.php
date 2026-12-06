@@ -1172,12 +1172,12 @@ class Scheduler
             if ($task->active == '1') $any_active = true;
             if (($task->slug ?? '') === 'domain-refresh' && $task->active != '1') $refresh_off = true;
         }
-        $token = (new Csrf())->query();
 
         if ($any_active) {
 
-            $layout->addPageAction(_('Disable All'), 'update.php?a=da&' . $token, 'bi-toggle-on',
-                array('confirm' => array('message' => _("Disable every task? They won't run on their schedule until you enable them again, but Run Now still runs them."))));
+            $layout->addPageAction(_('Disable All'), 'update.php', 'bi-toggle-on',
+                array('confirm' => array('message' => _("Disable every task? They won't run on their schedule until you enable them again, but Run Now still runs them.")),
+                    'fields' => array('a' => 'da')));
 
         } else {
 
@@ -1186,8 +1186,8 @@ class Scheduler
             $message = $refresh_off
                 ? _('Enable every task? This includes Refresh Domains, which looks up your domains with registrar APIs, RDAP and WHOIS servers, and DNS resolvers.')
                 : _('Enable every task? Each one will run on its schedule again.');
-            $layout->addPageAction(_('Enable All'), 'update.php?a=ea&' . $token, 'bi-toggle-off',
-                array('confirm' => array('message' => $message)));
+            $layout->addPageAction(_('Enable All'), 'update.php', 'bi-toggle-off',
+                array('confirm' => array('message' => $message), 'fields' => array('a' => 'ea')));
 
         }
     }
@@ -1317,20 +1317,18 @@ class Scheduler
 
     /*
      * A task's Run Now button, for its row's Actions cell, which runs the task in place with htmx and replaces the
-     * whole row with the result (see taskRow()), with the spinner that shows while it runs. The link changes data, so it
-     * carries the session's security token (see Csrf).
+     * whole row with the result (see taskRow()), with the spinner that shows while it runs. Running a task changes data,
+     * so the button posts the task's id with the session's security token (see Csrf).
      */
     public function runNowButton($task_id)
     {
         $task_id = (int) $task_id;
-        $token = (new Csrf())->query();
         $layout = new Layout();
 
         // The small size, as in the other compact tables (such as the Import Queue's), with htmx's attributes
-        $run_now = $layout->htmxTaskLink(htmlspecialchars('run.php?id=' . $task_id . '&' . $token, ENT_QUOTES, 'UTF-8'),
-            '<i class="bi bi-play-fill me-1" aria-hidden="true"></i>' . htmlspecialchars(_('Run Now'), ENT_QUOTES, 'UTF-8'),
-            '#domainmod-task-' . $task_id, 'outerHTML', 'domainmod-task-' . $task_id . '-working',
-            ' class="btn btn-sm btn-outline-secondary text-nowrap" data-domainmod-refocus');
+        $run_now = $layout->htmxTaskButton('run.php', _('Run Now'), '#domainmod-task-' . $task_id, 'outerHTML',
+            'domainmod-task-' . $task_id . '-working', ' class="btn btn-sm btn-outline-secondary text-nowrap" data-domainmod-refocus',
+            array('id' => (string) $task_id), 'bi-play-fill');
         $spinner = $layout->htmxSpinner('domainmod-task-' . $task_id . '-working');
 
         return '<div class="d-flex align-items-center">' . $run_now . $spinner . '</div>';

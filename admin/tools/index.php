@@ -50,8 +50,10 @@ $pdo = $deeb->cnxx;
 
 <?php echo $layout->contentBoxTop(_('Tools'), '3'); ?>
 <div id="domainmod-tools-result" data-domainmod-focus></div>
-<?php echo $layout->htmxTaskLink('send-test-email.php?' . (new DomainMOD\Csrf())->query(), _('Send Test Email'), '#domainmod-tools-result', 'innerHTML', 'domainmod-tools-working-1') . $layout->htmxSpinner('domainmod-tools-working-1'); ?><BR>
-<?php echo _("If you want to ensure that your installation is able to send email successfully, click this link and a test email will be sent to") . " <strong>" . $_SESSION['s_email_address'] . "</strong>"; ?>.
+<?php echo $layout->htmxTaskButton('send-test-email.php', _('Send Test Email'), '#domainmod-tools-result', 'innerHTML', 'domainmod-tools-working-1') . $layout->htmxSpinner('domainmod-tools-working-1'); ?><BR>
+<?php // TRANSLATORS: %s is the signed-in user's email address
+echo sprintf(_('If you want to ensure that your installation is able to send email successfully, click the button above and a test email will be sent to %s.'),
+    '<strong>' . htmlspecialchars((string) ($_SESSION['s_email_address'] ?? ''), ENT_QUOTES, 'UTF-8') . '</strong>'); ?>
 <?php echo $layout->contentBoxBottom(); ?>
 
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

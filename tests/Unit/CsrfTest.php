@@ -97,13 +97,18 @@ class CsrfTest extends TestCase
         $this->assertFalse((new Csrf())->isValid());
     }
 
-    public function testFieldAndQueryCarryTheToken()
+    public function testTheFieldCarriesTheToken()
     {
         $csrf = new Csrf();
         $token = $csrf->getToken();
 
         $this->assertSame('<input type="hidden" name="csrf_token" value="' . $token . '">', $csrf->field());
-        $this->assertSame('csrf_token=' . $token, $csrf->query());
+    }
+
+    // Following a link never runs an action, so there's no way left to put the token in an address
+    public function testThereIsNoTokenForAnAddress()
+    {
+        $this->assertFalse(method_exists(Csrf::class, 'query'));
     }
 
     public function testAPostIsValidOnlyWithTheTokenInItsForm()
@@ -121,22 +126,82 @@ class CsrfTest extends TestCase
         $this->assertFalse($csrf->isValid());
     }
 
-    public function testAGetIsValidOnlyWithTheTokenInItsAddress()
+    public function testAGetIsNeverValidEvenWithTheTokenInItsAddress()
     {
         $csrf = new Csrf();
         $token = $csrf->getToken();
 
         // with no request method, it's read as a GET
         $_GET = array('csrf_token' => $token);
-        $this->assertTrue($csrf->isValid());
+        $this->assertFalse($csrf->isValid());
 
+        foreach (array('GET', 'HEAD', 'PUT') as $method) {
+            $_SERVER['REQUEST_METHOD'] = $method;
+            $this->assertFalse($csrf->isValid(), $method);
+        }
+
+        // nor from a form body
         $_SERVER['REQUEST_METHOD'] = 'GET';
-        $this->assertTrue($csrf->isValid());
-
-        // a GET doesn't take the token from a form
         $_GET = array();
         $_POST = array('csrf_token' => $token);
         $this->assertFalse($csrf->isValid());
+    }
+
+    // An old action link (a GET) just lands on its page: no message, and the token isn't even looked at
+    public function testCheckPostSendsAGetToItsPageWithoutAMessage()
+    {
+        $csrf = new RedirectRecordingCsrf();
+        $_GET = array('csrf_token' => $csrf->getToken());
+        $saved = $_SESSION['s_message_danger'] ?? null;
+        unset($_SESSION['s_message_danger']);
+
+        foreach (array(null, 'GET', 'HEAD') as $method) {
+            if ($method === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $method;
+            }
+            try {
+                $csrf->checkPost('/admin/scheduler/');
+                $this->fail('checkPost() let a ' . ($method ?? 'request without a method') . ' through');
+            } catch (\RuntimeException $redirect) {
+                $this->assertSame('/admin/scheduler/', $redirect->getMessage());
+            }
+            $this->assertArrayNotHasKey('s_message_danger', $_SESSION);
+        }
+
+        if ($saved !== null) $_SESSION['s_message_danger'] = $saved;
+    }
+
+    // A POST without the token is refused with the usual message, and one with it goes on
+    public function testCheckPostChecksTheTokenOfAPost()
+    {
+        $csrf = new RedirectRecordingCsrf();
+        $token = $csrf->getToken();
+        $saved = $_SESSION['s_message_danger'] ?? null;
+        $_SESSION['s_message_danger'] = '';
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+
+        $_POST = array('csrf_token' => $token);
+        $csrf->checkPost('/maintenance/');
+        $this->assertSame('', $_SESSION['s_message_danger']);
+
+        $_POST = array();
+        $_GET = array('csrf_token' => $token);
+        try {
+            $csrf->checkPost('https://evil.example/');
+            $this->fail('checkPost() let a POST without its token through');
+        } catch (\RuntimeException $redirect) {
+            // and it still only goes to a page on this site
+            $this->assertSame('/', $redirect->getMessage());
+        }
+        $this->assertStringContainsString("Your request couldn't be verified. Please try again.", $_SESSION['s_message_danger']);
+
+        if ($saved === null) {
+            unset($_SESSION['s_message_danger']);
+        } else {
+            $_SESSION['s_message_danger'] = $saved;
+        }
     }
 
     public static function badSubmissions()
@@ -172,7 +237,8 @@ class CsrfTest extends TestCase
 
     public function testIsInvalidWhenTheSessionHasNoToken()
     {
-        $_GET = array('csrf_token' => '');
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = array('csrf_token' => '');
 
         $this->assertFalse((new Csrf())->isValid());
         $this->assertArrayNotHasKey('s_csrf_token', $_SESSION ?? array());
@@ -226,4 +292,13 @@ class CsrfTest extends TestCase
         $this->assertSame($expected, (new \ReflectionMethod(Csrf::class, 'safeRedirect'))->invoke(new Csrf(), $url));
     }
 
+}
+
+// A Csrf whose redirect is recorded (thrown, with the address it would go to) instead of ending the request
+class RedirectRecordingCsrf extends Csrf
+{
+    protected function leave($redirect_url)
+    {
+        throw new \RuntimeException($this->safeRedirect($redirect_url));
+    }
 } //@formatter:on

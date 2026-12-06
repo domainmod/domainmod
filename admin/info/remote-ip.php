@@ -35,7 +35,7 @@ require_once DIR_INC . '/debug.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+$csrf->checkPost(WEB_ROOT . '/admin/info/');
 
 // System Information's Remote IP Address, looked up only when asked, since it's a call to an outside service (ipify).
 // It's '' when the lookup fails.

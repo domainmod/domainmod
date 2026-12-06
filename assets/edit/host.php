@@ -43,7 +43,7 @@ require_once DIR_INC . '/settings/assets-edit-host.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $whid = (int) ($_GET['whid'] ?? 0);
 $new_host = isset($_REQUEST['new_host']) ? $sanitize->text($_REQUEST['new_host']) : '';
@@ -51,92 +51,23 @@ $new_url = isset($_POST['new_url']) ? $sanitize->text($_POST['new_url']) : '';
 $new_notes = isset($_REQUEST['new_notes']) ? $sanitize->text($_REQUEST['new_notes']) : '';
 $new_whid = (int) ($_REQUEST['new_whid'] ?? 0);
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($del === 1) {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/host.php?whid=' . $whid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
 
-    if ($validate->text($new_host)) {
-
-        try {
-
-            $pdo->beginTransaction();
-            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-            $history_before = $history_op->capture('host_prov', array($new_whid));
-
-            $stmt = $pdo->prepare("
-                UPDATE hosting
-                SET `name` = :new_host,
-                    url = :new_url,
-                    notes = :new_notes,
-                    update_time = :timestamp
-                WHERE id = :new_whid");
-            $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
-            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
-            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-            $timestamp = $time->stamp();
-            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt->bindValue('new_whid', $new_whid, PDO::PARAM_INT);
-            $stmt->execute();
-            $history_op->compare($history_before);
-
-            $history_op->finish();
-            if ($pdo->InTransaction()) $pdo->commit();
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to update hosting provider';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-        $whid = $new_whid;
-
-        $_SESSION['s_message_success'] .= sprintf(_('Hosting Provider %s updated'), $new_host) . '<BR>';
-
-        header("Location: ../hosting.php");
-        exit;
-
-    } else {
-
-        if (!$validate->text($new_host)) $form->addFieldError('new_host', _("Enter the hosting provider's name"));
-
-    }
-
-} else {
-
+    // The delete form posts only del and the token, so the success message's name comes from the row
     $stmt = $pdo->prepare("
-        SELECT `name`, url, notes
+        SELECT `name`
         FROM hosting
         WHERE id = :whid");
     $stmt->bindValue('whid', $whid, PDO::PARAM_INT);
     $stmt->execute();
-    $result = $stmt->fetch();
+    $new_host = (string) $stmt->fetchColumn();
     $stmt->closeCursor();
-
-    if ($result) {
-
-        $new_host = $result->name;
-        $new_url = $result->url;
-        $new_notes = $result->notes;
-
-    }
-
-}
-
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     // Before the database update, domains still name a hosting provider, and one a domain uses can't be deleted. Once
     // it's run, domains choose a hosting service instead, and only hosting accounts and services can use a provider.
@@ -307,7 +238,92 @@ if ($del === 1) {
 
     }
 
+    header('Location: ' . $edit_page);
+    exit;
+
 }
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+
+    if ($validate->text($new_host)) {
+
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('host_prov', array($new_whid));
+
+            $stmt = $pdo->prepare("
+                UPDATE hosting
+                SET `name` = :new_host,
+                    url = :new_url,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_whid");
+            $stmt->bindValue('new_host', $new_host, PDO::PARAM_STR);
+            $stmt->bindValue('new_url', $new_url, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_whid', $new_whid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update hosting provider';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+        $whid = $new_whid;
+
+        $_SESSION['s_message_success'] .= sprintf(_('Hosting Provider %s updated'), $new_host) . '<BR>';
+
+        header("Location: ../hosting.php");
+        exit;
+
+    } else {
+
+        if (!$validate->text($new_host)) $form->addFieldError('new_host', _("Enter the hosting provider's name"));
+
+    }
+
+} else {
+
+    $stmt = $pdo->prepare("
+        SELECT `name`, url, notes
+        FROM hosting
+        WHERE id = :whid");
+    $stmt->bindValue('whid', $whid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if ($result) {
+
+        $new_host = $result->name;
+        $new_url = $result->url;
+        $new_notes = $result->notes;
+
+    }
+
+}
+
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -336,7 +352,7 @@ if (DomainMOD\Hosting::isAvailable($pdo)) {
 }
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_prov', (int) $whid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Hosting Provider'), $new_host, 'host.php?whid=' . $whid . '&del=1', _('Delete this hosting provider'), $host_delete_text, 2);
+$layout->dangerZone(_('Hosting Provider'), $new_host, 'host.php?whid=' . $whid, _('Delete this hosting provider'), $host_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

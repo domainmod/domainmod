@@ -25,9 +25,9 @@ namespace DomainMOD;
  * The lines that say how many items a total leaves out because they can't be costed (Greg's choices, 2026-11-27): under
  * the Domains, SSL Certificates, and Hosting Services lists' totals, and under the cost reports. An item with no fee
  * ("1 domain has no fee and isn't in the total.") links to its fees report's Missing Fees section, and one whose fee's
- * currency has no conversion rate links to Update Conversion Rates, or for read-only users, who can't run it, says when
- * DomainMOD tries again. A fee whose currency no longer exists counts as having no rate, but no rate update can fix it,
- * so a line about those says to edit the fee. Each method returns HTML, escaped here.
+ * currency has no conversion rate points to Update Conversion Rates on the Maintenance page, or for read-only users,
+ * who can't run it, says when DomainMOD tries again. A fee whose currency no longer exists counts as having no rate,
+ * but no rate update can fix it, so a line about those says to edit the fee. Each method returns HTML, escaped here.
  */
 class FeeNotes
 {
@@ -218,11 +218,14 @@ class FeeNotes
             if ((int) $no_currency_count > 0) {
                 $html .= ' ' . $this->escape(_('Some of these fees use a currency that no longer exists. Edit the fee to choose its currency.'));
             }
-            // A rate update (or the retry) can only help a fee whose currency still exists. It needs write access and a
-            // CSRF token, as the Maintenance page's task has, so read-only users are told when DomainMOD tries again.
+            // A rate update (or the retry) can only help a fee whose currency still exists. It needs write access, so
+            // read-only users are told when DomainMOD tries again. Following a link never runs an action, and a form
+            // can't go inside this line, so the link goes to the Maintenance page and names the button there that runs
+            // it.
             if ((int) $no_currency_count < (int) $no_rate_count) {
                 $html .= ' ' . ($this->read_only ? $this->escape($retry_text)
-                    : $this->link('/maintenance/update-conversions.php?' . (new Csrf())->query(), _('Update Conversion Rates')));
+                    : sprintf($this->escape(_('Update the rates with Update Conversion Rates on the %sMaintenance%s page.')),
+                        '<a href="' . $this->escape($this->web_root . '/maintenance/') . '">', '</a>'));
             }
             $html .= '</span><BR>';
         }

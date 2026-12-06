@@ -37,13 +37,13 @@ require_once DIR_INC . '/debug.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+$csrf->checkPost(WEB_ROOT . '/admin/scheduler/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
-$a = $_REQUEST['a'] ?? '';
-$id = (int) ($_REQUEST['id'] ?? 0);
-$new_hour = $_REQUEST['new_hour'] ?? 0;
+$a = $_POST['a'] ?? '';
+$id = (int) ($_POST['id'] ?? 0);
+$new_hour = $_POST['new_hour'] ?? 0;
 
 // Disable All and Enable All take each task's lock themselves, and leave a running task as it is (see
 // Scheduler::disableAll()). The public demo doesn't offer them, since one click would change every task for every

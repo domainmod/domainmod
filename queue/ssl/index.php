@@ -45,11 +45,16 @@ $system->authCheck();
 $ssl_queue_available = $ssl_queue->isAvailable();
 $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
 
+/*
+ * A delete's first step (del) is a link that only asks the question. The actions themselves (really_del, really_clear,
+ * and really_retry) are posted with the session's security token, since following a link never runs an action, so the
+ * same names in an address are ignored (see DomainMOD\Form::postedAction()).
+ */
 $id = (int) ($_GET['id'] ?? 0);
 $del = (int) ($_GET['del'] ?? 0);
-$really_del = (int) ($_GET['really_del'] ?? 0);
-$really_clear = (int) ($_GET['really_clear'] ?? 0);
-$really_retry = (int) ($_GET['really_retry'] ?? 0);
+$really_del = DomainMOD\Form::postedAction('really_del') ? 1 : 0;
+$really_clear = DomainMOD\Form::postedAction('really_clear') ? 1 : 0;
+$really_retry = DomainMOD\Form::postedAction('really_retry') ? 1 : 0;
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
 // The actions change the queue, so they wait for the database update like the rest of the page
@@ -119,15 +124,16 @@ if ($ssl_queue_available && $really_retry === 1) {
 }
 
 /*
- * A delete's second step, shown on the Import Queue page: the question, then Yes, Delete (which carries the CSRF token)
- * and a plain Cancel link back to the queue in the alert's own colour, side by side, wrapping on narrow screens. The
- * links are full paths, so they work wherever the message is shown.
+ * A delete's second step, shown on the Import Queue page: the question, then Yes, Delete (which posts the delete, with
+ * the CSRF token) and a plain Cancel link back to the queue in the alert's own colour, side by side, wrapping on narrow
+ * screens. The addresses are full paths, so they work wherever the message is shown.
  */
 if ($ssl_queue_available && $del === 1 && $id !== 0 && !$read_only) {
 
     $_SESSION['s_message_danger'] .= _('Are you sure you want to delete this hostname from the queue?')
         . '<div class="d-flex flex-wrap align-items-center gap-3 mt-2">'
-        . $layout->linkButton(WEB_ROOT . '/queue/ssl/index.php?really_del=1&id=' . $id . '&' . $csrf->query(), _('Yes, Delete'), 'primary')
+        . $layout->postButton(WEB_ROOT . '/queue/ssl/index.php', _('Yes, Delete'), 'primary', '',
+            array('really_del' => '1', 'id' => (string) $id))
         . '<a class="alert-link" href="' . htmlspecialchars(WEB_ROOT . '/queue/', ENT_QUOTES, 'UTF-8') . '">' . _('Cancel') . '</a></div>';
 
     header("Location: ../");
@@ -135,12 +141,15 @@ if ($ssl_queue_available && $del === 1 && $id !== 0 && !$read_only) {
 
 }
 
-if ($ssl_queue_available && $really_del === 1 && $id !== 0) {
+// The posted delete reads the row it deletes from its own form
+$posted_id = (int) ($_POST['id'] ?? 0);
+
+if ($ssl_queue_available && $really_del === 1 && $posted_id !== 0) {
 
     $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
-    $deleted = $ssl_queue->deleteRow($id);
+    $deleted = $ssl_queue->deleteRow($posted_id);
 
     if ($deleted === 'deleted' || $deleted === 'gone') {
 

@@ -48,13 +48,73 @@ $pdo = $deeb->cnxx;
 
 $segid = (int) ($_GET['segid'] ?? 0);
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $new_name = isset($_POST['new_name']) ? $sanitize->text($_POST['new_name']) : '';
 $new_description = isset($_POST['new_description']) ? $sanitize->text($_POST['new_description']) : '';
 $raw_domain_list = isset($_POST['raw_domain_list']) ? $sanitize->text($_POST['raw_domain_list']) : '';
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_segid = (int) ($_POST['new_segid'] ?? 0);
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/segments/edit.php?segid=' . $segid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    try {
+
+        $pdo->beginTransaction();
+
+        // The delete is recorded with a snapshot of the segment (from 5.0.0): its name, count, and first domains
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
+        $history_op->deleting('segment', array($segid));
+
+        $segment = new DomainMOD\Segment();
+        $temp_segment_name = $segment->getName($segid);
+
+        $stmt = $pdo->prepare("
+            DELETE FROM segments
+            WHERE id = :segid");
+        $stmt->bindValue('segid', $segid, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $stmt = $pdo->prepare("
+            DELETE FROM segment_data
+            WHERE segment_id = :segid");
+        $stmt->bindValue('segid', $segid, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $history_op->finish();
+
+        if ($pdo->InTransaction()) $pdo->commit();
+
+        $_SESSION['s_message_success'] .= sprintf(_('Segment %s deleted'), $temp_segment_name) . '<BR>';
+
+        header("Location: ../segments/");
+        exit;
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+
+        $log_message = 'Unable to delete segment';
+        $log_extra = array('Error' => $e);
+        $log->critical($log_message, $log_extra);
+
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+        throw $e;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -289,60 +349,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    try {
-
-        $pdo->beginTransaction();
-
-        // The delete is recorded with a snapshot of the segment (from 5.0.0): its name, count, and first domains
-        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_SEGMENT, $_SESSION['s_user_id']);
-        $history_op->deleting('segment', array($segid));
-
-        $segment = new DomainMOD\Segment();
-        $temp_segment_name = $segment->getName($segid);
-
-        $stmt = $pdo->prepare("
-            DELETE FROM segments
-            WHERE id = :segid");
-        $stmt->bindValue('segid', $segid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $stmt = $pdo->prepare("
-            DELETE FROM segment_data
-            WHERE segment_id = :segid");
-        $stmt->bindValue('segid', $segid, PDO::PARAM_INT);
-        $stmt->execute();
-
-        $history_op->finish();
-
-        if ($pdo->InTransaction()) $pdo->commit();
-
-        $_SESSION['s_message_success'] .= sprintf(_('Segment %s deleted'), $temp_segment_name) . '<BR>';
-
-        header("Location: ../segments/");
-        exit;
-
-    } catch (Exception $e) {
-
-        if ($pdo->InTransaction()) $pdo->rollback();
-
-        $log_message = 'Unable to delete segment';
-        $log_extra = array('Error' => $e);
-        $log->critical($log_message, $log_extra);
-
-        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-        throw $e;
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -363,7 +369,7 @@ echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'segment', (int) $segid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Segment'), $new_name, 'edit.php?segid=' . $segid . '&del=1', _('Delete this segment'), sprintf(_('This removes %s. The domains in it aren\'t affected. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Segment'), $new_name, 'edit.php?segid=' . $segid, _('Delete this segment'), sprintf(_('This removes %s. The domains in it aren\'t affected. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

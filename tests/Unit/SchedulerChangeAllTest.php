@@ -180,7 +180,8 @@ class SchedulerChangeAllTest extends TestCase
             Scheduler::changeAllMessage(true, 0, 2));
     }
 
-    // Disable All shows while any task is active, as a confirmed action that goes to the handler with the CSRF token
+    // Disable All shows while any task is active, as a confirmed action whose Yes button posts a=da to the handler with
+    // the CSRF token
     public function testDisableAllShowsWhileATaskIsActive()
     {
         define('DEMO_INSTALLATION', false);
@@ -190,7 +191,9 @@ class SchedulerChangeAllTest extends TestCase
         $this->assertStringContainsString('Disable All', $html);
         $this->assertStringNotContainsString('Enable All', $html);
         $this->assertStringContainsString('data-bs-toggle="modal"', $html);
-        $this->assertStringContainsString('update.php?a=da&amp;csrf_token=' . $_SESSION['s_csrf_token'], $html);
+        $this->assertStringContainsString('<form method="post" action="update.php" class="d-inline"><input type="hidden" name="csrf_token" value="' . $_SESSION['s_csrf_token'] . '">', $html);
+        $this->assertStringContainsString('name="a" value="da"', $html);
+        $this->assertStringNotContainsString('csrf_token=', $html);
         $this->assertStringContainsString("Disable every task? They won&#039;t run on their schedule until you enable them again, but Run Now still runs them.", $html);
     }
 
@@ -203,7 +206,8 @@ class SchedulerChangeAllTest extends TestCase
 
         $this->assertStringContainsString('Enable All', $html);
         $this->assertStringNotContainsString('Disable All', $html);
-        $this->assertStringContainsString('update.php?a=ea&amp;csrf_token=' . $_SESSION['s_csrf_token'], $html);
+        $this->assertStringContainsString('<form method="post" action="update.php" class="d-inline"><input type="hidden" name="csrf_token" value="' . $_SESSION['s_csrf_token'] . '">', $html);
+        $this->assertStringContainsString('name="a" value="ea"', $html);
         $this->assertStringContainsString('Enable every task? This includes Refresh Domains, which looks up your domains with registrar APIs, RDAP and WHOIS servers, and DNS resolvers.', $html);
     }
 
@@ -224,9 +228,9 @@ class SchedulerChangeAllTest extends TestCase
         define('DEMO_INSTALLATION', false);
         $_SESSION['s_read_only'] = '0';
 
-        $this->assertStringContainsString('a=da&amp;', $this->pageActions(array('1', '1')));
-        $this->assertStringContainsString('a=ea&amp;', $this->pageActions(array('0', '0')));
-        $this->assertStringContainsString('a=da&amp;', $this->pageActions(array('0', '1')));
+        $this->assertStringContainsString('name="a" value="da"', $this->pageActions(array('1', '1')));
+        $this->assertStringContainsString('name="a" value="ea"', $this->pageActions(array('0', '0')));
+        $this->assertStringContainsString('name="a" value="da"', $this->pageActions(array('0', '1')));
     }
 
     public function testNothingShowsWithoutTasks()
@@ -255,14 +259,15 @@ class SchedulerChangeAllTest extends TestCase
         $this->assertSame('', $this->pageActions(array('0', '0')));
     }
 
-    // The handler checks the admin, the CSRF token, and read-only users before anything else, refuses the demo before
-    // it changes anything, and is reached from the page
+    // The handler checks the admin, that it's a POST with the CSRF token (a GET goes back to the Task Scheduler with
+    // nothing changed), and read-only users before anything else, refuses the demo before it changes anything, and is
+    // reached from the page
     public function testTheHandlerRefusesWhatItShould()
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/admin/scheduler/update.php');
         $handler = strpos($source, "if (\$a == 'da' || \$a == 'ea')");
         $this->assertNotFalse($handler);
-        foreach (array('$system->checkAdminUser(', '$csrf->check(', '$system->readOnlyCheck(') as $check) {
+        foreach (array('$system->checkAdminUser(', '$csrf->checkPost(', '$system->readOnlyCheck(') as $check) {
             $this->assertNotFalse(strpos($source, $check));
             $this->assertLessThan($handler, strpos($source, $check));
         }

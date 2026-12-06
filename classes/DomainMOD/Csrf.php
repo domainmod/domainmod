@@ -22,8 +22,9 @@
 namespace DomainMOD;
 
 /*
- * Protects against cross-site request forgery: every form and every link that changes data carries a token that only
- * this session knows, and the request is refused without it. It doesn't need the database, so the installer can use
+ * Protects against cross-site request forgery: every request that changes data is a POST carrying a token that only
+ * this session knows, and the request is refused without it. Following a link never runs an action, so a GET is never
+ * valid, whatever its address holds. It doesn't need the database, so the installer can use
  * it before the database exists.
  */
 class Csrf
@@ -49,10 +50,12 @@ class Csrf
         return $_SESSION['s_csrf_token'];
     }
 
-    // Whether the request carries this session's token (from a form, or from a link for a GET request).
+    // Whether the request is a POST carrying this session's token in its body.
     public function isValid()
     {
-        $submitted = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? ($_POST[self::FIELD] ?? '') : ($_GET[self::FIELD] ?? '');
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') return false;
+
+        $submitted = $_POST[self::FIELD] ?? '';
         $expected = $_SESSION['s_csrf_token'] ?? '';
 
         return is_string($submitted) && is_string($expected) && $expected !== '' && hash_equals($expected, $submitted);
@@ -85,6 +88,24 @@ class Csrf
 
         }
 
+        $this->leave($redirect_url);
+    }
+
+    /*
+     * For an action's handler, in place of check(): anything but a POST (an old action link, a bookmark, or a
+     * prefetch) goes to $redirect_url with no message and nothing changed, and a POST is then checked as check() does.
+     * $redirect_url is the page the action belongs to, a fixed address under WEB_ROOT.
+     */
+    public function checkPost($redirect_url)
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') $this->leave($redirect_url);
+
+        $this->check($redirect_url);
+    }
+
+    // Ends the request with a redirect to $redirect_url (see safeRedirect()).
+    protected function leave($redirect_url)
+    {
         header('Location: ' . $this->safeRedirect($redirect_url));
         exit;
     }
@@ -93,12 +114,6 @@ class Csrf
     public function field()
     {
         return '<input type="hidden" name="' . self::FIELD . '" value="' . htmlspecialchars($this->getToken(), ENT_QUOTES, 'UTF-8') . '">';
-    }
-
-    // The token as a query string parameter, for links that change data.
-    public function query()
-    {
-        return self::FIELD . '=' . rawurlencode($this->getToken());
     }
 
     /*

@@ -37,15 +37,15 @@ require_once DIR_INC . '/debug.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+$csrf->checkPost(WEB_ROOT . '/admin/users/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
 $page_title = 'Reset Password';
 $software_section = 'system';
 
-$new_username = is_string($_GET['new_username'] ?? null) ? $_GET['new_username'] : '';
-$display = is_string($_GET['display'] ?? null) ? $_GET['display'] : '';
+$new_username = is_string($_POST['new_username'] ?? null) ? $_POST['new_username'] : '';
+$display = is_string($_POST['display'] ?? null) ? $_POST['display'] : '';
 $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
 $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
 
@@ -207,13 +207,9 @@ if ($new_username != '') {
 
 } else {
 
-    if ($_SERVER['REQUEST_METHOD'] == 'GET') {
+    $_SESSION['s_message_danger'] .= _('Enter the username.') . '<BR>';
 
-        if ($new_username == '') $_SESSION['s_message_danger'] .= _('Enter the username.') . '<BR>';
-
-        header("Location: index.php");
-        exit;
-
-    }
+    header("Location: index.php");
+    exit;
 
 }

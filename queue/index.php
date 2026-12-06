@@ -50,15 +50,20 @@ $queue_fix_available = $queue->getEditedCreationTypeId() > 0;
 $ssl_queue_available = $ssl_queue->isAvailable();
 $read_only = ($_SESSION['s_read_only'] ?? '') == '1';
 
+/*
+ * A delete's first step (dell, deld) is a link that only asks the question. The actions themselves (really_dell,
+ * really_deld, and really_clear) are posted with the session's security token, since following a link never runs an
+ * action, so the same names in an address are ignored (see DomainMOD\Form::postedAction()).
+ */
 $list_id = (int) ($_GET['list_id'] ?? 0);
 $dell = (int) ($_GET['dell'] ?? 0);
-$really_dell = (int) ($_GET['really_dell'] ?? 0);
+$really_dell = DomainMOD\Form::postedAction('really_dell') ? 1 : 0;
 
 $domain_id = (int) ($_GET['domain_id'] ?? 0);
 $deld = (int) ($_GET['deld'] ?? 0);
-$really_deld = (int) ($_GET['really_deld'] ?? 0);
+$really_deld = DomainMOD\Form::postedAction('really_deld') ? 1 : 0;
 
-$really_clear = (int) ($_GET['really_clear'] ?? 0);
+$really_clear = DomainMOD\Form::postedAction('really_clear') ? 1 : 0;
 $s = isset($_GET['s']) ? $sanitize->text($_GET['s']) : '';
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
@@ -444,22 +449,25 @@ if ($really_clear === 1) {
 }
 
 /*
- * A delete's second step: the question, then Yes, Delete (which carries the CSRF token) and a plain Cancel link back to
- * the queue in the alert's own colour, side by side, wrapping on narrow screens
+ * A delete's second step: the question, then Yes, Delete (which posts the delete, with the CSRF token) and a plain Cancel
+ * link back to the queue in the alert's own colour, side by side, wrapping on narrow screens
  */
-$delete_confirmation = function ($question, $url) use ($layout) {
+$delete_confirmation = function ($question, $fields) use ($layout) {
     return $question . '<div class="d-flex flex-wrap align-items-center gap-3 mt-2">'
-        . $layout->linkButton($url, _('Yes, Delete'), 'primary') . '<a class="alert-link" href="index.php">' . _('Cancel') . '</a></div>';
+        . $layout->postButton('index.php', _('Yes, Delete'), 'primary', '', $fields) . '<a class="alert-link" href="index.php">' . _('Cancel') . '</a></div>';
 };
 
 if ($dell === 1 && $list_id !== 0) {
 
     $_SESSION['s_message_danger'] .= $delete_confirmation(_('Are you sure you want to delete this Domain List from the Queue?'),
-        'index.php?really_dell=1&list_id=' . $list_id . '&' . $csrf->query());
+        array('really_dell' => '1', 'list_id' => (string) $list_id));
 
 }
 
-if ($really_dell === 1 && $list_id !== 0) {
+// The posted delete reads the list it deletes from its own form
+$posted_list_id = (int) ($_POST['list_id'] ?? 0);
+
+if ($really_dell === 1 && $posted_list_id !== 0) {
 
     $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
@@ -467,7 +475,7 @@ if ($really_dell === 1 && $list_id !== 0) {
     $stmt = $pdo->prepare("
         DELETE FROM domain_queue_list
         WHERE id = :list_id");
-    $stmt->bindValue('list_id', $list_id, PDO::PARAM_INT);
+    $stmt->bindValue('list_id', $posted_list_id, PDO::PARAM_INT);
     $stmt->execute();
 
     $_SESSION['s_message_success'] .= _('Domain List deleted from Queue') . '<BR>';
@@ -480,11 +488,14 @@ if ($really_dell === 1 && $list_id !== 0) {
 if ($deld === 1 && $domain_id !== 0) {
 
     $_SESSION['s_message_danger'] .= $delete_confirmation(_('Are you sure you want to delete this Domain from the Queue?'),
-        'index.php?really_deld=1&domain_id=' . $domain_id . '&' . $csrf->query());
+        array('really_deld' => '1', 'domain_id' => (string) $domain_id));
 
 }
 
-if ($really_deld === 1 && $domain_id !== 0) {
+// The posted delete reads the domain it deletes from its own form
+$posted_domain_id = (int) ($_POST['domain_id'] ?? 0);
+
+if ($really_deld === 1 && $posted_domain_id !== 0) {
 
     $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
@@ -492,7 +503,7 @@ if ($really_deld === 1 && $domain_id !== 0) {
     $stmt = $pdo->prepare("
         DELETE FROM domain_queue
         WHERE id = :domain_id");
-    $stmt->bindValue('domain_id', $domain_id, PDO::PARAM_INT);
+    $stmt->bindValue('domain_id', $posted_domain_id, PDO::PARAM_INT);
     $stmt->execute();
 
     $queue->checkDomainQueue();
@@ -577,13 +588,14 @@ $waiting_badge = function ($count) {
  */
 $layout->setPageAddAction($queue_rdap_available ? _('Add Domains Using an API') : _('Add Domains To Queue'), $web_root . '/queue/add/');
 if ($queue_rdap_available) $layout->addPageAddMenuItem(_('Add Domains Without an API'), $web_root . '/queue/add/rdap.php', 'bi-list-check');
-// Clearing asks first (the confirmation names the queue, as both cards have one), then goes straight to the clear with
-// its CSRF token
+// Clearing asks first (the confirmation names the queue, as both cards have one), then posts the clear with its CSRF
+// token
 if ($result_domains) {
-    $layout->addPageAction(_('Clear Completed'), 'index.php?really_clear=1&' . $csrf->query(), 'bi-check2-all',
+    $layout->addPageAction(_('Clear Completed'), 'index.php', 'bi-check2-all',
         array('confirm' => array('title' => _('Domain Queue'), 'button' => _('Clear Completed'),
             'message' => _('Are you sure you want to clear completed items from the queue?') . ' '
-                . _('Before clearing the queue you should review the results to make sure that everything is correct.'))));
+                . _('Before clearing the queue you should review the results to make sure that everything is correct.')),
+            'fields' => array('really_clear' => '1')));
 }
 if ($result_lists) $layout->addPageAction(_('Export Lists'), 'index.php?s=lists&export_data=1', 'bi-download');
 if ($result_domains) $layout->addPageAction(_('Export Domains'), 'index.php?s=domains&export_data=1', 'bi-download'); ?>
@@ -910,12 +922,14 @@ if ($ssl_queue_available) {
 
     $layout->setPageAddAction(_('Add SSL Certificates'), $web_root . '/queue/add/ssl.php');
     if ($completed_count > 0) {
-        $layout->addPageAction(_('Clear Completed'), 'ssl/index.php?really_clear=1&' . $csrf->query(), 'bi-check2-all',
+        $layout->addPageAction(_('Clear Completed'), 'ssl/index.php', 'bi-check2-all',
             array('confirm' => array('title' => _('SSL Queue'), 'button' => _('Clear Completed'),
                 'message' => _('Are you sure you want to clear completed items from the queue?') . ' '
-                    . _('Before clearing the queue you should review the results to make sure that everything is correct.'))));
+                    . _('Before clearing the queue you should review the results to make sure that everything is correct.')),
+                'fields' => array('really_clear' => '1')));
     }
-    if ($failed_count > 0 && !$read_only) $layout->addPageAction(_('Retry Failed'), 'ssl/index.php?really_retry=1&' . $csrf->query(), 'bi-arrow-repeat');
+    if ($failed_count > 0 && !$read_only) $layout->addPageAction(_('Retry Failed'), 'ssl/index.php', 'bi-arrow-repeat',
+        array('post' => true, 'fields' => array('really_retry' => '1')));
     if ($ssl_rows) $layout->addPageAction(_('Export'), 'ssl/index.php?export_data=1', 'bi-download'); ?>
     <div class="card card-outline card-danger mb-4">
         <div class="card-header d-flex flex-wrap align-items-center gap-2">

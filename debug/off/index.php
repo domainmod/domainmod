@@ -36,30 +36,46 @@ require_once DIR_INC . '/settings/system-debug.inc.php';
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
 $csrf = new DomainMOD\Csrf();
-// A refused request loads debug.inc.php first, so the refusal is logged in debugging mode, as on other pages.
-if (!$csrf->isValid()) {
-    require_once DIR_INC . '/debug.inc.php';
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+
+/*
+ * A POST (the button below, with the session's security token) turns debugging mode off, then comes back here, so a
+ * reload never sends it again. Following a link never runs an action, so a GET changes nothing: it shows the setting as
+ * it is, with the button for the change it allows, whichever of the two pages was opened.
+ */
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    // A refused request loads debug.inc.php first, so the refusal is logged in debugging mode, as on other pages.
+    if (!$csrf->isValid()) {
+        require_once DIR_INC . '/debug.inc.php';
+        $csrf->check(WEB_ROOT . '/debug/off/');
+    }
+    $system->readOnlyCheck(WEB_ROOT . '/debug/off/'); // read-only users can't delete or change data
+
+    // The switch and its Change History action (administrators only) commit together
+    $pdo = $deeb->cnxx;
+    $pdo->beginTransaction();
+    try {
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+        $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('debug_mode'));
+        $pdo->query("UPDATE settings SET debug_mode = '0'");
+        $history_op->compare($history_before);
+        $history_op->finish();
+        $pdo->commit();
+    } catch (Exception $e) {
+        if ($pdo->inTransaction()) $pdo->rollback();
+        throw $e;
+    }
+
+    header('Location: ' . WEB_ROOT . '/debug/off/');
+    exit;
+
 }
+
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
-// The switch and its Change History action (administrators only) commit together
-$pdo = $deeb->cnxx;
-$pdo->beginTransaction();
-try {
-    $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
-    $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('debug_mode'));
-    $pdo->query("UPDATE settings SET debug_mode = '0'");
-    $history_op->compare($history_before);
-    $history_op->finish();
-    $pdo->commit();
-} catch (Exception $e) {
-    if ($pdo->inTransaction()) $pdo->rollback();
-    throw $e;
-}
-
-// Read the setting only once it has changed, so the debugging alert at the top of the page matches it.
+// Read the setting as it is now, so the debugging alert at the top of the page and the button below match it.
 require_once DIR_INC . '/debug.inc.php';
+$debug_on = DEBUG_MODE == '1';
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -69,9 +85,11 @@ require_once DIR_INC . '/debug.inc.php';
 </head>
 <?php echo $layout->bodyTag(); ?>
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
-<p><?php echo _('Debugging mode is off.'); ?></p>
+<p><?php echo $debug_on ? _('New log entries appear in the Debug Log.') : _('Debugging mode is off.'); ?></p>
 <div class="d-flex flex-wrap gap-2"><?php
-echo $layout->linkButton('../on/?' . $csrf->query(), _('Turn Debugging Mode On')); ?>
+echo $layout->linkButton(WEB_ROOT . '/admin/debug-log/', _('View the Debug Log'), 'primary');
+echo $debug_on ? $layout->postButton(WEB_ROOT . '/debug/off/', _('Turn Debugging Mode Off'))
+    : $layout->postButton(WEB_ROOT . '/debug/on/', _('Turn Debugging Mode On')); ?>
 </div>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

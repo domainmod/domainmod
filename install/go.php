@@ -33,9 +33,10 @@ require_once DIR_ROOT . '/vendor/autoload.php';
  * until its last write, so it never installs into a database while a restore is replacing its tables, and two install
  * requests at once can't both pass the "already installed" check.
  */
-// Only the installer's last step can start the installation (see DomainMOD\Csrf), checked before waiting for the lock
+// Only the installer's last step can start the installation, with its form's POST (see DomainMOD\Csrf), checked before
+// waiting for the lock. Anything else, such as an old link, goes back to that step with nothing changed.
 $csrf = new DomainMOD\Csrf();
-$csrf->check(WEB_ROOT . '/install/');
+$csrf->checkPost(WEB_ROOT . '/install/ready/');
 // Only a session that has answered every installer step waits for the lock (the sign-in form's token passes the check
 // above too), so a request from anywhere else can't hold the gate. The "already installed" check stays under the lock.
 if (DomainMOD\System::installFirstMissingStep() !== '') {

@@ -25,18 +25,22 @@ use DomainMOD\Notice;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
-// The body buttons that go somewhere are links styled as buttons (Layout::linkButton()), never a button inside a link
+// The body buttons that go somewhere are links styled as buttons (Layout::linkButton()), never a button inside a link,
+// and one that runs an action is a button in its own form (Layout::postButton())
 class BodyButtonsTest extends TestCase
 {
     #[RunInSeparateProcess]
-    public function testTheUpgradeButtonIsOneRedLink()
+    public function testTheUpgradeButtonIsOneRedButtonThatPosts()
     {
         define('SOFTWARE_VERSION', '4.26.0');
         define('SOFTWARE_TITLE', 'DomainMOD');
-        $body = (new Notice())->upgradeBody('4.25.0', '', 'csrf_token=abc%2B1');
+        $_SESSION['s_csrf_token'] = 'abc+1';
+        $body = (new Notice())->upgradeBody('4.25.0', '');
 
-        $this->assertStringContainsString('<a class="btn btn-danger domainmod-css-button" href="checks.php?u=1&amp;csrf_token=abc%2B1">Upgrade Database</a>', $body);
-        $this->assertStringNotContainsString('<button', $body);
+        $this->assertSame(1, substr_count($body, '<button'));
+        $this->assertSame(1, substr_count($body, '<form method="post" action="checks.php" class="d-inline">'));
+        $this->assertStringContainsString('<button type="submit" class="btn btn-danger domainmod-css-button">Upgrade Database</button></form>', $body);
+        $this->assertStringNotContainsString('<a class="btn', $body);
     }
 
 } //@formatter:on

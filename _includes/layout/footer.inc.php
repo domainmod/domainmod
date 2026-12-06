@@ -170,7 +170,7 @@ if (file_exists($full_filename)) {
             });
         });
 
-        // htmx tasks (see Layout::htmxTaskLink() and DomainQueue::processingNotice()). A real result carries the
+        // htmx tasks (see Layout::htmxTaskButton() and DomainQueue::processingNotice()). A real result carries the
         // X-DomainMOD-Result header. Anything else, such as the sign-in page or the page a failed check redirected to,
         // isn't swapped in, and a message says it didn't work instead. The restore gate's 503 (a restore or upgrade) and
         // database-conflict 409 carry X-DomainMOD-Refused (see _includes/restore-gate.inc.php) and say why in plain text,

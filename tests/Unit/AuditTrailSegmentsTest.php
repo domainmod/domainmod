@@ -91,7 +91,9 @@ class AuditTrailSegmentsTest extends TestCase
     public function testTheSaveRecordsItsFieldsAndItsDomainList()
     {
         $edit = self::source('segments/edit.php');
-        $start = strpos($edit, "\$history_op = (new DomainMOD\\ChangeHistory(\$pdo))->start(DomainMOD\\ChangeHistory::SOURCE_SEGMENT, \$_SESSION['s_user_id']);");
+        // The save's action, after the Danger Zone's delete, which comes first and starts its own
+        $start = strpos($edit, "\$history_op = (new DomainMOD\\ChangeHistory(\$pdo))->start(DomainMOD\\ChangeHistory::SOURCE_SEGMENT, \$_SESSION['s_user_id']);",
+            (int) strpos($edit, "\$history_op->deleting('segment', array(\$segid));"));
         $this->assertNotFalse($start);
         $lock = strpos($edit, "WHERE id = :new_segid\n                    FOR UPDATE", $start);
         $decode = strpos($edit, 'DomainMOD\ChangeHistory::decodeSegmentList($segment_row->segment)', $start);

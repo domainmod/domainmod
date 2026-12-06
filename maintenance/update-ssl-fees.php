@@ -36,7 +36,7 @@ require_once DIR_INC . '/debug.inc.php';
 
 $system->authCheck();
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? '');
+$csrf->checkPost(WEB_ROOT . '/maintenance/');
 $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 
 // The recalculation runs in one transaction, and every cost it really moves is recorded in the Change History

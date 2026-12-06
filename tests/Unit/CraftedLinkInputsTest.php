@@ -48,8 +48,8 @@ class CraftedLinkInputsTest extends TestCase
             'reset username or email' => array('reset.php', '/^\$user_identifier = .*;$/m', '_POST', 'user_identifier',
                 'user_identifier', array()),
             'admin password reset username' => array('admin/users/reset-password.php', '/^\$new_username = .*;$/m',
-                '_GET', 'new_username', 'new_username', array()),
-            'admin password reset display' => array('admin/users/reset-password.php', '/^\$display = .*;$/m', '_GET',
+                '_POST', 'new_username', 'new_username', array()),
+            'admin password reset display' => array('admin/users/reset-password.php', '/^\$display = .*;$/m', '_POST',
                 'display', 'display', array()),
             'Data Warehouse accounts domain' => array('admin/dw/list-accounts.php',
                 '/^\$domain = \$_GET\[.*\n\$domain = is_string.*;$/m', '_GET', 'domain', 'domain', array()),
@@ -156,16 +156,17 @@ class CraftedLinkInputsTest extends TestCase
     }
 
     // Run Now reads the task's ID only from a string of digits, with 0 otherwise, so a missing ID doesn't raise an
-    // undefined-key warning (the cast was applied before the fallback until 5.01.0) and ?id[]=5 doesn't run task 1
+    // undefined-key warning (the cast was applied before the fallback until 5.01.0) and id[]=5 doesn't run task 1. It's
+    // posted by the Run Now button, since following a link never runs an action
     public function testRunNowReadsTheTaskIdOnlyFromDigits()
     {
         $code = self::statement('admin/scheduler/run.php', '/^\$id = .*;$/m');
 
-        $this->assertSame(5, self::valueAfter($code, '_GET', array('id' => '5'), 'id', array()));
-        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => 'abc'), 'id', array()));
-        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => '5abc'), 'id', array()));
-        $this->assertSame(0, self::valueAfter($code, '_GET', array('id' => array('5')), 'id', array()));
-        $this->assertSame(0, self::valueAfter($code, '_GET', array(), 'id', array()));
+        $this->assertSame(5, self::valueAfter($code, '_POST', array('id' => '5'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_POST', array('id' => 'abc'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_POST', array('id' => '5abc'), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_POST', array('id' => array('5')), 'id', array()));
+        $this->assertSame(0, self::valueAfter($code, '_POST', array(), 'id', array()));
     }
 
     // The part of $file that $pattern matches

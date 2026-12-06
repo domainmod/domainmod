@@ -415,17 +415,22 @@ class ChangeHistoryWriteSitesTest extends TestCase
             $this->assertDoesNotMatchRegularExpression('/hosting \w+ (was|were|are) kept without a domain/', $source, $path);
             $this->assertDoesNotMatchRegularExpression('/(UPDATE|update)\s+`?hosting_services\b/', $source, $path);
         }
-        // Neither delete takes the hosting lock
+        // Neither delete takes the hosting lock. The edit page's delete is its Danger Zone branch, which comes before the
+        // save (whose Hosting::lock() comes after it) and ends with its own redirect back to the page
         $edit = file_get_contents($root . '/domains/edit.php');
-        $delete = substr($edit, strpos($edit, "\$history_op->deleting('domain', array(\$did));") - 3000, 6000);
-        $this->assertStringNotContainsString('Hosting::lock(', $delete);
+        $branch_start = strpos($edit, 'if ($del === 1) {');
+        $this->assertNotFalse($branch_start);
+        $branch_end = strpos($edit, "    header('Location: ' . \$edit_page);\n    exit;\n\n}\n", $branch_start);
+        $this->assertNotFalse($branch_end);
+        $delete_branch = substr($edit, $branch_start, $branch_end - $branch_start);
+        $this->assertStringContainsString("\$history_op->deleting('domain', array(\$did));", $delete_branch);
+        $this->assertStringNotContainsString('Hosting::lock(', $delete_branch);
         $bulk = file_get_contents($root . '/bulk/main/index.php');
         $this->assertDoesNotMatchRegularExpression('/\$action == "DD"[^\n]*Hosting::lock\(/', $bulk);
         $dd = strpos($bulk, '} elseif ($action == "DD") {');
         $this->assertNotFalse($dd);
         $this->assertStringNotContainsString('Hosting::', substr($bulk, $dd, strpos($bulk, '} elseif ($action ==', $dd + 10) - $dd));
-        $delete_branch = substr($edit, strpos($edit, 'if ($del === 1) {'));
-        $this->assertStringNotContainsString('Hosting::', substr($delete_branch, 0, strpos($delete_branch, "/doctype.inc.php'")));
+        $this->assertStringNotContainsString('Hosting::', $delete_branch);
     }
 
     /*
@@ -438,7 +443,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
     {
         return array(
             'domain add' => array('domains/add.php', "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {", '} else {' . "\n\n" . '        if ($new_domain === \'\')'),
-            'domain edit save' => array('domains/edit.php', "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n\n    \$system->readOnlyCheck", 'if ($del === 1) {'),
+            'domain edit save' => array('domains/edit.php', "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n\n    \$system->readOnlyCheck", "/doctype.inc.php'"),
             'bulk add domains' => array('bulk/main/index.php', '} elseif ($action == "AD") {', '} elseif ($action == "FR") {'),
             'bulk hosting services' => array('bulk/main/index.php', '                } elseif (in_array($action, $bulk_service_actions, true)) {', '} elseif ($action == "DD") {'),
             'queue fix and import' => array('queue/edit/index.php', "if (\$edited_creation_type_id && \$queue_row && \$_SERVER['REQUEST_METHOD'] == 'POST') {", '} elseif ($queue_row) {'));

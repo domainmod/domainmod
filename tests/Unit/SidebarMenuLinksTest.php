@@ -192,8 +192,8 @@ class SidebarMenuLinksTest extends TestCase
             array('Assets', 'Settings', 'Maintenance', 'Administration', 'Help'))));
     }
 
-    // Maintenance holds the four updates, in order, with Update Hosting Fees only once the database has hosting, and
-    // Assets no longer has any of them
+    // Maintenance holds the four updates, in order, as buttons, with Update Hosting Fees only once the database has
+    // hosting, and Assets no longer has any of them
     #[RunInSeparateProcess]
     public function testMaintenanceHoldsTheFeeAndRateUpdates()
     {
@@ -214,10 +214,21 @@ class SidebarMenuLinksTest extends TestCase
                 (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, null);
                 Hosting::forgetAvailability();
             }
+            // Each entry is a one-click button posting the session's token, drawn like the menu's links (following a link
+            // never runs an action). The button is the menu item's own .nav-link, as Filter the Menu reads it, and posts
+            // the form beside it through its form attribute.
             $links = array();
-            foreach ($xpath->query('//ul[@id="menu-maintenance"]/li/a') as $link) {
-                $links[] = array(preg_replace('/\\?.*$/', '', $link->getAttribute('href')), trim($link->textContent));
-                $this->assertMatchesRegularExpression('/\\?csrf_token=a{64}$/', $link->getAttribute('href'));
+            $this->assertSame(0, $xpath->query('//ul[@id="menu-maintenance"]/li/a')->length);
+            $this->assertSame(0, $xpath->query('//ul[@id="menu-maintenance"]/li/form//button')->length);
+            foreach ($xpath->query('//ul[@id="menu-maintenance"]/li/button') as $button) {
+                $this->assertSame('submit', $button->getAttribute('type'));
+                $this->assertSame('nav-link w-100 text-start border-0 bg-transparent', $button->getAttribute('class'));
+                $form = $xpath->query('./form[@id="' . $button->getAttribute('form') . '"]', $button->parentNode)->item(0);
+                $this->assertNotNull($form);
+                $this->assertSame('post', $form->getAttribute('method'));
+                $this->assertSame(str_repeat('a', 64), $xpath->query('./input[@name="csrf_token"]', $form)->item(0)->getAttribute('value'));
+                $this->assertStringNotContainsString('?', $form->getAttribute('action'));
+                $links[] = array($form->getAttribute('action'), trim($button->textContent));
             }
             $this->assertSame($expected, $links, (string) $version);
             $this->assertSame(0, $xpath->query('//ul[@id="menu-assets"]//a[contains(@href, "/maintenance/")]')->length);

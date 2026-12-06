@@ -52,7 +52,7 @@ if (!DomainMOD\Hosting::isAvailable($pdo)) {
 
 }
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $htid = (int) ($_GET['htid'] ?? 0);
 
@@ -60,89 +60,23 @@ $new_type = isset($_REQUEST['new_type']) ? $sanitize->text($_REQUEST['new_type']
 $new_notes = isset($_REQUEST['new_notes']) ? $sanitize->text($_REQUEST['new_notes']) : '';
 $new_htid = (int) ($_REQUEST['new_htid'] ?? 0);
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($del === 1) {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/hosting-type.php?htid=' . $htid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
 
-    if ($validate->text($new_type)) {
-
-        try {
-
-            $pdo->beginTransaction();
-            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-            $history_before = $history_op->capture('host_type', array($new_htid));
-
-            $stmt = $pdo->prepare("
-                UPDATE hosting_types
-                SET type = :new_type,
-                    notes = :new_notes,
-                    update_time = :timestamp
-                WHERE id = :new_htid");
-            $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
-            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-            $timestamp = $time->stamp();
-            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt->bindValue('new_htid', $new_htid, PDO::PARAM_INT);
-            $stmt->execute();
-            $history_op->compare($history_before);
-
-            $history_op->finish();
-            if ($pdo->InTransaction()) $pdo->commit();
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to update service type';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-        $htid = $new_htid;
-
-        $_SESSION['s_message_success'] .= sprintf(_('Service Type %s updated'), $new_type) . '<BR>';
-
-        header("Location: ../hosting-types.php");
-        exit;
-
-    } else {
-
-        $form->addFieldError('new_type', _('Enter the Service Type name'));
-
-    }
-
-} else {
-
+    // The delete form posts only del and the token, so the success message's name comes from the row
     $stmt = $pdo->prepare("
-        SELECT type, notes
+        SELECT type
         FROM hosting_types
         WHERE id = :htid");
     $stmt->bindValue('htid', $htid, PDO::PARAM_INT);
     $stmt->execute();
-    $result = $stmt->fetch();
+    $new_type = (string) $stmt->fetchColumn();
     $stmt->closeCursor();
-
-    if ($result) {
-
-        $new_type = $result->type;
-        $new_notes = $result->notes;
-
-    }
-
-}
-
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     /*
      * The delete holds the hosting lock (see DomainMOD\Hosting::lock()), taken before its transaction, so no hosting
@@ -269,7 +203,89 @@ if ($del === 1) {
 
     }
 
+    header('Location: ' . $edit_page);
+    exit;
+
 }
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+
+    if ($validate->text($new_type)) {
+
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('host_type', array($new_htid));
+
+            $stmt = $pdo->prepare("
+                UPDATE hosting_types
+                SET type = :new_type,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_htid");
+            $stmt->bindValue('new_type', $new_type, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_htid', $new_htid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update service type';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+        $htid = $new_htid;
+
+        $_SESSION['s_message_success'] .= sprintf(_('Service Type %s updated'), $new_type) . '<BR>';
+
+        header("Location: ../hosting-types.php");
+        exit;
+
+    } else {
+
+        $form->addFieldError('new_type', _('Enter the Service Type name'));
+
+    }
+
+} else {
+
+    $stmt = $pdo->prepare("
+        SELECT type, notes
+        FROM hosting_types
+        WHERE id = :htid");
+    $stmt->bindValue('htid', $htid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if ($result) {
+
+        $new_type = $result->type;
+        $new_notes = $result->notes;
+
+    }
+
+}
+
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -289,7 +305,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'host_type', (int) $htid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Service Type'), $new_type, 'hosting-type.php?htid=' . $htid . '&del=1', _('Delete this service type'), sprintf(_('This removes %s and its fees. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_type, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Service Type'), $new_type, 'hosting-type.php?htid=' . $htid, _('Delete this service type'), sprintf(_('This removes %s and its fees. It can only be deleted when no hosting services use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_type, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

@@ -69,7 +69,7 @@ if (!$result) {
 $layout->addPageAction(_('Manage Servers'), 'servers.php', 'bi-hdd-stack');
 if ($has_servers == 1) {
 
-    $layout->addPageAction(_('Rebuild DW'), 'rebuild.php?' . (new DomainMOD\Csrf())->query(), 'bi-arrow-repeat', array('confirm' => array('message' => _('Rebuild the Data Warehouse now? This can take a while.'))));
+    $layout->addPageAction(_('Rebuild DW'), 'rebuild.php', 'bi-arrow-repeat', array('confirm' => array('message' => _('Rebuild the Data Warehouse now? This can take a while.'))));
 
 }
 

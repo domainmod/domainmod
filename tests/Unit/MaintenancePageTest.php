@@ -39,12 +39,12 @@ class MaintenancePageTest extends TestCase
         return $source;
     }
 
-    // The task files, in the order their links first appear in $source
+    // The task files, in the order their buttons first appear in $source (each posts to its file's plain address)
     private function taskOrder($source)
     {
         $found = array();
         foreach (self::TASKS as $task) {
-            $at = strpos($source, $task . '?');
+            $at = preg_match('/' . preg_quote($task, '/') . '[\'"]/', $source, $match, PREG_OFFSET_CAPTURE) ? $match[0][1] : false;
             $this->assertNotFalse($at, $task);
             $found[$at] = $task;
         }
@@ -65,14 +65,15 @@ class MaintenancePageTest extends TestCase
         $this->assertStringNotContainsString('Fees & Rates', $source);
     }
 
-    // A read-only user gets the note, and every task link is in the branch for everyone else
+    // A read-only user gets the note, and every task button is in the branch for everyone else
     public function testAReadOnlyUserGetsANoteInsteadOfTheLinks()
     {
         $source = $this->source('maintenance/index.php');
         $this->assertSame(1, preg_match("/if \\(\\(\\\$_SESSION\\['s_read_only'\\] \\?\\? ''\\) == '1'\\) \\{ \\?>\n(.*?)\n<\\?php \\} else \\{ \\?>\n(.*?)\n<\\?php \\} \\?>\n<\\?php echo \\\$layout->contentBoxBottom\\(\\); \\?>/s", $source, $parts));
         $this->assertStringContainsString("<?php echo _('Your account is read-only, so another user who can make changes needs to run these tasks.'); ?>", $parts[1]);
-        $this->assertStringNotContainsString('htmxTaskLink', $parts[1]);
-        $this->assertSame(count(self::TASKS), substr_count($parts[2], 'htmxTaskLink('));
-        $this->assertSame(count(self::TASKS), substr_count($source, 'htmxTaskLink('));
+        $this->assertStringNotContainsString('htmxTaskButton', $parts[1]);
+        $this->assertSame(count(self::TASKS), substr_count($parts[2], 'htmxTaskButton('));
+        $this->assertSame(count(self::TASKS), substr_count($source, 'htmxTaskButton('));
+        $this->assertStringNotContainsString('csrf', $source);
     }
 } //@formatter:on

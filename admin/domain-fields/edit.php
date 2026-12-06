@@ -42,12 +42,12 @@ require_once DIR_INC . '/settings/admin-edit-custom-domain-field.inc.php';
 
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
-if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
+$cdfid = (int) ($_GET['cdfid'] ?? 0);
+// A refused user goes back to this page, since the Referer can be missing or another site's
+if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck(WEB_ROOT . '/admin/domain-fields/edit.php?cdfid=' . $cdfid); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
-
-$cdfid = (int) ($_GET['cdfid'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $new_name = isset($_POST['new_name']) ? $sanitize->text($_POST['new_name']) : '';
 $new_description = isset($_POST['new_description']) ? $sanitize->text($_POST['new_description']) : '';
@@ -69,6 +69,67 @@ if (!$result) {
     $_SESSION['s_message_danger'] .= _("The Custom Domain Field you're trying to edit is invalid.") . '<BR>';
 
     header("Location: ../domain-fields/");
+    exit;
+
+}
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/admin/domain-fields/edit.php?cdfid=' . $cdfid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    if ($cdfid === 0) {
+
+        $_SESSION['s_message_danger'] .= _('The Custom Domain Field cannot be deleted.') . '<BR>';
+
+    } else {
+
+        try {
+
+            /*
+             * Every item's non-empty value is recorded in the Change History, in the same transaction that deletes the
+             * definition row, and the columns are dropped after it (see DomainMOD\CustomFieldSchema)
+             */
+            $deleted_field = DomainMOD\CustomFieldSchema::delete($pdo, 'domain', $cdfid, $_SESSION['s_user_id']);
+
+            if ($deleted_field === null) {
+
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That custom field no longer exists.') . '<BR>';
+                header("Location: ../domain-fields/");
+                exit;
+
+            }
+
+            $result = (object) array('name' => $deleted_field[0], 'field_name' => $deleted_field[1]);
+
+            $_SESSION['s_cdf_data'] = $custom_field->getCDFData();
+
+            $_SESSION['s_message_success'] .= sprintf(_('Custom Domain Field %s (%s) deleted'), $result->name, $result->field_name) . '<BR>';
+
+            header("Location: ../domain-fields/");
+            exit;
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to delete custom domain field';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+    }
+
+    header('Location: ' . $edit_page);
     exit;
 
 }
@@ -199,61 +260,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_name != '') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    if ($cdfid === 0) {
-
-        $_SESSION['s_message_danger'] .= _('The Custom Domain Field cannot be deleted.') . '<BR>';
-
-    } else {
-
-        try {
-
-            /*
-             * Every item's non-empty value is recorded in the Change History, in the same transaction that deletes the
-             * definition row, and the columns are dropped after it (see DomainMOD\CustomFieldSchema)
-             */
-            $deleted_field = DomainMOD\CustomFieldSchema::delete($pdo, 'domain', $cdfid, $_SESSION['s_user_id']);
-
-            if ($deleted_field === null) {
-
-                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That custom field no longer exists.') . '<BR>';
-                header("Location: ../domain-fields/");
-                exit;
-
-            }
-
-            $result = (object) array('name' => $deleted_field[0], 'field_name' => $deleted_field[1]);
-
-            $_SESSION['s_cdf_data'] = $custom_field->getCDFData();
-
-            $_SESSION['s_message_success'] .= sprintf(_('Custom Domain Field %s (%s) deleted'), $result->name, $result->field_name) . '<BR>';
-
-            header("Location: ../domain-fields/");
-            exit;
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to delete custom domain field';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -278,7 +284,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'dom_field', (int) $cdfid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Custom Domain Field'), $new_name, 'edit.php?cdfid=' . $cdfid . '&del=1', _('Delete this custom domain field'), sprintf(_('This removes %s and the value it holds for every domain. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Custom Domain Field'), $new_name, 'edit.php?cdfid=' . $cdfid, _('Delete this custom domain field'), sprintf(_('This removes %s and the value it holds for every domain. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
 </body>

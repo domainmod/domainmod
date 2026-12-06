@@ -43,7 +43,7 @@ require_once DIR_INC . '/settings/assets-edit-category.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $pcid = (int) ($_GET['pcid'] ?? 0);
 
@@ -52,92 +52,23 @@ $new_stakeholder = isset($_REQUEST['new_stakeholder']) ? $sanitize->text($_REQUE
 $new_notes = isset($_REQUEST['new_notes']) ? $sanitize->text($_REQUEST['new_notes']) : '';
 $new_pcid = (int) ($_REQUEST['new_pcid'] ?? 0);
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($del === 1) {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/category.php?pcid=' . $pcid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
 
-    if ($validate->text($new_category)) {
-
-        try {
-
-            $pdo->beginTransaction();
-            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-            $history_before = $history_op->capture('category', array($new_pcid));
-
-            $stmt = $pdo->prepare("
-                UPDATE categories
-                SET `name` = :new_category,
-                    stakeholder = :new_stakeholder,
-                    notes = :new_notes,
-                    update_time = :timestamp
-                WHERE id = :new_pcid");
-            $stmt->bindValue('new_category', $new_category, PDO::PARAM_STR);
-            $stmt->bindValue('new_stakeholder', $new_stakeholder, PDO::PARAM_STR);
-            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-            $timestamp = $time->stamp();
-            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt->bindValue('new_pcid', $new_pcid, PDO::PARAM_INT);
-            $stmt->execute();
-            $history_op->compare($history_before);
-
-            $history_op->finish();
-            if ($pdo->InTransaction()) $pdo->commit();
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to update category';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-        $pcid = $new_pcid;
-
-        $_SESSION['s_message_success'] .= sprintf(_('Category %s updated'), $new_category) . '<BR>';
-
-        header("Location: ../categories.php");
-        exit;
-
-    } else {
-
-        $form->addFieldError('new_category', _('Enter the Category name'));
-
-    }
-
-} else {
-
+    // The delete form posts only del and the token, so the success message's name comes from the row
     $stmt = $pdo->prepare("
-        SELECT `name`, stakeholder, notes
+        SELECT `name`
         FROM categories
         WHERE id = :pcid");
     $stmt->bindValue('pcid', $pcid, PDO::PARAM_INT);
     $stmt->execute();
-    $result = $stmt->fetch();
+    $new_category = (string) $stmt->fetchColumn();
     $stmt->closeCursor();
-
-    if ($result) {
-
-        $new_category = $result->name;
-        $new_stakeholder = $result->stakeholder;
-        $new_notes = $result->notes;
-
-    }
-
-}
-
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     /*
      * Once the database has the hosting tables, the checks and the delete hold the hosting lock, so a hosting service
@@ -248,7 +179,92 @@ if ($del === 1) {
 
     }
 
+    header('Location: ' . $edit_page);
+    exit;
+
 }
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+
+    if ($validate->text($new_category)) {
+
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('category', array($new_pcid));
+
+            $stmt = $pdo->prepare("
+                UPDATE categories
+                SET `name` = :new_category,
+                    stakeholder = :new_stakeholder,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_pcid");
+            $stmt->bindValue('new_category', $new_category, PDO::PARAM_STR);
+            $stmt->bindValue('new_stakeholder', $new_stakeholder, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_pcid', $new_pcid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update category';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+        $pcid = $new_pcid;
+
+        $_SESSION['s_message_success'] .= sprintf(_('Category %s updated'), $new_category) . '<BR>';
+
+        header("Location: ../categories.php");
+        exit;
+
+    } else {
+
+        $form->addFieldError('new_category', _('Enter the Category name'));
+
+    }
+
+} else {
+
+    $stmt = $pdo->prepare("
+        SELECT `name`, stakeholder, notes
+        FROM categories
+        WHERE id = :pcid");
+    $stmt->bindValue('pcid', $pcid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if ($result) {
+
+        $new_category = $result->name;
+        $new_stakeholder = $result->stakeholder;
+        $new_notes = $result->notes;
+
+    }
+
+}
+
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -269,7 +285,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'category', (int) $pcid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Category'), $new_category, 'category.php?pcid=' . $pcid . '&del=1', _('Delete this category'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
+$layout->dangerZone(_('Category'), $new_category, 'category.php?pcid=' . $pcid, _('Delete this category'), (DomainMOD\Hosting::isAvailable($pdo) ? sprintf(_('This removes %s. It can only be deleted when no domains, hosting services, or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>') : sprintf(_('This removes %s. It can only be deleted when no domains or SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_category, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>')), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

@@ -32,18 +32,14 @@ require_once DIR_INC . '/head.inc.php';
 
 $system->authCheck();
 $csrf = new DomainMOD\Csrf();
-$csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+// It has no page of its own, so an old Hide or Show Inactive link (a GET) lands back on the list it came from (the page
+// last drawn), unchanged, as a refused request does
+$csrf->checkPost($_SESSION['s_redirect'] ?? WEB_ROOT . '/');
 
-$_SESSION['s_display_inactive_assets'] = $_SESSION['s_display_inactive_assets'] ?? 0;
-if ($_SESSION['s_display_inactive_assets'] == '1') {
-
-    $_SESSION['s_display_inactive_assets'] = '0';
-
-} elseif ($_SESSION['s_display_inactive_assets'] == '0') {
-
-    $_SESSION['s_display_inactive_assets'] = '1';
-
-}
+// The state the button asks for, rather than a flip of whatever the session holds, so a Hide Inactive button on a list
+// opened before another tab's change still hides
+$display_inactive = $_POST['display_inactive'] ?? '';
+if ($display_inactive === '0' || $display_inactive === '1') $_SESSION['s_display_inactive_assets'] = $display_inactive;
 
 header('Location: ' . $_SESSION['s_redirect']);
 exit;

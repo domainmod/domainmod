@@ -40,12 +40,13 @@ require_once DIR_INC . '/settings/dw-edit-server.inc.php';
 
 $system->authCheck();
 $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
-if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
+$dwsid = (int) ($_GET['dwsid'] ?? 0);
+// A refused user goes back to this page, since the Referer can be missing or another site's
+if ($_SERVER['REQUEST_METHOD'] == 'POST') $system->readOnlyCheck(WEB_ROOT . '/admin/dw/edit-server.php?dwsid=' . $dwsid); // read-only users can't delete or change data
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
-$dwsid = (int) ($_GET['dwsid'] ?? 0);
 $new_name = isset($_POST['new_name']) ? $sanitize->text($_POST['new_name']) : '';
 $new_host = isset($_POST['new_host']) ? $sanitize->text($_POST['new_host']) : '';
 $new_host_text = is_string($_POST['new_host'] ?? null) ? $_POST['new_host'] : '';
@@ -65,6 +66,64 @@ $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']): 
 $new_dwsid = (int) ($_POST['new_dwsid'] ?? 0);
 // an unticked checkbox isn't posted, so a missing value means certificate checks are off
 $new_verify_ssl = (int) ($_POST['new_verify_ssl'] ?? 0) === 1 ? 1 : 0;
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/admin/dw/edit-server.php?dwsid=' . $dwsid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    $stmt = $pdo->prepare("
+        SELECT `name`, `host`
+        FROM dw_servers
+        WHERE id = :dwsid");
+    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if ($result) {
+
+        $new_name = $result->name;
+        $new_host = $result->host;
+
+    }
+
+    $stmt = $pdo->prepare("
+        DELETE FROM dw_accounts
+        WHERE server_id = :dwsid");
+    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
+    $stmt->execute();
+
+    $stmt = $pdo->prepare("
+        DELETE FROM dw_dns_records
+        WHERE server_id = :dwsid");
+    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
+    $stmt->execute();
+
+    $stmt = $pdo->prepare("
+        DELETE FROM dw_dns_zones
+        WHERE server_id = :dwsid");
+    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
+    $stmt->execute();
+
+    $stmt = $pdo->prepare("
+        DELETE FROM dw_servers
+        WHERE id = :dwsid");
+    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
+    $stmt->execute();
+
+    $dwstats = new DomainMOD\DwStats();
+    $dwstats->updateDwTotalsTable();
+
+    $_SESSION['s_message_success'] .= sprintf(_('Server %s (%s) deleted'), $new_name, $new_host) . '<BR>';
+
+    header("Location: servers.php");
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -239,61 +298,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     }
 
 }
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    $stmt = $pdo->prepare("
-        SELECT `name`, `host`
-        FROM dw_servers
-        WHERE id = :dwsid");
-    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
-    $stmt->execute();
-    $result = $stmt->fetch();
-    $stmt->closeCursor();
-
-    if ($result) {
-
-        $new_name = $result->name;
-        $new_host = $result->host;
-
-    }
-
-    $stmt = $pdo->prepare("
-        DELETE FROM dw_accounts
-        WHERE server_id = :dwsid");
-    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
-    $stmt->execute();
-
-    $stmt = $pdo->prepare("
-        DELETE FROM dw_dns_records
-        WHERE server_id = :dwsid");
-    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
-    $stmt->execute();
-
-    $stmt = $pdo->prepare("
-        DELETE FROM dw_dns_zones
-        WHERE server_id = :dwsid");
-    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
-    $stmt->execute();
-
-    $stmt = $pdo->prepare("
-        DELETE FROM dw_servers
-        WHERE id = :dwsid");
-    $stmt->bindValue('dwsid', $dwsid, PDO::PARAM_INT);
-    $stmt->execute();
-
-    $dwstats = new DomainMOD\DwStats();
-    $dwstats->updateDwTotalsTable();
-
-    $_SESSION['s_message_success'] .= sprintf(_('Server %s (%s) deleted'), $new_name, $new_host) . '<BR>';
-
-    header("Location: servers.php");
-    exit;
-
-}
 
 // Whether the server has a saved API token and remote access key/hash, for their fields' notes (the fields themselves
 // never show them), and whether each can be read with this installation's key (see DomainMOD\SecretBox)
@@ -350,7 +354,7 @@ echo $form->showInputHidden('new_dwsid', $dwsid);
 echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 
-$layout->dangerZone(_('Server'), $new_name, 'edit-server.php?dwsid=' . $dwsid . '&del=1', _('Delete this server'), sprintf(_('This removes %s and its accounts, DNS zones, and records from the Data Warehouse. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('Server'), $new_name, 'edit-server.php?dwsid=' . $dwsid, _('Delete this server'), sprintf(_('This removes %s and its accounts, DNS zones, and records from the Data Warehouse. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

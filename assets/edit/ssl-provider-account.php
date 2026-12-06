@@ -44,7 +44,7 @@ require_once DIR_INC . '/settings/assets-edit-ssl-account.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $sslpaid = (int) ($_GET['sslpaid'] ?? 0);
 $new_owner_id = (int) ($_POST['new_owner_id'] ?? 0);
@@ -59,6 +59,114 @@ $new_reseller = (int) ($_POST['new_reseller'] ?? 0);
 $new_reseller_id = isset($_POST['new_reseller_id']) ? $sanitize->text($_POST['new_reseller_id']) : '';
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_sslpaid = (int) ($_POST['new_sslpaid'] ?? 0);
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/ssl-provider-account.php?sslpaid=' . $sslpaid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    /*
+     * The account's row is locked first, in a REPEATABLE READ transaction (set here, so a server default of
+     * SERIALIZABLE can't turn the check below into a locking read), so the check sees every certificate committed
+     * before the lock was granted, and an SSL Bulk Updater apply holding its shared lock on this row finishes first
+     */
+    $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    $pdo->beginTransaction();
+
+    try {
+
+        // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+
+        // Only the account's own row is locked (the SSL Queue locks providers before accounts, so locking them here too
+        // could deadlock with an import), and the names for the message are read after it
+        $stmt = $pdo->prepare("
+            SELECT id
+            FROM ssl_accounts
+            WHERE id = :sslpaid
+            FOR UPDATE");
+        $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+        $stmt->execute();
+        $account_exists = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        $result = false;
+        if ($account_exists) {
+            $stmt = $pdo->prepare("
+                SELECT a.username AS username, o.name AS owner_name, p.name AS ssl_provider_name
+                FROM ssl_accounts AS a
+                LEFT JOIN owners AS o ON o.id = a.owner_id
+                LEFT JOIN ssl_providers AS p ON p.id = a.ssl_provider_id
+                WHERE a.id = :sslpaid");
+            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+            $stmt->execute();
+            $result = $stmt->fetch();
+            $stmt->closeCursor();
+        }
+
+        if (!$result) {
+
+            // already deleted, or the link was changed
+            $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL provider account no longer exists.') . '<BR>';
+            header("Location: ../ssl-accounts.php");
+            exit;
+
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT account_id
+            FROM ssl_certs
+            WHERE account_id = :sslpaid
+            LIMIT 1");
+        $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+        $stmt->execute();
+        $existing_ssl_certs = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        if ($existing_ssl_certs) {
+
+            $pdo->rollback();
+            $_SESSION['s_message_danger'] .= _('This SSL Account has SSL certificates associated with it and cannot be deleted.') . '<BR>';
+
+        } else {
+
+            $temp_username = $result->username;
+            $temp_owner_name = $result->owner_name;
+            $temp_ssl_provider_name = $result->ssl_provider_name;
+
+            $history_op->deleting('ssl_acct', array($sslpaid));
+            $stmt = $pdo->prepare("
+                DELETE FROM ssl_accounts
+                WHERE id = :sslpaid");
+            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $history_op->finish();
+            $pdo->commit();
+
+            $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) deleted'), $temp_username, $temp_ssl_provider_name, $temp_owner_name) . '<BR>';
+
+            $system->checkExistingAssets();
+
+            header("Location: ../ssl-accounts.php");
+            exit;
+
+        }
+
+    } finally {
+
+        if ($pdo->inTransaction()) $pdo->rollBack();
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -290,109 +398,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    /*
-     * The account's row is locked first, in a REPEATABLE READ transaction (set here, so a server default of
-     * SERIALIZABLE can't turn the check below into a locking read), so the check sees every certificate committed
-     * before the lock was granted, and an SSL Bulk Updater apply holding its shared lock on this row finishes first
-     */
-    $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-    $pdo->beginTransaction();
-
-    try {
-
-        // One asset action, with the deleted account's snapshot, which leaves its secrets out (see DomainMOD\ChangeHistory)
-        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-
-        // Only the account's own row is locked (the SSL Queue locks providers before accounts, so locking them here too
-        // could deadlock with an import), and the names for the message are read after it
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM ssl_accounts
-            WHERE id = :sslpaid
-            FOR UPDATE");
-        $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
-        $stmt->execute();
-        $account_exists = $stmt->fetchColumn() !== false;
-        $stmt->closeCursor();
-
-        $result = false;
-        if ($account_exists) {
-            $stmt = $pdo->prepare("
-                SELECT a.username AS username, o.name AS owner_name, p.name AS ssl_provider_name
-                FROM ssl_accounts AS a
-                LEFT JOIN owners AS o ON o.id = a.owner_id
-                LEFT JOIN ssl_providers AS p ON p.id = a.ssl_provider_id
-                WHERE a.id = :sslpaid");
-            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
-            $stmt->execute();
-            $result = $stmt->fetch();
-            $stmt->closeCursor();
-        }
-
-        if (!$result) {
-
-            // already deleted, or the link was changed
-            $pdo->rollback();
-            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL provider account no longer exists.') . '<BR>';
-            header("Location: ../ssl-accounts.php");
-            exit;
-
-        }
-
-        $stmt = $pdo->prepare("
-            SELECT account_id
-            FROM ssl_certs
-            WHERE account_id = :sslpaid
-            LIMIT 1");
-        $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
-        $stmt->execute();
-        $existing_ssl_certs = $stmt->fetchColumn() !== false;
-        $stmt->closeCursor();
-
-        if ($existing_ssl_certs) {
-
-            $pdo->rollback();
-            $_SESSION['s_message_danger'] .= _('This SSL Account has SSL certificates associated with it and cannot be deleted.') . '<BR>';
-
-        } else {
-
-            $temp_username = $result->username;
-            $temp_owner_name = $result->owner_name;
-            $temp_ssl_provider_name = $result->ssl_provider_name;
-
-            $history_op->deleting('ssl_acct', array($sslpaid));
-            $stmt = $pdo->prepare("
-                DELETE FROM ssl_accounts
-                WHERE id = :sslpaid");
-            $stmt->bindValue('sslpaid', $sslpaid, PDO::PARAM_INT);
-            $stmt->execute();
-
-            $history_op->finish();
-            $pdo->commit();
-
-            $_SESSION['s_message_success'] .= sprintf(_('SSL Account %s (%s, %s) deleted'), $temp_username, $temp_ssl_provider_name, $temp_owner_name) . '<BR>';
-
-            $system->checkExistingAssets();
-
-            header("Location: ../ssl-accounts.php");
-            exit;
-
-        }
-
-    } finally {
-
-        if ($pdo->inTransaction()) $pdo->rollBack();
-
-    }
-
-}
-
 // Whether the account has a saved password, for the Password field's note (the field itself never shows it), and
 // whether it can be read with this installation's key (see DomainMOD\SecretBox)
 $stmt = $pdo->prepare("
@@ -473,7 +478,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl_acct', (int) $sslpaid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('SSL Provider Account'), $new_username, 'ssl-provider-account.php?sslpaid=' . $sslpaid . '&del=1', _('Delete this SSL provider account'), sprintf(_('This removes %s. It can only be deleted when no SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('SSL Provider Account'), $new_username, 'ssl-provider-account.php?sslpaid=' . $sslpaid, _('Delete this SSL provider account'), sprintf(_('This removes %s. It can only be deleted when no SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_username, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

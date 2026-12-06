@@ -43,7 +43,7 @@ require_once DIR_INC . '/settings/assets-edit-owner.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $oid = (int) ($_GET['oid'] ?? 0);
 
@@ -51,89 +51,23 @@ $new_owner = isset($_POST['new_owner']) ? $sanitize->text($_POST['new_owner']) :
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 $new_oid = (int) ($_POST['new_oid'] ?? 0);
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($del === 1) {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/account-owner.php?oid=' . $oid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
 
-    if ($validate->text($new_owner)) {
-
-        try {
-
-            $pdo->beginTransaction();
-            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-            $history_before = $history_op->capture('owner', array($new_oid));
-
-            $stmt = $pdo->prepare("
-                UPDATE owners
-                SET `name` = :new_owner,
-                    notes = :new_notes,
-                    update_time = :timestamp
-                WHERE id = :new_oid");
-            $stmt->bindValue('new_owner', $new_owner, PDO::PARAM_STR);
-            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
-            $timestamp = $time->stamp();
-            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
-            $stmt->bindValue('new_oid', $new_oid, PDO::PARAM_INT);
-            $stmt->execute();
-            $history_op->compare($history_before);
-
-            $history_op->finish();
-            if ($pdo->InTransaction()) $pdo->commit();
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to update owner';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-        $oid = $new_oid;
-
-        $_SESSION['s_message_success'] .= sprintf(_('Owner %s updated'), $new_owner) . '<BR>';
-
-        header("Location: ../account-owners.php");
-        exit;
-
-    } else {
-
-        $form->addFieldError('new_owner', _("Enter the owner's name"));
-
-    }
-
-} else {
-
+    // The delete form posts only del and the token, so the success message's name comes from the row
     $stmt = $pdo->prepare("
-        SELECT `name`, notes
+        SELECT `name`
         FROM owners
         WHERE id = :oid");
     $stmt->bindValue('oid', $oid, PDO::PARAM_INT);
     $stmt->execute();
-    $result = $stmt->fetch();
+    $new_owner = (string) $stmt->fetchColumn();
     $stmt->closeCursor();
-
-    if ($result) {
-
-        $new_owner = $result->name;
-        $new_notes = $result->notes;
-
-    }
-
-}
-
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     /*
      * Once the database has the hosting tables, the checks and the delete hold the hosting lock, so a hosting service or
@@ -319,7 +253,89 @@ if ($del === 1) {
 
     }
 
+    header('Location: ' . $edit_page);
+    exit;
+
 }
+
+if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+
+    if ($validate->text($new_owner)) {
+
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_before = $history_op->capture('owner', array($new_oid));
+
+            $stmt = $pdo->prepare("
+                UPDATE owners
+                SET `name` = :new_owner,
+                    notes = :new_notes,
+                    update_time = :timestamp
+                WHERE id = :new_oid");
+            $stmt->bindValue('new_owner', $new_owner, PDO::PARAM_STR);
+            $stmt->bindValue('new_notes', $new_notes, PDO::PARAM_LOB);
+            $timestamp = $time->stamp();
+            $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            $stmt->bindValue('new_oid', $new_oid, PDO::PARAM_INT);
+            $stmt->execute();
+            $history_op->compare($history_before);
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to update owner';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+        $oid = $new_oid;
+
+        $_SESSION['s_message_success'] .= sprintf(_('Owner %s updated'), $new_owner) . '<BR>';
+
+        header("Location: ../account-owners.php");
+        exit;
+
+    } else {
+
+        $form->addFieldError('new_owner', _("Enter the owner's name"));
+
+    }
+
+} else {
+
+    $stmt = $pdo->prepare("
+        SELECT `name`, notes
+        FROM owners
+        WHERE id = :oid");
+    $stmt->bindValue('oid', $oid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetch();
+    $stmt->closeCursor();
+
+    if ($result) {
+
+        $new_owner = $result->name;
+        $new_notes = $result->notes;
+
+    }
+
+}
+
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -346,7 +362,7 @@ if (DomainMOD\Hosting::isAvailable($pdo)) {
 }
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'owner', (int) $oid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('Owner'), $new_owner, 'account-owner.php?oid=' . $oid . '&del=1', _('Delete this owner'), $owner_delete_text, 2);
+$layout->dangerZone(_('Owner'), $new_owner, 'account-owner.php?oid=' . $oid, _('Delete this owner'), $owner_delete_text, 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

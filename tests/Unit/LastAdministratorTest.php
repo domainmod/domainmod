@@ -124,11 +124,13 @@ class LastAdministratorTest extends TestCase
         $this->assertFalse(LastAdministrator::stillManages($db, 2));
     }
 
-    // The user delete comes from the Danger Zone's link: a GET to edit.php with del=1 and the session's token
-    public function testTheDeleteLinkIsAGetWithTheToken()
+    // The user delete comes from the Danger Zone: its Yes button posts del=1 to edit.php with the session's token, so
+    // following a link never deletes anyone
+    public function testTheDeleteIsAPostWithTheToken()
     {
         $page = $this->source('admin/users/edit.php');
-        $this->assertStringContainsString("\$layout->dangerZone(_('User'), \$new_first_name . ' ' . \$new_last_name, 'edit.php?uid=' . \$uid . '&del=1',", $page);
+        $this->assertStringContainsString("\$layout->dangerZone(_('User'), \$new_first_name . ' ' . \$new_last_name, 'edit.php?uid=' . \$uid,", $page);
+        $this->assertStringContainsString("\$del = DomainMOD\\Form::postedAction('del') ? 1 : 0;", $page);
 
         $had_token = isset($_SESSION) && array_key_exists('s_csrf_token', $_SESSION);
         $token = $had_token ? $_SESSION['s_csrf_token'] : null;
@@ -136,15 +138,18 @@ class LastAdministratorTest extends TestCase
         $level = ob_get_level();
         ob_start();
         try {
-            (new Layout())->dangerZone('User', 'Someone', 'edit.php?uid=7&del=1', 'Delete this user', 'Gone for good.');
+            (new Layout())->dangerZone('User', 'Someone', 'edit.php?uid=7', 'Delete this user', 'Gone for good.');
         } finally {
             // Every buffer opened since, including any dangerZone() left open if it threw
             while (ob_get_level() > $level + 1) ob_end_clean();
             $html = ob_get_clean();
             if ($had_token) $_SESSION['s_csrf_token'] = $token; else unset($_SESSION['s_csrf_token']);
         }
-        $this->assertStringContainsString('<a href="edit.php?uid=7&del=1&csrf_token=' . str_repeat('b', 64) . '" class="btn btn-danger">', $html);
-        $this->assertStringNotContainsString('<form', $html);
+        $this->assertStringContainsString('<form method="post" action="edit.php?uid=7"', $html);
+        $this->assertStringContainsString('<input type="hidden" name="csrf_token" value="' . str_repeat('b', 64) . '">', $html);
+        $this->assertMatchesRegularExpression('/name="del" value="1"/', $html);
+        $this->assertStringNotContainsString('csrf_token=', $html);
+        $this->assertStringNotContainsString('del=1', $html);
     }
 
     /*
@@ -170,9 +175,14 @@ class LastAdministratorTest extends TestCase
         $this->assertTrue($begin < $lock_read && $lock_read < $actor && $actor < $row && $row < $check && $check < $update);
         $this->assertStringContainsString("throw new DomainMOD\\LastAdministratorException(DomainMOD\\LastAdministrator::editMessage(\$pdo));", $page);
 
-        $delete_begin = strpos($page, '$pdo->beginTransaction();', $update);
-        $delete_check = strpos($page, 'if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {');
-        $delete = strpos($page, 'DELETE FROM users');
+        // The delete is the Danger Zone's branch, before the save, so its transaction is found inside that branch
+        $branch = strpos($page, 'if ($del === 1) {');
+        $this->assertNotFalse($branch);
+        $this->assertLessThan($save, $branch);
+        $delete_begin = strpos($page, '$pdo->beginTransaction();', $branch);
+        $delete_check = strpos($page, 'if (!DomainMOD\LastAdministrator::keepsOne($pdo, $uid, 0, 0, 0)) {', $branch);
+        $delete = strpos($page, 'DELETE FROM users', $branch);
+        $this->assertLessThan($save, $delete);
         foreach (array($delete_begin, $delete_check, $delete) as $at) $this->assertNotFalse($at);
         $this->assertTrue($delete_begin < $delete_check && $delete_check < $delete);
         $this->assertStringContainsString("throw new DomainMOD\\LastAdministratorException(DomainMOD\\LastAdministrator::deleteMessage(\$pdo));", $page);
@@ -188,9 +198,13 @@ class LastAdministratorTest extends TestCase
         // Sso::actorProblem() calls stillManages() first
         $this->assertStringContainsString("if (!LastAdministrator::stillManages(\$pdo, \$actor_id)) return 'actor';", $this->source('classes/DomainMOD/Sso.php'));
 
-        // A save that's refused, or fails its checks, doesn't fall through to a delete: only a GET deletes
-        $this->assertSame(1, substr_count($page, "if (\$del === 1 && (\$_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {\n"));
-        $this->assertStringNotContainsString('if ($del === 1) {', $page);
+        // A save never deletes anyone: only the Danger Zone's posted del does, in the one branch before the save, which
+        // always ends with a redirect, so the delete's POST never falls through to the save or draws the page
+        $this->assertSame(1, substr_count($page, 'if ($del === 1) {'));
+        $this->assertStringNotContainsString("\$_GET['del']", $page);
+        $branch_end = strpos($page, "    header('Location: ' . \$edit_page);\n    exit;\n\n}\n", $branch);
+        $this->assertNotFalse($branch_end);
+        $this->assertLessThan($save, $branch_end);
         // The primary administrator's own protection stays
         $this->assertStringContainsString("if (\$result == 'admin' && \$_SESSION['s_username'] != 'admin') {", $page);
     }

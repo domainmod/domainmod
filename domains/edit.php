@@ -47,7 +47,119 @@ $pdo = $deeb->cnxx;
 
 $did = (int) ($_REQUEST['did'] ?? 0);
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/domains/edit.php?did=' . $did;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    try {
+
+        $pdo->beginTransaction();
+
+        // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
+        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
+
+        // The domain may have been deleted while the form was open, and then nothing is saved. A domain that's found is
+        // locked, before its certificates, as every writer does. Its stored name is read here for the message, since
+        // the page reads it only for a save.
+        $stmt = $pdo->prepare("
+            SELECT domain
+            FROM domains
+            WHERE id = :record_id
+            FOR UPDATE");
+        $stmt->bindValue('record_id', $did, PDO::PARAM_INT);
+        $stmt->execute();
+        $stored_name = $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        if ($stored_name === false) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That domain no longer exists.') . '<BR>';
+            header("Location: ../domains/index.php");
+            exit;
+
+        }
+
+        // The domain's delete row, with a snapshot read under its lock, then its SSL certificates, which are kept
+        // without a domain: locked after the domain, a page at a time, each recorded going from the domain to none
+        // (while the domain's name can still be read)
+        $history_op->deleting('domain', array($did));
+        // Its subdomains go first, each recorded, locked after the domain and before any certificate (the order every
+        // writer keeps), and their certificates are kept with no subdomain (see DomainMOD\Subdomains::deleteForDomains())
+        $deleted_subdomains = (new DomainMOD\Subdomains($pdo))->deleteForDomains(array($did), $history_op);
+        $domain = new DomainMOD\Domain();
+        $unlinked_ssl_certs = $domain->unlinkSslCertificatesRecorded(array($did), $history_op);
+
+        $stmt = $pdo->prepare("
+            DELETE FROM domains
+            WHERE id = :did");
+        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $stmt->execute();
+
+        // Its hosting links (the delete row's snapshot lists them)
+        if (DomainMOD\DomainHostingLinks::isAvailable($pdo)) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains(array($did));
+
+        $stmt = $pdo->prepare("
+            DELETE FROM domain_field_data
+            WHERE domain_id = :did");
+        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $stmt->execute();
+
+        // The Refresh Domains task's schedule for it, and its stored live DNS check (its history stays)
+        (new DomainMOD\DomainRefresh())->deleteStatus(array($did));
+        DomainMOD\SslFind::deleteStatus($pdo, array($did));
+        DomainMOD\LiveDns::deleteRows($pdo, array($did));
+        DomainMOD\RedirectCheck::deleteRows($pdo, array($did));
+
+        $maint->updateSegments();
+
+        $system->checkExistingAssets();
+
+        $history_op->finish();
+
+        if ($pdo->InTransaction()) $pdo->commit();
+
+        $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
+        $_SESSION['s_message_success'] .= sprintf(_('Domain %s deleted.'), $sanitize->text($stored_name)) . '<BR>';
+
+        if ($deleted_subdomains > 0) {
+            // TRANSLATORS: %s is the number of subdomains deleted with the domain.
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with it.', '%s subdomains were deleted with it.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
+        }
+
+        if ($unlinked_ssl_certs > 0) {
+            // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
+            $_SESSION['s_message_success'] .= sprintf(ngettext('%s SSL certificate was kept without a domain.', '%s SSL certificates were kept without a domain.', $unlinked_ssl_certs), number_format($unlinked_ssl_certs)) . '<BR>';
+        }
+
+        header("Location: ../domains/index.php");
+        exit;
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+
+        $log_message = 'Unable to delete domain';
+        $log_extra = array('Error' => $e);
+        $log->critical($log_message, $log_extra);
+
+        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+        throw $e;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 /*
  * Check Now, in the Redirect section's own form (see DomainMOD\RedirectCheck::checkNow()), handled after the page's
@@ -712,111 +824,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    try {
-
-        $pdo->beginTransaction();
-
-        // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
-        $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_USER, $_SESSION['s_user_id']);
-
-        // The domain may have been deleted while the form was open, and then nothing is saved. A domain that's found is
-        // locked, before its certificates, as every writer does
-        $stmt = $pdo->prepare("
-            SELECT id
-            FROM domains
-            WHERE id = :record_id
-            FOR UPDATE");
-        $stmt->bindValue('record_id', $did, PDO::PARAM_INT);
-        $stmt->execute();
-        $record_exists = $stmt->fetchColumn();
-        $stmt->closeCursor();
-
-        if (!$record_exists) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That domain no longer exists.') . '<BR>';
-            header("Location: ../domains/index.php");
-            exit;
-
-        }
-
-        // The domain's delete row, with a snapshot read under its lock, then its SSL certificates, which are kept
-        // without a domain: locked after the domain, a page at a time, each recorded going from the domain to none
-        // (while the domain's name can still be read)
-        $history_op->deleting('domain', array($did));
-        // Its subdomains go first, each recorded, locked after the domain and before any certificate (the order every
-        // writer keeps), and their certificates are kept with no subdomain (see DomainMOD\Subdomains::deleteForDomains())
-        $deleted_subdomains = (new DomainMOD\Subdomains($pdo))->deleteForDomains(array($did), $history_op);
-        $domain = new DomainMOD\Domain();
-        $unlinked_ssl_certs = $domain->unlinkSslCertificatesRecorded(array($did), $history_op);
-
-        $stmt = $pdo->prepare("
-            DELETE FROM domains
-            WHERE id = :did");
-        $stmt->bindValue('did', $did, PDO::PARAM_INT);
-        $stmt->execute();
-
-        // Its hosting links (the delete row's snapshot lists them)
-        if (DomainMOD\DomainHostingLinks::isAvailable($pdo)) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains(array($did));
-
-        $stmt = $pdo->prepare("
-            DELETE FROM domain_field_data
-            WHERE domain_id = :did");
-        $stmt->bindValue('did', $did, PDO::PARAM_INT);
-        $stmt->execute();
-
-        // The Refresh Domains task's schedule for it, and its stored live DNS check (its history stays)
-        (new DomainMOD\DomainRefresh())->deleteStatus(array($did));
-        DomainMOD\SslFind::deleteStatus($pdo, array($did));
-        DomainMOD\LiveDns::deleteRows($pdo, array($did));
-        DomainMOD\RedirectCheck::deleteRows($pdo, array($did));
-
-        $maint->updateSegments();
-
-        $system->checkExistingAssets();
-
-        $history_op->finish();
-
-        if ($pdo->InTransaction()) $pdo->commit();
-
-        $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
-        $_SESSION['s_message_success'] .= sprintf(_('Domain %s deleted.'), $new_domain) . '<BR>';
-
-        if ($deleted_subdomains > 0) {
-            // TRANSLATORS: %s is the number of subdomains deleted with the domain.
-            $_SESSION['s_message_success'] .= sprintf(ngettext('%s subdomain was deleted with it.', '%s subdomains were deleted with it.', $deleted_subdomains), number_format($deleted_subdomains)) . '<BR>';
-        }
-
-        if ($unlinked_ssl_certs > 0) {
-            // TRANSLATORS: %s is the number of SSL certificates that were linked to the deleted domain or domains.
-            $_SESSION['s_message_success'] .= sprintf(ngettext('%s SSL certificate was kept without a domain.', '%s SSL certificates were kept without a domain.', $unlinked_ssl_certs), number_format($unlinked_ssl_certs)) . '<BR>';
-        }
-
-        header("Location: ../domains/index.php");
-        exit;
-
-    } catch (Exception $e) {
-
-        if ($pdo->InTransaction()) $pdo->rollback();
-
-        $log_message = 'Unable to delete domain';
-        $log_extra = array('Error' => $e);
-        $log->critical($log_message, $log_extra);
-
-        // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-        if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-        throw $e;
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -1395,7 +1402,7 @@ if ($dw_has_zones === 1) { ?>
 // TRANSLATORS: The first %s is the domain's name, and the second is the app's name, DomainMOD.
 // The confirmation says how many subdomains go with the domain
 $delete_subdomain_count = DomainMOD\Subdomains::isAvailable($pdo) ? (new DomainMOD\Subdomains($pdo))->countForDomain($did) : 0;
-$layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did . '&del=1', _('Delete this domain'), sprintf(_('This removes %s and its details from %s. Any linked SSL certificates are kept without a domain. Deleting the domain can\'t be undone.'), '<strong>' . $layout->ltr(html_entity_decode($new_domain, ENT_QUOTES, 'UTF-8')) . '</strong>', SOFTWARE_TITLE)
+$layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did, _('Delete this domain'), sprintf(_('This removes %s and its details from %s. Any linked SSL certificates are kept without a domain. Deleting the domain can\'t be undone.'), '<strong>' . $layout->ltr(html_entity_decode($new_domain, ENT_QUOTES, 'UTF-8')) . '</strong>', SOFTWARE_TITLE)
     . ($delete_subdomain_count > 0 ? ' ' . sprintf(ngettext('Its %s subdomain is deleted with it.', 'Its %s subdomains are deleted with it.', $delete_subdomain_count), number_format($delete_subdomain_count)) : ''));
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

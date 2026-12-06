@@ -137,7 +137,11 @@ class SchedulerTableTest extends TestCase
         $this->assertSame('data-label="Next Run"><div>Tomorrow <bdi dir="ltr">07:00</bdi></div>', $this->cell($html, 'Next Run'));
         // Run Now, small, as in the other compact tables, and the only button in the Actions cell
         $actions = $this->cell($html, 'Actions');
-        $this->assertStringContainsString('hx-get="run.php?id=3&amp;csrf_token=t0k3n" hx-target="#domainmod-task-3" hx-swap="outerHTML"', $actions);
+        // It posts the task's id with the session's token, since following a link never runs a task
+        $this->assertStringContainsString('<form method="post" action="run.php" class="d-inline" hx-post="run.php" hx-target="#domainmod-task-3" hx-swap="outerHTML" hx-sync="this:drop"', $actions);
+        $this->assertStringContainsString('<input type="hidden" name="csrf_token" value="t0k3n">', $actions);
+        $this->assertStringContainsString('<input type="hidden" class="form-control" name="id" value="3">', $actions);
+        $this->assertStringNotContainsString('hx-get', $actions);
         $this->assertStringContainsString('class="btn btn-sm btn-outline-secondary text-nowrap" data-domainmod-refocus', $actions);
         $this->assertStringNotContainsString('update.php', $actions);
         // No inline styles or scripts, for the CSP, and the old per-task note is gone
@@ -163,10 +167,10 @@ class SchedulerTableTest extends TestCase
         $this->assertStringContainsString('aria-labelledby="domainmod-task-3-name" data-domainmod-task-switch>', $off);
         $this->assertStringContainsString('data-domainmod-switch-save>Enable</button>', $off);
 
-        // update.php still reads the same request, a=e or a=d with the task's id, from the form or a link
+        // update.php still reads the same request, a=e or a=d with the task's id, posted by the form (never a link)
         $update = $this->source('admin/scheduler/update.php');
-        $this->assertStringContainsString("\$a = \$_REQUEST['a'] ?? '';", $update);
-        $this->assertStringContainsString("\$id = (int) (\$_REQUEST['id'] ?? 0);", $update);
+        $this->assertStringContainsString("\$a = \$_POST['a'] ?? '';", $update);
+        $this->assertStringContainsString("\$id = (int) (\$_POST['id'] ?? 0);", $update);
     }
 
     // A task that can't run yet keeps its switch off and greyed out while it's off, with nothing to send

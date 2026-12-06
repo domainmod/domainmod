@@ -330,8 +330,8 @@ if (!$available) {
 
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'subdomain', $sid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
 
-    // The shared Danger Zone (Layout::dangerZone()) confirms with a link, so this one is written out to confirm with a
-    // form that posts the name, parent, and generation the page was drawn with
+    // Written out rather than the shared Danger Zone (Layout::dangerZone(), which posts del=1 and the page's own
+    // fields), since its form posts subdomain_action=delete with the name, parent, and generation the page was drawn with
     if ($can_change) { ?>
         <div class="domainmod-danger-zone">
             <h2 class="h3 mt-5"><?php echo _('Danger Zone'); ?></h2>

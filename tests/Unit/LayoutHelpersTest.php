@@ -27,7 +27,8 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * Layout's shared helpers for the design rework: linkButton(), factList(), modal() with its optional message and id,
- * page actions with a confirmation, and the report type switch's own values for the other types. Page actions are kept
+ * page actions with a confirmation, and the report type switch's own values for the other types, and from 5.01.0 the
+ * ones that post an action: postButton(), htmxTaskButton(), dangerZone(), and posted page actions. Page actions are kept
  * in static properties, so they're emptied before and after each test.
  */
 class LayoutHelpersTest extends TestCase
@@ -40,6 +41,7 @@ class LayoutHelpersTest extends TestCase
     protected function tearDown(): void
     {
         $this->clearPageActions();
+        unset($_SESSION['s_csrf_token'], $_SESSION['s_read_only']);
     }
 
     public function testLinkButtonIsAnOutlineLinkByDefault()
@@ -225,7 +227,10 @@ class LayoutHelpersTest extends TestCase
         $this->assertStringContainsString('<div class="modal fade" id="myModal" tabindex="-1" aria-labelledby="myModalTitle" aria-hidden="true">', $html);
         $this->assertStringContainsString('<h4 class="modal-title" id="myModalTitle">Delete Domain</h4>', $html);
         $this->assertStringContainsString('<p>Are you sure you want to delete <strong>example.com</strong>?</p>', $html);
-        $this->assertStringContainsString('<a href="delete.php?id=1" class="btn btn-danger">YES, DELETE</a>', $html);
+        // Its Yes button posts, with the session's token, since following a link never runs an action
+        $this->assertStringContainsString('<form method="post" action="delete.php?id=1" class="d-inline"><input type="hidden" name="csrf_token" value="', $html);
+        $this->assertMatchesRegularExpression('/<button type="submit" class="btn btn-danger">YES, DELETE<\/button>\s*<\/form>/', $html);
+        $this->assertStringNotContainsString('<a href=', $html);
         $this->assertStringContainsString('>CANCEL</button>', $html);
     }
 
@@ -273,8 +278,9 @@ class LayoutHelpersTest extends TestCase
         $this->assertStringContainsString('<div class="modal fade" id="domainmod-confirm-2"', $html);
         $this->assertStringContainsString('<h4 class="modal-title" id="domainmod-confirm-2Title">Clear Debug Log</h4>', $html);
         $this->assertStringContainsString('<p>Clear every entry in the debug log?</p>', $html);
-        // Only the Yes button follows the URL, escaped once
-        $this->assertStringContainsString('<a href="../maintenance/clear-log.php?a=1&amp;token=abc" class="btn btn-danger">CLEAR DEBUG LOG</a>', $html);
+        // Only the Yes button posts to the URL, escaped once
+        $this->assertStringContainsString('<form method="post" action="../maintenance/clear-log.php?a=1&amp;token=abc" class="d-inline">', $html);
+        $this->assertMatchesRegularExpression('/<button type="submit" class="btn btn-danger">CLEAR DEBUG LOG<\/button>/', $html);
         $this->assertStringNotContainsString('<a class="btn btn-outline-secondary btn-sm" href="../maintenance/clear-log.php', $html);
         $this->assertStringNotContainsString('myModal', $html);
     }
@@ -288,7 +294,8 @@ class LayoutHelpersTest extends TestCase
 
         $this->assertStringNotContainsString(' target=', $html);
         $this->assertStringNotContainsString(' rel=', $html);
-        $this->assertStringContainsString('<a href="clear.php" class="btn btn-danger">CLEAR</a>', $html);
+        $this->assertStringContainsString('<form method="post" action="clear.php" class="d-inline">', $html);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-danger">CLEAR</button>', $html);
     }
 
     public function testAConfirmationCanSetItsTitleAndButtonAndEscapesThem()
@@ -300,7 +307,7 @@ class LayoutHelpersTest extends TestCase
 
         $this->assertStringContainsString('<h4 class="modal-title" id="domainmod-confirm-1Title">Rebuild &lt;DW&gt;</h4>', $html);
         $this->assertStringContainsString('<p>Rebuild &lt;now&gt; &amp; &quot;later&quot;?</p>', $html);
-        $this->assertStringContainsString('class="btn btn-danger">YES, REBUILD</a>', $html);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-danger">YES, REBUILD</button>', $html);
     }
 
     public function testAConfirmationWithoutAQuestionNeverAsksAboutADelete()
@@ -347,10 +354,10 @@ class LayoutHelpersTest extends TestCase
     public function testConfirmationsStayUniqueAcrossCardsAndThePageHeader()
     {
         $layout = new Layout();
-        $layout->addPageAction('Clear Completed', 'index.php?really_clear=1', 'bi-check2-all', array('confirm' => 'Clear the domains?'));
+        $layout->addPageAction('Clear Completed', 'index.php', 'bi-check2-all', array('confirm' => 'Clear the domains?', 'fields' => array('really_clear' => '1')));
         $layout->addPageAction('Export Domains', 'index.php?export_data=1', 'bi-download');
         $domains = $layout->renderCardActions('Domain Queue actions');
-        $layout->addPageAction('Clear Completed', 'ssl/index.php?really_clear=1', 'bi-check2-all', array('confirm' => 'Clear the hosts?'));
+        $layout->addPageAction('Clear Completed', 'ssl/index.php', 'bi-check2-all', array('confirm' => 'Clear the hosts?', 'fields' => array('really_clear' => '1')));
         $ssl = $layout->renderCardActions('SSL Queue actions');
         $layout->addPageAction('Clear Log', 'clear.php', 'bi-trash', array('confirm' => 'Clear the log?'));
         $page = $layout->renderPageActions();
@@ -360,7 +367,8 @@ class LayoutHelpersTest extends TestCase
         $this->assertStringContainsString('data-bs-target="#domainmod-confirm-3"', $ssl);
         $this->assertStringContainsString('<div class="modal fade" id="domainmod-confirm-3"', $ssl);
         $this->assertStringNotContainsString('id="domainmod-confirm-1"', $ssl);
-        $this->assertStringContainsString('<a href="ssl/index.php?really_clear=1" class="btn btn-danger">CLEAR COMPLETED</a>', $ssl);
+        $this->assertStringContainsString('<form method="post" action="ssl/index.php" class="d-inline">', $ssl);
+        $this->assertStringContainsString('name="really_clear" value="1">', $ssl);
         $this->assertStringContainsString('data-bs-target="#domainmod-confirm-4"', $page);
         $this->assertStringContainsString('<div class="modal fade" id="domainmod-confirm-4"', $page);
         $this->assertStringContainsString('class="domainmod-page-actions d-flex', $page);
@@ -382,6 +390,105 @@ class LayoutHelpersTest extends TestCase
             $layout->reportTypeSwitch('renewals', 'ssl', array('days' => 60), true, null));
         $this->assertStringContainsString('<a href="' . WEB_ROOT . '/reporting/domains/upcoming-renewals.php?days=60" class="btn btn-sm btn-outline-secondary">Domains</a>',
             $layout->reportTypeSwitch('renewals', 'ssl', array('days' => 60), true));
+    }
+
+    // Following a link never runs an action (5.01.0), so every helper that runs one draws a form posting the token
+    private function asUser($read_only)
+    {
+        $_SESSION['s_csrf_token'] = 'tok<&>';
+        $_SESSION['s_read_only'] = $read_only ? '1' : '0';
+    }
+
+    public function testAConfirmationPostsTheTokenAndItsFieldsEscaped()
+    {
+        $this->asUser(false);
+        $html = (new Layout())->modal('Delete', 'x', 'edit.php?a=1&b="2"', 'NO', 'YES', '', 'myModal', array('del' => '1', 'note' => '<b>"x"</b>'));
+
+        $this->assertStringContainsString('<form method="post" action="edit.php?a=1&amp;b=&quot;2&quot;" class="d-inline"><input type="hidden" name="csrf_token" value="tok&lt;&amp;&gt;">', $html);
+        $this->assertStringContainsString('name="del" value="1"', $html);
+        $this->assertStringContainsString('name="note" value="&lt;b&gt;&quot;x&quot;&lt;/b&gt;"', $html);
+        $this->assertStringNotContainsString('<a href', $html);
+    }
+
+    public function testTheDangerZonePostsDelAndItsFieldsAndIsHiddenFromReadOnlyUsers()
+    {
+        $this->asUser(false);
+        ob_start();
+        (new Layout())->dangerZone('Fee', 'Shared', 'hosting-fee.php?hosting_id=7&fee_id=12', 'Delete this fee', 'Gone.', 2, array('fee_id' => '12'));
+        $html = ob_get_clean();
+        $this->assertStringContainsString('<h2 class="h3 mt-5">Danger Zone</h2>', $html);
+        $this->assertStringContainsString('<form method="post" action="hosting-fee.php?hosting_id=7&amp;fee_id=12" class="d-inline">', $html);
+        $this->assertStringContainsString('name="del" value="1"', $html);
+        $this->assertStringContainsString('name="fee_id" value="12"', $html);
+        $this->assertStringNotContainsString('del=1', $html);
+
+        $this->asUser(true);
+        ob_start();
+        (new Layout())->dangerZone('Fee', 'Shared', 'hosting-fee.php?fee_id=12', 'Delete this fee', 'Gone.');
+        $this->assertSame('', ob_get_clean());
+    }
+
+    public function testAPostButtonInEachVariant()
+    {
+        $this->asUser(false);
+        $layout = new Layout();
+        $this->assertSame('<form method="post" action="checks.php" class="d-inline"><input type="hidden" name="csrf_token" value="tok&lt;&amp;&gt;">'
+            . '<button type="submit" class="btn btn-danger domainmod-css-button">Upgrade &lt;now&gt;</button></form>',
+            $layout->postButton('checks.php', 'Upgrade <now>', 'primary'));
+        $this->assertStringContainsString('<button type="submit" class="btn btn-outline-secondary domainmod-css-button"><i class="bi bi-trash me-1" aria-hidden="true"></i>Reset</button>',
+            $layout->postButton('reset.php', 'Reset', 'secondary', 'bi-trash'));
+        $custom = $layout->postButton('x.php', 'Go', 'secondary', '', array('a' => 'b'), array('id' => 'go-1', 'class' => 'nav-link w-100'));
+        $this->assertStringContainsString('<button type="submit" class="nav-link w-100" id="go-1">Go</button>', $custom);
+        $this->assertStringContainsString('<input type="hidden" class="form-control" name="a" value="b">', $custom);
+    }
+
+    public function testAnHtmxTaskButtonPostsAndEscapes()
+    {
+        $this->asUser(false);
+        $html = (new Layout())->htmxTaskButton('run.php', 'Run <it>', '#task-3', 'outerHTML', 'spin-3', ' class="btn btn-sm" data-domainmod-refocus', array('id' => '3'), 'bi-play-fill');
+
+        $this->assertStringStartsWith('<form method="post" action="run.php" class="d-inline" hx-post="run.php" hx-target="#task-3" hx-swap="outerHTML" hx-sync="this:drop" hx-indicator="#spin-3">', $html);
+        $this->assertStringContainsString('<input type="hidden" name="csrf_token" value="tok&lt;&amp;&gt;">', $html);
+        $this->assertStringContainsString('name="id" value="3"', $html);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-sm" data-domainmod-refocus><i class="bi bi-play-fill me-1" aria-hidden="true"></i>Run &lt;it&gt;</button>', $html);
+        $this->assertStringNotContainsString('hx-get', $html);
+        // Without a class it looks like an inline link
+        $this->assertStringContainsString('<button type="submit" class="btn btn-link p-0 align-baseline">Send</button>',
+            (new Layout())->htmxTaskButton('send.php', 'Send', '#r', 'innerHTML', 's'));
+    }
+
+    public function testAPostedPageActionPostsItsFields()
+    {
+        $this->asUser(false);
+        $layout = new Layout();
+        $layout->addPageAction('Hide Inactive', '/settings/toggles/inactive-assets/', 'bi-eye-slash',
+            array('post' => true, 'fields' => array('display_inactive' => '0'), 'read_only_ok' => true));
+        $layout->addPageAction('Disable All', 'update.php', 'bi-toggle-on', array('confirm' => 'Disable every task?', 'fields' => array('a' => 'da')));
+        $html = $layout->renderPageActions();
+
+        $this->assertStringContainsString('<form method="post" action="/settings/toggles/inactive-assets/" class="d-inline">', $html);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-outline-secondary btn-sm"><i class="bi bi-eye-slash me-1" aria-hidden="true"></i>Hide Inactive</button>', $html);
+        $this->assertStringContainsString('name="display_inactive" value="0"', $html);
+        $this->assertStringContainsString('<form method="post" action="update.php" class="d-inline">', $html);
+        $this->assertStringContainsString('name="a" value="da"', $html);
+        $this->assertStringNotContainsString('<a ', $html);
+    }
+
+    public function testReadOnlyUsersGetOnlyThePostedActionsMarkedForThem()
+    {
+        $this->asUser(true);
+        $layout = new Layout();
+        $layout->addPageAction('Export', 'index.php?export_data=1', 'bi-download');
+        $layout->addPageAction('Show Inactive', '/settings/toggles/inactive-assets/', 'bi-eye',
+            array('post' => true, 'fields' => array('display_inactive' => '1'), 'read_only_ok' => true));
+        $layout->addPageAction('Retry Failed', 'ssl/index.php', 'bi-arrow-repeat', array('post' => true, 'fields' => array('really_retry' => '1')));
+        $layout->addPageAction('Clear Completed', 'index.php', 'bi-check2-all', array('confirm' => 'Clear?'));
+        $html = $layout->renderPageActions();
+
+        $this->assertStringContainsString('Export', $html);
+        $this->assertStringContainsString('Show Inactive', $html);
+        $this->assertStringNotContainsString('Retry Failed', $html);
+        $this->assertStringNotContainsString('Clear Completed', $html);
     }
 
     private function clearPageActions()

@@ -43,7 +43,7 @@ require_once DIR_INC . '/settings/assets-edit-dns.inc.php';
 $system->authCheck();
 $pdo = $deeb->cnxx;
 
-$del = (int) ($_GET['del'] ?? 0);
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 
 $dnsid = (int) ($_GET['dnsid'] ?? 0);
 
@@ -70,6 +70,82 @@ $new_ip9 = isset($_POST['new_ip9']) ? $sanitize->text($_POST['new_ip9']) : '';
 $new_ip10 = isset($_POST['new_ip10']) ? $sanitize->text($_POST['new_ip10']) : '';
 $new_dnsid = (int) ($_POST['new_dnsid'] ?? 0);
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/dns.php?dnsid=' . $dnsid;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    // The delete form posts only del and the token, so the success message's name comes from the row
+    $stmt = $pdo->prepare("
+        SELECT `name`
+        FROM dns
+        WHERE id = :dnsid");
+    $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
+    $stmt->execute();
+    $new_name = (string) $stmt->fetchColumn();
+    $stmt->closeCursor();
+
+    $stmt = $pdo->prepare("
+        SELECT dns_id
+        FROM domains
+        WHERE dns_id = :dnsid
+        LIMIT 1");
+    $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
+    $stmt->execute();
+    $result = $stmt->fetchColumn();
+
+    if ($result) {
+
+        $_SESSION['s_message_danger'] .= _('This DNS Profile has domains associated with it and cannot be deleted.') . '<BR>';
+
+    } else {
+
+        try {
+
+            $pdo->beginTransaction();
+            // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+            $history_op->deleting('dns', array($dnsid));
+
+            $stmt = $pdo->prepare("
+                DELETE FROM dns
+                WHERE id = :dnsid");
+            $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $history_op->finish();
+            if ($pdo->InTransaction()) $pdo->commit();
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            $log_message = 'Unable to delete DNS profile';
+            $log_extra = array('Error' => $e);
+            $log->critical($log_message, $log_extra);
+
+            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+            throw $e;
+
+        }
+
+        $_SESSION['s_message_success'] .= sprintf(_('DNS Profile %s deleted'), $new_name) . '<BR>';
+
+        header("Location: ../dns.php");
+        exit;
+
+    }
+
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -230,66 +306,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 }
 
-if ($del === 1) {
-
-    $csrf = new DomainMOD\Csrf();
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
-
-    $stmt = $pdo->prepare("
-        SELECT dns_id
-        FROM domains
-        WHERE dns_id = :dnsid
-        LIMIT 1");
-    $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
-    $stmt->execute();
-    $result = $stmt->fetchColumn();
-
-    if ($result) {
-
-        $_SESSION['s_message_danger'] .= _('This DNS Profile has domains associated with it and cannot be deleted.') . '<BR>';
-
-    } else {
-
-        try {
-
-            $pdo->beginTransaction();
-            // One asset action, with the deleted row's snapshot (see DomainMOD\ChangeHistory)
-            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
-            $history_op->deleting('dns', array($dnsid));
-
-            $stmt = $pdo->prepare("
-                DELETE FROM dns
-                WHERE id = :dnsid");
-            $stmt->bindValue('dnsid', $dnsid, PDO::PARAM_INT);
-            $stmt->execute();
-
-            $history_op->finish();
-            if ($pdo->InTransaction()) $pdo->commit();
-
-        } catch (Exception $e) {
-
-            if ($pdo->InTransaction()) $pdo->rollback();
-
-            $log_message = 'Unable to delete DNS profile';
-            $log_extra = array('Error' => $e);
-            $log->critical($log_message, $log_extra);
-
-            // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
-            if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
-
-            throw $e;
-
-        }
-
-        $_SESSION['s_message_success'] .= sprintf(_('DNS Profile %s deleted'), $new_name) . '<BR>';
-
-        header("Location: ../dns.php");
-        exit;
-
-    }
-
-}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -341,7 +357,7 @@ echo $form->showFormBottom('');
 
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'dns', (int) $dnsid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-$layout->dangerZone(_('DNS Profile'), $new_name, 'dns.php?dnsid=' . $dnsid . '&del=1', _('Delete this DNS profile'), sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
+$layout->dangerZone(_('DNS Profile'), $new_name, 'dns.php?dnsid=' . $dnsid, _('Delete this DNS profile'), sprintf(_('This removes %s. It can only be deleted when no domains use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_name, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2);
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; //@formatter:on ?>
 </body>

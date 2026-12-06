@@ -148,9 +148,11 @@ if ($result) {
 
     // Unused assets are shown or hidden for the rest of the session (the toggle returns to this page)
     if ($_SESSION['s_display_inactive_assets'] == '1') {
-        $layout->addPageAction(_('Hide Inactive'), WEB_ROOT . '/settings/toggles/inactive-assets/?' . (new DomainMOD\Csrf())->query(), 'bi-eye-slash');
+        $layout->addPageAction(_('Hide Inactive'), WEB_ROOT . '/settings/toggles/inactive-assets/', 'bi-eye-slash',
+            array('post' => true, 'fields' => array('display_inactive' => '0'), 'read_only_ok' => true));
     } else {
-        $layout->addPageAction(_('Show Inactive'), WEB_ROOT . '/settings/toggles/inactive-assets/?' . (new DomainMOD\Csrf())->query(), 'bi-eye');
+        $layout->addPageAction(_('Show Inactive'), WEB_ROOT . '/settings/toggles/inactive-assets/', 'bi-eye',
+            array('post' => true, 'fields' => array('display_inactive' => '1'), 'read_only_ok' => true));
     }
     $layout->addPageAction(_('Set Defaults'), WEB_ROOT . '/settings/defaults/', 'bi-person-gear');
 

@@ -290,7 +290,9 @@ class MfaKeySuggestionTest extends TestCase
         $this->assertStringContainsString('if (!DomainMOD\\SecretKey::isSet()) {', $page);
         $section = strpos($page, '<div class="domainmod-mfa-key mb-4">');
         $this->assertNotFalse($section);
-        $this->assertLessThan(strpos($page, '<form method="post" class="domainmod-form domainmod-install-ready-form"'), $section);
+        // The Install form, found by its class whatever the order of its attributes (it posts to ../go.php)
+        $this->assertSame(1, preg_match('/<form\b[^>]*\bclass="domainmod-form domainmod-install-ready-form"/', $page, $form, PREG_OFFSET_CAPTURE));
+        $this->assertLessThan($form[0][1], $section);
         $this->assertStringContainsString("js/copy-command.js", $page);
     }
 

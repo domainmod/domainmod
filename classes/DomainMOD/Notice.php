@@ -77,7 +77,7 @@ class Notice
         $db_version = $_SESSION['s_system_db_version'];
 
         $_SESSION['s_notice_page_title'] = $this->upgradeTitle($db_version);
-        $_SESSION['s_notice'] = $this->upgradeBody($db_version, $this->system->requirementsChecklist(false, true), (new Csrf())->query());
+        $_SESSION['s_notice'] = $this->upgradeBody($db_version, $this->system->requirementsChecklist(false, true));
     }
 
     // The notice for anyone who can't run the upgrade (canRunUpgrade()): the same title, without the button
@@ -181,11 +181,11 @@ class Notice
     /*
      * The notice itself: why the upgrade is needed, the new version's requirements as the installer's checklist
      * ($requirements, from System::requirementsChecklist()), one warning to back up first, and the button that starts
-     * the upgrade, whose link carries the security token ($csrf_query, from Csrf::query()). Above the warning, a
+     * the upgrade, which posts u=1 to checks.php with the session's security token (see Csrf). Above the warning, a
      * paragraph says how the 4.27.0 upgrade turns the domains' Web Hosting Provider links into hosting services, when
      * there are any (see hostingLinkCount(), which reads $pdo, the shared connection by default).
      */
-    public function upgradeBody($db_version, $requirements, $csrf_query, $pdo = null)
+    public function upgradeBody($db_version, $requirements, $pdo = null)
     {
         $layout = new Layout();
         $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
@@ -209,7 +209,7 @@ class Notice
             </div>
         </div>
         <p><?php echo _('Please be patient. This may take a moment. The older your current version is, the longer the upgrade will take.'); ?></p>
-        <div class="mt-4 mb-3"><?php echo $layout->linkButton('checks.php?u=1&' . $csrf_query, _('Upgrade Database'), 'primary'); ?></div><?php
+        <div class="mt-4 mb-3"><?php echo $layout->postButton('checks.php', _('Upgrade Database'), 'primary', '', array('u' => '1')); ?></div><?php
         return ob_get_clean();
     }
 

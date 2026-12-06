@@ -183,7 +183,10 @@ class HostingServicePagesTest extends TestCase
         $source = $this->source('hosting/edit.php');
         $start = strpos($source, 'if ($hosting_available && $del === 1) {');
         $this->assertNotFalse($start);
-        $delete = substr($source, $start, strpos($source, '// The service as it\'s saved', $start) - $start);
+        // The branch itself, which comes before the save and ends with its own redirect back to the page
+        $end = strpos($source, "    header('Location: ' . \$edit_page);\n    exit;\n\n}\n", $start);
+        $this->assertNotFalse($end);
+        $delete = substr($source, $start, $end - $start);
 
         $order = array('Hosting::lock($pdo, DomainMOD\\Hosting::PAGE_WAIT)', '$service_delete->withDeadlockRetry(function ()',
             '$pdo->beginTransaction();', '$lock_custom_fields();', 'if (!$find_service(false)) {',
