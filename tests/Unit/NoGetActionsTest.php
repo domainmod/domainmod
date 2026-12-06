@@ -52,9 +52,11 @@ class NoGetActionsTest extends TestCase
     const DELETE_ONLY = array('admin/dw/edit-server.php' => "    header(\"Location: servers.php\");\n    exit;\n\n}\n",
         'assets/edit/hosting-fee.php' => "    header(\"Location: ../hosting-fees.php?hosting_id=\" . \$hosting_id);\n    exit;\n\n}\n");
 
-    // Where a POST-only page reads its item's id before its delete branch, on its own (assets/edit/hosting-fee.php
-    // reads fee_id from the form on a POST and from the address on a GET)
-    const ID_CHOICES = array('assets/edit/hosting-fee.php' => "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n    \$fee_id = ");
+    // Where a POST-only page reads its item's id before its delete branch, on its own (the three fee edit pages read
+    // fee_id from the form on a POST and from the address on a GET)
+    const ID_CHOICES = array('assets/edit/hosting-fee.php' => "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n    \$fee_id = ",
+        'assets/edit/registrar-fee.php' => "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n    \$fee_id = ",
+        'assets/edit/ssl-provider-fee.php' => "if (\$_SERVER['REQUEST_METHOD'] == 'POST') {\n    \$fee_id = ");
 
     private static function root()
     {
@@ -332,7 +334,7 @@ class NoGetActionsTest extends TestCase
     public function testEveryDangerZoneDeleteIsPostedAndComesFirst()
     {
         $pages = self::dangerZonePages();
-        $this->assertCount(22, $pages);
+        $this->assertCount(24, $pages);
         foreach ($pages as $path) {
             $source = self::source($path);
             $this->assertStringContainsString("\$del = DomainMOD\\Form::postedAction('del') ? 1 : 0;", $source, $path);

@@ -51,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 } else {
     $fee_id = is_string($_GET['fee_id'] ?? null) && ctype_digit($_GET['fee_id']) ? (int) $_GET['fee_id'] : 0;
 }
+$del = DomainMOD\Form::postedAction('del') ? 1 : 0; // the Danger Zone's delete, posted (see DomainMOD\Layout::dangerZone())
 // The fees as typed, so a refused one shows again in its field (each is checked and turned into a number on submit)
 // A fee posted as anything but text (such as an array) counts as empty, as the login form's fields do
 $new_initial_fee = is_string($_POST['new_initial_fee'] ?? '0') ? trim($_POST['new_initial_fee'] ?? '0') : '';
@@ -60,9 +61,10 @@ $new_currency_id = is_string($_POST['new_currency_id'] ?? null) && ctype_digit($
     ? (int) $_POST['new_currency_id'] : 0;
 $has_errors = false;
 
+// A refused user goes back to this fee's page, since the Referer can be missing or another site's
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
-    $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
+    $system->readOnlyCheck(WEB_ROOT . '/assets/edit/ssl-provider-fee.php?fee_id=' . $fee_id);
 
 }
 
@@ -88,6 +90,185 @@ if (!$fee_row) {
 
 $sslpid = (int) $fee_row->ssl_provider_id;
 $new_type_id = (int) $fee_row->type_id;
+
+// The SSL type's name (stored HTML-escaped), for the messages and the Danger Zone
+$fee_label = $assets->getSslType($new_type_id);
+
+if ($del === 1) {
+
+    // A refusal, like every outcome that doesn't delete, goes back to the edit page, so the POST never draws it
+    $edit_page = WEB_ROOT . '/assets/edit/ssl-provider-fee.php?sslpid=' . $sslpid . '&fee_id=' . $fee_id;
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check($edit_page);
+    $system->readOnlyCheck($edit_page); // read-only users can't delete or change data
+
+    /*
+     * Only a fee no SSL certificate uses can be deleted, so no SSL certificate's cost ever changes. A plain count first, outside any
+     * transaction, refuses a fee in use without taking a lock, so the usual refusal never waits on (or holds up) an edit
+     * of one of its SSL certificates.
+     */
+    $stmt = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM ssl_certs
+        WHERE fee_id = :fee_id");
+    $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
+    $stmt->execute();
+    $history_refused = DomainMOD\FeeNotes::deleteRefusal('ssl', $stmt->fetchColumn());
+    $stmt->closeCursor();
+
+    // '' until it's done, 'deleted', 'refused' (with $history_refused), 'gone' when the fee was already deleted, or 'busy'
+    $outcome = $history_refused !== '' ? 'refused' : '';
+
+    if ($outcome === '') {
+
+        try {
+
+            // REPEATABLE READ, so the locking reads' next-key locks hold even on a server whose default is READ COMMITTED
+            $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            $pdo->beginTransaction();
+
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'],
+                'ssl_fee_delete', DomainMOD\ChangeHistory::feeNote($pdo, 'ssl', $sslpid, $new_type_id), 'fee');
+
+            // One fee change at a time, as the save does
+            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+
+            /*
+             * The fee's row is locked before any SSL certificate, the order the clean-up's old unused fee delete used, since the
+             * SSL certificate add and edit pages read their group's fees with shared locking reads (see
+             * DomainMOD\FeeAssign::itemFee()) without the fee-change lock: one giving an SSL certificate this fee then waits here
+             * rather than holding a lock the delete needs. Its keys are read again, so the action's note and the
+             * message never name keys the fee no longer has.
+             */
+            $stmt = $pdo->prepare("
+                SELECT ssl_provider_id, type_id
+                FROM ssl_fees
+                WHERE id = :fee_id
+                FOR UPDATE");
+            $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $locked_fee = $stmt->fetch();
+            $stmt->closeCursor();
+
+            if (!$locked_fee) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $outcome = 'gone';
+
+            } elseif ((string) $locked_fee->ssl_provider_id !== (string) $sslpid || (string) $locked_fee->type_id !== (string) $new_type_id) {
+
+                // the SSL provider or type no longer matches what the page read (such as after a restore), so it isn't the fee shown
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $outcome = 'busy';
+
+            } else {
+
+                // The SSL certificates on this fee, counted again with a locking read through the fee_id key, whose next-key
+                // lock keeps any other request from giving an SSL certificate this fee until the commit
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM ssl_certs
+                    WHERE fee_id = :fee_id
+                    LOCK IN SHARE MODE");
+                $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
+                $stmt->execute();
+                $history_refused = DomainMOD\FeeNotes::deleteRefusal('ssl', $stmt->fetchColumn());
+                $stmt->closeCursor();
+
+                if ($history_refused !== '') {
+
+                    if ($pdo->InTransaction()) $pdo->rollback();
+                    $outcome = 'refused';
+
+                } else {
+
+                    // The fee's own delete row, with its amounts and currency (no SSL certificate uses it, so no costs change)
+                    $history_op->deleting('ssl_fee', array($fee_id));
+                    $stmt = $pdo->prepare("
+                        DELETE FROM ssl_fees
+                        WHERE id = :fee_id");
+                    $stmt->bindValue('fee_id', $fee_id, PDO::PARAM_INT);
+                    $stmt->execute();
+
+                    $history_op->finish();
+
+                    if ($pdo->InTransaction()) $pdo->commit();
+
+                    $outcome = 'deleted';
+
+                }
+
+            }
+
+        } catch (Exception $e) {
+
+            if ($pdo->InTransaction()) $pdo->rollback();
+
+            // A row lock it waited too long for (error 1205), or a deadlock that picked this request (1213), is busy, as a
+            // lock the hosting page can't get is
+            if ($e instanceof PDOException && in_array((int) ($e->errorInfo[1] ?? 0), array(1205, 1213), true)) {
+
+                $outcome = 'busy';
+
+            } else {
+
+                $log_message = 'Unable to delete SSL provider fee';
+                $log_extra = array('Error' => $e);
+                $log->critical($log_message, $log_extra);
+
+                // No message for a conflict, whose own page explains it (see domainmod_restore_is_conflict())
+                if (!domainmod_restore_is_conflict($e)) $_SESSION['s_message_danger'] .= $log_message . '<BR>';
+
+                throw $e;
+
+            }
+
+        } finally {
+
+            // The action goes (and lets go of its fee-change lock) once the transaction has ended
+            $history_op = null;
+
+        }
+
+    }
+
+    if ($outcome === 'refused') {
+
+        $_SESSION['s_message_danger'] .= $history_refused . '<BR>';
+        header('Location: ' . $edit_page);
+        exit;
+
+    }
+
+    if ($outcome === 'gone') {
+
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That fee no longer exists.') . '<BR>';
+        header("Location: ../ssl-provider-fees.php?sslpid=" . $sslpid);
+        exit;
+
+    }
+
+    if ($outcome === 'deleted') {
+
+        // No SSL certificate used the fee, so none is missing one now that didn't before, but the warning is worked out again as
+        // after every fee change
+        $queryB = new DomainMOD\QueryBuild();
+
+        $sql = $queryB->missingFees('ssl_certs');
+        $_SESSION['s_missing_ssl_fees'] = $system->checkForRows($sql);
+
+        $_SESSION['s_message_success'] .= sprintf(_('The fee for %s has been deleted.'), $fee_label) . '<BR>';
+
+        header("Location: ../ssl-provider-fees.php?sslpid=" . $sslpid);
+        exit;
+
+    }
+
+    $_SESSION['s_message_danger'] .= DomainMOD\RestoreLock::message(false) . '<BR>';
+    header('Location: ' . $edit_page);
+    exit;
+
+}
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
@@ -326,6 +507,8 @@ echo $form->showSubmitButton(_('Save'), '', '');
 echo $form->showFormBottom('');
 // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
 echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'ssl_fee', (int) $fee_id, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
+$layout->dangerZone(_('Fee'), $fee_label, 'ssl-provider-fee.php?sslpid=' . $sslpid . '&fee_id=' . $fee_id, _('Delete this fee'), sprintf(_('This removes the fee for %s. It can only be deleted when no SSL certificates use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($fee_label, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
+    array('fee_id' => (string) $fee_id)); // a POST reads the fee's id from the form, as the save does
 ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>

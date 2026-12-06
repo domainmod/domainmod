@@ -139,7 +139,7 @@ class ChangeHistoryWriteSitesTest extends TestCase
             'lowercaseTlds' => 'recorded',
             'updateTlds' => array('classes/DomainMOD/Maintenance.php', 'bulk/main/index.php'),
             'updateDomainFees' => 'bookkeeping', 'updateDomainFee' => 'bookkeeping', 'updateSslFees' => 'bookkeeping',
-            'updateHostingFees' => 'recorded', 'deleteUnusedFees' => 'recorded', 'zeroInvalidIpIds' => 'recorded',
+            'updateHostingFees' => 'recorded', 'zeroInvalidIpIds' => 'recorded',
             'normalizeIdnData' => 'update', 'changeIdnCollations' => 'update', 'finishIdnUpgrade' => 'update', 'normalizeIdnTable' => 'update',
             'normalizeIdnFees' => 'update', 'normalizeIdnSegments' => 'update'),
         'classes/DomainMOD/Scheduler.php' => array('isRunning' => 'bookkeeping', 'isFinished' => 'bookkeeping',

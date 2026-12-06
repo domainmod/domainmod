@@ -140,7 +140,7 @@ class HostingAssetPagesTest extends TestCase
         $this->assertSame(1, substr_count($cleanup, '$this->updateHostingFees(Hosting::taskWait(\'cleanup\', (int) $user_id === 0)'));
         // after the domain and SSL fee steps have committed, never inside their transaction
         $this->assertLessThan(strpos($cleanup, '$this->updateHostingFees('), strpos($cleanup, '$pdo->commit();'));
-        $this->assertStringNotContainsString("deleteUnusedFees('hosting_fees'", $source);
+        $this->assertStringNotContainsString('deleteUnusedFees', $source);
         $this->assertStringContainsString("'hosting_warning' => \$this->hosting_fee_warning", $cleanup);
     }
 

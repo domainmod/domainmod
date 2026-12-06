@@ -167,7 +167,8 @@ class FeePageIdTest extends TestCase
     public function testTheEditPageSavesTheFeeByItsIdFromALockedRow($page, $fee_table, $item_table, $keys, $redirect, $columns,
         $update_count)
     {
-        $source = self::source($page);
+        // The save alone: the Danger Zone's delete branch has its own lock, commit, and catch (see FeeDeleteTest)
+        $source = self::withoutDeleteBranch(self::source($page));
 
         // The fee is first read by its ID, after the read-only check, and a missing one sends the user back
         $this->assertSame(1, preg_match('/SELECT\s([^"]*)\sFROM\s+' . $fee_table . '\s+WHERE\s+id\s*=\s*:fee_id\s*"/', $source,
@@ -634,6 +635,16 @@ class FeePageIdTest extends TestCase
             self::fail('The statement at offset ' . $offset . ' is never run');
         }
         return $execute;
+    }
+
+    // The source without the page's one delete branch (if ($del === 1) { ... }), blanked out with its line breaks kept
+    private static function withoutDeleteBranch($source)
+    {
+        self::assertSame(1, preg_match_all('/^if \(\$del === 1\) \{$/m', $source, $branches, PREG_OFFSET_CAPTURE));
+        $open = $branches[0][0][1] + strlen($branches[0][0][0]) - 1;
+        $end = self::blockEnd($source, $open);
+        $start = $branches[0][0][1];
+        return substr($source, 0, $start) . preg_replace('/[^\n]/', ' ', substr($source, $start, $end + 1 - $start)) . substr($source, $end + 1);
     }
 
     // The page's source with each comment blanked out (its line breaks kept, so line numbers still match), so code

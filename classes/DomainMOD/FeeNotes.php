@@ -184,6 +184,23 @@ class FeeNotes
     }
 
     /*
+     * Why a domain fee ($section 'domain') or SSL fee ('ssl') can't be deleted, given how many domains or SSL certificates
+     * use it, or '' when none does, plain text (the fee edit pages' Danger Zones remove only a fee nothing uses, as
+     * HostingFee::deleteRefusal() does for hosting fees)
+     */
+    public static function deleteRefusal($section, $count)
+    {
+        $count = (int) $count;
+        if ($count <= 0) return '';
+        if ($section === 'ssl') {
+            return sprintf(ngettext("%s SSL certificate uses this fee, so it can't be deleted.",
+                "%s SSL certificates use this fee, so it can't be deleted.", $count), number_format($count));
+        }
+        return sprintf(ngettext("%s domain uses this fee, so it can't be deleted.",
+            "%s domains use this fee, so it can't be deleted.", $count), number_format($count));
+    }
+
+    /*
      * The lines under a list's total: how many of its items have no fee, with a link to the missing fees, and how many
      * have no conversion rate, with the way to get one ($no_currency_count of those have a fee whose currency no longer
      * exists). Each line only when it has items, and '' when neither has. $type is 'domains', 'ssl', or 'hosting'.

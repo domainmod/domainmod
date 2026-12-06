@@ -110,17 +110,16 @@ class Maintenance
 
         }
 
-        $this->deleteUnusedFees('fees', 'domains', (int) $user_id);
-        $this->deleteUnusedFees('ssl_fees', 'ssl_certs', (int) $user_id);
-        // The fee work is done, so the action (and its fee-change lock) goes before the steps that don't touch fees
+        // The fee work is done, so the action (and its fee-change lock) goes before the steps that don't touch fees. No fee
+        // is ever deleted here, used or not, since a fee is often entered before its first domain, hosting service, or SSL
+        // certificate (a fee nothing uses is deleted from its own edit page's Danger Zone).
         $history_op = null;
 
         /*
          * The hosting fees, as their own step once the domain and SSL fee steps have committed (it holds the hosting lock
          * and owns its transaction, so it never runs inside another one, and it starts after the fee-change lock has gone,
          * so the two locks are never held together). If the hosting data stays busy, or the step fails, only it is
-         * skipped: the rest of the clean-up still runs, and the result says so (see hostingFeeWarning()). Unused hosting
-         * fees are never deleted, since a fee is often added before its first service.
+         * skipped: the rest of the clean-up still runs, and the result says so (see hostingFeeWarning()).
          */
         $this->hosting_fee_warning = '';
         if (Hosting::isAvailable($pdo)) {
@@ -485,83 +484,6 @@ class Maintenance
         }
 
         return true;
-    }
-
-    /*
-     * Deletes the domain or SSL fees no item uses, recorded in a maintenance action (from 5.0.0), in its own transaction
-     * under the fee-change lock the fee pages and the clean-up take, a chunk of MAX_CHUNK fees at a time: the unused fees
-     * are locked (a locking read), the items still using any of them are read with a shared locking read (which holds
-     * their fee_id index ranges, so no item can take one of these fees until the commit) and those fees are left out,
-     * and each fee left gets its delete row with its snapshot before it's deleted. The delete removes only fees that are
-     * still unused, and if it removes any other number than the rows recorded, the whole run rolls back, so the deleted
-     * fees and the recorded delete rows always match. A fee that becomes used in between is neither deleted nor
-     * recorded, and one that becomes unused waits for the next run. A quiet day records nothing.
-     */
-    public function deleteUnusedFees($fee_table, $compare_table, $user_id = 0)
-    {
-        $types = array('fees' => 'dom_fee', 'ssl_fees' => 'ssl_fee');
-        $items = array('fees' => 'domains', 'ssl_fees' => 'ssl_certs');
-        if (!isset($types[$fee_table]) || $items[$fee_table] !== $compare_table) {
-            throw new \InvalidArgumentException('Only unused domain and SSL fees are deleted');
-        }
-        $pdo = $this->deeb->cnxx;
-
-        $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-        $pdo->beginTransaction();
-
-        try {
-
-            $history_op = (new ChangeHistory($pdo))->start(ChangeHistory::SOURCE_MAINTENANCE, (int) $user_id, 'cleanup');
-            $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
-
-            $last = 0;
-            do {
-                $stmt = $pdo->prepare("
-                    SELECT f.id
-                    FROM " . $fee_table . " AS f
-                    WHERE f.id > :last
-                      AND NOT EXISTS (SELECT 1 FROM " . $compare_table . " AS i WHERE i.fee_id = f.id)
-                    ORDER BY f.id
-                    LIMIT " . ChangeHistory::MAX_CHUNK . "
-                    FOR UPDATE");
-                $stmt->bindValue('last', $last, \PDO::PARAM_INT);
-                $stmt->execute();
-                $chunk = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
-                $stmt->closeCursor();
-                if (!$chunk) break;
-                $last = end($chunk);
-
-                // The items that use one of these fees now, read with a shared lock: those fees stay
-                $stmt = $pdo->query("
-                    SELECT DISTINCT fee_id
-                    FROM " . $compare_table . "
-                    WHERE fee_id IN (" . implode(',', $chunk) . ")
-                    LOCK IN SHARE MODE");
-                $used = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
-                $stmt->closeCursor();
-                $unused = array_values(array_diff($chunk, $used));
-                if (!$unused) continue;
-
-                $history_op->deleting($types[$fee_table], $unused, true);
-                $stmt = $pdo->prepare("
-                    DELETE FROM " . $fee_table . "
-                    WHERE id IN (" . implode(',', $unused) . ")
-                      AND NOT EXISTS (SELECT 1 FROM " . $compare_table . " AS i WHERE i.fee_id = " . $fee_table . ".id)");
-                $stmt->execute();
-                if ($stmt->rowCount() !== count($unused)) {
-                    throw new \RuntimeException('A fee was given to an item while unused fees were being deleted');
-                }
-            } while (count($chunk) === ChangeHistory::MAX_CHUNK);
-
-            $history_op->finish();
-            $pdo->commit();
-
-        } catch (\Throwable $e) {
-
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            throw $e;
-
-        }
     }
 
     /*
