@@ -152,6 +152,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/TwoFactor.php' => array('recordFailureIn' => 'bookkeeping', 'useCode' => 'bookkeeping',
             'saveSecret' => 'recorded', 'regenerateCodesIn' => 'recorded', 'setRequired' => 'recorded',
             'confirmCodes' => 'bookkeeping', 'newStampsForEveryone' => 'bookkeeping',
+            // An administrator's Unlock, which records its sign_in_unlocked event
+            'adminUnlock' => 'recorded',
             // An administrator's MFA reset (adminReset(), which records its event) and the Security page's turn-off
             'clearIn' => array('classes/DomainMOD/TwoFactor.php', 'settings/security/index.php')),
         'classes/DomainMOD/Login.php' => array('setLastLogin' => 'bookkeeping'),

@@ -212,6 +212,42 @@ function domainmod_restore_lock($exclusive = false, $wait = 0)
 }
 
 /*
+ * Takes the restore lock shared through the lock file only, without waiting, and says whether it holds it (kept until
+ * the request ends, as domainmod_restore_lock() keeps it). It never falls back to the database lock, so it never opens a
+ * database connection: logout.php uses it for its Sign-in Log row, which it writes only when this answers true and the
+ * restore flag isn't there. A missing or unusable file, or a lock that's busy, answers false.
+ */
+function domainmod_restore_lock_file_only()
+{
+    global $domainmod_restore_lock_handle, $domainmod_restore_lock_mode;
+
+    if (domainmod_restore_lock_mode() !== '') return true;
+    $path = domainmod_restore_path('lock');
+    clearstatcache();
+    $handle = is_file($path) ? @fopen($path, 'r') : false;
+    if ($handle === false) return false;
+    if (!flock($handle, LOCK_SH | LOCK_NB)) {
+        fclose($handle);
+        return false;
+    }
+    $domainmod_restore_lock_handle = $handle;
+    $domainmod_restore_lock_mode = 'shared';
+    return true;
+}
+
+/*
+ * For work after a response that redirected the browser to a page it opens at once (the sign-in's name counter, the
+ * pair row, and a reset request's counting): lets go of whatever restore lock the request holds, so the next page never
+ * waits for it, then takes it again through the lock file only (domainmod_restore_lock_file_only()). Says whether the
+ * work may run: the lock is held and the restore flag isn't there.
+ */
+function domainmod_restore_relock_file_only()
+{
+    domainmod_restore_unlock();
+    return domainmod_restore_lock_file_only() && !domainmod_restore_flag_exists();
+}
+
+/*
  * The database connection for the lock, when the database can be reached from here: the shared connection once the
  * autoloader and the configuration are loaded (an exclusive holder, or a request after its bootstrap), or null in the
  * gate itself, which runs before them. A connection that fails is null too.

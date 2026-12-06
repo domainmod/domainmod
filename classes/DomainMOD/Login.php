@@ -223,6 +223,11 @@ class Login
             }
         }
 
+        // The restore generation the session signed in under, for its Sign-in Log rows (see SignInLog::sessionIdentity()),
+        // and a fresh start for the log's once-per-session marker
+        $_SESSION['s_sign_in_generation'] = SignInLog::captureGeneration();
+        unset($_SESSION['s_sign_in_log_ended']);
+
         $_SESSION['s_is_logged_in'] = 1;
         // checks.php records the sign-in once
         unset($_SESSION['s_last_login_recorded']);
@@ -239,6 +244,97 @@ class Login
     protected function regenerateSession()
     {
         return session_regenerate_id(true);
+    }
+
+    // ===== The equal-time password check (see .data/plans/SIGNIN-LOG-PLAN.local.md, section 3) =====
+
+    // The highest bcrypt cost the equal-time check pads to, so one unusually costly stored hash can't slow every attempt
+    const EQUAL_TIME_MAX_COST = 14;
+
+    // The equal-time cost, once worked out for this request
+    protected static $equal_time_cost = null;
+
+    /*
+     * Fixed bcrypt hashes of a random password nobody knows, one for each cost from 4 (bcrypt's lowest) to 14, so the
+     * check never hashes anything new while the request waits
+     */
+    public static function dummyHashes()
+    {
+        return array(
+            4 => '$2y$04$sGmZjrNpANUF74O45lAmIuG6FQCGbu3DvL5c51wbiuSEs73dUd0qK',
+            5 => '$2y$05$3oG7KWoVNAhft2zp/DnU8O1zxlTXw.ioxqquhKlMHFfCLQSaRekoe',
+            6 => '$2y$06$7icH.tmS9sTdlM6HCbxlLe.V0QD54wLF81WJuU7Fcwb4tdoIDVlTG',
+            7 => '$2y$07$OUGorpWRyY4ZAQgf8BaaWuKT66KIw2XDPxgukEsVZwhzmlqIOSReK',
+            8 => '$2y$08$Gm2dxzdL/gk0puUXhXUJD.vv2WawwxVIAISVSQ7pMMl1jiZYAVGpa',
+            9 => '$2y$09$YGaU.P2FqN7vrIVOmPeV.e63L1omk0aFTbwEv6oMkZXwLKQJ6/nR6',
+            10 => '$2y$10$itwqSLqOUzPQy8O/X0RLN.p9tthwshAZStU1CEYiry7pLk9UID1QG',
+            11 => '$2y$11$4HdV/r8UWCwe5NQrD.nuAeVLvyc2fVkSXcCM5E2sgA.kI/dGS.1dO',
+            12 => '$2y$12$xdnKd2Du1VxhX5/IHQD0ueU47hYa0LDdzNk9IJLGQD2wF1/sQbhsm',
+            13 => '$2y$13$EmRYEa4wGkGZTcur/8Zsf.DphdU8y7x3C4/0C5GprL5AEPbIl9.RK',
+            14 => '$2y$14$pWPNagg6aTky7z73u7tHNeCswZ67WDLUuYgMRkAB3bXgWiG0qooBW',
+        );
+    }
+
+    /*
+     * The cost every failed password check is made to take: the higher of password_hash()'s cost on this PHP and the
+     * highest bcrypt cost among the active accounts' stored hashes (one read, the same for every name), never above
+     * EQUAL_TIME_MAX_COST. A read that fails leaves the PHP default.
+     */
+    public static function equalTimeCost($pdo)
+    {
+        if (self::$equal_time_cost !== null) return self::$equal_time_cost;
+        $cost = defined('PASSWORD_BCRYPT_DEFAULT_COST') ? (int) PASSWORD_BCRYPT_DEFAULT_COST : 10;
+        try {
+            $stored = $pdo->query("
+                SELECT MAX(CAST(SUBSTRING(`password`, 5, 2) AS UNSIGNED))
+                FROM users
+                WHERE active = '1'
+                  AND `password` LIKE '\$2_\$__\$%'")->fetchColumn();
+            if ($stored !== false && $stored !== null) $cost = max($cost, (int) $stored);
+        } catch (\Throwable $e) {
+            // the PHP default
+        }
+        return self::$equal_time_cost = max(4, min(self::EQUAL_TIME_MAX_COST, $cost));
+    }
+
+    // Forgets the equal-time cost (for tests)
+    public static function resetEqualTimeCost()
+    {
+        self::$equal_time_cost = null;
+    }
+
+    // A stored hash's bcrypt cost, or 0 when it isn't a bcrypt hash (such as the older MySQL format)
+    public static function hashCost($hash)
+    {
+        return preg_match('/^\$2[abxy]\$(\d{2})\$/', (string) $hash, $matches) === 1 ? (int) $matches[1] : 0;
+    }
+
+    // One check against the dummy hash at $cost (4 to 14), whose result is thrown away
+    public static function dummyCheck($password, $cost)
+    {
+        $hashes = self::dummyHashes();
+        $cost = max(4, min(self::EQUAL_TIME_MAX_COST, (int) $cost));
+        password_verify((string) $password, $hashes[$cost]);
+    }
+
+    /*
+     * The padding after a failed check against a stored hash of $hash_cost, so the total takes one check at $equal_cost:
+     * dummy checks at $hash_cost, $hash_cost + 1, and on up to $equal_cost - 1 (2^c + 2^c + ... + 2^(n-1) = 2^n). A hash
+     * that isn't bcrypt (0) gets one dummy check at $equal_cost, and one at or above $equal_cost gets none. Returns the
+     * costs it checked, for the tests.
+     */
+    public static function padCheck($password, $hash_cost, $equal_cost)
+    {
+        $checked = array();
+        if ($hash_cost <= 0) {
+            self::dummyCheck($password, $equal_cost);
+            return array((int) $equal_cost);
+        }
+        for ($cost = max(4, (int) $hash_cost); $cost < $equal_cost; $cost++) {
+            self::dummyCheck($password, $cost);
+            $checked[] = $cost;
+        }
+        return $checked;
     }
 
     public function setLastLogin($user_id)

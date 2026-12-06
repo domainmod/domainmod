@@ -26,6 +26,12 @@ require_once DIR_INC . '/config.inc.php';
 require_once DIR_INC . '/software.inc.php';
 require_once DIR_ROOT . '/vendor/autoload.php';
 
+// The page's length is sent with it (below), so it's never compressed after that length is worked out
+ini_set('zlib.output_compression', '0');
+
+// No database, only DEMO_INSTALLATION, so the demo records nothing in the Sign-in Log
+require_once DIR_INC . '/config-demo.inc.php';
+
 // Signing out never touches the database, so it always works, even during a restore or an upgrade (this file takes no
 // restore lock, see _includes/restore-gate.inc.php)
 // A web restore or Finish Restore that finished leaves its sign-in messages in the session before sending the
@@ -46,6 +52,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (new DomainMOD\Csrf())->isV
     $provider_logout = $end_session . (strpos($end_session, '?') === false ? '?' : '&') . http_build_query(array(
         'id_token_hint' => (string) $_SESSION['s_sso_id_token'],
         'post_logout_redirect_uri' => (string) ($_SESSION['s_sso_logout_return'] ?? '')), '', '&', PHP_QUERY_RFC3986);
+}
+
+/*
+ * The Sign-in Log's row (see DomainMOD\SignInLog), read from the session before it's cleared and written only after the
+ * whole response has gone (below): a sign-out for a signed-in session, or a cancelled code step for a pending one, but
+ * only from the code step's Cancel POST with this session's token, so following a link never writes a row. Nothing
+ * after a finished restore, whose session belonged to the replaced database, or once DomainMOD has recorded that it
+ * ended the session.
+ */
+$sign_in_log_row = null;
+if ($restore_signin === null && empty($_SESSION['s_sign_in_log_ended'])) {
+    if (($_SESSION['s_is_logged_in'] ?? 0) == 1) {
+        $sign_in_log_row = array('event' => 'sign_out', 'detail' => 'user', 'user_id' => (int) ($_SESSION['s_user_id'] ?? 0),
+            'username' => (string) ($_SESSION['s_username'] ?? ''), 'generation' => (string) ($_SESSION['s_sign_in_generation'] ?? ''),
+            'method' => DomainMOD\Sso::isSsoSession($_SESSION) ? 'sso' : 'password');
+    } elseif (is_array($_SESSION['s_two_factor_pending'] ?? null) && ($_POST['cancel'] ?? '') === '1'
+        && (new DomainMOD\Csrf())->isValid()) {
+        $sign_in_log_pending = $_SESSION['s_two_factor_pending'];
+        $sign_in_log_row = array('event' => 'failed', 'detail' => 'mfa_cancelled', 'user_id' => (int) ($sign_in_log_pending['user_id'] ?? 0),
+            'username' => (string) ($sign_in_log_pending['username'] ?? ''), 'generation' => (string) ($sign_in_log_pending['generation'] ?? ''),
+            'method' => 'password');
+    }
 }
 
 $_SESSION = array();
@@ -74,7 +102,8 @@ if ($restore_signin !== null) {
 if ($provider_logout !== '' && strncasecmp($provider_logout, 'https://', 8) === 0) {
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
-    $address = htmlspecialchars($provider_logout, ENT_QUOTES, 'UTF-8'); ?>
+    $address = htmlspecialchars($provider_logout, ENT_QUOTES, 'UTF-8');
+    ob_start(); ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -86,8 +115,55 @@ if ($provider_logout !== '' && strncasecmp($provider_logout, 'https://', 8) === 
     <p><a href="<?php echo $address; ?>"><?php echo htmlspecialchars(_('Continue signing out'), ENT_QUOTES, 'UTF-8'); ?></a></p>
 </body>
 </html><?php
-    exit;
+    $logout_page = ob_get_clean();
+} else {
+    header('Location: ' . $web_root . "/");
+    $logout_page = '';
 }
 
-header('Location: ' . $web_root . "/");
+/*
+ * The whole response goes, and ends, before the Sign-in Log's row is tried, so a slow or missing database never holds up
+ * signing out: copied from DomainMOD\TwoFactor::redirectThenNotice() rather than calling DomainMOD\System, which this file
+ * never loads
+ */
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+ignore_user_abort(true);
+header('Connection: close');
+// (only while output compression is off, since a server setting can keep it on whatever ini_set() asks)
+if (in_array(strtolower(trim((string) ini_get('zlib.output_compression'))), array('', '0', 'off', 'false', 'no'), true)) {
+    header('Content-Length: ' . strlen($logout_page));
+}
+echo $logout_page;
+// A buffer that can't be removed is flushed instead, which ends the loop
+while (ob_get_level() > 0) {
+    if (!@ob_end_flush()) {
+        @ob_flush();
+        break;
+    }
+}
+flush();
+if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+
+/*
+ * Then the row, only while the restore lock file is held shared (without waiting, and never the database lock) with no
+ * restore flag, on a short-lived connection of its own with a 2-second connect timeout. The session's user is kept only
+ * while the restore generation it signed in under is still current (see DomainMOD\SignInLog::sessionIdentity()).
+ */
+if ($sign_in_log_row !== null && !DomainMOD\SignInLog::isOff()) {
+    try {
+        if (domainmod_restore_lock_file_only() && !domainmod_restore_flag_exists()) {
+            list($sign_in_log_user_id, $sign_in_log_username, $sign_in_log_generation) = DomainMOD\SignInLog::sessionIdentity(
+                $sign_in_log_row['generation'], $sign_in_log_row['user_id'], $sign_in_log_row['username']);
+            // A sign-out keeps its own detail only when its session is checked, and otherwise gets the restore's. A
+            // cancelled step keeps its own detail either way, so its folding and cap class stay the same.
+            $sign_in_log_detail = $sign_in_log_row['event'] === 'sign_out' && $sign_in_log_generation !== ''
+                ? $sign_in_log_generation : $sign_in_log_row['detail'];
+            $sign_in_log_pdo = DomainMOD\Database::connect(array(PDO::ATTR_TIMEOUT => 2))[0];
+            DomainMOD\SignInLog::record($sign_in_log_row['event'], $sign_in_log_user_id, $sign_in_log_username,
+                $sign_in_log_row['method'], $sign_in_log_detail, $sign_in_log_row['user_id'] > 0, $sign_in_log_pdo);
+        }
+    } catch (\Throwable $e) {
+        error_log('DomainMOD: the Sign-in Log could not be written: ' . $e->getMessage());
+    }
+}
 exit;

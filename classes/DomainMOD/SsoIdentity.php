@@ -569,8 +569,13 @@ class SsoIdentity
      */
     public function signIn(array $pending, array $verified)
     {
-        $failed = function ($reason, $message = null) {
-            return array('ok' => false, 'reason' => $reason, 'message' => $message ?? _('Single sign-on failed.'));
+        // A refusal, with the account it was for once one was found ($failed_user, set before the refusals that know it),
+        // as user_id and username, for the Sign-in Log
+        $failed_user = null;
+        $failed = function ($reason, $message = null) use (&$failed_user) {
+            return array('ok' => false, 'reason' => $reason, 'message' => $message ?? _('Single sign-on failed.'),
+                'user_id' => is_array($failed_user) ? (int) $failed_user['id'] : 0,
+                'username' => is_array($failed_user) ? (string) $failed_user['username'] : '');
         };
         $no_access = _('Single sign-on failed. Ask your administrator to give you access.');
 
@@ -606,6 +611,8 @@ class SsoIdentity
 
             $role = (int) $locked_provider['group_roles'] === 1 ? self::groupRole($locked_provider, $claims) : null;
             if ($role === 'bad' || $role === 'none') {
+                // The account the identity found, linked or by email address, for the Sign-in Log
+                if ($plan['user_id'] > 0) $failed_user = $this->lockUser($plan['user_id']) ?: null;
                 $this->pdo->rollBack();
                 return $failed('groups_' . $role, $no_access);
             }
@@ -633,6 +640,7 @@ class SsoIdentity
                 $history_op->event('user', $user_id, 'sso_linked', 'linked');
             } else {
                 $user = $this->lockUser($plan['user_id']);
+                $failed_user = $user ?: null;
                 if (!$user || (string) $user['active'] !== '1' || (int) $user['sso_allowed'] !== 1) {
                     $this->pdo->rollBack();
                     return $failed('not_allowed', $no_access);

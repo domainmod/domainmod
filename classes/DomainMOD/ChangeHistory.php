@@ -239,7 +239,7 @@ class ChangeHistory
         'setting' => array('email_address' => 'text', 'expiration_days' => 'int', 'email_signature' => 'id',
             'currency_converter' => 'text', 'use_smtp' => 'int', 'smtp_server' => 'text', 'smtp_protocol' => 'text',
             'smtp_port' => 'text', 'smtp_email_address' => 'text', 'smtp_username' => 'text', 'debug_mode' => 'int',
-            'local_php_log' => 'int', 'two_factor_required' => 'int', 'password_sign_in_admins_only' => 'int', 'history_retention_months' => 'int',
+            'local_php_log' => 'int', 'two_factor_required' => 'int', 'password_sign_in_admins_only' => 'int', 'history_retention_months' => 'int', 'sign_in_log_days' => 'int',
             'use_watch_list' => 'int', 'full_url' => 'text', 'default_category_domains' => 'id', 'default_category_ssl' => 'id',
             'default_category_hosting' => 'id', 'default_dns' => 'id', 'default_host' => 'id',
             'default_ip_address_domains' => 'id', 'default_ip_address_ssl' => 'id', 'default_ip_address_hosting' => 'id',
@@ -336,7 +336,7 @@ class ChangeHistory
         // Dashboard suggestions' one-time flags
         'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
             'cron_last_run', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
-            'current_key_fingerprint', 'key_history', 'insert_time', 'update_time'),
+            'current_key_fingerprint', 'key_history', 'sign_in_limit_key', 'insert_time', 'update_time'),
         // The stored discovery document and keys and their bookkeeping, and the counters a save raises (see Sso)
         'sso' => array('id', 'discovery', 'jwks', 'cache_time', 'cache_attempt_time', 'cache_version', 'revision',
             'registration', 'update_time'),
@@ -426,7 +426,7 @@ class ChangeHistory
      */
     const EVENT_FIELDS = array(
         'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten',
-            'sso_linked', 'sso_unlinked', 'sso_link_code'),
+            'sso_linked', 'sso_unlinked', 'sso_link_code', 'sign_in_unlocked'),
         'system' => array('clear_log', 'clear_queues', 'clear_processing', 'backup_made', 'history_clear',
             'history_clear_done', 'credentials_encrypted', 'key_used_again', 'encryption_stopped'));
 
@@ -479,7 +479,8 @@ class ChangeHistory
             'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
             'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
-        // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck)
+        // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), and sign_in_log, the
+        // Sign-in Log (SignInLog). sign_in_limits is a runtime table, backed up empty (see RUNTIME_TABLES).
         '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
@@ -488,11 +489,18 @@ class ChangeHistory
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
             'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
             'languages', 'log', 'owners',
-            'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'ssl_accounts',
+            'registrar_accounts', 'registrars', 'scheduler', 'segment_data', 'segments', 'settings', 'sign_in_log', 'ssl_accounts',
             'ssl_cert_field_data', 'ssl_cert_fields', 'ssl_cert_status', 'ssl_cert_types', 'ssl_certs', 'ssl_fees',
             'ssl_find_status', 'ssl_find_subdomain_status', 'ssl_providers', 'ssl_queue', 'ssl_queue_history', 'ssl_refresh_status',
             'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'));
+
+    /*
+     * Tables that hold only short-lived state, backed up with their structure but none of their rows (the backup's
+     * no-data setting), left out of BACKUP_TABLES and the restore's completeness check, and emptied by every restore:
+     * the sign-in limits (SignInLimit)
+     */
+    const RUNTIME_TABLES = array('sign_in_limits');
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
     protected static $available = array();

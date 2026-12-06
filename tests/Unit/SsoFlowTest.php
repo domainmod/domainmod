@@ -323,7 +323,9 @@ class SsoFlowTest extends TestCase
     public function testALegacyPasswordThatCantBeRehashedIsRefused()
     {
         $page = file_get_contents(dirname(__DIR__, 2) . '/index.php');
-        $legacy = strpos($page, "if (hash_equals((string) \$account['password'], \$user->generateLegacyHash(\$new_password))) {");
+        // (the older format's hash is worked out for every attempt, so its time is the same for every name)
+        $this->assertStringContainsString('$legacy_hash = $user->generateLegacyHash($new_password);', $page);
+        $legacy = strpos($page, "if (hash_equals((string) \$account['password'], \$legacy_hash)) {");
         $right = strpos($page, '$password_right = true;', $legacy);
         $rehash = strpos($page, "if (is_string(\$legacy_rehash) && \$legacy_rehash !== '') {", $legacy);
         foreach (array($legacy, $right, $rehash) as $at) $this->assertNotFalse($at);

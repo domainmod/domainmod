@@ -45,8 +45,22 @@ require_once DIR_INC . '/settings/two-factor.inc.php';
  */
 $system->loginCheck();
 
+// The restore generation as this request first finds it, for the pending step's Sign-in Log rows (see below)
+DomainMOD\SignInLog::requestGeneration();
+
 $pending = $_SESSION['s_two_factor_pending'] ?? null;
 $now = time();
+
+/*
+ * Records a Sign-in Log row for the pending step's user, who is kept only while the restore generation the step started
+ * under is still current (a restore could give the id to another account, see DomainMOD\SignInLog::sessionIdentity()).
+ * The detail stays as given, so its folding and cap class do too.
+ */
+$record_pending = function ($detail) use (&$pending) {
+    list($row_user_id, $row_username) = DomainMOD\SignInLog::sessionIdentity($pending['generation'] ?? '',
+        (int) ($pending['user_id'] ?? 0), (string) ($pending['username'] ?? ''));
+    DomainMOD\SignInLog::record('failed', $row_user_id, $row_username, 'password', $detail, true);
+};
 
 if (!is_array($pending)) {
 
@@ -57,6 +71,7 @@ if (!is_array($pending)) {
 
 if ($now - (int) $pending['time'] > DomainMOD\TwoFactor::PENDING_SECONDS || $now < (int) $pending['time']) {
 
+    $record_pending('expired');
     unset($_SESSION['s_two_factor_pending']);
     $_SESSION['s_message_danger'] .= _('Your sign-in attempt has expired. Please sign in again.') . '<BR>';
     header('Location: ' . WEB_ROOT . '/');
@@ -74,6 +89,7 @@ try {
 if (!$state || !$two_factor->isOn($state) || !hash_equals((string) $state['password'], (string) $pending['password_hash'])
     || !hash_equals((string) $state['stamp'], (string) $pending['stamp'])) {
 
+    $record_pending('expired');
     unset($_SESSION['s_two_factor_pending']);
     $_SESSION['s_message_danger'] .= _('Your sign-in attempt has expired. Please sign in again.') . '<BR>';
     header('Location: ' . WEB_ROOT . '/');
@@ -136,6 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
         // Checked before the code is used, so a recovery code isn't spent on a sign-in that can't finish
         $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+        $record_pending('not_finished');
 
     } else {
 
@@ -150,6 +167,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
             if ($login->completeSignIn($state['id'], $pending['username'], $pending['password_hash'],
                 array('stamp' => $state['stamp'], 'verified' => 1), true, array('db_version' => $checked['change']['db_version'],
                 'csrf_token' => $checked['change']['csrf_token'], 'method' => 'password'))) {
+
+                // A restore renews every MFA stamp, so a pending step that got this far is still the same account.
+                // checks.php writes the pair row once the sign-in has no steps left (see DomainMOD\SignInLimit::writePair()).
+                $_SESSION['s_sign_in_pair_pending'] = 1;
+                DomainMOD\SignInLog::record('sign_in', (int) $state['id'], (string) $pending['username'], 'password',
+                    $checked['type'] === 'recovery' ? 'recovery_code' : 'mfa');
 
                 // The sign-in has just checked the password, so a restricted session's replacement step (the secret
                 // can't be decrypted) doesn't ask for it again for the next 10 minutes
@@ -187,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
             }
 
             $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+            $record_pending('not_finished');
             header('Location: ' . WEB_ROOT . '/');
             exit;
 
@@ -199,12 +223,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
             // Only the wrong code that set the lock sends the email, after showing this page again (still pending, so it
             // shows the lock), so a slow mail server can't keep the page waiting
-            if ($checked['result'] === 'lockout') $two_factor->redirectThenNotice('two-factor.php', 'locked', $state);
+            if ($checked['result'] === 'lockout') {
+                // This wrong code set the lock: recorded here, and not again when the next page shows the lock
+                $record_pending('mfa_locked');
+                $_SESSION['s_two_factor_pending']['lock_recorded'] = 1;
+                $two_factor->redirectThenNotice('two-factor.php', 'locked', $state);
+            }
             $locked = true;
             $state = $two_factor->getState($state['id']) ?: $state;
 
         } elseif ($checked['result'] === 'refused_password_sign_in' || $checked['result'] === 'refused_admins_only') {
 
+            $record_pending($checked['result'] === 'refused_admins_only' ? 'admins_only' : 'password_off');
             unset($_SESSION['s_two_factor_pending']);
             $_SESSION['s_message_danger'] .= htmlspecialchars($checked['result'] === 'refused_admins_only'
                 ? _('Only administrators can sign in with a password now.') : _('Your account no longer signs in with a password.'), ENT_QUOTES, 'UTF-8') . '<BR>';
@@ -213,6 +243,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
         } elseif ($checked['result'] === 'expired' || strpos((string) $checked['result'], 'refused_') === 0) {
 
+            $record_pending('expired');
             unset($_SESSION['s_two_factor_pending']);
             $_SESSION['s_message_danger'] .= _('Your sign-in attempt has expired. Please sign in again.') . '<BR>';
             header('Location: ' . WEB_ROOT . '/');
@@ -224,6 +255,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
             if ($_SESSION['s_two_factor_pending']['wrong'] >= DomainMOD\TwoFactor::PENDING_MAX_WRONG) {
 
+                // The wrong code that ends the attempt is one row, this one
+                $record_pending('mfa_too_many');
                 unset($_SESSION['s_two_factor_pending']);
                 $_SESSION['s_message_danger'] .= _('Too many wrong codes. Please sign in again.') . '<BR>';
                 header('Location: ' . WEB_ROOT . '/');
@@ -231,12 +264,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
             }
 
+            $record_pending('mfa_wrong');
             $form->addFieldError('code', $use_recovery ? _('That recovery code is not right.') : _('That code is not right.'));
 
         }
 
     }
 
+}
+
+/*
+ * The page is about to show the lock (and drop the pending attempt): recorded once per attempt, for a GET or a POST
+ * with this session's security token, but not on the page that follows the wrong code that set the lock, which was
+ * recorded as mfa_locked
+ */
+if ($locked && empty($pending['lock_recorded']) && empty($_SESSION['s_two_factor_pending']['lock_recorded'])
+    && ($_SERVER['REQUEST_METHOD'] !== 'POST' || (new DomainMOD\Csrf())->isValid())) {
+    $record_pending('mfa_still_locked');
 }
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
@@ -331,8 +375,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !$locked) {
 
     } ?>
 
-    <a href="logout.php"><?php echo _('Cancel'); ?></a>
 </p>
+<?php
+// Cancel posts with the security token, so logout.php can record the cancelled step (following a link never writes a row)
+echo '<div class="mb-1">' . $layout->postButton('logout.php', _('Cancel'), 'secondary', '', array('cancel' => '1'),
+    array('class' => 'btn btn-link p-0 align-baseline')) . '</div>';
+?>
 
 <?php require_once DIR_INC . '/layout/footer-login.inc.php'; ?>
 </body>

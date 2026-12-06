@@ -22,8 +22,9 @@
 <?php
 /*
  * Tells a user about a change to their two-factor sign-in, so they can act if it wasn't them. The page sets
- * $two_factor_event ('on', 'off', 'reset', or 'locked'), $two_factor_required (whether it's required for all users),
- * $first_name, $last_name, $username, and $email_address.
+ * $two_factor_event ('on', 'off', 'reset', 'locked', or 'sign_in_locked', a password sign-in lock), $two_factor_required
+ * (whether it's required for all users), $sign_in_locked_until (for 'sign_in_locked', when the lock ends, in the user's
+ * time zone), $first_name, $last_name, $username, and $email_address.
  */
 $email = new DomainMOD\Email();
 
@@ -50,6 +51,16 @@ if ($two_factor_event === 'on') {
         ? _("An administrator reset MFA for your account. You'll set it up again with a new authenticator the next time you sign in, since it's required for all users.")
         : _('An administrator reset MFA for your account, so it now signs in with the password alone. You can set it up again under Settings.');
 
+} elseif ($two_factor_event === 'sign_in_locked') {
+
+    $subject = sprintf(_('Sign-In Was Locked for Your %s Account'), SOFTWARE_TITLE);
+    // No one can end the primary administrator's lock sooner (Unlock refuses that account), so its email doesn't say so
+    $notice_body = $username === 'admin'
+        ? sprintf(_('Too many failed sign-in attempts were made for your account, so it can\'t sign in with a password until %s. Your password hasn\'t changed.'),
+            $sign_in_locked_until)
+        : sprintf(_('Too many failed sign-in attempts were made for your account, so it can\'t sign in with a password until %s. Your password hasn\'t changed, and an administrator can end the lock sooner.'),
+            $sign_in_locked_until);
+
 } else {
 
     $subject = sprintf(_('MFA Was Locked for Your %s Account'), SOFTWARE_TITLE);
@@ -58,7 +69,9 @@ if ($two_factor_event === 'on') {
 
 }
 
-$notice_warning = _("If this wasn't you, someone may know your password, so change it as soon as you can and contact your administrator.");
+$notice_warning = $two_factor_event === 'sign_in_locked'
+    ? _("If this wasn't you, someone may be trying to guess your password. Make sure it's a strong one, and tell your administrator.")
+    : _("If this wasn't you, someone may know your password, so change it as soon as you can and contact your administrator.");
 $headline = $subject;
 
 $message_html = "

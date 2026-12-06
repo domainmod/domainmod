@@ -64,6 +64,14 @@ $purpose = is_string($_POST['purpose'] ?? null) ? $_POST['purpose'] : '';
 if (!in_array($purpose, array('sign_in', 'link', 'link_code'), true)) $refuse(_('Single sign-on failed.'));
 $back = $purpose === 'link' ? WEB_ROOT . '/settings/security/' : WEB_ROOT . '/';
 
+// A sign-in refused here, before the browser goes to the provider, is recorded in the Sign-in Log with no user, only for
+// a session that isn't signed in (a signed-in session's sign-in POST goes to the Dashboard, or gets the refusal, as
+// before, and records nothing)
+$log_refusals = $purpose === 'sign_in' && ($_SESSION['s_is_logged_in'] ?? 0) != 1;
+$record_refusal = function ($refusal) use ($log_refusals) {
+    if ($log_refusals) DomainMOD\SignInLog::record('failed', 0, '', 'sso', 'sso_start_' . $refusal);
+};
+
 try {
     $settings = DomainMOD\Sso::settings($pdo);
     $provider = DomainMOD\Sso::isAvailableNow($pdo) ? DomainMOD\Sso::provider($pdo) : false;
@@ -71,11 +79,18 @@ try {
 } catch (Throwable $e) {
     $problem = 'unavailable';
 }
-if ($problem !== '') $refuse(DomainMOD\Sso::problemMessage($problem), $back);
+if ($problem !== '') {
+    $record_refusal($problem);
+    $refuse(DomainMOD\Sso::problemMessage($problem), $back);
+}
 
 // Over HTTPS only, at the Full DomainMOD URL's own host and port, so the callback reaches this session's host
-if (!DomainMOD\Sso::requestIsHttps($settings['full_url'])) $refuse(DomainMOD\Sso::problemMessage('https'), $back);
+if (!DomainMOD\Sso::requestIsHttps($settings['full_url'])) {
+    $record_refusal('https');
+    $refuse(DomainMOD\Sso::problemMessage('https'), $back);
+}
 if (!DomainMOD\Sso::hostMatches($settings['full_url'], $_SERVER['HTTP_HOST'] ?? '')) {
+    $record_refusal('host');
     $_SESSION['s_message_danger'] .= sprintf(htmlspecialchars(_('Single sign-on only works at %s.'), ENT_QUOTES, 'UTF-8'),
         '<a href="' . htmlspecialchars(DomainMOD\Sso::signOutReturn($settings['full_url']), ENT_QUOTES, 'UTF-8') . '">'
         . $layout->ltr(DomainMOD\Sso::baseUrl($settings['full_url'])) . '</a>') . '<BR>';
@@ -87,7 +102,10 @@ if (!DomainMOD\Sso::hostMatches($settings['full_url'], $_SERVER['HTTP_HOST'] ?? 
 // on every sign-in). A copy too old that can't be refreshed stops here.
 if (DomainMOD\Sso::isStale($provider)) {
     $refreshed = DomainMOD\Sso::refresh($pdo, $provider, DomainMOD\Sso::CACHE_KID_REFRESH);
-    if ($refreshed === false) $refuse(DomainMOD\Sso::problemMessage('stale'), $back);
+    if ($refreshed === false) {
+        $record_refusal('stale');
+        $refuse(DomainMOD\Sso::problemMessage('stale'), $back);
+    }
     $provider = $refreshed;
 } elseif (DomainMOD\Sso::isDue($provider)) {
     $refreshed = DomainMOD\Sso::refresh($pdo, $provider, DomainMOD\Sso::CACHE_REFRESH);
@@ -136,10 +154,16 @@ if ($purpose === 'sign_in') {
 }
 
 // A session ID fixed in the browser beforehand never holds the pending entry
-if (!session_regenerate_id(true)) $refuse(DomainMOD\Sso::problemMessage('unavailable'), $back);
+if (!session_regenerate_id(true)) {
+    $record_refusal('session');
+    $refuse(DomainMOD\Sso::problemMessage('unavailable'), $back);
+}
 
 $address = DomainMOD\Sso::begin($provider, $settings, $purpose, $extra, $now);
-if ($address === false) $refuse(DomainMOD\Sso::problemMessage('generation'), $back);
+if ($address === false) {
+    $record_refusal('begin');
+    $refuse(DomainMOD\Sso::problemMessage('generation'), $back);
+}
 $name = DomainMOD\Sso::displayName($provider);
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>

@@ -43,9 +43,9 @@ class NoGetActionsTest extends TestCase
         'admin/maintenance/clear-queue-processing.php', 'admin/maintenance/clear-queues.php',
         'admin/maintenance/encrypt-credentials.php', 'admin/maintenance/use-key-again.php', 'admin/scheduler/run.php',
         'admin/scheduler/update.php', 'admin/tools/send-test-email.php', 'admin/users/reset-password.php',
-        'admin/users/reset-two-factor.php', 'install/go.php', 'maintenance/update-conversions.php',
-        'maintenance/update-domain-fees.php', 'maintenance/update-hosting-fees.php', 'maintenance/update-ssl-fees.php',
-        'settings/toggles/inactive-assets/index.php');
+        'admin/users/reset-two-factor.php', 'admin/users/unlock.php', 'install/go.php',
+        'maintenance/update-conversions.php', 'maintenance/update-domain-fees.php', 'maintenance/update-hosting-fees.php',
+        'maintenance/update-ssl-fees.php', 'settings/toggles/inactive-assets/index.php');
 
     // The deletes whose refusals each redirect back to the page on their own, so their branch ends with the redirect to
     // their list instead of one back to the page

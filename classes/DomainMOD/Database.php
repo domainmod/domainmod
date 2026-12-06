@@ -92,12 +92,13 @@ class Database
      * DB_SSL_MODE: 'auto' (the default): connect as before, and only if the server or account refuses an
      * unencrypted connection (3159, or 1045 for accounts that REQUIRE SSL), connect again with TLS (encrypted,
      * certificate not checked). 'verify': always TLS, checking the certificate. 'off': never TLS.
-     * Returns array(PDO, the TLS options used, whether the certificate was checked)
+     * Returns array(PDO, the TLS options used, whether the certificate was checked). $extra holds more PDO options for
+     * every attempt, such as a short PDO::ATTR_TIMEOUT for a connection of its own (logout.php's Sign-in Log row).
      */
-    public static function connect()
+    public static function connect(array $extra = array())
     {
         $dsn = "mysql:host=" . DB_HOSTNAME . ";dbname=" . DB_NAME . ";charset=utf8";
-        $base = array(self::mysqlAttribute('INIT_COMMAND') => 'SET sql_mode="NO_ENGINE_SUBSTITUTION"',
+        $base = $extra + array(self::mysqlAttribute('INIT_COMMAND') => 'SET sql_mode="NO_ENGINE_SUBSTITUTION"',
                       \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION);
 
         if (!in_array(DB_SSL_MODE, array('auto', 'verify', 'off'), true)) {

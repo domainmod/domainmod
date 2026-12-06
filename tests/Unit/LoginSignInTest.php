@@ -125,4 +125,30 @@ class LoginSignInTest extends TestCase
         $this->assertSame('1', $_SESSION['s_read_only']);
     }
 
-} //@formatter:on
+    // The equal-time cost reads the highest bcrypt cost among active accounts, with its LIKE pattern kept literal in the
+    // query (an unescaped $__ in it was read as a PHP variable, which printed a warning on every sign-in attempt)
+    public function testEqualTimeCostReadsTheHighestStoredCostWithoutAWarning()
+    {
+        if (!extension_loaded('pdo_sqlite')) $this->markTestSkipped('pdo_sqlite is not loaded');
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec("CREATE TABLE users (active TEXT, password TEXT)");
+        $stmt = $pdo->prepare("INSERT INTO users (active, password) VALUES (:active, :password)");
+        foreach (array(array('1', 13), array('1', 12), array('0', 14)) as $row) {
+            $hash = password_hash('a', PASSWORD_BCRYPT, array('cost' => $row[1]));
+            $stmt->execute(array('active' => $row[0], 'password' => $hash));
+        }
+        Login::resetEqualTimeCost();
+        set_error_handler(function ($severity, $message) {
+            throw new \ErrorException($message, 0, $severity);
+        });
+        try {
+            $this->assertSame(13, Login::equalTimeCost($pdo));
+        } finally {
+            restore_error_handler();
+            Login::resetEqualTimeCost();
+        }
+        $source = file_get_contents(__DIR__ . '/../../classes/DomainMOD/Login.php');
+        $this->assertStringContainsString('LIKE \'\\$2_\\$__\\$%\'', $source);
+    }
+}

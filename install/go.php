@@ -1623,6 +1623,10 @@ try {
     // Redirect checks: each redirect domain's latest check (DomainMOD\RedirectCheck::tableSql())
     $pdo->query(DomainMOD\RedirectCheck::tableSql());
 
+    // The Sign-in Log (DomainMOD\SignInLog::tableSql()) and the sign-in limits (DomainMOD\SignInLimit::tableSql())
+    $pdo->query(DomainMOD\SignInLog::tableSql());
+    $pdo->query(DomainMOD\SignInLimit::tableSql());
+
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
     $pdo->query("
@@ -1972,6 +1976,8 @@ try {
             `ssl_find_suggestion` TINYINT(1) NOT NULL DEFAULT '0',
             `mfa_key_suggestion` TINYINT(1) NOT NULL DEFAULT '1',
             `dynadot_secret_suggestion` TINYINT(1) NOT NULL DEFAULT '1',
+            `sign_in_log_days` INT(10) UNSIGNED NOT NULL DEFAULT '90',
+            `sign_in_limit_key` CHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             `current_key_fingerprint` VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
@@ -2018,9 +2024,11 @@ try {
 
     $stmt = $pdo->prepare("
         INSERT INTO `settings`
-        (`full_url`, `db_version`, `email_address`, `current_key_fingerprint`, `key_history`, `insert_time`)
+        (`full_url`, `db_version`, `email_address`, `current_key_fingerprint`, `key_history`, `sign_in_limit_key`, `insert_time`)
         VALUES
-        (:full_url, :software_version, :new_system_email, :current_key_fingerprint, :key_history, :timestamp)");
+        (:full_url, :software_version, :new_system_email, :current_key_fingerprint, :key_history, :sign_in_limit_key, :timestamp)");
+    // The sign-in limits' keying secret (see DomainMOD\SignInLimit)
+    $stmt->bindValue('sign_in_limit_key', bin2hex(random_bytes(32)), PDO::PARAM_STR);
     $stmt->bindValue('current_key_fingerprint', $key_state['current'], PDO::PARAM_STR);
     $stmt->bindValue('key_history', DomainMOD\KeyState::encodeHistory($key_state['history']), PDO::PARAM_STR);
     $stmt->bindValue('full_url', $full_url, PDO::PARAM_STR);

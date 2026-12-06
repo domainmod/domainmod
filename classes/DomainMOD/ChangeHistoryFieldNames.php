@@ -113,7 +113,7 @@ class ChangeHistoryFieldNames
                     'debug_mode' => _('Debugging Mode'), 'local_php_log' => _('Local PHP Log'),
                     'two_factor_required' => _('Require MFA for All Users'),
                     'password_sign_in_admins_only' => _('Password Sign-In'),
-                    'history_retention_months' => _('Keep change history for'), 'use_watch_list' => _('Use the Watch List'),
+                    'history_retention_months' => _('Keep change history for'), 'sign_in_log_days' => _('Keep the sign-in log for'), 'use_watch_list' => _('Use the Watch List'),
                     'health_checks' => _('Domain Health Checks'), 'db_version' => _('Database Version')) + $defaults;
             case 'user':
                 return array('first_name' => _('First Name'), 'last_name' => _('Last Name'), 'username' => _('Username'),
@@ -123,7 +123,8 @@ class ChangeHistoryFieldNames
                     'recovery_codes' => _('Recovery Codes Regenerated'),
                     'devices_forgotten' => _('Remembered Devices Forgotten'), 'password_sign_in' => _('Password Sign-In') . '?',
                     'sso_allowed' => _('Single Sign-On Allowed') . '?', 'sso_linked' => _('Single Sign-On Account'),
-                    'sso_unlinked' => _('Single Sign-On Account'), 'sso_link_code' => _('Single Sign-On Link Code'));
+                    'sso_unlinked' => _('Single Sign-On Account'), 'sso_link_code' => _('Single Sign-On Link Code'),
+                    'sign_in_unlocked' => _('Sign-In Unlocked'));
             case 'sso':
                 return array('active' => _('Single Sign-On'), 'name' => _('Provider Name'), 'issuer' => _('Issuer URL'),
                     'client_id' => _('Client ID'), 'client_secret' => _('Client Secret'),

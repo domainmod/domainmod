@@ -24,17 +24,20 @@ namespace DomainMOD\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 
 /*
- * A failed sign-in is logged with the username only. The tried password was logged as asterisks (one per character),
- * which kept its length in the Debug Log (5.01.0). This is a page script, so this checks its source with comments
- * removed.
+ * A failed sign-in is logged without the typed username or anything from the password. The tried password was logged
+ * as asterisks (one per character), which kept its length in the Debug Log (5.01.0), and the typed username, which can
+ * be a password typed into the wrong box, was dropped with the Sign-in Log. This is a page script, so this checks its
+ * source with comments removed.
  */
 class SignInFailureLogTest extends TestCase
 {
-    public function testAFailedSignInLogsTheUsernameOnly()
+    public function testAFailedSignInLogsNoUsername()
     {
         $source = self::code('index.php');
-        $this->assertSame(1, preg_match("/\\\$log_message = 'Unable to login';\\s*\\\$log_extra = (array\\(.*?\\));\\s*\\\$log->warning\\(\\\$log_message, \\\$log_extra\\);/s", $source, $match));
-        $this->assertSame("array('Username' => \$new_username)", $match[1]);
+        $this->assertSame(1, substr_count($source, "\$log->warning('Unable to login');"));
+        // Every statement that writes a log entry leaves the typed username out
+        preg_match_all('/\$log->\w+\s*\([^;]*;/', $source, $statements);
+        foreach ($statements[0] as $statement) $this->assertStringNotContainsString('$new_username', $statement);
     }
 
     public function testNothingDerivedFromTheTriedPasswordIsLogged()

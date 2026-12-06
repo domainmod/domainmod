@@ -743,6 +743,8 @@ class RestoreRecovery
         $notices = array_merge($notices, self::subdomainsCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::ssoCleanup($pdo, $restore_id));
         $notices = array_merge($notices, self::feeCleanup($pdo));
+        self::signInLogCleanup($pdo, $restore_id);
+        self::signInLimitsCleanup($pdo);
         // The installation's own key state, saved before the import, put back (see KeyState::restoreWriteBack()). It
         // never fails the restore: a state that can't be written yet is kept, and the notices say so.
         $notices = array_merge($notices, KeyState::restoreWriteBack($pdo));
@@ -979,6 +981,195 @@ class RestoreRecovery
 
         DomainHostingLinks::forgetAvailability();
         return $notices;
+    }
+
+    /*
+     * The Sign-in Log after any restore (see SignInLog), before anyone can sign in again. The restore only runs the
+     * backup's own statements, so a backup without the table would leave the replaced database's rows, whose user ids
+     * could point at other accounts. The restored table is kept only when the restore's verdict found the backup complete
+     * (decidedReason() is ''), the import finished, the dump created the table and its manifest has an entry for it, the
+     * table has every column SignInLog::tableSql() makes, and its row count matches the manifest. The decision is saved in
+     * the restore's result ('log_kept') before anything changes, so a retry makes the same choice. With no result at all
+     * (Finish Restore after an interruption before the importer saved it), the log is always discarded. A discarded log
+     * is dropped, and created empty only when the restored version has it (an older one gets it from the upgrade). A kept
+     * log loses every row past the retention setting, so an old backup can't bring back entries past it: pruned in place
+     * when its definition is SignInLog::tableSql()'s (as a backup DomainMOD made always is), or otherwise rebuilt (see
+     * rebuildSignInLog()), so a hand-edited table can't stop new rows being written. A rebuild that fails keeps the
+     * imported table and throws, so Finish Restore can retry the step.
+     */
+    public static function signInLogCleanup(\PDO $pdo, $restore_id)
+    {
+        $result = self::readResult($restore_id, true);
+        if ($result !== null && array_key_exists('log_kept', $result)) {
+            $kept = (bool) $result['log_kept'];
+        } elseif ($result !== null) {
+            $columns = self::tableColumns($pdo, $GLOBALS['dbname'] ?? '');
+            $reason = self::decidedReason($result, function () use ($pdo, $result, $columns) {
+                return self::reason($pdo, $result, $columns);
+            });
+            $manifest = $result['manifest'] ?? null;
+            $kept = $reason === '' && !empty($result['import_ok'])
+                && in_array('sign_in_log', (array) ($result['tables'] ?? array()), true)
+                && is_array($manifest) && array_key_exists('sign_in_log', $manifest)
+                && isset($columns['sign_in_log']) && !array_diff(SignInLog::COLUMNS, $columns['sign_in_log']);
+            if ($kept) {
+                $kept = (int) $pdo->query("SELECT count(*) FROM `sign_in_log`")->fetchColumn() === (int) $manifest['sign_in_log'];
+            }
+            if (!self::writeResult($result + array('log_kept' => $kept))) {
+                throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
+            }
+        } else {
+            $kept = false;
+        }
+
+        $version = self::restoredVersion($pdo);
+        $has_log = $version !== null && version_compare($version, SignInLog::AVAILABLE_FROM, '>=');
+        SignInLog::resetAvailable();
+        // Leftovers from an interrupted run (a rebuild stopped after its swap leaves the unpruned rows in sign_in_log_old)
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_check`");
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_rebuild`");
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_old`");
+        if ($kept && $has_log) {
+            if (self::signInLogMatches($pdo)) {
+                // (a retention setting that can't be read removes nothing, rather than guessing)
+                $days = SignInLog::retentionDays($pdo, null);
+                if ($days !== null) {
+                    $stmt = $pdo->prepare("DELETE FROM sign_in_log WHERE last_time < :cutoff");
+                    $stmt->bindValue('cutoff', SignInLog::stamp(time() - $days * 86400), \PDO::PARAM_STR);
+                    $stmt->execute();
+                }
+            } else {
+                self::rebuildSignInLog($pdo);
+            }
+        }
+        if (!$kept) {
+            $pdo->exec("DROP TABLE IF EXISTS `sign_in_log`");
+            if ($has_log) $pdo->exec(SignInLog::tableSql());
+        }
+        SignInLog::resetAvailable();
+    }
+
+    // The columns' definitions of $table (type, nullability, default, and extra, in order), from INFORMATION_SCHEMA
+    protected static function columnDefinitions(\PDO $pdo, $table)
+    {
+        $stmt = $pdo->prepare("
+            SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, CHARACTER_SET_NAME, COLLATION_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table_name
+            ORDER BY ORDINAL_POSITION");
+        $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
+        $stmt->closeCursor();
+        return $rows;
+    }
+
+    // The indexes of $table (name, uniqueness, and columns, in order), from INFORMATION_SCHEMA
+    protected static function indexDefinitions(\PDO $pdo, $table)
+    {
+        $stmt = $pdo->prepare("
+            SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME, SUB_PART, INDEX_TYPE
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table_name
+            ORDER BY INDEX_NAME, SEQ_IN_INDEX");
+        $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
+        $stmt->closeCursor();
+        return $rows;
+    }
+
+    // The storage engine of $table, from INFORMATION_SCHEMA
+    protected static function tableEngine(\PDO $pdo, $table)
+    {
+        $stmt = $pdo->prepare("
+            SELECT ENGINE
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = :table_name");
+        $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+        $stmt->execute();
+        $engine = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return is_string($engine) ? strtolower($engine) : '';
+    }
+
+    // Whether the restored sign_in_log's columns, indexes, and storage engine are defined as SignInLog::tableSql() defines
+    // them (compared with an empty sign_in_log_check made from it, then dropped)
+    protected static function signInLogMatches(\PDO $pdo)
+    {
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_check`");
+        $pdo->exec(str_replace('CREATE TABLE IF NOT EXISTS `sign_in_log`', 'CREATE TABLE `sign_in_log_check`', SignInLog::tableSql()));
+        try {
+            return self::columnDefinitions($pdo, 'sign_in_log') === self::columnDefinitions($pdo, 'sign_in_log_check')
+                && self::indexDefinitions($pdo, 'sign_in_log') === self::indexDefinitions($pdo, 'sign_in_log_check')
+                && self::tableEngine($pdo, 'sign_in_log') === self::tableEngine($pdo, 'sign_in_log_check');
+        } finally {
+            $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_check`");
+        }
+    }
+
+    /*
+     * A kept Sign-in Log's rows within the retention setting (every row when it can't be read), copied into
+     * sign_in_log_rebuild (made from SignInLog::tableSql()), which is swapped in with one RENAME TABLE before the old table
+     * is dropped. Leftovers from an interrupted run are dropped first, so a retry starts over (the swap is atomic, so
+     * sign_in_log is always there).
+     */
+    protected static function rebuildSignInLog(\PDO $pdo)
+    {
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_rebuild`");
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_log_old`");
+        $pdo->exec(str_replace('CREATE TABLE IF NOT EXISTS `sign_in_log`', 'CREATE TABLE `sign_in_log_rebuild`', SignInLog::tableSql()));
+        $columns = '`' . implode('`, `', SignInLog::COLUMNS) . '`';
+        // (a retention setting that can't be read copies every row, rather than guessing)
+        $days = SignInLog::retentionDays($pdo, null);
+        $stmt = $pdo->prepare("
+            INSERT INTO `sign_in_log_rebuild` (" . $columns . ")
+            SELECT " . $columns . "
+            FROM `sign_in_log`" . ($days !== null ? "
+            WHERE last_time >= :cutoff" : ''));
+        if ($days !== null) $stmt->bindValue('cutoff', SignInLog::stamp(time() - $days * 86400), \PDO::PARAM_STR);
+        $stmt->execute();
+        $pdo->exec("RENAME TABLE `sign_in_log` TO `sign_in_log_old`, `sign_in_log_rebuild` TO `sign_in_log`");
+        $pdo->exec("DROP TABLE `sign_in_log_old`");
+    }
+
+    /*
+     * The sign-in limits after any restore (see SignInLimit): no lock from before the restore survives it. The table is
+     * always dropped and, when the restored version has it, created again empty from SignInLimit::tableSql(), whatever
+     * the dump held (a missing table, or one with another definition), so the limits find the table they expect. The
+     * limits' keying secret (settings.sign_in_limit_key) is added when it's missing and filled when it isn't 64
+     * lowercase hexadecimal characters, so a damaged key can't leave every check failing open. Running it twice changes
+     * nothing more.
+     */
+    public static function signInLimitsCleanup(\PDO $pdo)
+    {
+        $pdo->exec("DROP TABLE IF EXISTS `sign_in_limits`");
+        $version = self::restoredVersion($pdo);
+        if ($version !== null && version_compare($version, SignInLimit::AVAILABLE_FROM, '>=')) {
+            $pdo->exec(SignInLimit::tableSql());
+            $stmt = $pdo->query("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'settings'
+                  AND COLUMN_NAME = 'sign_in_limit_key'");
+            $key_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if (!$key_exists) {
+                $pdo->exec("ALTER TABLE `settings` ADD `sign_in_limit_key` CHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT ''");
+            }
+            $stmt = $pdo->prepare("
+                UPDATE settings
+                SET sign_in_limit_key = :sign_in_limit_key
+                WHERE sign_in_limit_key IS NULL
+                   OR sign_in_limit_key NOT REGEXP '^[0-9a-f]{64}$'");
+            $stmt->bindValue('sign_in_limit_key', bin2hex(random_bytes(32)), \PDO::PARAM_STR);
+            $stmt->execute();
+        }
+        SignInLimit::resetAvailable();
     }
 
     /*

@@ -48,8 +48,13 @@ $pending = DomainMOD\Sso::takePending(is_string($_GET['state'] ?? null) ? $_GET[
 $purpose = is_array($pending) ? $pending['purpose'] : 'sign_in';
 $back = $purpose === 'link' ? WEB_ROOT . '/settings/security/' : WEB_ROOT . '/';
 
-$fail = function ($reason, $message = null) use ($log, $back) {
+// A refused sign-in (purpose sign_in, with a pending entry) is recorded in the Sign-in Log, with the account when
+// SsoIdentity::signIn() found one. Without a pending entry the purpose is unknown, so nothing is recorded, and a link
+// flow is never counted as a failed sign-in.
+$log_refusals = is_array($pending) && $purpose === 'sign_in';
+$fail = function ($reason, $message = null, $user_id = 0, $username = '') use ($log, $back, $log_refusals) {
     $log->warning('Single sign-on refused', array('Reason' => $reason));
+    if ($log_refusals) DomainMOD\SignInLog::record('failed', $user_id, $username, 'sso', 'sso_' . $reason);
     $_SESSION['s_message_danger'] .= htmlspecialchars($message ?? _('Single sign-on failed.'), ENT_QUOTES, 'UTF-8') . '<BR>';
     header('Location: ' . $back);
     exit;
@@ -120,7 +125,7 @@ if ($purpose === 'sign_in') {
 
     $identity = new DomainMOD\SsoIdentity($pdo);
     $result = $identity->signIn($pending, $verified);
-    if (!$result['ok']) $fail($result['reason'], $result['message']);
+    if (!$result['ok']) $fail($result['reason'], $result['message'], $result['user_id'] ?? 0, $result['username'] ?? '');
 
     $user = $result['user'];
     $sso = array('time' => $now, 'revision' => $result['revision'], 'generation' => $pending['generation']);
@@ -133,6 +138,9 @@ if ($purpose === 'sign_in') {
         array('stamp' => (string) $user['stamp'], 'verified' => 1), true,
         array('db_version' => $result['db_version'], 'csrf_token' => $result['csrf_token'], 'method' => 'sso', 'sso' => $sso));
     $log->info('Signed in with single sign-on', array('User ID' => (int) $user['id'], 'How' => $result['how']));
+    $sign_in_details = array('linked' => 'sso_linked', 'email' => 'sso_email', 'create' => 'sso_created');
+    DomainMOD\SignInLog::record('sign_in', (int) $user['id'], (string) $user['username'], 'sso',
+        $sign_in_details[$result['how']] ?? 'sso_linked');
 
     header('Location: ' . WEB_ROOT . '/checks.php');
     exit;

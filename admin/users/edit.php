@@ -925,6 +925,20 @@ echo $layout->postButton('reset-password.php', _('Reset and Email New Password t
             echo '<div class="domainmod-form">' . $two_factor_card . '</div>';
         }
 
+        /*
+         * A sign-in lock (the password lock on the user's name, or MFA's code-step lock), with Unlock in a form of its
+         * own, a sibling of the Reset MFA form above, never inside it (never on the demo)
+         */
+        if (DEMO_INSTALLATION == false) {
+            $sign_in_locked_until = max($two_factor->isLocked($two_factor_state, time()) ? (int) $two_factor_state['locked_until'] : 0,
+                DomainMOD\SignInLimit::nameLockedUntil($pdo, (string) $two_factor_state['username']));
+            if ($sign_in_locked_until > 0) { ?>
+                <p class="mt-3 mb-2"><?php echo sprintf(htmlspecialchars(_('Sign-in is locked until %s.'), ENT_QUOTES, 'UTF-8'), '<bdi dir="ltr">'
+                    . htmlspecialchars($time->toUserTimezone(gmdate('Y-m-d H:i:s', $sign_in_locked_until), 'Y-m-d H:i'), ENT_QUOTES, 'UTF-8') . '</bdi>'); ?></p>
+                <div class="mb-5"><?php echo $layout->postButton('unlock.php', _('Unlock'), 'secondary', '', array('uid' => $uid)); ?></div><?php
+            }
+        }
+
     }
 ?>
 <?php } ?>

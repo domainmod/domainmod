@@ -26,6 +26,9 @@ require_once DIR_INC . '/config.inc.php';
 require_once DIR_INC . '/software.inc.php';
 require_once DIR_ROOT . '/vendor/autoload.php';
 
+// A sign-in's response is ended early with its length (see DomainMOD\System::finishResponse()), so it's never compressed
+ini_set('zlib.output_compression', '0');
+
 /*
  * The restore lock (see _includes/restore-gate.inc.php), taken before anything reads the database. Every sign-in
  * comes through here, and only an upgrade request takes the lock exclusively: it's recognised without the database, by
@@ -355,9 +358,22 @@ if ($_SESSION['s_version_error'] != '1') {
  * while s_running_login_checks is set. System::authCheck() keeps every other page closed until they're done.
  */
 $two_factor = new DomainMOD\TwoFactor();
+// The pair row a finished password sign-in writes after the response (see below), or null
+$pair_write = null;
 if ($two_factor->isAvailableNow() && !DomainMOD\Sso::isSsoSession($_SESSION)) {
 
     $sign_in_steps = $two_factor->pendingSteps($two_factor->getState($_SESSION['s_user_id']));
+
+    /*
+     * A password sign-in that has no steps left finishes here, once: its account and this request's address get a pair
+     * row (see DomainMOD\SignInLimit::writePair()), so the account gets past a lock on that address. The marker is taken
+     * out of the session now, and the row is written after the response.
+     */
+    if ($sign_in_steps === array() && !empty($_SESSION['s_sign_in_pair_pending'])) {
+        $pair_write = array('user_id' => (int) $_SESSION['s_user_id'], 'ip' => DomainMOD\SignInLog::clientIp(),
+            'generation' => (string) ($_SESSION['s_sign_in_generation'] ?? ''));
+        unset($_SESSION['s_sign_in_pair_pending']);
+    }
 
     /*
      * A password session with nothing left to do proves the account's password sign-in (users.password_proven, see
@@ -427,11 +443,24 @@ if (isset($_SESSION['s_user_redirect'])) {
     unset($_SESSION['s_user_redirect']);
 
     header('Location: ' . $temp_redirect);
-    exit;
 
 } else {
 
     header('Location: dashboard/');
-    exit;
 
 }
+
+/*
+ * The pair row, after the response. The browser opens the next page at once, so the restore lock (shared, or exclusive
+ * after an upgrade) is let go of first, then taken again through the lock file only, and the row is written only when
+ * that's held with no restore flag and the generation the session signed in under is still the current one (a restore
+ * in between could give the id to another account).
+ */
+if ($pair_write !== null) {
+    domainmod_restore_unlock();
+    DomainMOD\System::finishResponse();
+    if (domainmod_restore_relock_file_only() && DomainMOD\SignInLog::generationUnchanged($pair_write['generation'])) {
+        DomainMOD\SignInLimit::writePair($pdo, $pair_write['user_id'], $pair_write['ip']);
+    }
+}
+exit;

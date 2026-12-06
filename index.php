@@ -26,6 +26,11 @@ require_once DIR_INC . '/config.inc.php';
 require_once DIR_INC . '/software.inc.php';
 require_once DIR_ROOT . '/vendor/autoload.php';
 
+// The page is built in a buffer, so a failed sign-in can send it whole and end the response before the work that differs
+// between a real name and an unknown one (see DomainMOD\System::finishResponse()), with a length that's what is sent
+ini_set('zlib.output_compression', '0');
+ob_start();
+
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
 $log = new DomainMOD\Log('/index.php');
@@ -65,9 +70,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 $new_username = is_string($_POST['new_username'] ?? null) ? $_POST['new_username'] : '';
 $new_password = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
 
+// Work for after the response (see above), or null
+$after_response = null;
+
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password != "") {
 
     $_SESSION['s_read_only'] = '1';
+    $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
 
     /*
      * The account as stored: its id, its stored username (not the typed spelling, which the column's collation matches
@@ -86,10 +95,43 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
     $account = $stmt->fetch(PDO::FETCH_ASSOC);
     $stmt->closeCursor();
 
+    /*
+     * The sign-in limits (see .data/plans/SIGNIN-LOG-PLAN.local.md, section 3): the request's remembered-device tokens
+     * looked up together, then the name's, the address's, and the pair's rows read in one statement, the same reads for
+     * every name. A lock stops the password check, which one equal-time dummy check replaces.
+     */
+    $client_ip = DomainMOD\SignInLog::clientIp();
+    $account_id = $account ? (int) $account['id'] : 0;
+    $device_passes = false;
+    $device_cookies = DomainMOD\SignInLimit::deviceCookies($_COOKIE);
+    if ($device_cookies !== array()) {
+        try {
+            if (DomainMOD\SignInLimit::isAvailable($pdo)) {
+                $device_accounts = DomainMOD\SignInLimit::deviceAccounts($pdo, $device_cookies, time());
+                $limit_full_url = (string) $pdo->query("SELECT full_url FROM settings LIMIT 1")->fetchColumn();
+                $device_passes = DomainMOD\SignInLimit::devicePasses($device_cookies, $device_accounts, $account_id,
+                    $account ? (string) $account['password'] : '', $limit_full_url);
+            }
+        } catch (\Throwable $e) {
+            $device_passes = false;
+        }
+    }
+    // The name is keyed by the matched account's stored username, so every spelling the lookup accepts shares its counter
+    $limit = DomainMOD\SignInLimit::check($pdo, $new_username, $account ? (string) $account['username'] : null, $client_ip,
+        $account_id, $device_passes);
+
+    // Every failed check takes the time of one check at the equal-time cost, whether or not an account matched
+    $equal_cost = DomainMOD\Login::equalTimeCost($pdo);
+    $legacy_hash = $user->generateLegacyHash($new_password);
+
     $password_right = false;
     $is_legacy = false;
-    if ($account) {
-        if (hash_equals((string) $account['password'], $user->generateLegacyHash($new_password))) {
+    if ($limit['refused']) {
+        DomainMOD\Login::dummyCheck($new_password, $equal_cost);
+    } elseif (!$account) {
+        DomainMOD\Login::dummyCheck($new_password, $equal_cost);
+    } else {
+        if (hash_equals((string) $account['password'], $legacy_hash)) {
             // A password stored in the older format moves to the current one. password_hash() can't take a NUL byte,
             // so a password with one can't move, and the sign-in fails, as it always has.
             try {
@@ -103,8 +145,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
             }
         } elseif (password_verify($new_password, (string) $account['password'])) {
             $password_right = true;
+        } else {
+            DomainMOD\Login::padCheck($new_password, DomainMOD\Login::hashCost($account['password']), $equal_cost);
         }
     }
+    // A paired account's wrong password at a locked address shows the lock too, as an unpaired attempt there does
+    $show_lock = $limit['refused'] || ($limit['paired_locked'] && !$password_right);
 
     if ($password_right) {
 
@@ -244,10 +290,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
                     : _('Your account signs in with single sign-on, not a password.');
             }
             $_SESSION['s_message_danger'] .= htmlspecialchars($sso_refusal, ENT_QUOTES, 'UTF-8') . '<BR>';
+            DomainMOD\SignInLog::record('failed', $user_id, $start_username, 'password',
+                $refused === 'admins_only' ? 'admins_only' : 'password_off');
 
         } elseif ($prepared === null) {
 
             $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+            DomainMOD\SignInLog::record('failed', $user_id, $start_username, 'password', 'not_finished');
 
         } elseif ($code_step) {
 
@@ -256,10 +305,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
             $_SESSION['s_two_factor_pending'] = array('user_id' => $user_id, 'username' => $start_username,
                 'password_hash' => $save_hash, 'stamp' => (string) $two_factor_state['stamp'], 'time' => $now,
                 'wrong' => 0, 'language' => $user_language,
-                'language_until' => $now + DomainMOD\TwoFactor::PENDING_SECONDS);
+                'language_until' => $now + DomainMOD\TwoFactor::PENDING_SECONDS,
+                'generation' => DomainMOD\SignInLog::captureGeneration());
             $_SESSION['s_csrf_token'] = $prepared['csrf_token'];
 
+            // The password is proven, so the name's counter goes, after the response (the redirect opens two-factor.php
+            // at once, so the restore lock is let go of first and taken again through the lock file only, and without
+            // it, or after a restore in between, the counter just ends with its window or its lock)
             header("Location: two-factor.php");
+            $generation_before = DomainMOD\RestoreGeneration::peek();
+            domainmod_restore_unlock();
+            DomainMOD\System::finishResponse();
+            if (domainmod_restore_relock_file_only() && DomainMOD\SignInLog::generationUnchanged($generation_before)) {
+                DomainMOD\SignInLimit::clearName($pdo, $limit['name']);
+            }
             exit;
 
         } else {
@@ -272,6 +331,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
             // The session ID was replaced just before the write
             $login->completeSignIn($user_id, $start_username, $save_hash, $two_factor_session, true, $prepared);
+            // checks.php writes the pair row once the sign-in has no steps left (see DomainMOD\SignInLimit::writePair())
+            $_SESSION['s_sign_in_pair_pending'] = 1;
+            DomainMOD\SignInLog::record('sign_in', $user_id, $start_username, 'password', $device_stamp !== false ? 'device' : 'password');
 
             // The sign-in has just checked the password, so a restricted session's setup step (two-factor sign-in
             // is required and not set up yet) doesn't ask for it again for the next 10 minutes
@@ -281,18 +343,63 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
 
             if ($user_language !== '') $_SESSION['s_default_language'] = $user_language;
             header("Location: checks.php");
+            $generation_before = DomainMOD\RestoreGeneration::peek();
+            domainmod_restore_unlock();
+            DomainMOD\System::finishResponse();
+            if (domainmod_restore_relock_file_only() && DomainMOD\SignInLog::generationUnchanged($generation_before)) {
+                DomainMOD\SignInLimit::clearName($pdo, $limit['name']);
+            }
             exit;
 
         }
 
     } else {
 
-        $log_message = 'Unable to login';
-        $log_extra = array('Username' => $new_username);
-        $log->warning($log_message, $log_extra);
+        // The typed name is never kept, here or anywhere (a password typed into the Username box by mistake)
+        $log->warning('Unable to login');
 
-        $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
-        $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+        if ($show_lock) {
+            $_SESSION['s_message_danger'] .= htmlspecialchars(sprintf(ngettext('Too many failed sign-ins. Please sign in again in %d minute.',
+                'Too many failed sign-ins. Please sign in again in %d minutes.', $limit['minutes']), $limit['minutes']), ENT_QUOTES, 'UTF-8') . '<BR>';
+        } else {
+            $_SESSION['s_message_danger'] .= _('Login Failed') . '<BR>';
+        }
+
+        // What differs between a real name and an unknown one waits until the page has been sent (see the top)
+        $after_response = function () use ($pdo, $new_username, $account, $limit, $show_lock) {
+            $name_locked_until = DomainMOD\SignInLimit::countFailure($pdo, $limit['count']);
+            if ($show_lock) {
+                DomainMOD\SignInLog::record('failed', $account ? (int) $account['id'] : 0, $account ? (string) $account['username'] : '', 'password', 'locked');
+            } elseif ($account) {
+                DomainMOD\SignInLog::record('failed', (int) $account['id'], (string) $account['username'], 'password', 'wrong_password');
+            } else {
+                $inactive = false;
+                try {
+                    if (DomainMOD\SignInLog::isAvailable($pdo)) {
+                        $stmt = $pdo->prepare("
+                            SELECT id, username
+                            FROM users
+                            WHERE username = :new_username
+                              AND active = '0'");
+                        $stmt->bindValue('new_username', $new_username, PDO::PARAM_STR);
+                        $stmt->execute();
+                        $inactive = $stmt->fetch(PDO::FETCH_ASSOC);
+                        $stmt->closeCursor();
+                    }
+                } catch (\Throwable $e) {
+                    $inactive = null;
+                }
+                if ($inactive) {
+                    DomainMOD\SignInLog::record('failed', (int) $inactive['id'], (string) $inactive['username'], 'password', 'inactive');
+                } elseif ($inactive === false) {
+                    DomainMOD\SignInLog::record('failed', 0, '', 'password', 'unknown_user');
+                }
+            }
+            // Only the failure that set the name's lock emails the account (an active one only, never on the demo)
+            if ($name_locked_until > 0 && $account) {
+                DomainMOD\SignInLimit::sendLockEmail($pdo, (int) $account['id'], $name_locked_until);
+            }
+        };
 
     }
 
@@ -423,3 +530,13 @@ if (DEMO_INSTALLATION == false) { ?>
 <?php require_once DIR_INC . '/layout/footer-login.inc.php'; ?>
 </body>
 </html>
+<?php
+// A failed sign-in's page is sent and the response ended before its counting, Sign-in Log row, and lock email
+if ($after_response !== null) {
+    DomainMOD\System::finishResponse();
+    try {
+        $after_response();
+    } catch (\Throwable $e) {
+        error_log('DomainMOD: a failed sign-in could not be recorded: ' . $e->getMessage());
+    }
+}

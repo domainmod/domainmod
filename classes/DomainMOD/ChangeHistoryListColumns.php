@@ -675,6 +675,7 @@ class ChangeHistoryListColumns extends ListColumns
         if ($type === 'setting' && $field === 'history_retention_months') {
             return (int) $value === 0 ? _('Forever') : sprintf(ngettext('%s Year', '%s Years', (int) $value / 12), (int) $value / 12);
         }
+        if ($type === 'setting' && $field === 'sign_in_log_days') return SignInLog::retentionLabel((int) $value);
         if ($type === 'user_set' && $field === 'dark_mode') {
             return array('0' => _('Light'), '1' => _('Dark'), '2' => _('Auto (follows your system setting)'))[$value] ?? $value;
         }
@@ -694,6 +695,8 @@ class ChangeHistoryListColumns extends ListColumns
         if ($field === 'sso_linked' || $field === 'sso_unlinked' || $field === 'sso_link_code') {
             return array('linked' => _('Linked'), 'unlinked' => _('Unlinked'), 'made' => _('Link code made'))[$value] ?? '';
         }
+        // An administrator ended a user's sign-in locks (admin/users/unlock.php)
+        if ($field === 'sign_in_unlocked') return $value === 'unlocked' ? _('Unlocked') : '';
         if ($field === 'history_clear' || $field === 'history_clear_done') {
             return sprintf(ngettext('%s change', '%s changes', (int) $value), number_format((int) $value));
         }

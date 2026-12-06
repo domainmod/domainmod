@@ -35,6 +35,24 @@ class Maintenance
         $this->time = new Time();
     }
 
+    /*
+     * The Sign-in Log's entries past its retention setting, and the sign-in limits' expired rows, each in its own try,
+     * so a failure is logged and the rest of the clean-up still runs
+     */
+    protected function pruneSignIns($pdo)
+    {
+        try {
+            SignInLog::prune($pdo);
+        } catch (\Throwable $e) {
+            $this->log->error('Unable to prune the Sign-in Log', array('Error' => $e->getMessage()));
+        }
+        try {
+            SignInLimit::prune($pdo);
+        } catch (\Throwable $e) {
+            $this->log->error('Unable to prune the sign-in limits', array('Error' => $e->getMessage()));
+        }
+    }
+
     // $user_id is who started it (Run Now on the Task Scheduler page), or 0 for DomainMOD itself (cron)
     public function performCleanup($user_id = 0)
     {
@@ -136,6 +154,7 @@ class Maintenance
 
         // The Change History's pruning, and any custom field columns a delete or add left part-way
         (new ChangeHistory($pdo))->prune();
+        $this->pruneSignIns($pdo);
         $this->dropOrphanCustomFieldColumns();
         // Refresh Domains schedules whose domain is gone (a failure is logged, so the rest of the run goes on)
         try {

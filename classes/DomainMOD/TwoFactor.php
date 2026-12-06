@@ -879,6 +879,72 @@ class TwoFactor
     }
 
     /*
+     * An admin ends a user's sign-in locks (Edit User's Unlock): MFA's code-step lock (failures and lock time cleared, in
+     * one transaction that locks both users' rows through lockAdmin(), with a sign_in_unlocked event in the Change
+     * History), then, after that commits, the name's password lock (SignInLimit::endNameLock(), its own statement, so a
+     * missing or busy limits table never undoes the MFA unlock). It works for an account without MFA. Never the admin's
+     * own account (its lock ends on its own), and only the primary administrator (username admin) can unlock that
+     * account. Returns array('user' => the user's row, 'mfa' => whether an MFA lock was ended, 'name' => whether the
+     * password lock could be checked and ended), or 'refused', 'own', or 'primary'.
+     */
+    public function adminUnlock($admin_id, $password_hash, $stamp, $user_id, ?array $session = null)
+    {
+        if ((int) $admin_id === (int) $user_id) return 'own';
+
+        $this->pdo->beginTransaction();
+
+        try {
+
+            $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ADMIN, (int) $admin_id);
+            $rows = $this->lockAdmin($admin_id, $password_hash, $stamp, $user_id, $session);
+            $user = $rows ? ($rows[(int) $user_id] ?? null) : null;
+
+            if (!$rows || !$user) {
+                $result = 'refused';
+            } elseif ((string) $user['username'] === 'admin' && (string) $rows[(int) $admin_id]['username'] !== 'admin') {
+                $result = 'primary';
+            } else {
+                $stmt = $this->pdo->prepare("
+                    SELECT two_factor_locked_until
+                    FROM users
+                    WHERE id = :user_id");
+                $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+                $stmt->execute();
+                $mfa_locked = (int) $stmt->fetchColumn() > time();
+                $stmt->closeCursor();
+
+                $stmt = $this->pdo->prepare("
+                    UPDATE users
+                    SET two_factor_failures = '0',
+                        two_factor_locked_until = '0'
+                    WHERE id = :user_id");
+                $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+                $stmt->execute();
+                $history_op->event('user', (int) $user_id, 'sign_in_unlocked', 'unlocked');
+                $result = array('user' => $user, 'mfa' => $mfa_locked);
+            }
+
+            if (is_array($result)) {
+                $history_op->finish();
+                $this->pdo->commit();
+            } else {
+                $this->pdo->rollBack();
+            }
+
+        } catch (\Throwable $e) {
+
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+
+        }
+
+        // The password lock, keyed from the stored username, once the MFA unlock has committed
+        if (is_array($result)) $result['name'] = SignInLimit::endNameLock($this->pdo, (string) $result['user']['username']);
+
+        return $result;
+    }
+
+    /*
      * Turns "Require MFA for All Users" on or off, in a transaction that locks the settings row and the
      * admin's row and checks the admin again. It can only be turned on by an admin who has two-factor sign-in on
      * themselves. Turning it on also changes the stamp of every user who doesn't have it on, so their sessions end and
@@ -966,11 +1032,13 @@ class TwoFactor
      * it wasn't them. $user is a row with first_name, last_name, username, and email_address. A failed email is logged
      * and never stops the page, since the change itself is already saved.
      */
-    public function sendNotice($event, $user)
+    public function sendNotice($event, $user, $until = '')
     {
         if (defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true) return;
 
         $two_factor_event = $event;
+        // For 'sign_in_locked' (a password sign-in lock, see SignInLimit), when the lock ends, as the user reads it
+        $sign_in_locked_until = (string) $until;
         $first_name = $user['first_name'];
         $last_name = $user['last_name'];
         $username = $user['username'];

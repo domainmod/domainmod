@@ -34,6 +34,9 @@ $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
 $log = new DomainMOD\Log('/admin/backup/download/index.php');
 
+// DEMO_INSTALLATION, so a session this page ends is recorded in the Sign-in Log (never on the demo), and the demo's
+// backup blanks the log's visitors (below)
+require_once DIR_INC . '/config-demo.inc.php';
 require_once DIR_INC . '/debug.inc.php';
 
 $system->authCheck();
@@ -126,8 +129,10 @@ DomainMOD\SessionLock::release();
 
 try {
 
+    // The runtime tables (the sign-in limits) are backed up empty, so a restore never brings back a lock
     $DumpSettings = array(
-        'add-drop-table' => true
+        'add-drop-table' => true,
+        'no-data' => DomainMOD\ChangeHistory::RUNTIME_TABLES
     );
 
     $dump = new IMysqldump\Mysqldump('mysql:host=' . $dbhostname . ';dbname=' . $dbname, $dbusername, $dbpassword, $DumpSettings,
@@ -145,6 +150,10 @@ try {
     $dump->setTransformTableRowHook(function ($table_name, array $row) use (&$key_counts) {
         if ($table_name === 'users' || isset(DomainMOD\SecretBox::COLUMNS[$table_name])) {
             DomainMOD\CredentialCleanup::countRow($key_counts, $table_name, $row);
+        }
+        // On the demo, the Sign-in Log's rows keep their count but show no visitor any address, name, or account
+        if ($table_name === 'sign_in_log' && DEMO_INSTALLATION) {
+            $row = DomainMOD\SignInLog::blankRow($row);
         }
         return $row;
     });

@@ -26,6 +26,9 @@ require_once DIR_INC . '/config.inc.php';
 require_once DIR_INC . '/software.inc.php';
 require_once DIR_ROOT . '/vendor/autoload.php';
 
+// A reset request's redirect is ended early with an empty body (below), so it's never compressed
+ini_set('zlib.output_compression', '0');
+
 $deeb = DomainMOD\Database::getInstance();
 $system = new DomainMOD\System();
 $maint = new DomainMOD\Maintenance();
@@ -98,7 +101,8 @@ if ($reset_id > 0 || $reset_token !== '') {
         // remembered devices (two-factor sign-in), in the same transaction. It's recorded in the
         // Change History as an emailed reset, the account's own change, since whoever had the link acted for it.
         $two_factor = new DomainMOD\TwoFactor();
-        $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result) {
+        $reset_username = '';
+        $changed = $two_factor->changePassword($result->id, function () use ($pdo, $time, $user, $new_password, $result, &$reset_username) {
 
             // Locked and checked again inside the write (the settings row, the provider's row with a locking read, then
             // the user's), so a policy or provider change saved in between still applies, and only while the account
@@ -106,6 +110,8 @@ if ($reset_id > 0 || $reset_token !== '') {
             // to an address an administrator has just corrected
             $locked = DomainMOD\Sso::lockForPassword($pdo, $result->id);
             if ($locked['refused'] !== '' || !hash_equals((string) $locked['user']['email_address'], (string) $result->email_address)) return false;
+            // The username as the locked row has it, for ending its sign-in lock once this commits (below)
+            $reset_username = (string) $locked['user']['username'];
 
             $stmt = $pdo->prepare("
                 UPDATE users
@@ -134,6 +140,13 @@ if ($reset_id > 0 || $reset_token !== '') {
 
         }
 
+        // The link was used: recorded, and the name's password sign-in lock ends, so the emailed password works at once
+        // (with no limits yet, before the database update, there's no lock to end and nothing to report)
+        DomainMOD\SignInLog::record('reset', $result->id, $reset_username !== '' ? $reset_username : $result->username, 'password', 'used');
+        if ($reset_username !== '' && DomainMOD\SignInLimit::isAvailable($pdo) && !DomainMOD\SignInLimit::endNameLock($pdo, $reset_username)) {
+            error_log("DomainMOD: a password reset couldn't end the account's sign-in lock");
+        }
+
         $first_name = $result->first_name;
         $last_name = $result->last_name;
         $username = $result->username;
@@ -150,7 +163,11 @@ if ($reset_id > 0 || $reset_token !== '') {
     // A GET only shows the confirmation button, so a mail scanner following the link doesn't reset the password
     $show_confirm = true;
 
-} elseif ($user_identifier != '') {
+} elseif ($user_identifier != '' && $_SERVER['REQUEST_METHOD'] == 'POST') {
+
+    // The request form carries the security token, so another site can't use up a visitor's address's allowance
+    $csrf = new DomainMOD\Csrf();
+    $csrf->check(WEB_ROOT . '/reset.php');
 
     $stmt = $pdo->prepare("
         SELECT id, first_name, last_name, username, email_address, `password`" . $policy_columns . "
@@ -165,7 +182,7 @@ if ($reset_id > 0 || $reset_token !== '') {
 
     // The same message either way, so the page doesn't reveal which accounts exist
     $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
-    $_SESSION['s_message_success'] .= _("If there's a matching username or email address, a link to reset your password has been emailed to it.") . '<BR>';
+    $_SESSION['s_message_success'] .= _("If that username or email address matches an account that can sign in with a password, a password reset link will be sent to the account's email address, unless too many were requested in the last hour. If it doesn't arrive, wait an hour before trying again.") . '<BR>';
 
     /*
      * Finish the response before sending any email, so the response time doesn't reveal whether the account exists
@@ -175,9 +192,15 @@ if ($reset_id > 0 || $reset_token !== '') {
     ignore_user_abort(true);
     header('Location: ' . $web_root . "/");
     header('Connection: close');
+    // (always, even if a server setting keeps compression on, so the browser never waits for the work after it: the
+    // redirect has no body, and the connection closes)
     header('Content-Length: 0');
+    // A buffer that can't be removed is flushed instead, which ends the loop
     while (ob_get_level() > 0) {
-        ob_end_flush();
+        if (!@ob_end_flush()) {
+            @ob_flush();
+            break;
+        }
     }
     flush();
     if (function_exists('fastcgi_finish_request')) {
@@ -186,7 +209,18 @@ if ($reset_id > 0 || $reset_token !== '') {
 
     // Nothing changes yet: the user gets a link, and the password is only reset once the link is used. A user who can't
     // sign in with a password gets nothing, with the same answer as for an unknown address.
-    if ($result && DomainMOD\Sso::passwordAllowed($pdo, (array) $result)) {
+    /*
+     * The limits (see DomainMOD\SignInLimit::resetAllowed()): the address's allowance counts every request, and only a
+     * request within it, for an account that may use a password, counts toward the account's. A request over either
+     * sends nothing. Only a matching account's request is recorded.
+     */
+    $reset_eligible = $result && DomainMOD\Sso::passwordAllowed($pdo, (array) $result);
+    $reset_allowed = DomainMOD\SignInLimit::resetAllowed($pdo, DomainMOD\SignInLog::clientIp(), $reset_eligible ? (int) $result->id : 0);
+    if ($reset_eligible) {
+        DomainMOD\SignInLog::record('reset', $result->id, $result->username, 'password', $reset_allowed ? 'requested' : 'limited');
+    }
+
+    if ($reset_eligible && $reset_allowed) {
 
         $expires = time() + $reset_link_lifetime;
         $reset_query = 'id=' . $result->id . '&expires=' . $expires . '&token=' .
@@ -245,6 +279,7 @@ if ($reset_id > 0 || $reset_token !== '') {
         <p class="login-box-msg"><?php echo _('Username or Email Address'); ?></p>
 
         <form method="post">
+            <?php echo $form->showCsrfField(); ?>
             <div class="input-group has-validation mb-3">
                 <input type="text" class="form-control<?php echo $form->errorClass('user_identifier'); ?>" placeholder="<?php echo htmlspecialchars(_('Username or Email Address'), ENT_QUOTES, 'UTF-8'); ?>" maxlength="100" name="user_identifier" id="<?php echo $form->fieldId('user_identifier'); ?>"<?php echo $form->errorAttributes('user_identifier'); ?><?php if (!DomainMOD\System::$error_shown && $_SERVER['REQUEST_METHOD'] !== 'POST') echo ' autofocus'; // not when there's an error to read first ?>>
                 <?php echo $form->errorFeedback('user_identifier'); ?>

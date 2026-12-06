@@ -76,7 +76,8 @@ class SubdomainsTest extends TestCase
     public function testTheGenerationLockFileIsShared()
     {
         $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/RestoreGeneration.php');
-        $this->assertSame(2, substr_count($source, '$lock = self::openLock($folder);'));
+        // current() and write(), and the Sign-in Log's peek() and initialize()
+        $this->assertSame(4, substr_count($source, '$lock = self::openLock($folder);'));
         $this->assertStringContainsString("if (\$lock === false) return @fopen(\$path, 'r');", $source);
         $this->assertStringContainsString('@chmod($path, 0664);', $source);
         // and so is the generation file itself, and the Find task's record of which group started

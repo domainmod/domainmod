@@ -187,6 +187,69 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['history_form'] ?? '') === '
 }
 
 /*
+ * How long the Sign-in Log is kept (DomainMOD\SignInLog), saved by its own form in the same shape as the Change History
+ * setting's, once the database update has added the log, and never on the demo, which keeps no log
+ */
+$sign_in_log_available = DomainMOD\SignInLog::isAvailable($pdo) && DEMO_INSTALLATION != true;
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['sign_in_log_form'] ?? '') === '1') {
+
+    $new_sign_in_log_days = filter_var($_POST['new_sign_in_log_days'] ?? '', FILTER_VALIDATE_INT);
+
+    // The administrator and read-only flags as the database has them now, read with the user's row locked in the same
+    // transaction as the save, since a shorter setting lets the next System Cleanup remove entries for good
+    $sign_in_log_saved = false;
+    if ($sign_in_log_available && in_array($new_sign_in_log_days, DomainMOD\SignInLog::RETENTION_CHOICES, true)) {
+
+        $pdo->beginTransaction();
+        try {
+            // One administration action, recorded in the Change History (administrators only)
+            $sign_in_log_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            // The settings row lock first, before the user's row, the order every settings write takes (see
+            // DomainMOD\KeyState)
+            DomainMOD\KeyState::lock($pdo);
+            $stmt = $pdo->prepare("
+                SELECT admin, read_only
+                FROM users
+                WHERE id = :user_id
+                  AND active = '1'
+                FOR UPDATE");
+            $stmt->bindValue('user_id', (int) $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $sign_in_log_user = $stmt->fetch();
+            $stmt->closeCursor();
+            if ($sign_in_log_user && (int) $sign_in_log_user->admin === 1 && (int) $sign_in_log_user->read_only === 0) {
+                $sign_in_log_before = $sign_in_log_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN), array('sign_in_log_days'));
+                $stmt = $pdo->prepare("
+                    UPDATE settings
+                    SET sign_in_log_days = :sign_in_log_days,
+                        update_time = :update_time");
+                $stmt->bindValue('sign_in_log_days', $new_sign_in_log_days, PDO::PARAM_INT);
+                $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+                $stmt->execute();
+                $sign_in_log_op->compare($sign_in_log_before);
+                $sign_in_log_saved = true;
+            }
+            $sign_in_log_op->finish();
+            $pdo->commit();
+        } catch (Exception $e) {
+            if ($pdo->inTransaction()) $pdo->rollback();
+            throw $e;
+        }
+
+    }
+
+    if ($sign_in_log_saved) {
+        $_SESSION['s_message_success'] .= _('The Sign-In Log setting was updated.') . '<BR>';
+    } else {
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+    }
+
+    header("Location: index.php");
+    exit;
+
+}
+
+/*
  * The Domain Health checks that count (DomainMOD\DomainHealth), saved by their own form as one setting, once the 5.01.0
  * database update has added it. An empty submission means every check off, never the defaults. Saved the same way as
  * the Watch List switch below, with the user's row rechecked under its lock, and recorded in the Change History.
@@ -692,6 +755,22 @@ if ($history_available) {
     echo $form->showDropdownBottom('</div>');
     echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Change History'), 'change-history', ob_get_clean())
         . $form->showSubmitButton(_('Update Change History Setting'), '', '') . $form->showFormBottom('') . '</div>';
+
+}
+
+// How long the Sign-in Log is kept (see above)
+if ($sign_in_log_available) {
+
+    $sign_in_log_days = DomainMOD\SignInLog::retentionDays($pdo);
+    ob_start();
+    echo $form->showInputHidden('sign_in_log_form', '1');
+    echo $form->showDropdownTop('new_sign_in_log_days', _('Keep the sign-in log for'), _('Older entries are removed by the daily System Cleanup task.'), '', '<div class="domainmod-span-all mb-3">');
+    foreach (DomainMOD\SignInLog::RETENTION_CHOICES as $retention_days) {
+        echo $form->showDropdownOption($retention_days, DomainMOD\SignInLog::retentionLabel($retention_days), $sign_in_log_days);
+    }
+    echo $form->showDropdownBottom('</div>');
+    echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Sign-In Log'), 'sign-in-log', ob_get_clean())
+        . $form->showSubmitButton(_('Update Sign-In Log Setting'), '', '') . $form->showFormBottom('') . '</div>';
 
 }
 

@@ -63,6 +63,8 @@ $state = $two_factor_available ? $two_factor->getState($user_id) : false;
 // one every write below is tied to), so a change made in another session meanwhile always wins
 if ($two_factor_available && (!$state || !hash_equals((string) $state['stamp'], (string) ($_SESSION['s_two_factor_stamp'] ?? '')))) {
 
+    // Recorded in the Sign-in Log once, with the reason, as System::authCheck() records it
+    DomainMOD\SignInLog::sessionEnded($pdo);
     header('Location: ' . WEB_ROOT . '/logout.php');
     exit;
 
@@ -903,6 +905,57 @@ if ($no_password) {
         echo $form->showFormBottom('</div>');
 
     }
+
+}
+
+/*
+ * Recent Sign-In Activity: the user's own last 10 rows of the Sign-In Log (see DomainMOD\SignInLogList::recentFor()),
+ * with the same labels as the administrators' page. Rows without a user never show. A password session doesn't see it
+ * while the account has sign-in steps left (read live) or the sign-in checks are running, so someone with only the
+ * password can't read the account's history here. Hidden on the demo and before the database update, and a failed read
+ * hides the card rather than the page.
+ */
+$recent_rows = array();
+$recent_steps_left = !$sso_session && (($two_factor_available && $steps) || ($_SESSION['s_running_login_checks'] ?? '') == '1');
+if (!$recent_steps_left && !DomainMOD\SignInLog::isOff() && DomainMOD\SignInLog::isAvailable($pdo)) {
+    try {
+        $recent_list = new DomainMOD\SignInLogList($pdo, $_SESSION['s_default_timezone'] ?? 'UTC');
+        $recent_rows = $recent_list->recentFor($user_id, 10);
+    } catch (Throwable $e) {
+        $recent_rows = array();
+    }
+}
+if ($recent_rows) {
+
+    $recent_password = !$no_password && (!is_array($sso_user) || DomainMOD\Sso::passwordAllowed($pdo, $sso_user));
+    ob_start(); ?>
+    <div class="domainmod-span-all table-responsive">
+        <table class="table table-sm table-striped mb-2">
+            <thead>
+            <tr>
+                <th scope="col"><?php echo _('Time'); ?></th>
+                <th scope="col"><?php echo _('Event'); ?></th>
+                <th scope="col"><?php echo _('IP Address'); ?></th>
+                <th scope="col"><?php echo _('Method'); ?></th>
+                <th scope="col"><?php echo _('Details'); ?></th>
+            </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($recent_rows as $recent_row) {
+                // The administrators' page's cells without its User column
+                $recent_cells = $recent_list->cells($recent_row);
+                unset($recent_cells[2]); ?>
+                <tr>
+                    <?php foreach ($recent_cells as $recent_cell) { ?>
+                        <td><?php echo $recent_cell; ?></td>
+                    <?php } ?>
+                </tr>
+            <?php } ?>
+            </tbody>
+        </table>
+    </div>
+    <p class="domainmod-span-all mb-0"><?php echo $recent_password ? _("If you don't recognize one of these, change your password and tell an administrator.") : _("If you don't recognize one of these, tell an administrator."); ?></p><?php
+    echo '<div class="domainmod-form mb-5">' . $layout->formSection(_('Recent Sign-In Activity'), 'recent-sign-ins', ob_get_clean()) . '</div>';
 
 }
 ?>

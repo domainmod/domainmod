@@ -68,6 +68,16 @@ $dbpassword = 'dbPassword123';
 // steps. If it gets it wrong, set it here: docker, git, zip, or softaculous.
 // $install_type = 'zip';
 
+// Trusted Reverse Proxies (optional)
+// Behind a reverse proxy, every visitor seems to come from the proxy's own address, so the Sign-in Log shows that address
+// and the sign-in limits can't tell visitors apart. List the proxies' own addresses here, separated by commas (CIDR
+// ranges such as 172.18.0.0/24 are allowed), and DomainMOD reads the visitor's address from the X-Forwarded-For header
+// those proxies add. Each listed proxy must add the address it received the request from to the end of that header (as
+// nginx's $proxy_add_x_forwarded_for, Caddy, and Traefik do), never pass on the header it received unchanged. List only
+// the proxies that forward requests to DomainMOD, never a whole private range that your visitors also use, since a
+// visitor at a listed address could then write any address they like.
+// $trusted_proxies = '172.18.0.2, 192.0.2.10';
+
 // Outbound Requests (optional)
 // DomainMOD's lookups and the hosts an administrator enters never connect to cloud metadata (169.254.169.254) or the
 // other link-local and special-use addresses. By default ('allow'), the hosts an administrator enters (Data Warehouse servers, the SMTP server, and the single sign-on

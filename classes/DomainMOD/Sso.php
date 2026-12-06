@@ -995,16 +995,18 @@ class Sso
      * Why an SSO session is no longer valid, or '' (System::authCheckResult() runs it on every page): single sign-on is
      * available and turned on, the provider's revision and the restore generation are the ones the session signed in
      * with, Session Length hasn't passed, and the HTTPS conditions still hold. $settings is the settings row the check
-     * read, and $provider the provider's row (a locking read inside a write's transaction).
+     * read, and $provider the provider's row (a locking read inside a write's transaction). $generation_matched says the
+     * caller has already found the session's restore generation current (the Sign-in Log's SignInLog::endReason(), from
+     * the request's one peek), so the blocking RestoreGeneration::matches() isn't called.
      */
-    public static function sessionProblem($pdo, array $session, $settings, $provider, $now = null)
+    public static function sessionProblem($pdo, array $session, $settings, $provider, $now = null, $generation_matched = false)
     {
         $now = $now ?? time();
         if (defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true) return 'demo';
         if (!self::isAvailableNow($pdo)) return 'unavailable';
         if (!is_array($provider) || (int) $provider['active'] !== 1) return 'off';
         if ((int) ($session['s_sso_revision'] ?? -1) !== (int) $provider['revision']) return 'revision';
-        if (!RestoreGeneration::matches($session['s_sso_generation'] ?? '')) return 'generation';
+        if (!$generation_matched && !RestoreGeneration::matches($session['s_sso_generation'] ?? '')) return 'generation';
         $hours = min(self::SESSION_HOURS_MAX, max(self::SESSION_HOURS_MIN, (int) $provider['session_hours']));
         $started = (int) ($session['s_sso_time'] ?? 0);
         if ($started <= 0 || $now < $started || $now - $started >= $hours * 3600) return 'expired';

@@ -35,6 +35,9 @@ define('DB_SSL_CA', $dbsslca ?? '');
 define('CRON_KEY', isset($cron_key) ? trim((string) $cron_key) : '');
 // Optional installation type for the Upgrade page (see config.SAMPLE.inc.php). Older config files don't have one.
 define('INSTALL_TYPE', isset($install_type) ? strtolower(trim((string) $install_type)) : '');
+// Optional list of trusted reverse proxies, whose X-Forwarded-For the Sign-in Log and the sign-in limits believe (see
+// config.SAMPLE.inc.php and DomainMOD\SignInLog::clientIp()). Older config files don't have one.
+define('TRUSTED_PROXIES', isset($trusted_proxies) ? trim((string) $trusted_proxies) : '');
 // Optional key that encrypts two-factor sign-in secrets (see config.SAMPLE.inc.php). Older config files don't have one.
 define('SECRET_KEY', isset($secret_key) ? trim((string) $secret_key) : '');
 // Optional previous key, kept while values encrypted with it are still read (see config.SAMPLE.inc.php). Older config
