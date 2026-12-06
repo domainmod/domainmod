@@ -30,6 +30,8 @@ class Conversion
     public $skipped = 0; // How many rates the last updateRates() couldn't fetch (its message is then a warning).
     public $time;
     protected $last_timed_out = false; // Whether the last getConvRate() lookup was sent and then ran out of time.
+    protected $currency_now = ''; // The user's default currency as the last stillInCurrency() read it ('' for none).
+    protected $own_save = false; // Whether a rate is being saved in writeInCurrency()'s own transaction.
 
     const RATE_RETRY_AFTER = 3600; // after a failed rate lookup for a missing currency, wait an hour before trying again.
     const RATE_MAX = 99999999.9999; // The largest rate currency_conversions.conversion (DECIMAL(12,4)) can store.
@@ -90,6 +92,7 @@ class Conversion
     // ensureRates()' lookups and inserts, run under the overall time limit with the per-user lock held
     protected function addMissingRates($user_id, $default_currency)
     {
+        $found = array();
         foreach ($this->missingRates($user_id) as $row) {
 
             $failed_file = '';
@@ -137,8 +140,16 @@ class Conversion
 
             if ($failed_file !== '' && is_file($failed_file)) @unlink($failed_file);
 
-            $this->updateConversionRate($conversion_rate, '0', $row->id, $user_id);
+            $found[(int) $row->id] = $conversion_rate;
 
+        }
+
+        // Saved only while the user's default currency is still the one the rates were looked up in (see
+        // writeInCurrency())
+        if ($found) {
+            $this->writeInCurrency($user_id, $default_currency, $found, function ($currency_id, $conversion_rate) use ($user_id) {
+                $this->updateConversionRate($conversion_rate, $this->rateExists($currency_id, $user_id) ? '1' : '0', $currency_id, $user_id);
+            });
         }
     }
 
@@ -350,6 +361,7 @@ class Conversion
                 return $rates;
             });
 
+            $found = array();
             foreach ($result as $index => $row) {
 
                 $conversion_rate = $rates[$index];
@@ -367,8 +379,17 @@ class Conversion
 
                 }
 
-                $this->saveRate($conversion_rate, $row->id, $user_id, $default_currency);
+                $found[(int) $row->id] = $conversion_rate;
 
+            }
+
+            // Saved only while the user's default currency is still the one the rates were looked up in, and each one
+            // that isn't saved counts as skipped (see writeInCurrency())
+            if ($found) {
+                $skipped += count($found) - $this->writeInCurrency($user_id, $default_currency, $found,
+                    function ($currency_id, $conversion_rate) use ($user_id, $default_currency) {
+                        $this->saveRate($conversion_rate, $currency_id, $user_id, $default_currency);
+                    });
             }
 
             if ($skipped === 0) {
@@ -397,7 +418,8 @@ class Conversion
     {
         $rows = $this->investingOnlyCurrencies();
         if (!$rows) return;
-        $this->withBudget($budget, function () use ($rows, $default_currency, $user_id, $from_cron) {
+        $found = $this->withBudget($budget, function () use ($rows, $default_currency, $user_id, $from_cron) {
+            $found = array();
             foreach ($rows as $row) {
                 $conversion_rate = $this->lookupOne($row, $default_currency, $from_cron);
                 if (!self::storable($conversion_rate)) {
@@ -406,9 +428,122 @@ class Conversion
                     $this->log->warning($log_message, $log_extra);
                     continue;
                 }
-                $this->updateConversionRate($conversion_rate, $this->rateExists((int) $row->id, $user_id) ? '1' : '0', (int) $row->id, $user_id);
+                $found[(int) $row->id] = $conversion_rate;
             }
+            return $found;
         });
+        if (!$found) return;
+        $this->writeInCurrency($user_id, $default_currency, $found, function ($currency_id, $conversion_rate) use ($user_id) {
+            $this->updateConversionRate($conversion_rate, $this->rateExists($currency_id, $user_id) ? '1' : '0', $currency_id, $user_id);
+        });
+    }
+
+    /*
+     * Saves $rates (currency id => rate, looked up into $default_currency) by calling $write_one with each currency id
+     * and rate, in currency id order, only while the user's default currency is still $default_currency, and returns
+     * how many it saved. The lookups take a while and hold no lock, so a refresh that started before a change on
+     * Settings -> User Profile could otherwise write a rate into the old currency after the change had replaced them.
+     *
+     * Each rate is saved in a short transaction of its own, which first reads the user's settings row with a shared
+     * lock, so a currency change waits for that save, or the save waits for the change and then sees the new currency
+     * and saves nothing more (logged). As each transaction saves one rate, none holds one rate row while waiting for
+     * another. When two saves add the same missing rate at once, the one whose insert clashes rolls back, letting go of
+     * the lock the clash gave it, and saves that rate again, as an update, in a new transaction. It doesn't update the
+     * row while holding that lock, where two clashing saves (or a clashing save and a fee page's) would each wait for
+     * the other's lock and deadlock. A save that's still chosen as a deadlock's victim is tried again once the same way.
+     *
+     * Inside a caller's transaction (a fee page's, which locks its fee rows first), the settings row is read once,
+     * without a lock, since taking it there could deadlock with a Profile save waiting for those fee rows, and the rates
+     * are saved in the caller's transaction. The Profile save's locked read of the fees waits for that transaction, so a
+     * change still in progress writes its own rates after these. A change saved before the transaction's first read is
+     * seen, so a page drawn in the old currency (in another browser, say) saves nothing. One saved in the moment between
+     * that read and the fee page's locks isn't seen, since the read gives the transaction's snapshot.
+     */
+    protected function writeInCurrency($user_id, $default_currency, array $rates, callable $write_one)
+    {
+        $pdo = $this->deeb->cnxx;
+        ksort($rates);
+
+        if ($pdo->inTransaction()) {
+            if (!$this->stillInCurrency($user_id, $default_currency, false)) {
+                $this->logCurrencyChange($user_id, $default_currency);
+                return 0;
+            }
+            foreach ($rates as $currency_id => $conversion_rate) {
+                $write_one($currency_id, $conversion_rate);
+            }
+            return count($rates);
+        }
+
+        $saved = 0;
+        foreach ($rates as $currency_id => $conversion_rate) {
+            for ($attempt = 1; ; $attempt++) {
+                $pdo->beginTransaction();
+                $this->own_save = true;
+                try {
+                    if (!$this->stillInCurrency($user_id, $default_currency, $this->lockingReads())) {
+                        $this->own_save = false;
+                        $pdo->rollBack();
+                        // After the rollback, since the log can be written to the database
+                        $this->logCurrencyChange($user_id, $default_currency);
+                        return $saved;
+                    }
+                    $write_one($currency_id, $conversion_rate);
+                    $this->own_save = false;
+                    $pdo->commit();
+                    $saved++;
+                    break;
+                } catch (\Throwable $e) {
+                    $this->own_save = false;
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    $retry = $e instanceof \PDOException && (self::isDuplicateKey($e) || self::isDeadlock($e));
+                    if (!$retry || $attempt >= 2) throw $e;
+                }
+            }
+        }
+        return $saved;
+    }
+
+    // Whether a statement was chosen as a deadlock's victim (MySQL and MariaDB's error 1213), which rolls its
+    // transaction back
+    protected static function isDeadlock(\PDOException $e)
+    {
+        $info = is_array($e->errorInfo) ? $e->errorInfo : array();
+        return (string) $e->getCode() === '40001' && (int) ($info[1] ?? 0) === 1213;
+    }
+
+    // Whether the user's default currency is still $default_currency (see writeInCurrency()), read with a shared lock
+    // when $lock is true
+    protected function stillInCurrency($user_id, $default_currency, $lock)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT default_currency
+            FROM user_settings
+            WHERE user_id = :user_id
+            ORDER BY id
+            LIMIT 1" . ($lock ? "
+            LOCK IN SHARE MODE" : ""));
+        $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $current = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        $this->currency_now = $current === false ? '' : (string) $current;
+        return $current !== false && (string) $current === (string) $default_currency;
+    }
+
+    // Logs that rates looked up into $default_currency weren't saved, since the default currency changed (see
+    // writeInCurrency())
+    protected function logCurrencyChange($user_id, $default_currency)
+    {
+        $log_message = 'The default currency changed while conversion rates were being looked up, so they weren\'t saved';
+        $log_extra = array('User ID' => $user_id, 'Looked Up In' => $default_currency, 'Default Currency Now' => $this->currency_now);
+        $this->log->info($log_message, $log_extra);
+    }
+
+    // Whether the database has locking reads (SQLite, the unit tests' database, doesn't)
+    protected function lockingReads()
+    {
+        return $this->deeb->cnxx->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'sqlite';
     }
 
     /*
@@ -629,7 +764,8 @@ class Conversion
             try {
                 $stmt->execute();
             } catch (\PDOException $e) {
-                if (!self::isDuplicateKey($e) || !$this->rateExists($currency_id, $user_id)) throw $e;
+                // In writeInCurrency()'s own transaction, the clash is passed on, and the save is tried again
+                if ($this->own_save || !self::isDuplicateKey($e) || !$this->rateExists($currency_id, $user_id, true)) throw $e;
                 $this->updateConversionRate($conversion_rate, '1', $currency_id, $user_id);
                 return;
             }
@@ -651,14 +787,19 @@ class Conversion
             && ($code === 1062 || ($code === 19 && strpos((string) ($info[2] ?? ''), 'UNIQUE constraint failed') === 0));
     }
 
-    // Whether the user has a rate saved for the currency (by its id), for checkForConvRate() and a clashing insert
-    protected function rateExists($currency_id, $user_id)
+    /*
+     * Whether the user has a rate saved for the currency (by its id), for a rate's save and a clashing insert. $current
+     * reads the latest saved rows (a locking read) rather than the transaction's snapshot, so inside a transaction a
+     * clashing insert finds the row another session added after the snapshot was taken.
+     */
+    protected function rateExists($currency_id, $user_id, $current = false)
     {
         $stmt = $this->deeb->cnxx->prepare("
             SELECT COUNT(*)
             FROM currency_conversions
             WHERE currency_id = :currency_id
-              AND user_id = :user_id");
+              AND user_id = :user_id" . ($current && $this->lockingReads() ? "
+            LOCK IN SHARE MODE" : ""));
         $stmt->bindValue('currency_id', $currency_id, \PDO::PARAM_INT);
         $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
         $stmt->execute();
@@ -705,11 +846,6 @@ class Conversion
     protected function currencyRate($converter_source, $api_key)
     {
         return new CurrencyRate($converter_source, $api_key);
-    }
-
-    public function checkForConvRate($user_id, $currency)
-    {
-        return $this->rateExists($this->currency->getCurrencyId($currency), $user_id);
     }
 
 } //@formatter:on

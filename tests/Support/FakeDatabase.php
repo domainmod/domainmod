@@ -86,6 +86,12 @@ class FakeDatabase
         return $this->transaction_open;
     }
 
+    // The driver's name, as MySQL's PDO driver gives it (no other attribute is set)
+    public function getAttribute($attribute)
+    {
+        return $attribute === \PDO::ATTR_DRIVER_NAME ? 'mysql' : null;
+    }
+
     // The rows a write changed (none, on the fake)
     public function rowCount()
     {

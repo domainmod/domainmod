@@ -57,6 +57,9 @@ class ConversionInvestingTest extends TestCase
         $pdo->exec("CREATE TABLE currency_conversions (id INTEGER PRIMARY KEY, currency_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             `conversion` TEXT NOT NULL, insert_time TEXT NOT NULL DEFAULT '', update_time TEXT NOT NULL DEFAULT '',
             CONSTRAINT user_currency UNIQUE (user_id, currency_id))");
+        // The user's settings row, read before rates are saved (see Conversion::writeInCurrency())
+        $pdo->exec("CREATE TABLE user_settings (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, default_currency TEXT NOT NULL)");
+        $pdo->exec("INSERT INTO user_settings (user_id, default_currency) VALUES (5, 'USD')");
         return $pdo;
     }
 

@@ -64,6 +64,9 @@ class ConversionDuplicateInsertTest extends TestCase
         $pdo->exec("CREATE TABLE currency_conversions (id INTEGER PRIMARY KEY, currency_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
             `conversion` TEXT NOT NULL, insert_time TEXT NOT NULL DEFAULT '', update_time TEXT NOT NULL DEFAULT '',
             CONSTRAINT user_currency UNIQUE (user_id, currency_id))");
+        // The user's settings row, read before rates are saved (see Conversion::writeInCurrency())
+        $pdo->exec("CREATE TABLE user_settings (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, default_currency TEXT NOT NULL)");
+        $pdo->exec("INSERT INTO user_settings (user_id, default_currency) VALUES (5, 'USD')");
         return $pdo;
     }
 
@@ -89,8 +92,16 @@ class ConversionDuplicateInsertTest extends TestCase
     {
         $pdo = $this->database();
         $conversion = $this->conversion($pdo, array('CAD' => 1.37));
-        // updateRates() finds each rate missing and logs it, and the page load's insert lands just then, before its own
-        $conversion->log->method('critical')->willReturnCallback(function ($message, $extra) use ($pdo) {
+        /*
+         * updateRates() finds each rate missing and logs it, and the page load's insert lands just then, before its own.
+         * The clash rolls the save back and it's tried again (see Conversion::writeInCurrency()). Here the page load's
+         * insert is made on the same connection, inside that save's transaction, so the rollback takes it away too, and
+         * it's made only the first time.
+         */
+        $landed = array();
+        $conversion->log->method('critical')->willReturnCallback(function ($message, $extra) use ($pdo, &$landed) {
+            if (isset($landed[$extra['Currency ID']])) return;
+            $landed[$extra['Currency ID']] = true;
             $pdo->exec("INSERT INTO currency_conversions (currency_id, user_id, `conversion`) VALUES (" . (int) $extra['Currency ID'] . ", 5, '0.5')");
         });
 

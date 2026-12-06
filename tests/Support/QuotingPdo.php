@@ -25,7 +25,7 @@ namespace DomainMOD\Tests\Support;
  * A stand-in \PDO for SQL builders that take one but only call quote() on it. It overrides quote() to quote the way
  * MySQL's PDO driver does for these values (single quotes, with quotes and backslashes escaped), so the fragments read
  * as they would on a real connection, and it never calls the parent constructor, so it has no connection, and
- * anything that needs one fails.
+ * anything that needs one fails. Its driver's name is MySQL's.
  */
 class QuotingPdo extends \PDO
 {
@@ -36,6 +36,13 @@ class QuotingPdo extends \PDO
     public function quote(string $string, int $type = \PDO::PARAM_STR): string|false
     {
         return "'" . addcslashes($string, "'\\") . "'";
+    }
+
+    // The driver's name, as MySQL's PDO driver gives it (anything else needs a connection)
+    public function getAttribute(int $attribute): mixed
+    {
+        if ($attribute === \PDO::ATTR_DRIVER_NAME) return 'mysql';
+        return parent::getAttribute($attribute);
     }
 
 } //@formatter:on

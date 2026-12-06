@@ -244,8 +244,6 @@ class Csv
         $this->domainadd->domain->history_op = null;
         $this->domainadd->credential_writer = null;
 
-        $this->conversion->updateRates($user_currency, $user_id);
-
         $this->maint->updateSegments();
 
         $_SESSION['s_has_registrar'] = 1;
@@ -256,6 +254,26 @@ class Csv
 
         if ($this->deeb->cnxx->InTransaction()) $this->deeb->cnxx->commit();
         if ($subdomains_on) Subdomains::unlockHostnames($this->deeb->cnxx);
+        // The action goes now, letting go of the fee lock it holds (see ChangeHistoryOperation::__destruct())
+        unset($history_op);
+
+        /*
+         * The rates for the fees' currencies, looked up after the commit, with none of the import's locks held, since
+         * each lookup is a network request. A currency the import started using has no rate until one is fetched (it
+         * shows "No rate", and the cost reports leave it out, until ensureRates() or the update task fetches it),
+         * rather than a made-up rate of 1. Conversion::updateRates() saves them only while the user's default currency
+         * is still $user_currency. The import is saved by then, so a refresh that fails is logged, and the rates are
+         * fetched on a later page load or by the update task, rather than the import being reported as failed.
+         */
+        try {
+            $this->conversion->updateRates($user_currency, $user_id);
+        } catch (\Throwable $e) {
+            try {
+                $this->log->error('Unable to update the conversion rates after a CSV import', array('Error' => $e->getMessage()));
+            } catch (\Throwable $log_error) {
+                // The log is written to the database, which may be what failed
+            }
+        }
 
         return true;
     }

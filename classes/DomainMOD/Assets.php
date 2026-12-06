@@ -782,28 +782,6 @@ class Assets
 
     }
 
-    public function createCurrencyConversion($currency, $user_id)
-    {
-        $pdo = $this->deeb->cnxx;
-
-        $currency_id = $this->currency->getCurrencyId($currency);
-
-        $stmt = $pdo->prepare("
-            INSERT INTO currency_conversions
-            (currency_id, user_id, `conversion`, insert_time, update_time)
-            VALUES
-            (:currency_id, :user_id, '1', :timestamp_insert, :timestamp_update)");
-        $stmt->bindValue('currency_id', $currency_id, \PDO::PARAM_INT);
-        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
-        $bind_timestamp = $this->time->stamp();
-        $stmt->bindValue('timestamp_insert', $bind_timestamp, \PDO::PARAM_STR);
-        $stmt->bindValue('timestamp_update', $bind_timestamp, \PDO::PARAM_STR);
-        $stmt->execute();
-
-        return $pdo->lastInsertId('id');
-
-    }
-
     public function createDnsProfile($name, $dns_servers, $dns_ip_1, $dns_ip_2, $dns_ip_3, $dns_ip_4, $dns_ip_5,
                                      $dns_ip_6, $dns_ip_7, $dns_ip_8, $dns_ip_9, $dns_ip_10, $notes,
                                      $creation_type_id, $created_by, ?ChangeHistoryOperation $history_op = null)

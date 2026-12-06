@@ -41,6 +41,10 @@ use PHPUnit\Framework\TestCase;
  */
 class ConversionDeadlineTest extends TestCase
 {
+    // The user's settings row, read before rates are saved (see Conversion::writeInCurrency()): USD, as the tests look up
+    const SETTINGS = 'FROM user_settings';
+    const USD = array(array(array('default_currency' => 'USD')));
+
     protected $temp;
 
     protected function setUp(): void
@@ -72,7 +76,7 @@ class ConversionDeadlineTest extends TestCase
             (object) array('id' => 3, 'currency' => 'EUR'),
         ));
         $conversion->method('getConvRate')->willReturnCallback($lookup);
-        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array('FROM currency_conversions' => array(array(array('id' => 9))))));
+        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array(self::SETTINGS => self::USD, 'FROM currency_conversions' => array(array(array('id' => 9))))));
         $conversion->log = $this->createMock(Log::class);
         $conversion->time = $this->createMock(Time::class);
         return $conversion;
@@ -174,7 +178,7 @@ class ConversionDeadlineTest extends TestCase
             $sources[] = $source;
             return new FixedCurrencyRate($source);
         });
-        $pdo = new RecordingPdo(array('SELECT `currency_converter`' => array(array(array('currency_converter' => 'fixer')))));
+        $pdo = new RecordingPdo(array(self::SETTINGS => self::USD, 'SELECT `currency_converter`' => array(array(array('currency_converter' => 'fixer')))));
         $conversion->deeb = (object) array('cnxx' => $pdo);
         $conversion->log = $this->createMock(Log::class);
 
@@ -289,7 +293,7 @@ class ConversionDeadlineTest extends TestCase
         $conversion = $this->conversion(function () {
             return 1;
         });
-        $conversion->deeb = (object) array('cnxx' => new RecordingPdo());
+        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array(self::SETTINGS => self::USD)));
         $conversion->expects($this->once())->method('updateConversionRate')->with('1.38', '0', 2, 5);
 
         $conversion->writeRates(5, array(2 => '1.38'));
@@ -297,7 +301,7 @@ class ConversionDeadlineTest extends TestCase
 
     public function testLockedActiveCurrencyIdsMakesOneLockingQueryPerTable()
     {
-        $pdo = new RecordingPdo(array(
+        $pdo = new RecordingPdo(array(self::SETTINGS => self::USD,
             'SELECT db_version' => array(array(array('db_version' => Hosting::AVAILABLE_FROM))),
             'FROM `fees`' => array(array(array('currency_id' => 3), array('currency_id' => 1))),
             'FROM `ssl_fees`' => array(array(array('currency_id' => '1'), array('currency_id' => 7))),
@@ -324,7 +328,7 @@ class ConversionDeadlineTest extends TestCase
 
     public function testLockedActiveCurrencyIdsLeavesOutHostingFeesBeforeTheHostingTables()
     {
-        $pdo = new RecordingPdo(array(
+        $pdo = new RecordingPdo(array(self::SETTINGS => self::USD,
             'SELECT db_version' => array(array(array('db_version' => '4.26.0'))),
             'FROM `fees`' => array(array()),
             'FROM `ssl_fees`' => array(array()),
@@ -346,7 +350,7 @@ class ConversionDeadlineTest extends TestCase
         $conversion->method('getConvRate')->willReturnCallback($lookup);
         $file = $this->temp . '/conversion-rate-erh_cad_usd.failed';
         $conversion->method('failedRateFile')->willReturn($file);
-        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array('GET_LOCK' => array(array(array('lock' => 1))))));
+        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array(self::SETTINGS => self::USD, 'GET_LOCK' => array(array(array('lock' => 1))))));
         $conversion->log = $this->createMock(Log::class);
 
         $conversion->ensureRates(5, 'USD');
@@ -403,7 +407,7 @@ class ConversionDeadlineTest extends TestCase
             return new CurrencyRate($source, $api_key);
         });
         $conversion->expects($this->never())->method('updateConversionRate');
-        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array('GET_LOCK' => array(array(array('lock' => 1))))));
+        $conversion->deeb = (object) array('cnxx' => new RecordingPdo(array(self::SETTINGS => self::USD, 'GET_LOCK' => array(array(array('lock' => 1))))));
         $conversion->log = $this->createMock(Log::class);
 
         $session = $_SESSION ?? null;
