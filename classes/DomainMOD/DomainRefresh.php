@@ -150,6 +150,13 @@ class DomainRefresh
      */
     public function refresh($domain_id, $user_id, ?callable $before_lookup = null)
     {
+        // The demo makes no outside lookups (RDAP, WHOIS, or a registrar's API), as cron.php and the Task Scheduler's
+        // Run Now make none there either
+        if (defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true) {
+            $demo = _("Domains can't be refreshed on the demo.");
+            return array(false, array($demo), array('summary' => $demo, 'reasons' => array(), 'changes' => array(), 'notes' => array()));
+        }
+
         $row = $this->getDomainRow($domain_id, false);
         // Each return also gives the result in parts (a summary, reasons, changes, and notes), all translated and
         // escaped, for the edit page's compact result (System::showMessageResult())

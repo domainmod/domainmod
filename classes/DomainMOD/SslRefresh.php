@@ -88,6 +88,11 @@ class SslRefresh
         // Who the Change History says refreshed it (see apply())
         $this->history_user_id = (int) $user_id;
 
+        // The demo makes no outside lookups, as cron.php and the Task Scheduler's Run Now make none there either
+        if (defined('DEMO_INSTALLATION') && DEMO_INSTALLATION == true) {
+            return $this->result(false, _("SSL certificates can't be refreshed on the demo."), array(), array(), array());
+        }
+
         if (!$this->queue->isAvailable()) {
             $unavailable = _('Refresh becomes available after the next database update.');
             return $this->result(false, $unavailable, array(), array(), array());
