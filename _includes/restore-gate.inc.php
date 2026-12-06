@@ -258,7 +258,9 @@ function domainmod_restore_db_connection()
     try {
         return DomainMOD\Database::getInstance()->cnxx;
     } catch (\Throwable $e) {
-        error_log('DomainMOD: the restore lock could not reach the database: ' . $e->getMessage());
+        // The exception's class and driver error number only, never its message, which can hold connection details
+        error_log('DomainMOD: the restore lock could not reach the database (' . get_class($e)
+            . ($e instanceof PDOException && isset($e->errorInfo[1]) ? ' ' . (int) $e->errorInfo[1] : '') . ')');
         return null;
     }
 }
@@ -419,7 +421,9 @@ function domainmod_restore_db_lock($pdo, $exclusive, $wait = 0)
         return false;
 
     } catch (\Throwable $e) {
-        error_log('DomainMOD: the restore lock could not use the database: ' . $e->getMessage());
+        // The exception's class and driver error number only, never its message, which can hold connection details
+        error_log('DomainMOD: the restore lock could not use the database (' . get_class($e)
+            . ($e instanceof PDOException && isset($e->errorInfo[1]) ? ' ' . (int) $e->errorInfo[1] : '') . ')');
         try {
             $release(array_reverse($held));
         } catch (\Throwable $release_error) {

@@ -416,9 +416,8 @@ class SslRefreshDueTest extends TestCase
         $this->assertSame(SslRefresh::REFRESH_NEEDS, Scheduler::turnNeeds('ssl-refresh'));
         $this->assertSame(SslRefresh::TASK_NAME, Scheduler::taskText('ssl-refresh', 'name', ''));
         $this->assertSame(SslRefresh::TASK_DESCRIPTION, Scheduler::taskText('ssl-refresh', 'description', ''));
-        foreach (array('cron.php', 'admin/scheduler/run.php') as $page) {
-            $this->assertStringContainsString("slug == 'ssl-refresh'", file_get_contents(DIR_ROOT . '/' . $page), $page);
-        }
+        // cron.php and Run Now both run it through its class (see DomainMOD\ScheduledTasks)
+        $this->assertInstanceOf(\DomainMOD\SslRefreshTask::class, \DomainMOD\ScheduledTasks::forSlug('ssl-refresh'));
     }
 
     // The table is the same in the committed 5.0.0 update block and install/go.php, and the task is on in both

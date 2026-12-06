@@ -1665,13 +1665,34 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
 }
 
 /* The Task Scheduler's table (admin/scheduler/index.php), from 576px up: the task names and their descriptions take
-   the room that's left, and the other columns stay on one line, the run time menu included, after "Daily at"
-   (Bootstrap's flex-wrap is !important, so this is too). The cells have more room than table-sm gives, with the
-   headings spaced the same, and every cell starts at the top, so the switch, the menu, and Run Now line up with the
-   task's name. */
+   the room that's left, and the other columns stay on one line (apart from a task's last result, below), the run
+   time menu included, after "Daily at" (Bootstrap's flex-wrap is !important, so this is too). The cells have more room
+   than table-sm gives, with the headings spaced the same, and every cell starts at the top, so the switch, the menu,
+   and Run Now line up with the task's name. */
 @media (min-width: 576px) {
     .domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {
         width: 1%;
+        white-space: nowrap;
+    }
+    /* A task's last result under its time (Scheduler::resultLine()), such as a failed run's error, wraps, so a long
+       error can't push the table out of its box. It's at most 16rem wide (the first max-inline-size, for browsers
+       without container units), less in a narrower box (the table's box is its container), leaving the task names
+       about 10rem beside the other columns. In a box too narrow for that, the cap stops at 5.5rem, room for a date and
+       time such as 2026-12-03 07:00, and the result fills its column, wrapping within it. A short one, such as "Done",
+       keeps the column as it was. */
+    .table-responsive:has(> .domainmod-scheduler-table) {
+        container-type: inline-size;
+    }
+    .domainmod-scheduler-table .domainmod-task-result {
+        inline-size: max-content;
+        min-inline-size: 100%;
+        max-inline-size: 16rem;
+        max-inline-size: clamp(5.5rem, 100cqi - 38rem, 16rem);
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    /* A time in it (the last successful run's, in a <bdi>) stays on one line, so a date isn't split at a dash */
+    .domainmod-scheduler-table .domainmod-task-result bdi {
         white-space: nowrap;
     }
     .domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td) {

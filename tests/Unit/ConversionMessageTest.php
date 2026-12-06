@@ -62,9 +62,16 @@ class ConversionMessageTest extends TestCase
 
     public function testRunNowWarnsWhenAnyUsersLookupFailed()
     {
-        $code = file_get_contents(dirname(__DIR__, 2) . '/admin/scheduler/run.php');
+        // Summed over every user (see DomainMOD\ConversionRatesTask), and a lookup that failed for any of them is Run
+        // Now's warning, not its success
+        $code = file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/ConversionRatesTask.php');
         $this->assertStringContainsString('$conversion_skipped += $conversion->skipped;', $code);
-        $this->assertMatchesRegularExpression('/if \(\(\$conversion_skipped \?\? 0\) > 0\) \{\s+\$_SESSION\[\'s_message_warning\'\]/', $code);
+        $task = new \DomainMOD\ConversionRatesTask();
+        $context = new \DomainMOD\TaskContext(true, null);
+        $failed = \DomainMOD\TaskResult::failed('rates_failed', array(), true, array(), array('skipped' => 2));
+        $this->assertSame(array(array('warning', "Some conversion rates couldn't be fetched, so they weren't changed.")),
+            $task->runNowMessages($failed, false, $context));
+        $this->assertSame(array(array('success', 'Conversion Rates Updated')), $task->runNowMessages(\DomainMOD\TaskResult::success(), false, $context));
     }
 
 } //@formatter:on

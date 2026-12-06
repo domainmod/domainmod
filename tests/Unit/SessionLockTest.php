@@ -208,15 +208,17 @@ class SessionLockTest extends TestCase
         $lock = strpos($page, '$schedule->getTaskLock($id)');
         $release = strpos($page, 'DomainMOD\SessionLock::release();');
         $try = strpos($page, 'try {', $release);
-        $first_task = strpos($page, "if (\$result->slug == 'cleanup')");
+        // The task runs through DomainMOD\TaskRunner::runNow()
+        $first_task = strpos($page, '->runNow($id');
         $finally = strpos($page, '} finally {');
         $reacquire = strpos($page, 'DomainMOD\SessionLock::reacquire();');
 
         $this->assertNotFalse($release);
         $this->assertTrue($lock < $release && $release < $try && $try < $first_task, 'released once the task lock is taken, before any task runs');
         $this->assertTrue($finally < $reacquire, 'taken back in the finally block, whatever the task did');
-        // and in a finally block of its own, so letting go of the task's lock can't skip it by throwing
-        $this->assertMatchesRegularExpression('/try\s*\{\s*\$schedule->releaseTaskLock\(\$id\);\s*\}\s*finally\s*\{\s*DomainMOD\\\\SessionLock::reacquire\(\);\s*\}/', $page);
+        // and in a finally block of its own, so letting go of the task's lock can't skip it by throwing (a release that
+        // throws is caught first, for the database-free response)
+        $this->assertMatchesRegularExpression('/try\s*\{\s*\$schedule->releaseTaskLock\(\$id\);\s*\}\s*catch\s*\(\\\\Throwable \$e\)\s*\{\s*\$database_failed = true;\s*\}\s*finally\s*\{\s*DomainMOD\\\\SessionLock::reacquire\(\);\s*\}/', $page);
         $this->assertLessThan(strpos($page, '$system->htmxTaskResult()'), $reacquire);
         $this->assertLessThan(strpos($page, 'header("Location: index.php")'), $reacquire);
         $this->assertSame(1, substr_count($page, 'SessionLock::release()'));

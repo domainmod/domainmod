@@ -332,18 +332,23 @@ class SubdomainWiringTest extends TestCase
         $this->assertLessThan(strpos($row, '$this->fetchRegistrarInfo('), strpos($row, "if (Subdomains::storedNames(\$pdo, array((string) \$row->domain))) {"));
         $this->assertStringContainsString("\$this->markInvalidDomain(\$row->id, 'is_subdomain');", substr($row, 0, strpos($row, '$this->fetchRegistrarInfo(')));
 
+        // Run Now runs through DomainMOD\TaskRunner::runNow(), and its messages come from DomainMOD\SslFindTask
         $run = $this->source('admin/scheduler/run.php');
+        $task = $this->source('classes/DomainMOD/SslFindTask.php');
         // Run Now has no "run reliably" warning (cron.php's time limit is the row's note), and a run too short to check
         // anything sets the flag that leaves the note out of the row it sends back
-        $this->assertStringNotContainsString('run reliably', $run);
-        $this->assertStringNotContainsString('$ssl_find_fits', $run);
+        foreach (array($run, $task) as $source) {
+            $this->assertStringNotContainsString('run reliably', $source);
+            $this->assertStringNotContainsString('$ssl_find_fits', $source);
+        }
         // Run Now runs the task with its shorter start (see SslFind::run())
-        $this->assertStringContainsString('$ssl_find_summary = $ssl_find->run(true);', $run);
-        $too_short = strpos($run, 'if ($ssl_find->tooShort()) {');
+        $this->assertStringContainsString('$ssl_find_summary = $ssl_find->run($context->runNow());', $task);
+        $too_short = strpos($task, "if (\$result->fact('too_short')) {");
         $this->assertNotFalse($too_short);
-        $this->assertLessThan(strpos($run, 'DomainMOD\\SslFind::$run_now_too_short = true;'), $too_short);
-        $this->assertLessThan(strpos($run, 'echo $schedule->taskRow($task, $messages);'), strpos($run, 'DomainMOD\\SslFind::$run_now_too_short = true;'));
-        $this->assertStringContainsString("\$ssl_find->checkedMessage(\$ssl_find_summary['checked'], DomainMOD\\Subdomains::isAvailable(\$pdo))", $run);
+        $this->assertLessThan(strpos($task, 'SslFind::$run_now_too_short = true;'), $too_short);
+        // the messages are built inside runNow(), before the row is drawn
+        $this->assertLessThan(strpos($run, 'echo $schedule->taskRow($task, $messages);'), strpos($run, '->runNow($id'));
+        $this->assertStringContainsString("\$ssl_find->checkedMessage(\$ssl_find_summary['checked'], Subdomains::isAvailable(\$context->pdo()))", $task);
     }
 
 
@@ -492,7 +497,7 @@ class SubdomainWiringTest extends TestCase
                      '$new_notes = (string) $row->notes;', '$new_active = (int) $row->active;') as $line) {
             $this->assertStringContainsString($line, $refused, $line);
         }
-        $this->assertStringContainsString("htmlspecialchars(\$ssl_find->tooShortMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';", $this->source('admin/scheduler/run.php'));
+        $this->assertStringContainsString("htmlspecialchars((string) \$result->fact('too_short_message'), ENT_QUOTES, 'UTF-8')", $this->source('classes/DomainMOD/SslFindTask.php'));
     }
 
 
@@ -501,7 +506,7 @@ class SubdomainWiringTest extends TestCase
     public function testTheNothingDueAndIpDeleteTexts()
     {
         $this->assertStringContainsString("_('No domains or subdomains are due to be checked for a missing SSL certificate.')", $this->source('classes/DomainMOD/SslFind.php'));
-        $this->assertStringContainsString('nothingDueMessage($ssl_find_next_due, $ssl_find_task, $schedule, $pdo)', $this->source('admin/scheduler/run.php'));
+        $this->assertStringContainsString('nothingDueMessage($ssl_find_next_due, $task_after, new Scheduler(), $pdo)', $this->source('classes/DomainMOD/SslFindTask.php'));
         $ip = $this->source('assets/edit/ip-address.php');
         $this->assertSame(1, substr_count($ip, "html_entity_decode(\$new_name, ENT_QUOTES, 'UTF-8')"));
         $this->assertStringContainsString("_('Delete this IP address'), \$ip_delete_text, 2);", $ip);

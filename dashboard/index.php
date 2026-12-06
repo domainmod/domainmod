@@ -103,6 +103,9 @@ $show_getting_started = $dashboard->showGettingStarted();
 
 // Administrators are warned when cron.php has stopped running (or, once there are domains, has never run)
 echo $schedule->healthAlert('dashboard', $show_getting_started);
+// and when a scheduled task keeps failing, by the request's live role, so an administrator demoted since signing in
+// doesn't see task names (see Scheduler::failureAlert())
+echo $schedule->failureAlert($system->authFlags()['admin'] === 1);
 
 // The one-time tips for administrators, gathered into the Suggestions card under the problems (Greg's choice,
 // 2026-11-27, see Dashboard::suggestions()), each with its own rules for when it shows

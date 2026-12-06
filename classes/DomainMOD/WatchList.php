@@ -74,12 +74,14 @@ class WatchList extends ListQuery
      * deployed before the database update). Worked out once per request. A database that can't be read (such as during
      * the installation) has no Watch List.
      */
-    public static function isAvailable()
+    public static function isAvailable($strict = false)
     {
         if (self::$available === null) {
             try {
                 self::$available = version_compare((string) (new System())->getDbVersion(), self::AVAILABLE_FROM, '>=');
             } catch (\Throwable $e) {
+                // With $strict (the Task Scheduler's turns, see WatchCheck::reserveNeeded()), the error is thrown
+                if ($strict) throw $e;
                 return false;
             }
         }
@@ -93,9 +95,9 @@ class WatchList extends ListQuery
      * Worked out once per request, unless $fresh asks for the setting as it is now (the task, which can start well
      * after a long cron run read it).
      */
-    public static function isEnabled($fresh = false)
+    public static function isEnabled($fresh = false, $strict = false)
     {
-        if (!self::isAvailable()) return false;
+        if (!self::isAvailable($strict)) return false;
         if (self::$enabled === null || $fresh) {
             try {
                 $stmt = Database::getInstance()->cnxx->query("SELECT use_watch_list FROM settings LIMIT 1");
@@ -103,6 +105,8 @@ class WatchList extends ListQuery
                 $stmt->closeCursor();
                 self::$enabled = $value === false || (int) $value === 1;
             } catch (\Throwable $e) {
+                // With $strict (the Task Scheduler's turns), the error is thrown rather than taken for the default
+                if ($strict) throw $e;
                 return true;
             }
         }

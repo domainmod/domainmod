@@ -527,13 +527,22 @@ class SslFindTest extends TestCase
     // turned the task on from off, or Enable All turned it on, and Run Now's message comes from the run
     public function testTheTimeLimitWiring()
     {
+        // cron.php records its run, then runs the tasks through DomainMOD\TaskRunner, which notes the limit after any
+        // stopped attempt is recorded and the limit raised (see Scheduler::raiseCronTimeLimit())
         $cron = file_get_contents(DIR_ROOT . '/cron.php');
         $recorded = strpos($cron, '$schedule->recordCronRun();');
-        $noted = strpos($cron, 'DomainMOD\\SslFind::noteCronTimeLimit();');
+        $runner = strpos($cron, '->runDue();');
         $outside_demo = strpos($cron, "} elseif (DEMO_INSTALLATION == false) {");
-        foreach (array($recorded, $noted, $outside_demo) as $found) $this->assertNotFalse($found);
-        $this->assertLessThan($noted, $recorded);
+        foreach (array($recorded, $runner, $outside_demo) as $found) $this->assertNotFalse($found);
+        $this->assertLessThan($runner, $recorded);
         $this->assertGreaterThan($outside_demo, $recorded);
+        $runner = file_get_contents(DIR_ROOT . '/classes/DomainMOD/TaskRunner.php');
+        $stopped = strpos($runner, '$faulted_ids = $schedule->clearStoppedTasks();');
+        $raised = strpos($runner, '$schedule->raiseCronTimeLimit();');
+        $noted = strpos($runner, '$this->noteCronTimeLimit();');
+        foreach (array($stopped, $raised, $noted) as $found) $this->assertNotFalse($found);
+        $this->assertTrue($stopped < $raised && $raised < $noted);
+        $this->assertStringContainsString('SslFind::noteCronTimeLimit();', $runner);
 
         $update = file_get_contents(DIR_ROOT . '/admin/scheduler/update.php');
         $this->assertStringContainsString("\$find_warning = \$enable && !empty(\$counts['ssl_find_enabled']) ? DomainMOD\\SslFind::timeLimitWarning(\$pdo) : '';", $update);
@@ -898,23 +907,24 @@ class SslFindTest extends TestCase
         $this->assertSame(SslFind::TASK_DESCRIPTION, Scheduler::taskText('ssl-find', 'description', ''));
         $this->assertSame('Find Missing SSL Certificates', ChangeHistoryListColumns::actionNames()['ssl_find']);
 
-        $cron = file_get_contents(DIR_ROOT . '/cron.php');
-        $guard = strpos($cron, "if (\$row->slug == 'ssl-find' && !DomainMOD\\SslFind::isReady(\$pdo)) continue;");
-        $noted = strpos($cron, 'DomainMOD\\Scheduler::noteRan($row->slug);');
-        $this->assertNotFalse($guard);
-        $this->assertNotFalse($noted);
-        $this->assertLessThan($noted, $guard);
-        $this->assertStringContainsString('DomainMOD\\SslFind::noteTimeLimit($find_left_out);', $cron);
-        // its turn counts only after a run that had time to check a domain: the early call skips it (and Check Redirects,
-        // which notes its own turn the same way), and its own block notes it after its checks
-        $early = strpos($cron, "if (\$row->slug != 'ssl-find' && \$row->slug != 'redirect-check') DomainMOD\\Scheduler::noteRan(\$row->slug);");
-        $this->assertNotFalse($early);
-        $this->assertLessThan($early, $guard);
-        $this->assertGreaterThan($early, strpos($cron, 'if (!$find_left_out) DomainMOD\\Scheduler::noteRan($row->slug);'));
-        $too_short = strpos($cron, '$find_left_out = $find_left_out || $ssl_find->tooShort();');
-        $this->assertNotFalse($too_short);
-        $this->assertNotFalse(strpos($cron, 'if (!$find_left_out) DomainMOD\\Scheduler::noteRan($row->slug);', $too_short));
-        $this->assertStringContainsString("DomainMOD\\SslFind::notReadyReason(\$pdo) !== ''", file_get_contents(DIR_ROOT . '/admin/scheduler/run.php'));
+        // The scheduled run skips it while it isn't ready, before its turn is noted, and its turn counts only after a
+        // run that had time to check a domain (see DomainMOD\SslFindTask, which TaskRunner asks)
+        $runner = file_get_contents(DIR_ROOT . '/classes/DomainMOD/TaskRunner.php');
+        $guard = strpos($runner, 'if (!$task->readyForSchedule($this->pdo)) return;');
+        $early = strpos($runner, 'if ($task->creditsTurnBeforeRun()) Scheduler::noteRan($slug);');
+        $late = strpos($runner, 'if (!$task->creditsTurnBeforeRun() && $task->countsAsTurn($result, $withheld)) Scheduler::noteRan($slug);');
+        foreach (array($guard, $early, $late) as $found) $this->assertNotFalse($found);
+        $this->assertTrue($guard < $early && $early < strpos($runner, '$result = $task->run($context);') && $early < $late);
+        $task = new \DomainMOD\SslFindTask();
+        $this->assertFalse($task->creditsTurnBeforeRun());
+        $this->assertTrue($task->countsAsTurn(\DomainMOD\TaskResult::nothing(array(), array('too_short' => false)), false));
+        $this->assertFalse($task->countsAsTurn(\DomainMOD\TaskResult::nothing(array(), array('too_short' => true)), false));
+        $this->assertFalse($task->countsAsTurn(\DomainMOD\TaskResult::success(array(), array('too_short' => false)), true));
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/SslFindTask.php');
+        $this->assertStringContainsString("SslFind::noteTimeLimit(\$withheld || \$result->fact('too_short'));", $source);
+        $this->assertStringContainsString('return SslFind::isReady($pdo, true);', $source);
+        // Run Now refuses it with its reason (see TaskRunner::runNow())
+        $this->assertStringContainsString('return SslFind::notReadyReason($pdo, true);', $source);
         $this->assertStringContainsString("DomainMOD\\SslFind::notReadyReason(\$pdo)", file_get_contents(DIR_ROOT . '/admin/scheduler/update.php'));
     }
 

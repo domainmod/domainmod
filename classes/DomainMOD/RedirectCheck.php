@@ -191,11 +191,12 @@ class RedirectCheck
      * and no other column an insert would fail on. Worked out once per request for each connection, and false if it
      * can't be read. Until it's true, nothing reads or writes the table, and no site is contacted.
      */
-    public static function isAvailable($pdo = null)
+    public static function isAvailable($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -203,13 +204,15 @@ class RedirectCheck
         $key = spl_object_id($pdo);
         if (isset(self::$available[$key])) return self::$available[$key];
 
-        $available = false;
+        // Only an answer the queries gave is kept: a query that fails answers false without keeping it, or, with $strict
+        // (the Task Scheduler's checks, see RedirectCheckTask), throws
         try {
-            $available = DomainHealth::isAvailable($pdo)
+            $available = DomainHealth::isAvailable($pdo, true)
                 && DomainHealth::shapeProblems($pdo, array(self::TABLE => self::TABLE_SHAPES)) === array()
                 && DomainHealth::tableIsSound($pdo, self::TABLE, 'domain_id', array_keys(self::TABLE_SHAPES));
         } catch (\Throwable $e) {
-            $available = false;
+            if ($strict) throw $e;
+            return false;
         }
 
         return self::$available[$key] = $available;
@@ -1255,10 +1258,10 @@ class RedirectCheck
 
     // Whether the Redirect check is turned on in System Settings, read fresh from settings
     // With $lock (inside a transaction), the settings row is read with a shared lock, so the switch can't be turned off
-    // until the transaction ends
-    public function switchedOn($lock = false)
+    // until the transaction ends. With $strict (the task's first read), an error is thrown rather than taken for off.
+    public function switchedOn($lock = false, $strict = false)
     {
-        if (!$lock) return in_array('redirect', DomainHealth::enabledChecks($this->pdo, true), true);
+        if (!$lock) return in_array('redirect', DomainHealth::enabledChecks($this->pdo, true, $strict), true);
         if (!DomainHealth::isAvailable($this->pdo)) return false;
         $value = $this->pdo->query("
             SELECT health_checks
@@ -1310,14 +1313,16 @@ class RedirectCheck
     }
 
     // Whether a scheduled run would have work (for the turns, see Scheduler::turn()): false, without a query, while
-    // redirects aren't available, the switch is off, or PHP's time limit can't fit a domain
-    public static function reserveNeeded(\PDO $pdo)
+    // redirects aren't available, the switch is off, or PHP's time limit can't fit a domain. With $strict (the turns), a
+    // query that fails is thrown rather than taken for no work.
+    public static function reserveNeeded(\PDO $pdo, $strict = false)
     {
         try {
-            if (!self::isAvailable($pdo) || !self::fitsTimeLimit()) return false;
-            if (!in_array('redirect', DomainHealth::enabledChecks($pdo), true)) return false;
+            if (!self::isAvailable($pdo, $strict) || !self::fitsTimeLimit()) return false;
+            if (!in_array('redirect', DomainHealth::enabledChecks($pdo, false, $strict), true)) return false;
             return (bool) self::candidates($pdo, 1);
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
     }
@@ -1367,8 +1372,9 @@ class RedirectCheck
     {
         $summary = array('checked' => 0, 'passed' => 0, 'wrong_type' => 0, 'failed' => 0, 'retried' => 0);
         $this->lock_busy = $this->switched_off = $this->too_short = $this->conflict = $this->guard_logged = false;
-        if (!self::isAvailable($this->pdo)) return $summary;
-        if (!$this->switchedOn()) {
+        // The first reads are strict, so an error fails the run instead of looking like nothing to do or the switch off
+        if (!self::isAvailable($this->pdo, true)) return $summary;
+        if (!$this->switchedOn(false, true)) {
             $this->switched_off = true;
             return $summary;
         }

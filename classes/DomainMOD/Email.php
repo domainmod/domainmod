@@ -92,14 +92,25 @@ class Email
 
         if ($from_ok && $mail->send()) {
 
-            $log_message = $email_title . ' ' . _('Email :: SEND SUCCEEDED');
-            $this->log->info($log_message, $log_extra);
+            // The email has gone, so a log line that can't be written never makes it a failed send (which the expiry email
+            // would send again on its retry)
+            try {
+                $log_message = $email_title . ' ' . _('Email :: SEND SUCCEEDED');
+                $this->log->info($log_message, $log_extra);
+            } catch (\Throwable $e) {
+                error_log('DomainMOD: a sent email could not be logged (' . get_class($e) . ')');
+            }
             return true;
 
         } else {
 
-            $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
-            $this->log->error($log_message, $log_extra);
+            // A log line that can't be written never stops the caller (the expiry email goes on to its next user)
+            try {
+                $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
+                $this->log->error($log_message, $log_extra);
+            } catch (\Throwable $e) {
+                error_log('DomainMOD: a failed email could not be logged (' . get_class($e) . ')');
+            }
             return false;
 
         }
@@ -171,18 +182,34 @@ class Email
         return '<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only">';
     }
 
-    public function sendExpirations($from_cron = false)
+    /*
+     * Sends the expiry email to every subscribed user, and returns what happened, for the Task Scheduler (see
+     * ExpirationEmailTask): whether anything is expiring, and how many users it was for, sent to, not sent to (the
+     * transport refused it), left for the retry (pending), and sent to without the day being saved (unrecorded).
+     *
+     * With a scheduled day ($day, Y-m-d), users already sent it for that day are left out, each user is read again just
+     * before their send (so one made inactive, unsubscribed, or sent it by another attempt is skipped, and the email goes
+     * to the address read then), and each accepted send saves the day for that user, only while the address is still the
+     * one it went to. A user whose address changed in between is pending, and the retry sends to the new address. Run
+     * Now gives no day, and sends to every subscribed user without saving anything.
+     */
+    public function sendExpirations($from_cron = false, $day = '')
     {
+        $counts = array('expiring' => false, 'recipients' => 0, 'sent' => 0, 'failed' => 0, 'pending' => 0, 'unrecorded' => 0);
+
         $timestamp_basic = $this->time->timeBasic();
         $timestamp_long = $this->time->timeLong();
 
-        $send_to = $this->getExpEmRecip();
+        $send_to = $this->getExpEmRecip($day);
         $subject = _('Upcoming Expirations') . ' - ' . $timestamp_long;
 
-        // Nothing expiring: no email (checkExpiring() has already set the message for the page)
+        // Nothing expiring: no email
         $expiring = $this->checkExpiring($from_cron);
-        if ($expiring === false) return;
+        if ($expiring === false) return $counts;
         list($result_domains, $result_ssl, $result_hosting) = $expiring;
+        $counts['expiring'] = true;
+        $counts['recipients'] = count($send_to);
+        if (!$send_to) return $counts;
 
         $message_html = '';
         $message_html .= $this->messageTopHtml($subject);
@@ -198,14 +225,104 @@ class Email
         $message_text .= $this->showSslText($result_ssl, $timestamp_basic);
         $message_text .= $this->messageBottomText();
 
+        $sent_since_pause = false;
         foreach ($send_to as $row_recipients) {
 
-            $this->send(_('Expiration'), $row_recipients->email_address, $subject, $message_html, $message_text);
-            sleep(2);
+            // The pause between emails comes before the reread, so the address and subscription are read just before
+            // the send. A pause comes before checking the next user only when a send was attempted since the last
+            // pause, so users skipped in between add no time.
+            if ($sent_since_pause) {
+                $this->pause();
+                $sent_since_pause = false;
+            }
+
+            $address = $row_recipients->email_address;
+            if ($day !== '') {
+                $address = $this->recipientAddress((int) $row_recipients->id, $day);
+                if ($address === false) continue;
+            }
+            $sent_since_pause = true;
+
+            if (!$this->send(_('Expiration'), $address, $subject, $message_html, $message_text)) {
+                $counts['failed']++;
+                continue;
+            }
+            $counts['sent']++;
+
+            if ($day === '') continue;
+            $recorded = $this->recordDay((int) $row_recipients->id, $address, $day);
+            if ($recorded === null) {
+                $counts['unrecorded']++;
+            } elseif (!$recorded && $this->recipientAddress((int) $row_recipients->id, $day) !== false) {
+                $counts['pending']++;
+            }
 
         }
 
-        if (isset($_SESSION['s_message_success'])) $_SESSION['s_message_success'] .= _('Expiration Email Sent') . '<BR>';
+        return $counts;
+    }
+
+    /*
+     * The address a subscribed user's expiry email goes to, read just before it's sent, or false when they're no longer
+     * active or subscribed, or have already been sent it for $day (by another attempt). The address is as stored
+     * (HTML-escaped, see address()), so it can be matched byte for byte when the day is saved.
+     */
+    protected function recipientAddress($user_id, $day)
+    {
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT u.email_address
+            FROM users AS u, user_settings AS us
+            WHERE u.id = us.user_id
+              AND u.id = :user_id
+              AND u.active = '1'
+              AND us.expiration_emails = '1'
+              AND us.expiration_email_day <> :day");
+        $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
+        $stmt->bindValue('day', $day, \PDO::PARAM_STR);
+        $stmt->execute();
+        $address = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        return $address === false ? false : (string) $address;
+    }
+
+    /*
+     * Saves $day as the day this user was sent the expiry email, only while their stored address is still exactly the
+     * one it went to (BINARY, since the column's collation would match an address changed only in case). Returns true
+     * when saved, false when the address no longer matches (or the day was already saved), and null when the write failed
+     * twice, which the task counts as a failure, so the retry sends it again rather than missing it.
+     */
+    protected function recordDay($user_id, $address, $day)
+    {
+        for ($try = 1; $try <= 2; $try++) {
+            try {
+                $stmt = $this->deeb->cnxx->prepare("
+                    UPDATE user_settings
+                    SET expiration_email_day = :day
+                    WHERE user_id = :user_id
+                      AND EXISTS (SELECT 1
+                                  FROM users AS u
+                                  WHERE u.id = :address_user_id
+                                    AND BINARY u.email_address = :address)");
+                $stmt->bindValue('day', $day, \PDO::PARAM_STR);
+                $stmt->bindValue('user_id', $user_id, \PDO::PARAM_INT);
+                $stmt->bindValue('address_user_id', $user_id, \PDO::PARAM_INT);
+                $stmt->bindValue('address', $address, \PDO::PARAM_STR);
+                $stmt->execute();
+                return $stmt->rowCount() > 0;
+            } catch (\Throwable $e) {
+                if ($try === 2) {
+                    error_log('DomainMOD: the expiration email day could not be saved for user ' . (int) $user_id
+                        . ' (' . get_class($e) . ')');
+                }
+            }
+        }
+        return null;
+    }
+
+    // The wait between two expiry emails, so a mail server isn't sent them all at once (its own method for the tests)
+    protected function pause()
+    {
+        sleep(2);
     }
 
     public function getSettings()
@@ -329,14 +446,7 @@ class Email
         if ($domains_expiring != '0' || $ssl_expiring != '0' || $hosting_expiring) {
             return array($domains_expiring, $ssl_expiring, $hosting_expiring);
         } else {
-
-            if (isset($_SESSION['s_message_success'])) {
-
-                $_SESSION['s_message_success'] .= _('No Upcoming Expirations') . '<BR>';
-
-            }
-
-            // Return rather than exit, so cron.php goes on to its other tasks
+            // Nothing expiring (Run Now's message says so, see ExpirationEmailTask::runNowMessages())
             return false;
         }
     }
@@ -396,25 +506,27 @@ class Email
         return $kept;
     }
 
-    public function getExpEmRecip()
+    /*
+     * The users subscribed to the expiry email (each row's id and email_address), leaving out those already sent it for
+     * $day when one is given (Y-m-d, see sendExpirations()). An empty list when there are none (Run Now's message says
+     * so, see ExpirationEmailTask::runNowMessages()).
+     */
+    public function getExpEmRecip($day = '')
     {
-        $result = $this->deeb->cnxx->query("
-            SELECT u.email_address
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT u.id, u.email_address
             FROM users AS u, user_settings AS us
             WHERE u.id = us.user_id
               AND u.active = '1'
-              AND us.expiration_emails = '1'")->fetchAll();
+              AND us.expiration_emails = '1'" . ($day !== '' ? "
+              AND us.expiration_email_day <> :day" : "") . "
+            ORDER BY u.id");
+        if ($day !== '') $stmt->bindValue('day', $day, \PDO::PARAM_STR);
+        $stmt->execute();
+        $result = $stmt->fetchAll();
+        $stmt->closeCursor();
 
-        if (!$result) {
-
-            $_SESSION['s_message_danger'] .= _('No Users Are Subscribed') . '<BR>';
-            return false;
-
-        } else {
-
-            return $result;
-
-        }
+        return $result ? $result : array();
     }
 
     public function messageTopHtml($subject)

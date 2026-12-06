@@ -608,11 +608,12 @@ class SslRefresh
      * Whether the database has the task's table (version AVAILABLE_FROM or later, and ssl_refresh_status with every
      * column this version creates), worked out once per request and connection, as DomainRefresh::scheduleAvailable() is
      */
-    public static function scheduleAvailable($pdo = null)
+    public static function scheduleAvailable($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -639,7 +640,9 @@ class SslRefresh
 
         } catch (\Throwable $e) {
 
-            $available = false;
+            // Only an answer the queries gave is kept (with $strict, for the Task Scheduler's turns, the error is thrown)
+            if ($strict) throw $e;
+            return false;
 
         }
 
@@ -675,9 +678,9 @@ class SslRefresh
      * Whether a scheduled run would have work: a due certificate (the candidate query, with LIMIT 1), for the turns the
      * tasks take in a cron run with a time limit (see Scheduler::turn()). False, without a query, before the update.
      */
-    public static function reserveNeeded(\PDO $pdo)
+    public static function reserveNeeded(\PDO $pdo, $strict = false)
     {
-        if (!self::scheduleAvailable($pdo)) return false;
+        if (!self::scheduleAvailable($pdo, $strict)) return false;
         return (bool) self::candidates($pdo, 1);
     }
 

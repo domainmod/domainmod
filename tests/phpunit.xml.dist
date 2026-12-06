@@ -34,5 +34,7 @@
     <php>
         <ini name="error_reporting" value="-1"/>
         <ini name="display_errors" value="1"/>
+        <!-- The whole suite in one process peaks near PHP's default 128M, so it gets more room -->
+        <ini name="memory_limit" value="256M"/>
     </php>
 </phpunit>

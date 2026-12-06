@@ -59,7 +59,7 @@ echo sprintf(_('The Task Scheduler runs background jobs, such as emailing you ab
 </div>
 <?php
 $result = $pdo->query("
-        SELECT id, `name`, description, `interval`, expression, `timezone`, last_run, last_duration, next_run, active, slug
+        SELECT id, `name`, description, `interval`, expression, `timezone`, last_run, last_duration, next_run, active, slug" . ($schedule->hasTaskResults() ? ", " . DomainMOD\Scheduler::RESULT_COLUMNS : "") . "
         FROM scheduler
         ORDER BY sort_order ASC")->fetchAll();
 $schedule->addChangeAllAction($layout, $result);
@@ -74,6 +74,14 @@ $cron_last_run = $schedule->getCronLastRun(); ?>
     <span><?php
         // TRANSLATORS: %s is the date and time cron.php last ran, such as 2026-11-28 10:00, or "Never".
         echo sprintf(htmlspecialchars(_('Last run of cron.php: %s'), ENT_QUOTES, 'UTF-8'), $cron_last_run_html); ?></span><?php
+    }
+    // A web run that was cut off with its raised time limit pauses the raise for a day (see Scheduler::raiseCronTimeLimit())
+    $raise_paused_until = $schedule->raisePausedUntil();
+    if ($raise_paused_until !== null) { ?>
+    <span><?php
+        // TRANSLATORS: %s is the date and time the longer time limit is tried again, such as 2026-11-28 10:00.
+        echo sprintf(htmlspecialchars(_("A web run of cron.php was cut off with a 300-second time limit, so web runs keep your host's limit until %s. A cron job that runs cron.php from the command line has no time limit by default."), ENT_QUOTES, 'UTF-8'),
+            $layout->ltr($time->toUserTimezone($raise_paused_until, 'Y-m-d H:i', ''))); ?></span><?php
     } ?>
     <span><?php
         // TRANSLATORS: %1$s is the user's time zone, such as America/Vancouver, and %2$s and %3$s go around the link to

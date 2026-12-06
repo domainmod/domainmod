@@ -41,6 +41,11 @@ require_once DIR_INC . '/head.inc.php';
  * administrator or a request that can't be verified, and 400 when the last run sent isn't a real date and time in the
  * format YYYY-MM-DD HH:MM:SS. The session is checked before authCheck(), which would send the request to the sign-in
  * page and remember this address to return to.
+ *
+ * From 5.01.0, it also saves the dismissal of the Dashboard's warning about scheduled tasks that keep failing (sent with
+ * dismiss_kind=failures, see DomainMOD\Scheduler::failureAlert()), after the same checks: a value that isn't a string of
+ * 64 hex characters gets 400, and only the current warning's fingerprint is saved (DomainMOD\Scheduler::
+ * FAILURE_WARNING_DISMISSED), so one closed in an older tab, for other tasks or an earlier streak, changes nothing (204).
  */
 if (($_SESSION['s_is_logged_in'] ?? 0) != 1) {
     http_response_code(401);
@@ -65,6 +70,30 @@ $csrf = new DomainMOD\Csrf();
 if (!$csrf->isValid()) {
     http_response_code(403);
     exit;
+}
+
+// A kind that isn't a string (such as dismiss_kind[]=failures) is malformed
+if (isset($_POST['dismiss_kind']) && !is_string($_POST['dismiss_kind'])) {
+    http_response_code(400);
+    exit;
+}
+
+if (($_POST['dismiss_kind'] ?? null) === 'failures') {
+
+    $fingerprint = $_POST['dismiss_value'] ?? null;
+    if (!is_string($fingerprint) || preg_match('/^[0-9a-f]{64}\z/', $fingerprint) !== 1) {
+        http_response_code(400);
+        exit;
+    }
+
+    $schedule = new DomainMOD\Scheduler();
+    if (hash_equals($schedule->currentFailureFingerprint(), $fingerprint)) {
+        $_SESSION[DomainMOD\Scheduler::FAILURE_WARNING_DISMISSED] = $fingerprint;
+    }
+
+    http_response_code(204);
+    exit;
+
 }
 
 $last_run = $_POST['dismiss_value'] ?? '';

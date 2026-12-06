@@ -306,13 +306,28 @@ class SchedulerTableTest extends TestCase
     }
 
     // From 576px up, the rows have more room above and below, every cell starts at the top, and every column but the
-    // task's (the first) stays on one line
+    // task's (the first) stays on one line, apart from a task's last result
     public function testTheRowsHaveRoom()
     {
         $css = $this->source('css/base.css');
         $this->assertStringContainsString(".domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {\n        width: 1%;\n        white-space: nowrap;", $css);
         $this->assertStringContainsString(".domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td) {\n        padding-inline: .75rem;\n    }", $css);
         $this->assertStringContainsString(".domainmod-scheduler-table > tbody > tr > :is(th, td) {\n        padding-block: .5rem;\n        vertical-align: top;\n    }", $css);
+        // A task's last result wraps, capped at 16rem and less in a narrower box (the table's box is its container),
+        // with the cap never under 5.5rem, and a time in it kept on one line. Only from 576px up, since the cells
+        // already wrap when the rows stack on phones.
+        $rules = array(
+            ".table-responsive:has(> .domainmod-scheduler-table) {\n        container-type: inline-size;\n    }",
+            ".domainmod-scheduler-table .domainmod-task-result {\n        inline-size: max-content;\n        min-inline-size: 100%;\n        max-inline-size: 16rem;\n        max-inline-size: clamp(5.5rem, 100cqi - 38rem, 16rem);\n        white-space: normal;\n        overflow-wrap: anywhere;\n    }",
+            ".domainmod-scheduler-table .domainmod-task-result bdi {\n        white-space: nowrap;\n    }",
+        );
+        $media = strpos($css, "@media (min-width: 576px) {\n    .domainmod-scheduler-table > :is(thead, tbody) > tr > :is(th, td):not(:first-child) {");
+        $this->assertNotFalse($media);
+        foreach ($rules as $rule) {
+            $this->assertSame(1, substr_count($css, $rule), $rule);
+            $this->assertGreaterThan($media, strpos($css, $rule));
+            $this->assertLessThan(strpos($css, "\n}\n", $media), strpos($css, $rule));
+        }
     }
 
     // The menus' script: it hides Change Time, saves a changed menu by submitting its form, and finds the menus as

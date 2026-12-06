@@ -77,7 +77,7 @@ class DwBuild
         if ($unreadable_servers) {
 
             $this->log->error("The Data Warehouse wasn't rebuilt, since some servers' credentials can't be read with this installation's key");
-            return self::unreadableResult($unreadable_servers);
+            return self::withParts(array('status' => 'unreadable', 'case' => 'unreadable', 'names' => array_values($unreadable_servers)));
 
         }
 
@@ -90,7 +90,7 @@ class DwBuild
         if (OutboundGuard::curlTooOld() || OutboundGuard::settings()['ranges_error'] !== '') {
 
             $this->log->error("The Data Warehouse wasn't rebuilt, since this server can't make guarded requests");
-            return array('status' => 'refused', 'message' => _("The Data Warehouse wasn't rebuilt, since this server can't make guarded requests. See System Information, or PHP's error log, for the reason."));
+            return self::withParts(array('status' => 'refused', 'case' => 'guarded'));
 
         }
 
@@ -102,7 +102,7 @@ class DwBuild
         if (count($refused_servers) === count($result)) {
 
             $this->log->error("The Data Warehouse wasn't rebuilt, since no server's destination is allowed");
-            return self::refusedResult($refused_servers);
+            return self::withParts(array('status' => 'refused', 'case' => 'refused', 'names' => $refused_servers));
 
         }
 
@@ -142,7 +142,87 @@ class DwBuild
         $has_empty = $this->checkDwAssets($temp_dw_accounts, $temp_dw_dns_zones, $temp_dw_dns_records);
         $this->updateEmpty($has_empty);
 
-        return self::resultFor(true, $failed_servers, $servers->skipped_servers, $servers->stopped_servers);
+        $result = self::resultFor(true, $failed_servers, $servers->skipped_servers, $servers->stopped_servers);
+        if ($result['status'] === 'partial' || $result['status'] === 'refused') {
+            $result['parts'] = array('status' => $result['status'], 'case' => 'build', 'failed' => array_values((array) $failed_servers),
+                'skipped' => array_values($servers->skipped_servers), 'stopped' => array_values($servers->stopped_servers));
+        }
+        return $result;
+    }
+
+    /*
+     * A failed rebuild's status and message from what its message is built from ($parts, see failureMessage()), with
+     * $parts kept beside them, so the Task Scheduler can record the failure without its message (see DataWarehouseTask)
+     */
+    protected static function withParts(array $parts)
+    {
+        return array('status' => $parts['status'], 'message' => self::failureMessage($parts), 'parts' => $parts);
+    }
+
+    /*
+     * A failed rebuild's message, from what it's built from ($parts): 'case' is 'guarded' (this server can't make guarded
+     * requests), 'unreadable' or 'refused' (with the stored server 'names' that stopped it before the build), or 'build'
+     * (after a build, with the 'failed' server names, and the 'skipped' and 'stopped' servers, each array(the stored name,
+     * whether the cause was on this server), see resultFor()). Server names are stored HTML-escaped, so they're decoded,
+     * then escaped again for HTML ($html, for the pages and Run Now), or left as plain text (for the Task Scheduler's
+     * row, see ScheduledTask::errorText(), which escapes it where it's shown). A stored error keeps at most 10 names in a
+     * list, with the count of the rest (KEY_more, see ScheduledTask::encodeError()), which the message gives at the end.
+     * The wording is the same in both places.
+     */
+    public static function failureMessage(array $parts, $html = true)
+    {
+        $name = function ($stored) use ($html) {
+            $plain = htmlspecialchars_decode((string) $stored, ENT_QUOTES);
+            return $html ? DwDisplay::escape($plain) : $plain;
+        };
+        $list = function ($key) use ($parts, $name) {
+            return implode(', ', array_map($name, array_values((array) ($parts[$key] ?? array()))));
+        };
+        $more = 0;
+        foreach (array('names', 'failed', 'skipped', 'stopped') as $key) $more += (int) ($parts[$key . '_more'] ?? 0);
+
+        $messages = array();
+        switch ((string) ($parts['case'] ?? '')) {
+
+            case 'guarded':
+                $messages[] = _("The Data Warehouse wasn't rebuilt, since this server can't make guarded requests. See System Information, or PHP's error log, for the reason.");
+                break;
+
+            case 'unreadable':
+                $messages[] = sprintf(_("The Data Warehouse wasn't rebuilt, since the saved credentials of these servers can't be read with this installation's key: %s. Enter them again on the Servers page, then rebuild it."), $list('names'));
+                break;
+
+            case 'refused':
+                $messages[] = sprintf(_("The Data Warehouse wasn't rebuilt, since the destinations of these servers aren't allowed: %s."), $list('names'));
+                break;
+
+            case 'build':
+                if (!empty($parts['failed'])) {
+                    $messages[] = sprintf(_("The Data Warehouse has been rebuilt, but some data couldn't be retrieved from these servers: %s. Check their details on the Servers page, then rebuild it again."), $list('failed'));
+                }
+                // A partial build's message names only the servers whose data couldn't be retrieved (see resultFor())
+                if (($parts['status'] ?? '') === 'refused') {
+                    foreach ((array) ($parts['skipped'] ?? array()) as $server) {
+                        list($server_name, $local) = array_values((array) $server) + array('', false);
+                        $messages[] = sprintf($local ? _("Skipped Data Warehouse server %s because this server couldn't make the request.")
+                            : _("Skipped Data Warehouse server %s because its destination isn't allowed."), $name($server_name));
+                    }
+                    foreach ((array) ($parts['stopped'] ?? array()) as $server) {
+                        list($server_name, $local) = array_values((array) $server) + array('', false);
+                        $messages[] = sprintf($local ? _("Stopped importing from Data Warehouse server %s because this server couldn't make the request.")
+                            : _('Stopped importing from Data Warehouse server %s because its destination is no longer allowed.'), $name($server_name));
+                    }
+                }
+                break;
+
+        }
+
+        if ($more > 0) {
+            // TRANSLATORS: %s is how many more Data Warehouse servers had this problem but aren't named in the message above.
+            $messages[] = sprintf(ngettext("%s more server isn't listed.", "%s more servers aren't listed.", $more), number_format($more));
+        }
+
+        return implode(' ', $messages);
     }
 
     /*
@@ -177,10 +257,7 @@ class DwBuild
     // (stored HTML-escaped)
     public static function refusedResult(array $server_names)
     {
-        $names = array_map(function ($name) {
-            return DwDisplay::escape(htmlspecialchars_decode((string) $name, ENT_QUOTES));
-        }, $server_names);
-        return array('status' => 'refused', 'message' => sprintf(_("The Data Warehouse wasn't rebuilt, since the destinations of these servers aren't allowed: %s."), implode(', ', $names)));
+        return array('status' => 'refused', 'message' => self::failureMessage(array('case' => 'refused', 'names' => $server_names)));
     }
 
     // The refusal of the last apiGet() request, or null (see $last_refusal)
@@ -235,10 +312,7 @@ class DwBuild
     // The result of a rebuild stopped by credentials that can't be read, naming the servers (stored HTML-escaped)
     public static function unreadableResult(array $server_names)
     {
-        $names = array_map(function ($name) {
-            return DwDisplay::escape(htmlspecialchars_decode((string) $name, ENT_QUOTES));
-        }, $server_names);
-        return array('status' => 'unreadable', 'message' => sprintf(_("The Data Warehouse wasn't rebuilt, since the saved credentials of these servers can't be read with this installation's key: %s. Enter them again on the Servers page, then rebuild it."), implode(', ', $names)));
+        return array('status' => 'unreadable', 'message' => self::failureMessage(array('case' => 'unreadable', 'names' => $server_names)));
     }
 
     /*
@@ -256,29 +330,10 @@ class DwBuild
 
         }
 
-        // server names are stored HTML-escaped (they're typed in DomainMOD), so they're decoded before escaping
-        $escape = function ($name) {
-            return DwDisplay::escape(htmlspecialchars_decode((string) $name, ENT_QUOTES));
-        };
-
-        $messages = array();
-        if (!empty($failed_server_names)) {
-
-            $messages[] = sprintf(_("The Data Warehouse has been rebuilt, but some data couldn't be retrieved from these servers: %s. Check their details on the Servers page, then rebuild it again."), implode(', ', array_map($escape, $failed_server_names)));
-
-        }
-
-        foreach ($skipped as list($name, $local)) {
-            $messages[] = sprintf($local ? _("Skipped Data Warehouse server %s because this server couldn't make the request.")
-                : _("Skipped Data Warehouse server %s because its destination isn't allowed."), $escape($name));
-        }
-        foreach ($stopped as list($name, $local)) {
-            $messages[] = sprintf($local ? _("Stopped importing from Data Warehouse server %s because this server couldn't make the request.")
-                : _('Stopped importing from Data Warehouse server %s because its destination is no longer allowed.'), $escape($name));
-        }
-
-        if ($skipped || $stopped) return array('status' => 'refused', 'message' => implode(' ', $messages));
-        if ($messages) return array('status' => 'partial', 'message' => $messages[0]);
+        // The messages are built in failureMessage(), which the Task Scheduler's row uses too
+        $parts = array('case' => 'build', 'failed' => (array) $failed_server_names, 'skipped' => $skipped, 'stopped' => $stopped);
+        if ($skipped || $stopped) return array('status' => 'refused', 'message' => self::failureMessage(array('status' => 'refused') + $parts));
+        if (!empty($failed_server_names)) return array('status' => 'partial', 'message' => self::failureMessage(array('status' => 'partial') + $parts));
 
         return array('status' => 'success', 'message' => _('The Data Warehouse has been rebuilt.'));
     }

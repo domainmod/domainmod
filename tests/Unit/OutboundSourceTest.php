@@ -91,7 +91,7 @@ class OutboundSourceTest extends TestCase
     {
         $build = $this->method('classes/DomainMOD/DwBuild.php', 'buildResult');
         $this->assertLessThan($this->at($build, '$this->dropDwTables();'), $this->at($build, '$row->destination = self::checkServer($row);'));
-        $this->assertLessThan($this->at($build, '$this->dropDwTables();'), $this->at($build, 'return self::refusedResult($refused_servers);'));
+        $this->assertLessThan($this->at($build, '$this->dropDwTables();'), $this->at($build, "return self::withParts(array('status' => 'refused', 'case' => 'refused', 'names' => \$refused_servers));"));
         $this->assertLessThan($this->at($build, '$this->dropDwTables();'), $this->at($build, 'OutboundGuard::curlTooOld()'));
         $this->assertStringContainsString('$servers->processEachServer($result)', $build);
 
@@ -176,8 +176,11 @@ class OutboundSourceTest extends TestCase
 
     public function testTheResultsAreShownAndLogged()
     {
-        $this->assertStringContainsString("\$dw_result['status'] === 'unreadable' || \$dw_result['status'] === 'refused'", $this->source('admin/scheduler/run.php'));
-        $this->assertStringContainsString("\$dw_result['status'] === 'unreadable' || \$dw_result['status'] === 'refused'", $this->source('cron.php'));
+        // cron.php logs a refused or unreadable build, and Run Now shows every failed build's message (both through
+        // DomainMOD\DataWarehouseTask)
+        $task = $this->source('classes/DomainMOD/DataWarehouseTask.php');
+        $this->assertStringContainsString("!\$context->runNow() && (\$dw_result['status'] === 'unreadable' || \$dw_result['status'] === 'refused')", $task);
+        $this->assertStringContainsString("if (\$result->isFailed()) return array(array('danger', \$dw_result['message']));", $task);
         $dw = $this->source('admin/dw/dw.php');
         foreach (array("'skipped' => array(_('Skipped')", "'stopped' => array(_('Stopped')", "'incomplete' => array(_('Incomplete')") as $label) {
             $this->assertStringContainsString($label, $dw);

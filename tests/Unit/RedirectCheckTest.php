@@ -73,7 +73,7 @@ class RedirectCheckTest extends TestCase
     private function checker()
     {
         return new class(new RecordingPdo()) extends RedirectCheck {
-            public function switchedOn($lock = false)
+            public function switchedOn($lock = false, $strict = false)
             {
                 return true;
             }
@@ -257,7 +257,7 @@ class RedirectCheckTest extends TestCase
             public $switch = array(true, false);
             public $taken = array();
             public $released = array();
-            public function switchedOn($lock = false)
+            public function switchedOn($lock = false, $strict = false)
             {
                 return (bool) array_shift($this->switch);
             }
@@ -343,23 +343,27 @@ class RedirectCheckTest extends TestCase
         $source = preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/RedirectCheck.php'));
         $this->assertSame(1, substr_count($source, '$this->switched_off = $summary[\'checked\'] === 0; break;'));
         $this->assertSame(2, substr_count($source, '$this->too_short = $summary[\'checked\'] === 0; break;'));
+        // The run's first reads are strict, so an error fails the run instead of looking like nothing to do or the switch off
+        $this->assertSame(1, substr_count($source, 'if (!self::isAvailable($this->pdo, true)) return $summary;'));
+        $this->assertSame(1, substr_count($source, 'if (!$this->switchedOn(false, true)) { $this->switched_off = true; return $summary; }'));
+        $this->assertStringContainsString("DomainHealth::enabledChecks(\$this->pdo, true, \$strict)", $source);
         // A wrong redirect type is reported on its own line, not as working
         $this->assertStringContainsString("\$summary['wrong_type']++;", $source);
-        $this->assertStringContainsString("\$redirect_summary['wrong_type']", (string) file_get_contents(DIR_ROOT . '/admin/scheduler/run.php'));
+        $this->assertStringContainsString("\$redirect_summary['wrong_type']", (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/RedirectCheckTask.php'));
     }
 
     // Run Now refuses the task, with Check Now's message, while its table can't be used, before the run that would report
     // nothing due
     public function testRunNowSaysSoWhenTheTableCantBeUsed()
     {
-        $run = preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/admin/scheduler/run.php'));
-        $guard = strpos($run, "} elseif (\$result->slug == 'redirect-check' && !DomainMOD\\RedirectCheck::isAvailable(\$pdo)) {");
-        $branch = strpos($run, "} elseif (\$result->slug == 'redirect-check') {");
-        $this->assertNotFalse($guard);
-        $this->assertNotFalse($branch);
-        $this->assertLessThan($branch, $guard);
+        // The task's refusal (see DomainMOD\RedirectCheckTask), which TaskRunner::runNow() checks before it runs the task
+        $task = preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/RedirectCheckTask.php'));
         $message = "_(\"Redirects can't be checked until the database is upgraded.\")";
-        $this->assertStringContainsString($message, substr($run, $guard, $branch - $guard));
+        $this->assertStringContainsString("return !RedirectCheck::isAvailable(\$pdo, true) ? " . $message . " : '';", $task);
+        $runner = preg_replace('/\s+/', ' ', (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/TaskRunner.php'));
+        $refusal = strpos($runner, '$refusal = $task->runNowRefusal($this->pdo);');
+        $this->assertNotFalse($refusal);
+        $this->assertLessThan(strpos($runner, '$result = $task->run($context);', $refusal), $refusal);
         $this->assertStringContainsString($message, (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/RedirectCheck.php'));
     }
 
@@ -374,7 +378,7 @@ class RedirectCheckTest extends TestCase
         // On for the first request, then off
         $check = new class(new RecordingPdo()) extends RedirectCheck {
             public $reads = 0;
-            public function switchedOn($lock = false)
+            public function switchedOn($lock = false, $strict = false)
             {
                 return ++$this->reads < 2;
             }
@@ -388,7 +392,7 @@ class RedirectCheckTest extends TestCase
         $late = new class(new RecordingPdo()) extends RedirectCheck {
             public $reads = 0;
             public $locks = array();
-            public function switchedOn($lock = false)
+            public function switchedOn($lock = false, $strict = false)
             {
                 $this->locks[] = $lock;
                 return ++$this->reads < 3;
@@ -441,7 +445,7 @@ class RedirectCheckTest extends TestCase
         $held = new \PDOException('Lock wait timeout exceeded');
         $held->errorInfo = array('HY000', 1205, 'Lock wait timeout exceeded');
         $check = new class(new RecordingPdo(array('FOR UPDATE' => $held))) extends RedirectCheck {
-            public function switchedOn($lock = false)
+            public function switchedOn($lock = false, $strict = false)
             {
                 return true;
             }

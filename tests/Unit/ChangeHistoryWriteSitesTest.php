@@ -145,7 +145,13 @@ class ChangeHistoryWriteSitesTest extends TestCase
             'normalizeIdnData' => 'update', 'changeIdnCollations' => 'update', 'finishIdnUpgrade' => 'update', 'normalizeIdnTable' => 'update',
             'normalizeIdnFees' => 'update', 'normalizeIdnSegments' => 'update'),
         'classes/DomainMOD/Scheduler.php' => array('isRunning' => 'bookkeeping', 'isFinished' => 'bookkeeping',
-            'updateTime' => 'bookkeeping', 'recordCronRun' => 'bookkeeping', 'changeAll' => 'recorded'),
+            'updateTime' => 'bookkeeping', 'recordCronRun' => 'bookkeeping', 'changeAll' => 'recorded',
+            'startAttempt' => 'bookkeeping', 'recoverInterrupted' => 'bookkeeping', 'finishTask' => 'bookkeeping'),
+        // The Task Scheduler's runner: a result write that failed is left for recovery, with its attempt marked as one
+        // that wasn't cut off (task bookkeeping, in NEVER)
+        'classes/DomainMOD/TaskRunner.php' => array('record' => 'bookkeeping'),
+        // The expiry email's day record (user_settings.expiration_email_day, in NEVER)
+        'classes/DomainMOD/Email.php' => array('recordDay' => 'bookkeeping'),
         'classes/DomainMOD/System.php' => array('checkLatestVersion' => 'bookkeeping'),
         // Display Settings records both inside its action, and the header's toggles are left out (Greg's choice 2)
         'classes/DomainMOD/User.php' => array(

@@ -88,6 +88,16 @@ if (in_array($a, array('u', 'e', 'd'), true) && !$schedule->getTaskLock($id)) {
 
 }
 
+// An attempt that was cut off (its process killed, or stopped by PHP's time limit) is recorded first, so the change
+// below wins over the old attempt's retry (see Scheduler::recoverInterrupted())
+if (in_array($a, array('u', 'e', 'd'), true)) $schedule->recoverInterrupted($id);
+
+// From 5.01.0, a new run time or turning a task on also clears any retry, so it can't carry an old day into the new
+// schedule (see Scheduler::nextRunAfter())
+$clear_retry = $schedule->hasTaskResults() ? ",
+            retries = '0',
+            scheduled_for = '1970-01-01 00:00:00'" : '';
+
 /*
  * Runs a task's prepared UPDATE as one administration action in the Change History (administrators only), capturing
  * and comparing only the columns it records ($fields: its run time and time zone, or its Active switch). The next run
@@ -145,7 +155,7 @@ if ($a == 'u') {
         UPDATE scheduler
         SET expression = :full_expression,
             `timezone` = :timezone,
-            next_run = :new_time_utc
+            next_run = :new_time_utc" . $clear_retry . "
         WHERE id = :id");
     $stmt->bindValue('full_expression', $full_expression, PDO::PARAM_STR);
     $stmt->bindValue('timezone', $timezone, PDO::PARAM_STR);
@@ -172,7 +182,7 @@ if ($a == 'u') {
         $stmt = $pdo->prepare("
             UPDATE scheduler
             SET active = '1',
-                next_run = :next_run
+                next_run = :next_run" . $clear_retry . "
             WHERE id = :id");
         $stmt->bindValue('next_run', $next_run, PDO::PARAM_STR);
         $stmt->bindValue('id', $id, PDO::PARAM_INT);

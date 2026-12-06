@@ -725,8 +725,9 @@ class RestoreRecovery
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
      * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting
      * links', the subdomains', domain investing's, single sign-on's, the fees' (see feeCleanup()), the Sign-in Log's, the
-     * sign-in limits', the calendar feeds', the key state's write-back, then every user's new two-factor stamp (so
-     * sessions opened before the restore end), each safe to run twice. Returns what administrators should be told.
+     * sign-in limits', the calendar feeds', the Task Scheduler's result columns, the key state's write-back, then every
+     * user's new two-factor stamp (so sessions opened before the restore end), each safe to run twice. Returns what
+     * administrators should be told.
      */
     public static function cleanup($restore_id)
     {
@@ -748,6 +749,7 @@ class RestoreRecovery
         self::signInLogCleanup($pdo, $restore_id);
         self::signInLimitsCleanup($pdo);
         self::calendarFeedsCleanup($pdo);
+        self::schedulerResultsCleanup($pdo);
         // The installation's own key state, saved before the import, put back (see KeyState::restoreWriteBack()). It
         // never fails the restore: a state that can't be written yet is kept, and the notices say so.
         $notices = array_merge($notices, KeyState::restoreWriteBack($pdo));
@@ -1425,6 +1427,32 @@ class RestoreRecovery
             }
         }
         CalendarFeed::resetAvailable();
+    }
+
+    /*
+     * The Task Scheduler's result columns after a restore of a 5.01.0 or later database (an older one is left to the next
+     * Upgrade Database, and Scheduler::hasTaskResults() is false until then). An import that died part-way can leave a
+     * restored 5.0.0-shaped scheduler, settings, or user_settings table beside a 5.01.0 settings row, so each column in
+     * Scheduler::TASK_RESULT_COLUMNS that's missing from a table that's there is added with its default (no result, no
+     * failures, no attempt, no day sent, and no pause), as a new install has it. A column that's there keeps its restored
+     * value. Running it twice changes nothing more. A database error throws, as the other recovery steps' errors do.
+     */
+    public static function schedulerResultsCleanup(\PDO $pdo)
+    {
+        $version = self::restoredVersion($pdo);
+        if ($version === null || version_compare($version, Scheduler::TASK_RESULTS_DB_VERSION, '<')) return;
+
+        $tables = array_map('strtolower', $pdo->query("
+            SELECT TABLE_NAME
+            FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME IN ('scheduler', 'settings', 'user_settings')")->fetchAll(\PDO::FETCH_COLUMN));
+
+        foreach (Scheduler::TASK_RESULT_COLUMNS as $task_result_column) {
+            list($table, $column, $definition) = $task_result_column;
+            if (!in_array($table, $tables, true) || self::columnShape($pdo, $table, $column) !== null) continue;
+            $pdo->exec("ALTER TABLE `" . $table . "` ADD `" . $column . "` " . $definition);
+        }
     }
 
     /*

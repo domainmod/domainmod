@@ -343,7 +343,7 @@ class ChangeHistory
         // db_version is recorded only by Upgrade::database()'s derived field, and the rest is bookkeeping and the
         // Dashboard suggestions' one-time flags
         'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
-            'cron_last_run', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
+            'cron_last_run', 'cron_raise_paused_until', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
             'current_key_fingerprint', 'key_history', 'sign_in_limit_key', 'insert_time', 'update_time'),
         // The stored discovery document and keys and their bookkeeping, and the counters a save raises (see Sso)
         'sso' => array('id', 'discovery', 'jwks', 'cache_time', 'cache_attempt_time', 'cache_version', 'revision',
@@ -354,10 +354,12 @@ class ChangeHistory
             'two_factor_last_step', 'two_factor_failures', 'two_factor_locked_until', 'two_factor_stamp',
             'two_factor_codes_confirmed', 'two_factor_enabled_time', 'update_time', 'identity_key', 'sso_ever_linked',
             'ever_signed_in', 'password_proven', 'sso_link_code_hash', 'sso_link_code_until'),
-        'user_set' => array('id', 'update_time'),
-        // A task's run bookkeeping, and the name, slug, and description DomainMOD sets itself
+        // The day a user's expiry email was last sent for, which the Task Scheduler writes as it runs
+        'user_set' => array('id', 'expiration_email_day', 'update_time'),
+        // A task's run bookkeeping and results, and the name, slug, and description DomainMOD sets itself
         'task' => array('id', 'name', 'slug', 'description', 'last_run', 'last_duration', 'next_run', 'sort_order',
-            'is_running', 'insert_time', 'update_time'));
+            'is_running', 'last_result', 'last_error', 'failures', 'failing_since', 'last_success', 'scheduled_for', 'retries',
+            'attempt', 'attempt_started', 'insert_time', 'update_time'));
 
     // Column names that must never be compared or recorded with their values, whatever list they turn up in (a unit test
     // checks FIELDS, SNAPSHOT_FACTS, and EXTRA_FIELDS against it)

@@ -151,9 +151,9 @@ class WatchCheck
      * query of the list, before the database update that adds the Watch List, and while it's turned off in System
      * Settings (WatchList::isEnabled()).
      */
-    public static function reserveNeeded(\PDO $pdo)
+    public static function reserveNeeded(\PDO $pdo, $strict = false)
     {
-        if (!WatchList::isEnabled()) return false;
+        if (!WatchList::isEnabled(false, $strict)) return false;
         $check = new self($pdo);
         $moved = $check->movedCandidates();
         if ($moved) return true;
@@ -298,7 +298,8 @@ class WatchCheck
     public function run($run_now = false)
     {
         $summary = array('lookups' => 0, 'archived' => 0, 'schedule' => 0);
-        if (!WatchList::isEnabled(true)) return $summary + array('off' => true);
+        // Read strictly, so a settings error fails the run instead of being taken for off (or for the default, on)
+        if (!WatchList::isEnabled(true, true)) return $summary + array('off' => true);
 
         $started = microtime(true);
         $budget = $run_now ? self::RUN_NOW_BUDGET : self::WATCH_BUDGET;

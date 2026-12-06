@@ -95,11 +95,12 @@ class DomainHealth
      * settings.health_checks, and user_settings.display_domain_health) in its expected type, length, nullability, and
      * default. Worked out once per request for each connection, and false if it can't be read.
      */
-    public static function isAvailable($pdo = null)
+    public static function isAvailable($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -107,6 +108,8 @@ class DomainHealth
         $key = spl_object_id($pdo);
         if (isset(self::$available[$key])) return self::$available[$key];
 
+        // Only an answer the queries gave is kept: a query that fails answers false without keeping it, or, with $strict
+        // (the Task Scheduler's checks, see RedirectCheck::isAvailable()), throws
         try {
             $version = (string) $pdo->query("
                 SELECT db_version
@@ -114,7 +117,8 @@ class DomainHealth
             $available = $version !== '' && version_compare($version, self::AVAILABLE_FROM, '>=')
                 && self::shapeProblems($pdo, self::COLUMN_SHAPES) === array();
         } catch (\Throwable $e) {
-            $available = false;
+            if ($strict) throw $e;
+            return false;
         }
 
         return self::$available[$key] = $available;
@@ -267,16 +271,18 @@ class DomainHealth
     /*
      * The checks turned on in System Settings (settings.health_checks), read once per request for each connection, or
      * fresh with $fresh (the task and Check Now read the Redirect switch fresh under their locks). None while health
-     * isn't available.
+     * isn't available. A query that fails answers none without keeping it, or, with $strict (the Task Scheduler's checks,
+     * see RedirectCheck::reserveNeeded()), throws.
      */
-    public static function enabledChecks($pdo = null, $fresh = false)
+    public static function enabledChecks($pdo = null, $fresh = false, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return array();
         }
-        if (!self::isAvailable($pdo)) return array();
+        if (!self::isAvailable($pdo, $strict)) return array();
         $key = spl_object_id($pdo);
         if (!$fresh && isset(self::$enabled[$key])) return self::$enabled[$key];
 
@@ -285,6 +291,7 @@ class DomainHealth
                 SELECT health_checks
                 FROM settings")->fetchColumn();
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return array();
         }
         return self::$enabled[$key] = $value === false ? array() : self::parseSetting($value);

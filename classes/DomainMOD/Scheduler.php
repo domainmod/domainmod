@@ -49,11 +49,64 @@ class Scheduler
     // How long a run keeps trying for a turn lock held with no claims (see takeTurn())
     const TURN_RETRY_WAIT = 2;
 
+    // The database version whose update adds the task result columns (see hasTaskResults())
+    const TASK_RESULTS_DB_VERSION = '5.01.0';
+
+    // The task result columns (table, column, definition), as install/go.php and the 5.01.0 update add them, for the
+    // restore's repair of a partial import (see RestoreRecovery::schedulerResultsCleanup())
+    const TASK_RESULT_COLUMNS = array(
+        array('scheduler', 'last_result', "VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT ''"),
+        array('scheduler', 'last_error', "TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL"),
+        array('scheduler', 'failures', "INT(10) UNSIGNED NOT NULL DEFAULT '0'"),
+        array('scheduler', 'failing_since', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'"),
+        array('scheduler', 'last_success', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'"),
+        array('scheduler', 'scheduled_for', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'"),
+        array('scheduler', 'retries', "TINYINT(3) UNSIGNED NOT NULL DEFAULT '0'"),
+        array('scheduler', 'attempt', "VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT ''"),
+        array('scheduler', 'attempt_started', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'"),
+        array('user_settings', 'expiration_email_day', "DATE NOT NULL DEFAULT '1970-01-01'"),
+        array('settings', 'cron_raise_paused_until', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'"));
+
+    /*
+     * Backoff (see nextRunAfter()): a daily task that fails is tried again RETRY_SECONDS after it finished, up to
+     * DAILY_RETRIES times for the same scheduled time, and a task that runs more often keeps its own times until it has
+     * failed FREQUENT_FAILURES times in a row, then waits at least BACKOFF_SECONDS after each failure (Greg's choice,
+     * 2026-12-05)
+     */
+    const RETRY_SECONDS = 1800;
+    const DAILY_RETRIES = 3;
+    const FREQUENT_FAILURES = 3;
+    const BACKOFF_SECONDS = 3600;
+
+    /*
+     * A web run of cron.php with its key set gets RAISED_TIME_LIMIT seconds where PHP's limit is lower, and after one
+     * that did is cut off mid-task, its web runs keep the host's limit for RAISE_PAUSE_SECONDS (see
+     * raiseCronTimeLimit())
+     */
+    const RAISED_TIME_LIMIT = 300;
+    const RAISE_PAUSE_SECONDS = 86400;
+
+    /*
+     * The session entry that hides the Dashboard's failing-task warning until the administrator signs out (see
+     * failureAlert()). It holds the fingerprint of the failures the warning showed, so a different set shows it again.
+     */
+    const FAILURE_WARNING_DISMISSED = 's_task_failure_warning_dismissed';
+
+    // How many failures in a row put a task on the Dashboard's warning (the expiry email's first one does, see
+    // failureAlert())
+    const ALERT_FAILURES = 3;
+
     public $deeb;
     public $time;
 
     // This cron run's turn (see turn()): null outside cron.php, with an owner of '' in a run that takes no turns
     protected static $turn = null;
+
+    // Whether this cron run raised PHP's time limit (see raiseCronTimeLimit()), so its attempts are recorded as such
+    protected static $raised = false;
+
+    // Whether the database has the task result columns (see hasTaskResults()), worked out once for each Scheduler
+    protected $task_results = null;
 
     public function __construct()
     {
@@ -73,33 +126,62 @@ class Scheduler
      * The turn moves on at the end of the run (see finishTurn()), only when the task it points at ran. Returns the slug
      * of the task that owns the run, or '' for a run that takes no turns.
      */
-    public function turn(array $due_slugs)
+    public function turn(array $due_slugs, array $faulted = array())
     {
-        // Find Missing SSL Certificates takes no turn while it isn't ready, or while PHP's time limit leaves no room for
-        // a domain's lookups (it then runs only with whatever time is left, see cron.php), so no task keeps time for it
-        if (in_array('ssl-find', $due_slugs, true) && (!SslFind::isReady() || !SslFind::fitsDueWork(Database::getInstance()->cnxx))) {
-            $due_slugs = array_values(array_diff($due_slugs, array('ssl-find')));
+        $pdo = $this->deeb->cnxx;
+
+        /*
+         * Each task's own reasons to take no turn (see ScheduledTask::leftOutOfTurns()), such as Find Missing SSL
+         * Certificates while it isn't ready, or while PHP's time limit leaves no room for a domain's lookups (it then runs
+         * only with whatever time is left), so no task keeps time for it. A check that throws leaves only that task out
+         * of the turns, with its error kept for TaskRunner to record (see turnFaults()), so it's never asked twice. The
+         * tasks in $faulted (their interrupted attempt couldn't be recorded, see clearStoppedTasks()) are left out too.
+         */
+        $faults = array_fill_keys($faulted, null);
+        $kept = array();
+        $left_out = array();
+        foreach ($due_slugs as $slug) {
+            if (array_key_exists($slug, $faults)) continue;
+            $task = $this->taskFor($slug);
+            if ($task !== null && $task->takesTurns()) {
+                try {
+                    if ($task->leftOutOfTurns($pdo)) {
+                        $left_out[] = $slug;
+                        continue;
+                    }
+                } catch (\Throwable $e) {
+                    $faults[$slug] = $e;
+                    continue;
+                }
+            }
+            $kept[] = $slug;
         }
-        // Check Redirects is left out when PHP's time limit can't fit one domain, or when no redirect domain is due, so
-        // nothing keeps time for it (see RedirectCheck::fitsTimeLimit() and reserveNeeded())
-        if (in_array('redirect-check', $due_slugs, true) && (!RedirectCheck::fitsTimeLimit()
-                || !RedirectCheck::reserveNeeded(Database::getInstance()->cnxx))) {
-            $due_slugs = array_values(array_diff($due_slugs, array('redirect-check')));
-        }
-        $due_turns = array_values(array_intersect(self::TURN_TASKS, $due_slugs));
+        $due_turns = array_values(array_intersect(self::TURN_TASKS, $kept));
         self::$turn = array('owner' => '', 'handle' => null, 'turn_lock' => false, 'claims' => array(), 'pointer' => '',
-            'stored' => '', 'ran' => array(), 'locked_out' => false, 'due' => $due_turns);
+            'stored' => '', 'ran' => array(), 'locked_out' => false, 'due' => $due_turns, 'faults' => $faults,
+            'claim_error' => false);
 
         if ((int) ini_get('max_execution_time') <= 0 || count($due_turns) < 2) return '';
 
-        $pdo = $this->deeb->cnxx;
         try {
+            /*
+             * A due task whose work check throws is left out of the due list (which reserveFor() reads) before any
+             * return, so no time is kept for it, and it's never the owner. Its error is kept for TaskRunner to record.
+             */
             $work = array();
-            foreach ($due_turns as $slug) $work[$slug] = self::taskHasWork($pdo, $slug);
+            foreach ($due_turns as $slug) {
+                try {
+                    $work[$slug] = $this->hasWorkFor($pdo, $slug);
+                } catch (\Throwable $e) {
+                    self::$turn['faults'][$slug] = $e;
+                    self::$turn['due'] = array_values(array_diff(self::$turn['due'], array($slug)));
+                }
+            }
+            $due_turns = self::$turn['due'];
             if (count(array_filter($work)) < 2) return '';
 
             // Every turn task's state: eligible (runs now with work), waiting (on, with work, but not due in this run),
-            // or passed (off, missing, or without work)
+            // or passed (off, missing, without work, or its check failed)
             $active = $pdo->query("
                 SELECT slug, active
                 FROM scheduler
@@ -108,15 +190,57 @@ class Scheduler
             foreach (self::TURN_TASKS as $slug) {
                 if (isset($work[$slug])) {
                     $states[$slug] = $work[$slug] ? 'eligible' : 'passed';
+                } elseif (array_key_exists($slug, self::$turn['faults'])) {
+                    $states[$slug] = 'passed';
+                } elseif ((string) ($active[$slug] ?? '0') !== '1') {
+                    $states[$slug] = 'passed';
                 } else {
-                    $states[$slug] = ((string) ($active[$slug] ?? '0') === '1' && self::taskHasWork($pdo, $slug)) ? 'waiting' : 'passed';
+                    // A task that isn't due in this run and whose check throws is passed over for the run, and logged. A
+                    // due task left out of the turns is still due, so its error is kept for TaskRunner, which records the
+                    // failed check without running the task.
+                    try {
+                        $states[$slug] = $this->hasWorkFor($pdo, $slug) ? 'waiting' : 'passed';
+                    } catch (\Throwable $e) {
+                        $states[$slug] = 'passed';
+                        if (in_array($slug, $left_out, true)) {
+                            self::$turn['faults'][$slug] = $e;
+                        } else {
+                            $this->logCronProblem('A scheduled task\'s check for work failed (' . $slug . ')', $e);
+                        }
+                    }
                 }
             }
         } catch (\Throwable $e) {
+            // The run takes no turn, and the error is logged and noted, so TaskRunner fails the run (see claimFailed())
+            self::$turn['claim_error'] = true;
+            $this->logCronProblem('The scheduled tasks\' turns could not be worked out', $e);
             return '';
         }
 
         return $this->takeTurn($states, $due_turns);
+    }
+
+    // The task for a slug (see ScheduledTasks), its own method so the tests can use stand-ins
+    protected function taskFor($slug)
+    {
+        return ScheduledTasks::forSlug($slug);
+    }
+
+    // Whether a turn task has work, through its class (see ScheduledTask::hasWork()), letting a query that fails through
+    protected function hasWorkFor(\PDO $pdo, $slug)
+    {
+        $task = $this->taskFor($slug);
+        return $task !== null && $task->takesTurns() && (bool) $task->hasWork($pdo);
+    }
+
+    /*
+     * The due tasks whose turn checks threw in this run (see turn()), each with its error, for TaskRunner to record as
+     * failed, and null for one whose interrupted attempt couldn't be recorded (see clearStoppedTasks()), which isn't
+     * recorded again
+     */
+    public function turnFaults()
+    {
+        return self::$turn['faults'] ?? array();
     }
 
     /*
@@ -161,8 +285,10 @@ class Scheduler
                 usleep(100000);
             } while (true);
         } catch (\Throwable $e) {
-            // A database error takes no turn
+            // A database error takes no turn, and is logged and noted, so TaskRunner fails the run (see claimFailed())
             self::$turn['locked_out'] = false;
+            self::$turn['claim_error'] = true;
+            $this->logCronProblem('The scheduled tasks\' turn lock could not be taken', $e);
             return '';
         }
 
@@ -189,11 +315,14 @@ class Scheduler
                 fclose($handle);
             }
             $this->releaseTurnLocks(array(''));
+            // Logged and noted, so TaskRunner fails the run (see claimFailed()), and the tasks run without turns
+            self::$turn['claim_error'] = true;
+            $this->logCronProblem('A scheduled task\'s turn claim could not be taken', $e);
             return '';
         }
         self::$turn = array('owner' => $owner, 'handle' => $handle, 'turn_lock' => true, 'claims' => $claims,
             'demoted' => $demoted, 'pointer' => $pointer, 'stored' => $stored, 'ran' => array(), 'locked_out' => false,
-            'due' => $due_turns);
+            'due' => $due_turns, 'faults' => self::$turn['faults'] ?? array(), 'claim_error' => false);
 
         return $owner;
     }
@@ -220,10 +349,36 @@ class Scheduler
         try {
             if (!$this->getTurnLock($slug)) return true;
         } catch (\Throwable $e) {
+            // Noted, so TaskRunner checks the connection (see claimFailed())
+            self::$turn['claim_error'] = true;
             return true;
         }
         self::$turn['claims'][] = $slug;
         return false;
+    }
+
+    // Whether a query or lock threw while turn() worked out the turn, or the last claim leftToOtherRun() tried threw,
+    // cleared as it's read
+    public function claimFailed()
+    {
+        if (self::$turn === null || empty(self::$turn['claim_error'])) return false;
+        self::$turn['claim_error'] = false;
+        return true;
+    }
+
+    /*
+     * Takes a task's claim for this run, whether or not the run is contested, so a task another run has claimed as its
+     * turn is never recorded as failed under it (see TaskRunner, for a due task whose turn check threw). True when this
+     * run has it (taken now or already), false when another run holds it. A database error is thrown. It's let go of as
+     * any claim is (see releaseClaim()).
+     */
+    public function claimTask($slug)
+    {
+        if (self::$turn === null) return true;
+        if (in_array($slug, self::$turn['claims'] ?? array(), true)) return true;
+        if (!$this->getTurnLock($slug)) return false;
+        self::$turn['claims'][] = $slug;
+        return true;
     }
 
     /*
@@ -260,36 +415,20 @@ class Scheduler
         return self::TURN_TASKS[($index === false ? 0 : $index + 1) % count(self::TURN_TASKS)];
     }
 
-    // Whether a turn task has work for a scheduled run, by a cheap query (false for a task that isn't a turn task)
+    // Whether a turn task has work for a scheduled run, by a cheap query (false for a task that isn't a turn task), from
+    // its class (see ScheduledTask::hasWork())
     public static function taskHasWork(\PDO $pdo, $slug)
     {
-        switch ($slug) {
-            case 'domain-queue':
-                return (new DomainQueue())->hasRdapWork();
-            case 'ssl-queue':
-                return (new SslQueue())->hasWork();
-            case 'domain-refresh':
-                return DomainRefresh::reserveNeeded($pdo);
-            case 'ssl-refresh':
-                return SslRefresh::reserveNeeded($pdo);
-            case 'ssl-find':
-                return SslFind::reserveNeeded($pdo);
-            case 'watch-list':
-                return WatchCheck::reserveNeeded($pdo);
-            case 'redirect-check':
-                return RedirectCheck::reserveNeeded($pdo);
-        }
-        return false;
+        $task = ScheduledTasks::forSlug($slug);
+        return $task !== null && $task->takesTurns() && (bool) $task->hasWork($pdo);
     }
 
     // The time a task needs left in the request when it starts on its turn (the Domain Queue needs none, since it runs
-    // first)
+    // first), from its class (see ScheduledTask::turnNeeds())
     public static function turnNeeds($slug)
     {
-        $needs = array('ssl-queue' => SslQueue::SSL_QUEUE_NEEDS, 'domain-refresh' => DomainRefresh::REFRESH_NEEDS,
-            'ssl-refresh' => SslRefresh::REFRESH_NEEDS, 'ssl-find' => SslFind::FIND_NEEDS, 'watch-list' => WatchCheck::WATCH_NEEDS,
-            'redirect-check' => RedirectCheck::REDIRECT_NEEDS);
-        return $needs[$slug] ?? 0;
+        $task = ScheduledTasks::forSlug($slug);
+        return $task !== null && $task->takesTurns() ? (int) $task->turnNeeds() : 0;
     }
 
     /*
@@ -551,9 +690,16 @@ class Scheduler
         return 'domainmod_task_' . substr(md5(DB_NAME), 0, 12) . '_' . (int) $task_id;
     }
 
-    // Clears the running flag of any task that isn't really running (its lock is free), such as after a crash.
+    /*
+     * Records the attempt of any task that isn't really running (its flag is set, but its lock is free), such as after a
+     * crash, a time limit that cut the run off, or a lost connection (see recoverInterrupted()), and clears its flag.
+     * Each task's lock is let go of however its recovery ends. A lock, recovery, or release that throws while the
+     * database still answers is logged, and its task's id is returned, so the run leaves that task alone (see
+     * TaskRunner). A lost connection is thrown.
+     */
     public function clearStoppedTasks()
     {
+        $failed = array();
         $result = $this->deeb->cnxx->query("
             SELECT id
             FROM scheduler
@@ -561,14 +707,507 @@ class Scheduler
 
         foreach ($result as $row) {
 
-            if ($this->getTaskLock($row->id)) {
+            $locked = false;
 
-                $this->isFinished($row->id);
-                $this->releaseTaskLock($row->id);
+            try {
+
+                $locked = $this->getTaskLock($row->id);
+                if ($locked) $this->recoverInterrupted($row->id);
+
+            } catch (\Throwable $e) {
+
+                if (!$this->databaseAnswers()) throw $e;
+                $this->logCronProblem('A stopped task\'s attempt could not be recorded (task ' . (int) $row->id . ')', $e);
+                $failed[] = (int) $row->id;
+
+            } finally {
+
+                if ($locked) {
+                    try {
+                        $this->releaseTaskLock($row->id);
+                    } catch (\Throwable $e) {
+                        if (!$this->databaseAnswers()) throw $e;
+                        $this->logCronProblem('A stopped task\'s lock could not be let go of (task ' . (int) $row->id . ')', $e);
+                        if (!in_array((int) $row->id, $failed, true)) $failed[] = (int) $row->id;
+                    }
+                }
 
             }
 
         }
+
+        return $failed;
+    }
+
+    // Whether the database still answers a query on this connection (SELECT 1), for telling a lost connection apart
+    public function databaseAnswers()
+    {
+        try {
+            $this->deeb->cnxx->query("SELECT 1")->fetchColumn();
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /*
+     * Whether the database has the task result columns (scheduler.last_result and the others, and settings.
+     * cron_raise_paused_until and user_settings.expiration_email_day): it's at TASK_RESULTS_DB_VERSION or later, and no
+     * upgrade is waiting, as canUseCronLastRun() checks. Until then, the tasks run, finish, and are shown as before.
+     */
+    public function hasTaskResults()
+    {
+        if ($this->task_results === null) {
+            $db_version = $this->getDbVersion();
+            $this->task_results = is_string($db_version) && $db_version !== '' && $db_version === SOFTWARE_VERSION
+                && version_compare($db_version, self::TASK_RESULTS_DB_VERSION, '>=');
+        }
+        return $this->task_results;
+    }
+
+    /*
+     * Marks a task as running before its work starts: its flag, and with the result columns, what kind of attempt it is
+     * ($kind: 'scheduled', 'scheduled_raised', or 'run_now', see attemptKind()) and when it started, so an attempt that's
+     * cut off is found later (see recoverInterrupted()). A daily task's first scheduled attempt for a time also saves
+     * that time ($scheduled_for, see attemptSlot()), with its retries starting again from 0.
+     */
+    public function startAttempt($task_id, $kind, $scheduled_for = null)
+    {
+        if (!$this->hasTaskResults()) {
+            $this->isRunning($task_id);
+            return;
+        }
+
+        $stmt = $this->deeb->cnxx->prepare("
+            UPDATE scheduler
+            SET is_running = '1',
+                attempt = :attempt,
+                attempt_started = :attempt_started" . ($scheduled_for !== null ? ",
+                scheduled_for = :scheduled_for,
+                retries = '0'" : "") . "
+            WHERE id = :task_id");
+        $stmt->bindValue('attempt', (string) $kind, \PDO::PARAM_STR);
+        $stmt->bindValue('attempt_started', $this->time->stamp(), \PDO::PARAM_STR);
+        if ($scheduled_for !== null) $stmt->bindValue('scheduled_for', (string) $scheduled_for, \PDO::PARAM_STR);
+        $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+        $stmt->execute();
+    }
+
+    // The kind of attempt a scheduled run makes: 'scheduled_raised' when it raised PHP's time limit, otherwise 'scheduled'
+    public static function attemptKind()
+    {
+        return self::$raised ? 'scheduled_raised' : 'scheduled';
+    }
+
+    /*
+     * The daily time a scheduled attempt belongs to, as array(the time (UTC), whether it's a retry of it, whether it's
+     * the first attempt for it, so startAttempt() saves it). A retry (retries above 0) keeps the time its first attempt
+     * saved, unless it only gets to run at or after the task's next time (cron missed a tick, say): it then runs as the
+     * new time's first attempt, so recipients never get the old day's report and the new day's one in a row. Any other
+     * attempt belongs to the latest time at or before now (see lastSlot()), not a next run that went stale while cron
+     * wasn't running. A task that isn't daily, or a database without the result columns, has no time. $now is a Unix
+     * timestamp.
+     */
+    public function attemptSlot($task, $now)
+    {
+        $unset = '1970-01-01 00:00:00';
+        if (!$this->hasTaskResults() || $this->getDailyTime($task->expression ?? '') === null) return array($unset, false, false);
+
+        $scheduled_for = (string) ($task->scheduled_for ?? $unset);
+        if ((int) ($task->retries ?? 0) > 0 && !Time::isUnset($scheduled_for)) {
+            $next_slot = strtotime($this->getNextRun($task->expression, $task->timezone, strtotime($scheduled_for . ' UTC')) . ' UTC');
+            if ((int) $now < $next_slot) return array($scheduled_for, true, false);
+        }
+
+        return array($this->lastSlot($task->expression, $task->timezone, $now), false, true);
+    }
+
+    /*
+     * The latest time a daily task was due at or before $now (a Unix timestamp), as a UTC timestamp, worked out with the
+     * same daily time and clock change rules as getNextRun(), or 1970-01-01 00:00:00 for any other expression
+     */
+    public function lastSlot($expression, $timezone, $now)
+    {
+        $daily_time = $this->getDailyTime($expression);
+        if ($daily_time === null) return '1970-01-01 00:00:00';
+
+        list($hour, $minute) = $daily_time;
+        $zone = $this->getZone($timezone);
+        $now = (int) $now;
+        $today = new \DateTimeImmutable((new \DateTimeImmutable('@' . $now))->setTimezone($zone)->format('Y-m-d'), new \DateTimeZone('UTC'));
+        $last = null;
+
+        foreach (array('-2 days', '-1 day', '+0 days', '+1 day') as $day) {
+
+            $candidate = $this->resolveLocalTime($today->modify($day)->format('Y-m-d'), $hour, $minute, $zone);
+            if ($candidate <= $now && ($last === null || $candidate > $last)) $last = $candidate;
+
+        }
+
+        return gmdate('Y-m-d H:i:s', $last);
+    }
+
+    /*
+     * The day a daily slot (UTC, from lastSlot()) belongs to, in the task's time zone (Y-m-d), or '' for no slot: the
+     * local date whose run time resolves to it. That's the slot's own local date, unless the clocks going forward moved
+     * the run time past midnight (a 23:00 run on the night the clocks go forward at 23:00), when it's the day before, so
+     * two slots never share a day.
+     */
+    public function slotDay($expression, $timezone, $slot)
+    {
+        if ($slot === null || $slot === '' || Time::isUnset($slot)) return '';
+        $zone = $this->getZone($timezone);
+        $timestamp = strtotime($slot . ' UTC');
+        $local_date = (new \DateTimeImmutable('@' . $timestamp))->setTimezone($zone)->format('Y-m-d');
+        $daily_time = $this->getDailyTime($expression);
+        if ($daily_time === null) return $local_date;
+
+        list($hour, $minute) = $daily_time;
+        $day_before = (new \DateTimeImmutable($local_date, new \DateTimeZone('UTC')))->modify('-1 day')->format('Y-m-d');
+        foreach (array($local_date, $day_before) as $date) {
+            if ($this->resolveLocalTime($date, $hour, $minute, $zone) === $timestamp) return $date;
+        }
+        return $local_date;
+    }
+
+    /*
+     * Records an attempt that was cut off: one whose task's flag is still set while nothing holds its lock (the caller
+     * holds it). It reads the row again itself, and acts only while the flag is still set, so no attempt is recorded
+     * twice. A flag left from before the update, or by a restore (no attempt, or no start time), is only cleared.
+     * Otherwise the attempt is recorded as 'interrupted', from when it started, with no duration, as a failure, and its
+     * next run follows the backoff (see nextRunAfter()), worked out from now, except a Run Now attempt, which leaves the
+     * schedule as it was. An attempt in a run that raised PHP's time limit also pauses the raise for RAISE_PAUSE_SECONDS
+     * (see raiseCronTimeLimit()), in the same transaction, which is rolled back here if a write fails. Before the update
+     * it only clears the flag, as before. Returns whether it recorded one.
+     */
+    public function recoverInterrupted($task_id)
+    {
+        $pdo = $this->deeb->cnxx;
+        $unset = '1970-01-01 00:00:00';
+
+        if (!$this->hasTaskResults()) {
+            $stmt = $pdo->prepare("
+                SELECT is_running
+                FROM scheduler
+                WHERE id = :task_id");
+            $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $is_running = $stmt->fetchColumn();
+            $stmt->closeCursor();
+            if ((string) $is_running === '1') $this->isFinished($task_id);
+            return false;
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT id, slug, expression, `timezone`, active, next_run, is_running, attempt, attempt_started, scheduled_for,
+                retries, failures, failing_since, last_result, last_error, last_success
+            FROM scheduler
+            WHERE id = :task_id");
+        $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+        $stmt->closeCursor();
+
+        if (!$row || (string) $row->is_running !== '1') return false;
+
+        if ((string) $row->attempt === '' || Time::isUnset($row->attempt_started)) {
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET is_running = '0',
+                    attempt = '',
+                    attempt_started = '" . $unset . "'
+                WHERE id = :task_id");
+            $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            return false;
+        }
+
+        $task = $this->taskFor($row->slug);
+        $result = new TaskResult(TaskResult::INTERRUPTED);
+        $result->error = array('code' => 'interrupted');
+        $result->retry = $task !== null ? (bool) $task->retryAfterInterruption() : true;
+        $now = strtotime($this->time->stamp() . ' UTC');
+        $record = $this->nextRunAfter($result, $row, $now, (string) $row->attempt === 'run_now');
+        $raised = (string) $row->attempt === 'scheduled_raised';
+
+        if ($raised) $pdo->beginTransaction();
+        try {
+
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET last_run = :last_run,
+                    last_duration = '',
+                    " . $this->recordSql() . ",
+                    is_running = '0',
+                    attempt = '',
+                    attempt_started = '" . $unset . "'
+                WHERE id = :task_id
+                  AND is_running = '1'");
+            $stmt->bindValue('last_run', (string) $row->attempt_started, \PDO::PARAM_STR);
+            $this->bindRecord($stmt, $record);
+            $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+            $stmt->execute();
+
+            if ($raised) {
+                $stmt = $pdo->prepare("
+                    UPDATE settings
+                    SET cron_raise_paused_until = :paused_until");
+                $stmt->bindValue('paused_until', gmdate('Y-m-d H:i:s', $now + self::RAISE_PAUSE_SECONDS), \PDO::PARAM_STR);
+                $stmt->execute();
+                $pdo->commit();
+            }
+
+        } catch (\Throwable $e) {
+
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+
+        }
+
+        return true;
+    }
+
+    // The result columns a record from nextRunAfter() sets, for an UPDATE (see bindRecord())
+    protected function recordSql()
+    {
+        return "next_run = :next_run,
+                    retries = :retries,
+                    scheduled_for = :scheduled_for,
+                    failures = :failures,
+                    failing_since = :failing_since,
+                    last_result = :last_result,
+                    last_error = :last_error,
+                    last_success = :last_success";
+    }
+
+    protected function bindRecord($stmt, array $record)
+    {
+        foreach (array('next_run', 'scheduled_for', 'failing_since', 'last_result', 'last_error', 'last_success') as $column) {
+            $stmt->bindValue($column, (string) $record[$column], \PDO::PARAM_STR);
+        }
+        $stmt->bindValue('retries', (int) $record['retries'], \PDO::PARAM_INT);
+        $stmt->bindValue('failures', (int) $record['failures'], \PDO::PARAM_INT);
+    }
+
+    /*
+     * What a task's row records after an attempt ($result, on the row $task as it was read, at $now, a Unix timestamp):
+     * the result columns and when it's next due, worked out from Greg's answers (2026-12-05) as array(next_run, retries,
+     * scheduled_for, failures, failing_since, last_result, last_error, last_success).
+     *
+     * - Success or nothing: the next normal time (for a daily retry, the first time after the time it belongs to, so a
+     *   time that fell due during the retries isn't skipped), with the failures and retries cleared.
+     * - Success with recipients still pending (the expiry email, see ExpirationEmailTask): timed as a daily failure, but
+     *   not counted as one, and while a failure is open, its result and error stay, with the pending count beside it.
+     * - Busy: nothing moves, and while a failure is open, its result and error stay too.
+     * - A failure (or an interrupted attempt): counted, and for a task that runs often, its next normal time until it
+     *   has failed FREQUENT_FAILURES times in a row, then the first normal time at least BACKOFF_SECONDS later. A daily
+     *   task is tried again RETRY_SECONDS later, up to DAILY_RETRIES times, never at or after its next time, unless the
+     *   failure's retry is false, and then goes to its next time.
+     * - Run Now ($run_now): a working one counts as the run, moving the next run from now and clearing any retry, and a
+     *   failed one leaves the schedule as it was (Greg's choice, 2026-12-05).
+     * A task turned off while it ran keeps its next run. A next run that can't be worked out (a restored row with an
+     * expression that can't be read, say) is left as it was, with the retry cleared.
+     */
+    public function nextRunAfter(TaskResult $result, $task, $now, $run_now = false)
+    {
+        $now = (int) $now;
+        $stamp = gmdate('Y-m-d H:i:s', $now);
+        $unset = '1970-01-01 00:00:00';
+        $failures = (int) ($task->failures ?? 0);
+        $record = array(
+            'next_run' => (string) ($task->next_run ?? $unset),
+            'retries' => (int) ($task->retries ?? 0),
+            'scheduled_for' => (string) ($task->scheduled_for ?? $unset),
+            'failures' => $failures,
+            'failing_since' => (string) ($task->failing_since ?? $unset),
+            'last_result' => (string) ($task->last_result ?? ''),
+            'last_error' => (string) ($task->last_error ?? ''),
+            'last_success' => (string) ($task->last_success ?? $unset));
+        $open_error = ScheduledTask::decodeError($record['last_error']);
+        unset($open_error['pending'], $open_error['pending_closed']);
+        $expression = (string) ($task->expression ?? '');
+        $timezone = (string) ($task->timezone ?? 'UTC');
+        $active = (string) ($task->active ?? '0') === '1';
+        $daily = $this->getDailyTime($expression) !== null;
+
+        if ($result->isBusy()) {
+            if ($failures === 0) {
+                $record['last_result'] = TaskResult::BUSY;
+                $record['last_error'] = '';
+            }
+            return $record;
+        }
+
+        try {
+
+            $pending = $run_now ? 0 : (int) $result->pending;
+
+            if ($result->isWorking() && !($pending > 0 && $daily && $active)) {
+
+                if ($active) {
+                    $retrying = !$run_now && $daily && $record['retries'] > 0 && !Time::isUnset($record['scheduled_for']);
+                    // A next run that can't be worked out (an expression it can't read) is left as it was, and the
+                    // working result still clears the failure
+                    try {
+                        $record['next_run'] = $this->getNextRun($expression, $timezone,
+                            $retrying ? strtotime($record['scheduled_for'] . ' UTC') : $now);
+                    } catch (\Throwable $e) {
+                    }
+                }
+                $record['retries'] = 0;
+                $record['scheduled_for'] = $unset;
+                $record['failures'] = 0;
+                $record['failing_since'] = $unset;
+                $record['last_result'] = $result->status;
+                $record['last_error'] = '';
+                $record['last_success'] = $stamp;
+                return $record;
+
+            }
+
+            if ($result->isWorking()) {
+
+                // Recipients still pending: timed as a daily failure, but not counted as one
+                $closed = $this->dailyRetry($record, true, $now, $expression, $timezone);
+                if ($failures > 0) {
+                    $record['last_error'] = ScheduledTask::encodeError($open_error, $pending, $closed);
+                } else {
+                    $record['last_result'] = TaskResult::SUCCESS;
+                    $record['last_error'] = ScheduledTask::encodeError(array(), $pending, $closed);
+                    $record['last_success'] = $stamp;
+                }
+                return $record;
+
+            }
+
+            // A failure, or an attempt that was cut off
+            $record['failures'] = $failures + 1;
+            if ($failures === 0) $record['failing_since'] = $stamp;
+            $record['last_result'] = $result->status === TaskResult::INTERRUPTED ? TaskResult::INTERRUPTED : TaskResult::FAILED;
+            $record['last_error'] = ScheduledTask::encodeError($result->error, $pending);
+            if ($run_now || !$active) return $record;
+
+            if (!$daily) {
+                $from = $record['failures'] < self::FREQUENT_FAILURES ? $now : $now + self::BACKOFF_SECONDS - 1;
+                $record['next_run'] = $this->getNextRun($expression, $timezone, $from);
+                return $record;
+            }
+
+            $closed = $this->dailyRetry($record, $result->retry, $now, $expression, $timezone);
+            if ($pending > 0) $record['last_error'] = ScheduledTask::encodeError($result->error, $pending, $closed);
+            return $record;
+
+        } catch (\Throwable $e) {
+
+            // The next run can't be worked out, so it's left as it was
+            $record['next_run'] = (string) ($task->next_run ?? $unset);
+            $record['retries'] = 0;
+            $record['scheduled_for'] = $unset;
+            return $record;
+
+        }
+    }
+
+    /*
+     * A daily task's next attempt after one that didn't finish its work, set in $record: RETRY_SECONDS from $now while
+     * $retry allows it, it has retries left for its time, and the retry would come before the task's next time, or
+     * otherwise that next time (due at once if it has already passed), with the retry cleared. Returns whether the time
+     * has closed (no retry is left for it).
+     */
+    protected function dailyRetry(array &$record, $retry, $now, $expression, $timezone)
+    {
+        $unset = '1970-01-01 00:00:00';
+        $slot = Time::isUnset($record['scheduled_for']) ? $this->lastSlot($expression, $timezone, $now) : $record['scheduled_for'];
+        $next_slot = strtotime($this->getNextRun($expression, $timezone, strtotime($slot . ' UTC')) . ' UTC');
+        $retries = $record['retries'] + 1;
+
+        if ($retry && $retries <= self::DAILY_RETRIES && $now + self::RETRY_SECONDS < $next_slot) {
+            $record['next_run'] = gmdate('Y-m-d H:i:s', $now + self::RETRY_SECONDS);
+            $record['retries'] = $retries;
+            $record['scheduled_for'] = $slot;
+            return false;
+        }
+
+        $record['next_run'] = gmdate('Y-m-d H:i:s', $next_slot);
+        $record['retries'] = 0;
+        $record['scheduled_for'] = $unset;
+        return true;
+    }
+
+    /*
+     * Raises PHP's time limit for a web run of cron.php with its key set (checked by cron.php), to RAISED_TIME_LIMIT
+     * seconds where a lower one is set (see cronTimeLimit()), so the lookup tasks get more of their work done in each run
+     * (Greg's answer, 2026-12-05). Such a run also carries on when the web cron service stops waiting for it
+     * (ignore_user_abort()). A command-line run keeps its own limit, none by default, and a web run without a key keeps
+     * the host's, since anyone who can reach cron.php can start one. While settings.cron_raise_paused_until is in the
+     * future (a raised run was cut off mid-task, see recoverInterrupted()), the host's limit is kept, since a web server
+     * that kills PHP sooner would otherwise cut every run off inside its first task. Returns whether it raised it.
+     */
+    public function raiseCronTimeLimit()
+    {
+        self::$raised = false;
+        if (!$this->isKeyedWebRun()) return false;
+        $this->ignoreUserAbort();
+        if ($this->raisePaused()) return false;
+
+        $limit = self::cronTimeLimit($this->currentTimeLimit());
+        if ($limit === null || !$this->setTimeLimit($limit)) return false;
+
+        return self::$raised = true;
+    }
+
+    // The raised time limit for a current limit (ini_get('max_execution_time')), or null when it's kept: none (0), or
+    // RAISED_TIME_LIMIT or more already
+    public static function cronTimeLimit($current)
+    {
+        $current = (int) $current;
+        return ($current > 0 && $current < self::RAISED_TIME_LIMIT) ? self::RAISED_TIME_LIMIT : null;
+    }
+
+    // Whether a raised run's interruption has paused the raise until a time that hasn't come yet
+    public function raisePaused()
+    {
+        $paused_until = $this->deeb->cnxx->query("
+            SELECT cron_raise_paused_until
+            FROM settings")->fetchColumn();
+        if ($paused_until === false || $paused_until === null || Time::isUnset($paused_until)) return false;
+
+        return strtotime($paused_until . ' UTC') > strtotime($this->time->stamp() . ' UTC');
+    }
+
+    // When the raise is paused until (UTC), for the Task Scheduler page, or null when it isn't (or can't be read)
+    public function raisePausedUntil()
+    {
+        try {
+            if (!$this->hasTaskResults() || !$this->raisePaused()) return null;
+            return (string) $this->deeb->cnxx->query("
+                SELECT cron_raise_paused_until
+                FROM settings")->fetchColumn();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    // A web request to cron.php with its key set (cron.php has already checked the key it was sent)
+    protected function isKeyedWebRun()
+    {
+        return PHP_SAPI !== 'cli' && defined('CRON_KEY') && CRON_KEY !== '';
+    }
+
+    protected function ignoreUserAbort()
+    {
+        // A host can disable it, and PHP 8 then throws when it's called
+        if (function_exists('ignore_user_abort')) ignore_user_abort(true);
+    }
+
+    protected function currentTimeLimit()
+    {
+        return ini_get('max_execution_time');
+    }
+
+    protected function setTimeLimit($limit)
+    {
+        return function_exists('set_time_limit') && set_time_limit((int) $limit);
     }
 
     /*
@@ -704,26 +1343,67 @@ class Scheduler
     }
 
     /*
-     * Records a finished task: when it ran, how long it took, and when it's next due, worked out now that it has
-     * finished, from the task's current settings (so a task that ran past its next time isn't due again straight away,
-     * and a task disabled while it ran stays disabled). Then clears its running flag.
+     * Records a finished task: when it ran, how long it took, how it went ($result, a success when it's left out), and
+     * when it's next due, worked out now that it has finished, from the task's current settings (so a task that ran past
+     * its next time isn't due again immediately, and a task disabled while it ran stays disabled), then clears its
+     * running flag and attempt, in one UPDATE (see nextRunAfter()). The one exception is a daily task's working retry,
+     * whose next time is worked out from the time the retries belong to, so a next time that passed while it ran is due
+     * at once rather than skipped. A busy result (the task couldn't start its work)
+     * leaves its last run, how long it took, and its next run as they were, so it stays due. $run_now is for Run Now.
+     *
+     * Before the database update that adds the result columns (see hasTaskResults()), it writes only what it always
+     * wrote: the next run is moved from the finish time for every result except a busy one and one TaskRunner made from
+     * an exception, which only clear the running flag, so the task stays due as before.
      */
-    public function finishTask($task_id, $started)
+    public function finishTask($task_id, $started, $result = null, $run_now = false)
     {
-        $task = $this->getTask($task_id);
+        $result = $result instanceof TaskResult ? $result : TaskResult::success();
 
-        if ($task && $task->active == '1') {
+        if (!$this->hasTaskResults()) {
 
-            $next_run = $this->getNextRun($task->expression, $task->timezone);
+            if ($result->isBusy() || $result->caught) {
+                $this->isFinished($task_id);
+                return;
+            }
 
-        } else {
-
-            $next_run = $task ? $task->next_run : '1970-01-01 00:00:00';
+            $task = $this->getTask($task_id);
+            if ($task && $task->active == '1') {
+                $next_run = $this->getNextRun($task->expression, $task->timezone);
+            } else {
+                $next_run = $task ? $task->next_run : '1970-01-01 00:00:00';
+            }
+            $this->updateTime($task_id, $started, $next_run);
+            $this->isFinished($task_id);
+            return;
 
         }
 
-        $this->updateTime($task_id, $started, $next_run);
-        $this->isFinished($task_id);
+        $task = $this->getTask($task_id);
+        if (!$task) {
+            $this->isFinished($task_id);
+            return;
+        }
+
+        $current_time = $this->time->stamp();
+        $record = $this->nextRunAfter($result, $task, strtotime($current_time . ' UTC'), $run_now);
+        $ran = !$result->isBusy();
+
+        $stmt = $this->deeb->cnxx->prepare("
+            UPDATE scheduler
+            SET " . ($ran ? "last_run = :last_run,
+                last_duration = :last_duration,
+                " : "") . $this->recordSql() . ",
+                is_running = '0',
+                attempt = '',
+                attempt_started = '1970-01-01 00:00:00'
+            WHERE id = :task_id");
+        if ($ran) {
+            $stmt->bindValue('last_run', $current_time, \PDO::PARAM_STR);
+            $stmt->bindValue('last_duration', $this->getTimeDifference($started, $current_time), \PDO::PARAM_STR);
+        }
+        $this->bindRecord($stmt, $record);
+        $stmt->bindValue('task_id', $task_id, \PDO::PARAM_INT);
+        $stmt->execute();
     }
 
     public function updateTime($task_id, $timestamp, $next_run)
@@ -922,6 +1602,108 @@ class Scheduler
         return '';
     }
 
+    /*
+     * The Dashboard's warning about scheduled tasks that keep failing (from 5.01.0, see hasTaskResults()), for
+     * administrators ($is_admin: the request's live role, System::authFlags()['admin'] === 1, so one demoted since signing
+     * in doesn't see task names). It names every active task that has failed (or been cut off) 3 times or more in a row,
+     * and the expiry email from its first failure, since a missed expiry email matters at once, with links to the Task
+     * Scheduler, where each task's error is shown, and the User Guide. Its close button hides it until sign-out (see
+     * admin/scheduler/dismiss-warning.php), for the same tasks and the same streaks (failureFingerprint()), so a new task
+     * failing, or a new streak, shows it again. Read-only administrators see it and can close it, as with the stale
+     * warning.
+     */
+    public function failureAlert($is_admin)
+    {
+        if (!$is_admin) return '';
+
+        try {
+            $rows = $this->failingTasks();
+        } catch (\Throwable $e) {
+            return '';
+        }
+        if (!$rows) return '';
+
+        $fingerprint = self::failureFingerprint($rows);
+        if (($_SESSION[self::FAILURE_WARNING_DISMISSED] ?? null) === $fingerprint) return '';
+
+        $repeating = array();
+        $email_failed = '';
+        foreach ($rows as $row) {
+            $name = self::taskText((string) $row->slug, 'name', $row->name);
+            if ((int) $row->failures >= self::ALERT_FAILURES) {
+                $repeating[] = $name;
+            } else {
+                $email_failed = $name;
+            }
+        }
+
+        // The tasks that keep failing in the headline (the count isn't shown, so there's one sentence for one task and
+        // one for more), and the expiry email's first failures in a sentence of their own
+        $summary = array();
+        if ($repeating) {
+            // TRANSLATORS: %s is the name of a scheduled task, such as Send Expiration Email.
+            $headline = count($repeating) === 1 ? sprintf(_('A scheduled task keeps failing: %s'), $repeating[0])
+                // TRANSLATORS: %s is a list of scheduled tasks' names, such as "Send Expiration Email and Refresh Domains".
+                : sprintf(_('Some scheduled tasks keep failing: %s'), AtRiskSummary::joinList($repeating));
+            // TRANSLATORS: %s is the name of a scheduled task, such as Send Expiration Email.
+            if ($email_failed !== '') $summary[] = sprintf(_('The %s task failed.'), $email_failed);
+        } else {
+            $headline = sprintf(_('The %s task failed.'), $email_failed);
+        }
+        $summary[] = _("The Task Scheduler page shows each task's error.");
+
+        $links = array(array(WEB_ROOT . '/admin/scheduler/', _('Task Scheduler'), false),
+            array('https://domainmod.org/docs/userguide/administration/#task-scheduler', _('User Guide'), true));
+        $dismiss = ' data-domainmod-dismiss-url="' . htmlspecialchars(WEB_ROOT . '/admin/scheduler/dismiss-warning.php', ENT_QUOTES, 'UTF-8')
+            . '" data-domainmod-dismiss-kind="failures" data-domainmod-dismiss-value="' . $fingerprint
+            . '" data-csrf-token="' . htmlspecialchars((new Csrf())->getToken(), ENT_QUOTES, 'UTF-8') . '"';
+
+        return $this->system()->showProblem($headline, implode(' ', $summary), $links, '', $dismiss);
+    }
+
+    // The System object the warning is drawn with (its own method, so the tests can use one with no database)
+    protected function system()
+    {
+        return new System();
+    }
+
+    // The tasks the Dashboard's failure warning names (see failureAlert()), in the Task Scheduler's order, or none before
+    // the update
+    public function failingTasks()
+    {
+        if (!$this->hasTaskResults()) return array();
+
+        $stmt = $this->deeb->cnxx->prepare("
+            SELECT slug, `name`, failures, failing_since
+            FROM scheduler
+            WHERE active = '1'
+              AND (failures >= :alert_failures
+                   OR (slug = 'expiration-email' AND failures >= 1))
+            ORDER BY sort_order ASC, id ASC");
+        $stmt->bindValue('alert_failures', self::ALERT_FAILURES, \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+        $stmt->closeCursor();
+        return $rows ? $rows : array();
+    }
+
+    // The failure warning's dismissal value: a SHA-256 hash (64 hex characters) of each named task's slug and when its
+    // streak started, sorted, so it changes when another task joins or a new streak starts
+    public static function failureFingerprint(array $rows)
+    {
+        $parts = array();
+        foreach ($rows as $row) $parts[] = (string) $row->slug . '|' . (string) $row->failing_since;
+        sort($parts, SORT_STRING);
+        return hash('sha256', implode("\n", $parts));
+    }
+
+    // The current failure warning's fingerprint, or '' when it isn't shown (for its dismissal, see dismiss-warning.php)
+    public function currentFailureFingerprint()
+    {
+        $rows = $this->failingTasks();
+        return $rows ? self::failureFingerprint($rows) : '';
+    }
+
     // Whether the session's dismissal ($dismissed) is for this last run, so the warning about it stays hidden
     public static function warningDismissed($dismissed, $last_run)
     {
@@ -955,25 +1737,30 @@ class Scheduler
         return $db_version === SOFTWARE_VERSION && self::hasCronLastRun($db_version);
     }
 
-    // The database's version, so the column isn't used before the update that adds it (System::getDbVersion())
+    // The database's version, so the columns aren't used before the update that adds them (as System::getDbVersion()
+    // reads it, on this Scheduler's connection)
     protected function getDbVersion()
     {
-        return (new System())->getDbVersion();
+        return $this->deeb->cnxx->query("
+            SELECT db_version
+            FROM settings")->fetchColumn();
     }
 
     /*
-     * Logs a problem with the Task Scheduler's health record. Logging writes to the same database, which may be what
-     * failed, so a failed log write goes to PHP's own error log instead, and nothing here can stop a page or cron.php.
+     * Logs a problem with the Task Scheduler's health record or its tasks. Logging writes to the same database, which may
+     * be what failed, so a failed log write goes to PHP's own error log instead, and nothing here can stop a page or
+     * cron.php. Only the exception's class and database error number are logged, never its message, which can hold a
+     * value from the query or a registrar address with its key (see ScheduledTask::exceptionSummary()).
      */
     protected function logCronProblem($message, $e)
     {
         try {
 
-            $this->getLog()->error($message, array('Error' => $e->getMessage()));
+            $this->getLog()->error($message, array('Error' => ScheduledTask::exceptionSummary($e)));
 
         } catch (\Throwable $log_e) {
 
-            $this->fallbackLog('DomainMOD: ' . $message . ': ' . $e->getMessage());
+            $this->fallbackLog('DomainMOD: ' . $message . ': ' . ScheduledTask::exceptionSummary($e));
 
         }
     }
@@ -988,12 +1775,16 @@ class Scheduler
         error_log($message);
     }
 
+    // The result columns a task's row is read with once the database has them (see hasTaskResults())
+    const RESULT_COLUMNS = 'last_result, last_error, failures, failing_since, last_success, scheduled_for, retries, attempt, attempt_started';
+
     public function getTask($task_id)
     {
         $pdo = $this->deeb->cnxx;
 
         $stmt = $pdo->prepare("
-            SELECT id, `name`, description, `interval`, expression, `timezone`, last_run, last_duration, next_run, active, slug
+            SELECT id, `name`, description, `interval`, expression, `timezone`, last_run, last_duration, next_run, active, slug"
+                . ($this->hasTaskResults() ? ", " . self::RESULT_COLUMNS : "") . "
             FROM scheduler
             WHERE id = :task_id
             ORDER BY sort_order ASC");
@@ -1052,6 +1843,10 @@ class Scheduler
 
             try {
 
+                // An abandoned attempt is recorded before the change, so the change wins (see recoverInterrupted())
+                $results = $this->hasTaskResults();
+                if ($results) $this->recoverInterrupted($task_id);
+
                 if ($enable) {
 
                     $task = $this->getTask($task_id);
@@ -1063,10 +1858,13 @@ class Scheduler
                         continue;
                     }
 
+                    // A fresh schedule, so a retry can't carry an old day into it
                     $stmt = $pdo->prepare("
                         UPDATE scheduler
                         SET active = '1',
-                            next_run = :next_run
+                            next_run = :next_run" . ($results ? ",
+                            retries = '0',
+                            scheduled_for = '1970-01-01 00:00:00'" : "") . "
                         WHERE id = :id
                           AND active = '0'");
                     $stmt->bindValue('next_run', $this->getNextRun($task->expression, $task->timezone), \PDO::PARAM_STR);
@@ -1199,50 +1997,10 @@ class Scheduler
      */
     public static function taskText($slug, $field, $stored)
     {
-        $texts = array(
-            'domain-queue' => array(
-                'name' => _('Domain Queue Processing'),
-                /* TRANSLATORS: %s is the software's name, DomainMOD */
-                'description' => sprintf(_('Retrieves information for the domains in the Domain Queue and adds them to %s.'), SOFTWARE_TITLE)),
-            'ssl-queue' => array(
-                'name' => _('SSL Queue Processing'),
-                /* TRANSLATORS: %s is the software's name, DomainMOD */
-                'description' => sprintf(_('Reads the certificates of the sites in the SSL Queue and adds them to %s.'), SOFTWARE_TITLE)),
-            'expiration-email' => array(
-                'name' => _('Send Expiration Email'),
-                'description' => _("Emails everyone who's subscribed about upcoming domain, hosting service, and SSL certificate renewals. Users can subscribe in their User Profile, and administrators can set the From address and the number of days the email covers in System Settings.")),
-            'update-conversion-rates' => array(
-                'name' => _('Update Conversion Rates'),
-                /* TRANSLATORS: %s is the software's name, DomainMOD */
-                'description' => sprintf(_("Retrieves the current currency conversion rates and updates every user's costs, which keeps the financial information in %s accurate. Users can set their currency in their User Profile."), SOFTWARE_TITLE)),
-            'cleanup' => array(
-                'name' => _('System Cleanup'),
-                'description' => _('Converts domains to lowercase, checks that every TLD is correct, and records the status of each domain in your segments, which keeps segment filtering up to date. It also checks the domain, SSL certificate, and fee data against each other and updates the hosting services\' costs from their fees. The task also encrypts any saved credentials and MFA secrets that aren\'t yet encrypted with the current key. Finally, it removes change history and Sign-In Log entries older than their retention periods in System Settings.')),
-            'check-new-version' => array(
-                'name' => _('Check For New Version'),
-                /* TRANSLATORS: %s is the software's name, DomainMOD */
-                'description' => sprintf(_('Checks whether a newer version of %s is available to download.'), SOFTWARE_TITLE)),
-            'data-warehouse-build' => array(
-                'name' => _('Data Warehouse Build'),
-                'description' => _('Rebuilds the Data Warehouse, so it has the latest information from your servers.')),
-            'domain-refresh' => array(
-                'name' => _('Refresh Domains'),
-                'description' => _('Refreshes the expiry date, DNS servers, and other details of each live domain, a few domains at a time.')),
-            'ssl-refresh' => array(
-                'name' => _('Refresh SSL Certificates'),
-                'description' => _('Refreshes the expiry date and status of each live or recently expired SSL certificate from the certificate its site serves now, a few certificates at a time.')),
-            'ssl-find' => array(
-                'name' => _('Find Missing SSL Certificates'),
-                'description' => _('Looks up the sites of live domains and subdomains that have no live SSL certificate in DomainMOD and adds any certificate it finds through the SSL Queue, a few at a time.')),
-            'watch-list' => array(
-                'name' => _('Check Watch List'),
-                'description' => _('Checks the domains on the Watch List with public RDAP and WHOIS servers, a few at a time: weekly while a domain is far from expiry, daily near and after expiry, and more often once deletion is pending.')),
-            'redirect-check' => array(
-                'name' => _('Check Redirects'),
-                'description' => _('Checks that each domain set up as a redirect still redirects to its expected address, a few domains at a time.')),
-        );
-
-        if (isset($texts[$slug][$field])) return $texts[$slug][$field];
+        // Each task's own translated name and description (see ScheduledTask)
+        $task = ScheduledTasks::forSlug($slug);
+        if ($task !== null && $field === 'name') return $task->name();
+        if ($task !== null && $field === 'description') return $task->description();
 
         // The stored description can hold line breaks and emphasis, which become plain text here
         $text = preg_replace('/<br\s*\/?>/i', ' ', (string) $stored);
@@ -1445,12 +2203,69 @@ class Scheduler
                 } ?>
 
             </div></td>
-            <td role="cell" data-label="<?php echo $esc(_('Last Run')); ?>"><div><?php echo $last_run_html; ?></div></td>
+            <td role="cell" data-label="<?php echo $esc(_('Last Run')); ?>"><div><?php echo $last_run_html . $this->resultLine($task, $now); ?></div></td>
             <td role="cell" data-label="<?php echo $esc(_('Next Run')); ?>"><div><?php echo $this->shortTime($task->next_run, '-', $now); ?></div></td>
             <td role="cell" data-label="<?php echo $esc(_('Actions')); ?>"><?php echo $this->runNowButton($task_id); ?></td>
             <td role="cell" data-label="<?php echo $esc(_('On')); ?>"><?php echo $this->taskSwitch($task->active, $task_id, $name_id, $find_reason === ''); ?></td>
         </tr><?php
         return ob_get_clean();
+    }
+
+    /*
+     * The last run's result, under its time in the Last Run cell (from 5.01.0, see hasTaskResults()): "Done" or "Nothing
+     * to do" for a run that worked, "Skipped, since DomainMOD was busy." for one that couldn't start its work, and for a
+     * failed or interrupted run, a line in the danger colour with the error, then from the second failure on, the count
+     * and the last successful run. The expiry email's users left for its retry get their own line. Each is plain text, so
+     * the colour and the decorative icon are never all it says. $now (a Unix timestamp) is for testing.
+     */
+    public function resultLine($task, $now = null)
+    {
+        if (!isset($task->last_result) || !$this->hasTaskResults()) return '';
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+        $result = (string) $task->last_result;
+        $last_error = (string) ($task->last_error ?? '');
+        $html = '';
+
+        if ($result === TaskResult::SUCCESS || $result === TaskResult::NOTHING) {
+
+            $html .= '<div class="small text-body-secondary">' . $esc($result === TaskResult::SUCCESS ? _('Done') : _('Nothing to do')) . '</div>';
+
+        } elseif ($result === TaskResult::BUSY) {
+
+            $html .= '<div class="small text-body-secondary">' . $esc(_('Skipped, since DomainMOD was busy.')) . '</div>';
+
+        } elseif ($result === TaskResult::FAILED || $result === TaskResult::INTERRUPTED) {
+
+            $label = $result === TaskResult::FAILED ? _('Failed') : _('Stopped part-way');
+            $error = ScheduledTask::errorText($last_error);
+            // The result on its own line, then the error under it, so the two read as separate sentences
+            $html .= '<div class="small text-danger-emphasis"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> '
+                . '<span class="fw-semibold">' . $esc($label) . '</span></div>';
+            if ($error !== '') $html .= '<div class="small text-danger-emphasis">' . $esc($error) . '</div>';
+
+            $failures = (int) ($task->failures ?? 0);
+            if ($failures >= 2) {
+                // TRANSLATORS: %s is how many times in a row a scheduled task has failed, such as 3.
+                $html .= '<div class="small text-body-secondary">' . $esc(sprintf(ngettext('Failed %s time in a row.',
+                    'Failed %s times in a row.', $failures), number_format($failures))) . ' ';
+                if (Time::isUnset($task->last_success ?? '')) {
+                    $html .= $esc(_("It hasn't run successfully since the update."));
+                } else {
+                    // TRANSLATORS: %s is when a scheduled task last worked, such as "Today 07:00".
+                    $html .= sprintf($esc(_('Last successful run: %s')), $this->shortTime($task->last_success, '', $now));
+                }
+                $html .= '</div>';
+            }
+
+        }
+
+        // A retry waits only while the task is on and the row keeps its slot (a change of run time clears it, see
+        // update.php, and turning the task back on clears it too)
+        $pending = ScheduledTask::pendingText($last_error, Time::isUnset($task->scheduled_for ?? '') || (string) ($task->active ?? '1') !== '1');
+        if ($pending !== '') $html .= '<div class="small text-body-secondary">' . $esc($pending) . '</div>';
+
+        // In one box, which wraps a long error on wider screens (see css/base.css), while the time stays on one line
+        return $html === '' ? '' : '<div class="domainmod-task-result">' . $html . '</div>';
     }
 
     public function getDateOutput($next_run)

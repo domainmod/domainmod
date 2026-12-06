@@ -160,11 +160,10 @@ class ConversionDeadlineTest extends TestCase
     public function testTheThreeRefreshesTurnTheBudgetOff()
     {
         $root = dirname(__DIR__, 2);
-        // cron.php reads the converter setting from the database, Run Now and Maintenance from the session
-        $this->assertStringContainsString('$conversion->updateRates($row_conversion->default_currency, $row_conversion->user_id, true, false);',
-            file_get_contents($root . '/cron.php'));
-        $this->assertStringContainsString('$conversion->updateRates($row_conversion->default_currency, $row_conversion->user_id, false, false);',
-            file_get_contents($root . '/admin/scheduler/run.php'));
+        // cron.php reads the converter setting from the database, Run Now and Maintenance from the session (the task's
+        // class runs both, see DomainMOD\ConversionRatesTask)
+        $this->assertStringContainsString('$conversion->updateRates($row_conversion->default_currency, $row_conversion->user_id, !$context->runNow(), false);',
+            file_get_contents($root . '/classes/DomainMOD/ConversionRatesTask.php'));
         $this->assertStringContainsString("\$conversion->updateRates(\$_SESSION['s_default_currency'], \$_SESSION['s_user_id'], false, false)",
             file_get_contents($root . '/maintenance/update-conversions.php'));
     }

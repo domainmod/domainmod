@@ -275,24 +275,26 @@ class CustomFieldSchema
             if (!ChangeHistory::lockCustomFields($pdo, $type, 0)) return 0;
         }
 
-        // The daily repair waits at most five seconds for a table another request is reading (such as a long export), so
-        // requests that queue behind its ALTER TABLE wait at most that long, and it tries again the next day
+        // Everything after the lock is taken is inside the try, so the lock is let go of however it ends (the Task
+        // Scheduler goes on to its next task on the same connection, see TaskRunner)
         $lock_wait = null;
-        if ($own_lock) {
-            $lock_wait = (int) $pdo->query("SELECT @@SESSION.lock_wait_timeout")->fetchColumn();
-            $pdo->exec("SET SESSION lock_wait_timeout = 5");
-        }
-        $drop = function ($sql) use ($pdo, $own_lock) {
-            try {
-                $pdo->query($sql);
-                return true;
-            } catch (\PDOException $e) {
-                if ($own_lock && (int) ($e->errorInfo[1] ?? 0) === 1205) return false;
-                throw $e;
-            }
-        };
-
         try {
+
+            // The daily repair waits at most five seconds for a table another request is reading (such as a long export),
+            // so requests that queue behind its ALTER TABLE wait at most that long, and it tries again the next day
+            if ($own_lock) {
+                $lock_wait = (int) $pdo->query("SELECT @@SESSION.lock_wait_timeout")->fetchColumn();
+                $pdo->exec("SET SESSION lock_wait_timeout = 5");
+            }
+            $drop = function ($sql) use ($pdo, $own_lock) {
+                try {
+                    $pdo->query($sql);
+                    return true;
+                } catch (\PDOException $e) {
+                    if ($own_lock && (int) ($e->errorInfo[1] ?? 0) === 1205) return false;
+                    throw $e;
+                }
+            };
 
             $defined = $pdo->query("SELECT field_name FROM " . $info['fields'])->fetchAll(\PDO::FETCH_COLUMN);
             // This table's own fixed columns (a domain field may be named ssl_id, and an SSL field domain_id)
@@ -332,8 +334,12 @@ class CustomFieldSchema
 
         } finally {
 
-            if ($lock_wait !== null) $pdo->exec("SET SESSION lock_wait_timeout = " . max(1, $lock_wait));
-            if ($own_lock) ChangeHistory::unlockCustomFields($pdo, $type);
+            // The lock first, so a timeout that can't be put back never keeps it
+            try {
+                if ($own_lock) ChangeHistory::unlockCustomFields($pdo, $type);
+            } finally {
+                if ($lock_wait !== null) $pdo->exec("SET SESSION lock_wait_timeout = " . max(1, $lock_wait));
+            }
 
         }
     }

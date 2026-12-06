@@ -101,13 +101,16 @@ class SslFind
     /*
      * Whether the database has the task's table and the queue's bound_domain_id columns: version AVAILABLE_FROM or
      * later, and every column of ssl_find_status, ssl_queue.bound_domain_id, and ssl_queue_history.bound_domain_id, so a
-     * partial restore that wrote older settings over surviving tables isn't taken for one that has them
+     * partial restore that wrote older settings over surviving tables isn't taken for one that has them. Only an answer
+     * its queries gave is kept for the connection: a query that fails answers false without keeping it, or, with $strict
+     * (the Task Scheduler's checks, see TaskRunner), throws, so a database error isn't taken for a missing table.
      */
-    public static function statusAvailable($pdo = null)
+    public static function statusAvailable($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -135,7 +138,8 @@ class SslFind
 
         } catch (\Throwable $e) {
 
-            $available = false;
+            if ($strict) throw $e;
+            return false;
 
         }
 
@@ -145,9 +149,10 @@ class SslFind
     /*
      * What stops the task running, once its tables are there: '' when nothing does, queue_off while SSL Queue Processing
      * is off (it's the task that saves what this one finds), no_choices when SslQueue::taskChoices() has nothing to use,
-     * or error when the database can't be read as expected
+     * or error when the database can't be read as expected (with $strict, the error is thrown instead, see
+     * statusAvailable())
      */
-    protected static function blocker(\PDO $pdo)
+    protected static function blocker(\PDO $pdo, $strict = false)
     {
         try {
             $queue_active = $pdo->query("
@@ -158,6 +163,7 @@ class SslFind
             if ((string) $queue_active !== '1') return 'queue_off';
             if ((new SslQueue())->taskChoices() === null) return 'no_choices';
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return 'error';
         }
 
@@ -167,22 +173,24 @@ class SslFind
     /*
      * Why the task can't run, for its Task Scheduler row, Enable, Enable All, and Run Now, or '' when it can (and before
      * the database update, since the task's row isn't there then). Translated and escaped, with links to the pages to
-     * add what's missing.
+     * add what's missing. With $strict (Run Now, see ScheduledTask::runNowRefusal()), a query that fails is thrown rather
+     * than answered (see statusAvailable()).
      */
-    public static function notReadyReason($pdo = null)
+    public static function notReadyReason($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return '';
         }
-        if (!self::statusAvailable($pdo)) return '';
+        if (!self::statusAvailable($pdo, $strict)) return '';
 
         $esc = function ($text) {
             return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
         };
 
-        switch (self::blocker($pdo)) {
+        switch (self::blocker($pdo, $strict)) {
 
             case 'queue_off':
                 return $esc(_('Turn on SSL Queue Processing first, since it adds the certificates this task finds.'));
@@ -208,13 +216,15 @@ class SslFind
     /*
      * Whether the task can run: its tables are there (statusAvailable()), and nothing stops it (blocker()). Worked out
      * once per request and connection. Its Enable action, Enable All, Run Now, the turns, and cron.php all ask it, so an
-     * enabled row that later loses a prerequisite neither runs nor reserves time.
+     * enabled row that later loses a prerequisite neither runs nor reserves time. Only an answer its queries gave is kept:
+     * a query that fails answers false without keeping it, or, with $strict (the Task Scheduler's checks), throws.
      */
-    public static function isReady($pdo = null)
+    public static function isReady($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -222,7 +232,14 @@ class SslFind
         $key = spl_object_id($pdo);
         if (isset(self::$ready[$key])) return self::$ready[$key];
 
-        return self::$ready[$key] = self::statusAvailable($pdo) && self::blocker($pdo) === '';
+        try {
+            $ready = self::statusAvailable($pdo, true) && self::blocker($pdo, true) === '';
+        } catch (\Throwable $e) {
+            if ($strict) throw $e;
+            return false;
+        }
+
+        return self::$ready[$key] = $ready;
     }
 
     /*
@@ -454,44 +471,47 @@ class SslFind
     /*
      * Whether PHP's time limit leaves room for the work that's due: a domain's FIND_DOMAIN_TIME when domains are due,
      * and a subdomain's FIND_SUBDOMAIN_TIME when only subdomains are (or nothing is, with the domain time). For the
-     * scheduler's turns and cron.php's time-limit note.
+     * scheduler's turns and cron.php's time-limit note. A query that fails answers false, as a limit that's too short
+     * does, or, with $strict (the Task Scheduler's checks, see SslFindTask), is thrown.
      */
-    public static function fitsDueWork(\PDO $pdo)
+    public static function fitsDueWork(\PDO $pdo, $strict = false)
     {
         if (self::fitsTimeLimit()) return true;
         try {
-            return self::fitsTimeLimit(null, self::dueWorkTime($pdo));
+            return self::fitsTimeLimit(null, self::dueWorkTime($pdo, $strict));
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
     }
 
     // The time the due work needs (see fitsDueWork()): a subdomain's FIND_SUBDOMAIN_TIME when only subdomains are due,
     // otherwise a domain's FIND_DOMAIN_TIME, including when nothing is due yet, since new domains become due
-    protected static function dueWorkTime(\PDO $pdo)
+    protected static function dueWorkTime(\PDO $pdo, $strict = false)
     {
-        return !self::candidates($pdo, 1) && self::subdomainCandidates($pdo, 1) ? self::FIND_SUBDOMAIN_TIME : self::FIND_DOMAIN_TIME;
+        return !self::candidates($pdo, 1) && self::subdomainCandidates($pdo, 1, $strict) ? self::FIND_SUBDOMAIN_TIME : self::FIND_DOMAIN_TIME;
     }
 
     // Whether a scheduled run would have work (for the turns, see Scheduler::turn()): false, without a query, when the
-    // task isn't ready or PHP's time limit leaves no room for it
-    public static function reserveNeeded(\PDO $pdo)
+    // task isn't ready or PHP's time limit leaves no room for it. With $strict (the turns), a failing readiness query
+    // is thrown rather than taken for a task that isn't ready.
+    public static function reserveNeeded(\PDO $pdo, $strict = false)
     {
-        if (!self::isReady($pdo)) return false;
+        if (!self::isReady($pdo, $strict)) return false;
         // A domain's lookups need FIND_DOMAIN_TIME, and with only subdomains due, a subdomain's shorter FIND_SUBDOMAIN_TIME
         if (self::candidates($pdo, 1)) return self::fitsTimeLimit();
-        return self::subdomainCandidates($pdo, 1) && self::fitsTimeLimit(null, self::FIND_SUBDOMAIN_TIME);
+        return self::subdomainCandidates($pdo, 1, $strict) && self::fitsTimeLimit(null, self::FIND_SUBDOMAIN_TIME);
     }
 
     /*
      * The due subdomains (from the 5.0.0 update's subdomains, see Subdomains), as ids: live ones under a live parent
      * (not Expired or Sold), with no live certificate linked to the subdomain itself, with no row yet in
      * ssl_find_subdomain_status, or whose hold and next check have both passed. Never-checked ones first, then the longest
-     * since their last check. An empty list before the update.
+     * since their last check. An empty list before the update. $strict is passed to Subdomains::isAvailable().
      */
-    public static function subdomainCandidates(\PDO $pdo, $limit)
+    public static function subdomainCandidates(\PDO $pdo, $limit, $strict = false)
     {
-        if (!Subdomains::isAvailable($pdo)) return array();
+        if (!Subdomains::isAvailable($pdo, $strict)) return array();
         $now = gmdate('Y-m-d H:i:s');
         $stmt = $pdo->prepare("
             SELECT s.id

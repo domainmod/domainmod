@@ -96,21 +96,48 @@ class SchedulerWarningDismissTest extends TestCase
             "if ((\$_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {\n    http_response_code(405);\n    header('Allow: POST');\n    exit;",
             "if (\$system->authFlags()['admin'] !== 1) {\n    http_response_code(403);\n    exit;",
             "if (!\$csrf->isValid()) {\n    http_response_code(403);\n    exit;",
+            // From 5.01.0, a kind that isn't a string is malformed, and the failure warning's kind comes after every check
+            // above (see testTheFailuresKindSavesOnlyTheCurrentWarning())
+            "if (isset(\$_POST['dismiss_kind']) && !is_string(\$_POST['dismiss_kind'])) {\n    http_response_code(400);\n    exit;",
+            "if ((\$_POST['dismiss_kind'] ?? null) === 'failures') {",
+            'http_response_code(204);',
             "if (!DomainMOD\\Scheduler::isRunTime(\$last_run)) {\n    http_response_code(400);\n    exit;",
             "if (\$last_run === \$schedule->getCronLastRun()) {\n    \$_SESSION[DomainMOD\\Scheduler::WARNING_DISMISSED] = \$last_run;",
             'http_response_code(204);',
         );
         $last = -1;
         foreach ($steps as $step) {
-            $at = strpos($source, $step);
+            $at = strpos($source, $step, $last + 1);
             $this->assertNotFalse($at, $step);
             $this->assertGreaterThan($last, $at, $step);
             $last = $at;
         }
-        $this->assertSame(1, preg_match_all('/\$_SESSION\[[^\]]+\]\s*=(?!=)/', $source), 'it writes only the dismissal');
+        $this->assertSame(2, preg_match_all('/\$_SESSION\[[^\]]+\]\s*=(?!=)/', $source), 'it writes only the two dismissals');
         $this->assertSame(1, substr_count($source, "\$_SESSION[DomainMOD\\Scheduler::WARNING_DISMISSED]"));
         $this->assertStringNotContainsString("\$_SESSION['s_is_admin']", $source);
         $this->assertStringNotContainsString('header(\'Location', $source);
+    }
+
+    // The failure warning's kind takes only a 64-character hex value, and saves it only when it's the current warning's
+    public function testTheFailuresKindSavesOnlyTheCurrentWarning()
+    {
+        $source = $this->source('admin/scheduler/dismiss-warning.php');
+        $branch = substr($source, strpos($source, "if ((\$_POST['dismiss_kind'] ?? null) === 'failures') {"));
+        $branch = substr($branch, 0, strpos($branch, "\$last_run = "));
+        $steps = array(
+            "if (!is_string(\$fingerprint) || preg_match('/^[0-9a-f]{64}\\z/', \$fingerprint) !== 1) {\n        http_response_code(400);\n        exit;",
+            "if (hash_equals(\$schedule->currentFailureFingerprint(), \$fingerprint)) {\n        \$_SESSION[DomainMOD\\Scheduler::FAILURE_WARNING_DISMISSED] = \$fingerprint;",
+            'http_response_code(204);',
+        );
+        $last = -1;
+        foreach ($steps as $step) {
+            $at = strpos($branch, $step);
+            $this->assertNotFalse($at, $step);
+            $this->assertGreaterThan($last, $at, $step);
+            $last = $at;
+        }
+        $this->assertStringContainsString("var kind = alert.getAttribute('data-domainmod-dismiss-kind');", $this->source('js/message-dismiss-save.js'));
+        $this->assertStringContainsString("(kind ? '&dismiss_kind=' + encodeURIComponent(kind) : '')", $this->source('js/message-dismiss-save.js'));
     }
 
     // Only the Dashboard's warning can be dismissed, and it carries what the save needs. The Task Scheduler page's

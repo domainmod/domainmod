@@ -98,7 +98,7 @@ class Smtp
 
             $log_extra[_('Error')] = _("The saved SMTP password can't be read with this installation's key, so nothing was sent. Enter it again in the System Settings.");
             $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
-            $this->log->error($log_message, $log_extra);
+            $this->logFailure($log_message, $log_extra);
             return false;
 
         }
@@ -107,7 +107,7 @@ class Smtp
 
             $log_extra[_('Error')] = _('An SMTP username is set, but the protocol isn\'t TLS or SSL, so nothing was sent. In the System Settings, choose TLS or SSL, or leave the username and password blank.');
             $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
-            $this->log->error($log_message, $log_extra);
+            $this->logFailure($log_message, $log_extra);
             return false;
 
         }
@@ -125,7 +125,7 @@ class Smtp
                 $log_extra[_('Error')] = $this->getSafeError(self::CONNECT_FAILED);
             }
             $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
-            $this->log->error($log_message, $log_extra);
+            $this->logFailure($log_message, $log_extra);
             return false;
 
         }
@@ -189,17 +189,34 @@ class Smtp
 
         if ($sent) {
 
-            $log_message = $email_title . ' ' . _('Email :: SEND SUCCEEDED');
-            $this->log->info($log_message, $log_extra);
+            // The email has gone, so a log line that can't be written never makes it a failed send (which the expiry email
+            // would send again on its retry)
+            try {
+                $log_message = $email_title . ' ' . _('Email :: SEND SUCCEEDED');
+                $this->log->info($log_message, $log_extra);
+            } catch (\Throwable $e) {
+                error_log('DomainMOD: a sent email could not be logged (' . get_class($e) . ')');
+            }
             return true;
 
         } else {
 
             $log_extra[_('Error')] = $this->getSafeError($error !== '' ? $error : $mail->ErrorInfo, $connected);
             $log_message = $email_title . ' ' . _('Email :: SEND FAILED');
-            $this->log->error($log_message, $log_extra);
+            $this->logFailure($log_message, $log_extra);
             return false;
 
+        }
+    }
+
+    // A failed send's log line, which never stops the caller when it can't be written (the expiry email goes on to its
+    // next user)
+    protected function logFailure($log_message, array $log_extra)
+    {
+        try {
+            $this->log->error($log_message, $log_extra);
+        } catch (\Throwable $e) {
+            error_log('DomainMOD: a failed email could not be logged (' . get_class($e) . ')');
         }
     }
 

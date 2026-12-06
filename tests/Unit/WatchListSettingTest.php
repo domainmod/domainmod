@@ -76,7 +76,19 @@ class WatchListSettingTest extends TestCase
         $this->assertTrue(WatchList::isEnabled());
         $this->assertTrue(WatchList::isEnabled());
         $this->assertFalse(WatchList::isEnabled(true));
-        $this->assertStringContainsString("if (!WatchList::isEnabled(true)) return \$summary + array('off' => true);", $this->source('classes/DomainMOD/WatchCheck.php'));
+        $this->assertStringContainsString("if (!WatchList::isEnabled(true, true)) return \$summary + array('off' => true);", $this->source('classes/DomainMOD/WatchCheck.php'));
+    }
+
+    // The task's read is strict, so a settings error fails its run instead of being taken for the default (on), while a
+    // page's quiet read still takes the default
+    public function testTheTasksReadThrowsWhenTheSettingCantBeRead()
+    {
+        $pdo = new RecordingPdo(array('SELECT use_watch_list FROM settings' => new \PDOException('Lock wait timeout')));
+        (new \ReflectionProperty(Database::class, 'instance'))->setValue(null, Instance::withoutConstructor(Database::class, array('cnxx' => $pdo)));
+        WatchList::resetAvailable(true);
+        $this->assertTrue(WatchList::isEnabled(true));
+        $this->expectException(\PDOException::class);
+        WatchList::isEnabled(true, true);
     }
 
     public function testItsOffBeforeTheDatabaseUpdate()
@@ -110,11 +122,13 @@ class WatchListSettingTest extends TestCase
         }
         $this->assertStringContainsString('DomainMOD\\WatchList::isEnabled()', $this->source('domains/add.php'));
         $this->assertStringContainsString('DomainMOD\\WatchList::isEnabled()', $this->source('queue/add/rdap.php'));
-        $run = $this->source('admin/scheduler/run.php');
+        // Run Now's messages come from DomainMOD\WatchListTask
+        $run = $this->source('classes/DomainMOD/WatchListTask.php');
         // As a warning, which the htmx Run Now's result shows (an info message would wait for the next page)
-        $this->assertStringContainsString("\$_SESSION['s_message_warning'] .= _('The Watch List is turned off in System Settings, so nothing was checked.')", $run);
+        $this->assertStringContainsString("\$messages[] = array('warning', _('The Watch List is turned off in System Settings, so nothing was checked.'));", $run);
         // Run Now's message follows the run's own reading of the setting
-        $this->assertStringContainsString("if (empty(\$watch_summary['off'])) {", $run);
+        $this->assertStringContainsString("'off' => !empty(\$watch_summary['off'])", $run);
+        $this->assertStringContainsString("if (!\$result->fact('off')) {", $run);
     }
 
     // The setting is saved by its own form, only by an administrator who can change data, checked with a locking read

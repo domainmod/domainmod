@@ -71,13 +71,16 @@ class Subdomains
 
     /*
      * Whether the database has subdomains: it's at 5.0.0 or later, and the three tables and the five columns are there
-     * (a partial restore can leave a newer version without them). Until then nothing shows or saves a subdomain.
+     * (a partial restore can leave a newer version without them). Until then nothing shows or saves a subdomain. Only an
+     * answer its queries gave is kept for the connection: a query that fails answers false without keeping it, or, with
+     * $strict (the Task Scheduler's checks, see TaskRunner), throws.
      */
-    public static function isAvailable($pdo = null)
+    public static function isAvailable($pdo = null, $strict = false)
     {
         try {
             $pdo = $pdo ?? Database::getInstance()->cnxx;
         } catch (\Throwable $e) {
+            if ($strict) throw $e;
             return false;
         }
         if (!is_object($pdo)) return false;
@@ -102,7 +105,8 @@ class Subdomains
                 $ok = $tables === 3 && $columns === 5;
             }
         } catch (\Throwable $e) {
-            $ok = false;
+            if ($strict) throw $e;
+            return false;
         }
         return self::$available[$key] = $ok;
     }
