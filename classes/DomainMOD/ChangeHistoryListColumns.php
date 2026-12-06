@@ -664,7 +664,7 @@ class ChangeHistoryListColumns extends ListColumns
             return (int) $value === 0 ? _('None') : '#' . (int) $value;
         }
         $yes_no = array('reseller', 'admin', 'read_only', 'expiration_emails', 'use_smtp', 'use_watch_list', 'local_php_log',
-            'debug_mode', 'two_factor_required');
+            'debug_mode', 'two_factor_required', 'allow_calendar_feeds');
         if (in_array($field, $yes_no, true) || strpos($field, 'display_') === 0) return (int) $value === 1 ? _('Yes') : _('No');
         if ($type === 'user' && in_array($field, array('active', 'password_sign_in', 'sso_allowed'), true)) return (int) $value === 1 ? _('Yes') : _('No');
         if ($type === 'sso' && in_array($field, array('active', 'link_by_email', 'create_users', 'group_roles', 'require_mfa', 'provider_logout'), true)) {
@@ -707,6 +707,12 @@ class ChangeHistoryListColumns extends ListColumns
         }
         // An administrator ended a user's sign-in locks (admin/users/unlock.php)
         if ($field === 'sign_in_unlocked') return $value === 'unlocked' ? _('Unlocked') : '';
+        // A user's calendar feed turned on, its choices saved, reset (a Save that widened it too), or turned off, with no
+        // token or hash ever stored (see CalendarFeed)
+        if ($field === 'calendar_feed') {
+            return array('on' => _('Turned on'), 'changed' => _('Choices changed'), 'reset' => _('Reset'),
+                'off' => _('Turned off'))[$value] ?? '';
+        }
         if ($field === 'history_clear' || $field === 'history_clear_done') {
             return sprintf(ngettext('%s change', '%s changes', (int) $value), number_format((int) $value));
         }

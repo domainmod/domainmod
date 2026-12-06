@@ -673,8 +673,9 @@ class CombinedRenewalReportTest extends TestCase
         $this->assertLessThan(strpos($source, "/reporting/ssl/upcoming-renewals.php\""), strpos($source, "/reporting/hosting/upcoming-renewals.php\""));
         // The SSL certificates come in renewal date order, as SSL Renewals reads them, so the costs add up in its order
         $reporting = file_get_contents(DIR_ROOT . '/classes/DomainMOD/Reporting.php');
-        $this->assertStringContainsString("public function renewalCertsEach(\$end_date, \$sort_by = 'expiry_date')", $reporting);
-        $this->assertStringContainsString("\$this->renewalCerts(\$end_date, '', true, \$sort_by)", $reporting);
+        // (from 5.01.0 with the calendar feed's start date, segment, and user after $sort_by, see ICAL-EXPIRY-FEED-PLAN.local.md)
+        $this->assertStringContainsString("public function renewalCertsEach(\$end_date, \$sort_by = 'expiry_date', \$start_date = '', \$segment_id = 0, \$user_id = null)", $reporting);
+        $this->assertStringContainsString("\$this->renewalCerts(\$end_date, \$start_date, true, \$sort_by,", $reporting);
     }
 
 } //@formatter:on

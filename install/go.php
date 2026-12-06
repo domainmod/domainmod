@@ -1644,6 +1644,8 @@ try {
     // The Sign-in Log (DomainMOD\SignInLog::tableSql()) and the sign-in limits (DomainMOD\SignInLimit::tableSql())
     $pdo->query(DomainMOD\SignInLog::tableSql());
     $pdo->query(DomainMOD\SignInLimit::tableSql());
+    // The calendar feeds (DomainMOD\CalendarFeed::tableSql()), turned off until an administrator allows them
+    $pdo->query(DomainMOD\CalendarFeed::tableSql());
 
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
@@ -2006,6 +2008,7 @@ try {
             `for_sale_intro` VARCHAR(1000) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `for_sale_contact` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `for_sale_language` VARCHAR(50) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `allow_calendar_feeds` TINYINT(1) NOT NULL DEFAULT '0',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 

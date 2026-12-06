@@ -33,8 +33,9 @@ namespace DomainMOD;
  * The items: the MFA key, which protects MFA secrets and saved credentials (SecretKey's state and backup lines, and
  * once the database has the key's columns, CredentialCleanup's counts, which this item shows in place of the Back Up
  * card's own lines), recovery codes (users with MFA on whose codes aren't confirmed as saved, naming only the account with the
- * username admin, which no one else can reset), private storage, and the version a restore needs. The MFA items are
- * left out on a database without MFA (TwoFactor::isAvailable()).
+ * username admin, which no one else can reset), private storage, the calendar feeds while they're allowed (see
+ * CalendarFeed), and the version a restore needs. The MFA items are left out on a database without MFA
+ * (TwoFactor::isAvailable()).
  */
 class BackupChecklist
 {
@@ -87,6 +88,11 @@ class BackupChecklist
         }
 
         $items[] = self::storageItem($key, $counts ?? null, $status ?? null);
+        // Calendar feeds, once the database has them and while an administrator allows them
+        if ($version !== '' && preg_match('/^[0-9]+(\.[0-9]+)+$/D', $version) && version_compare($version, CalendarFeed::AVAILABLE_FROM, '>=')
+            && CalendarFeed::isAllowed($pdo)) {
+            $items[] = self::calendarFeedsItem();
+        }
         // The database's version, which a backup records and a restore checks ('' when it couldn't be read)
         $items[] = self::versionItem($version);
         return $items;
@@ -263,6 +269,12 @@ class BackupChecklist
             $text .= ' ' . _("Since no MFA key is set, they also hold saved credentials, such as registrar API keys, and MFA secrets, unencrypted.");
         }
         return self::item('note', _('Private storage'), htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
+    }
+
+    // Calendar feeds, a note while they're allowed: backups hold none, and a restore turns every feed off
+    public static function calendarFeedsItem()
+    {
+        return self::item('note', _('Calendar feeds'), htmlspecialchars(_("Calendar feeds aren't in backups. A restore turns every feed off. Each user has to turn their feed on again to get a new address."), ENT_QUOTES, 'UTF-8'));
     }
 
     /*

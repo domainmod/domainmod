@@ -723,9 +723,10 @@ class RestoreRecovery
 
     /*
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
-     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting links', the subdomains', domain investing's, the fees' (see feeCleanup()), then
-     * every user's new two-factor stamp (so sessions opened before the restore end), each safe to
-     * run twice. Returns what administrators should be told.
+     * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting
+     * links', the subdomains', domain investing's, single sign-on's, the fees' (see feeCleanup()), the Sign-in Log's, the
+     * sign-in limits', the calendar feeds', the key state's write-back, then every user's new two-factor stamp (so
+     * sessions opened before the restore end), each safe to run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
     {
@@ -746,6 +747,7 @@ class RestoreRecovery
         $notices = array_merge($notices, self::feeCleanup($pdo));
         self::signInLogCleanup($pdo, $restore_id);
         self::signInLimitsCleanup($pdo);
+        self::calendarFeedsCleanup($pdo);
         // The installation's own key state, saved before the import, put back (see KeyState::restoreWriteBack()). It
         // never fails the restore: a state that can't be written yet is kept, and the notices say so.
         $notices = array_merge($notices, KeyState::restoreWriteBack($pdo));
@@ -1351,6 +1353,35 @@ class RestoreRecovery
             $stmt->execute();
         }
         SignInLimit::resetAvailable();
+    }
+
+    /*
+     * The calendar feeds after any restore (see CalendarFeed): no feed from before the restore survives it, so a leaked
+     * address that was reset or turned off after the backup was taken can't start working again. The table is always
+     * dropped and, when the restored version has it, created again empty from CalendarFeed::tableSql(), whatever the
+     * dump held (rows from a hand-edited dump, or another definition). When the restored version has feeds and settings
+     * has no allow_calendar_feeds column (a hand-edited dump), it's added with its default, off. A column that's there
+     * keeps its restored value. Running it twice changes nothing more.
+     */
+    public static function calendarFeedsCleanup(\PDO $pdo)
+    {
+        $pdo->exec("DROP TABLE IF EXISTS `calendar_feeds`");
+        $version = self::restoredVersion($pdo);
+        if ($version !== null && version_compare($version, CalendarFeed::AVAILABLE_FROM, '>=')) {
+            $pdo->exec(CalendarFeed::tableSql());
+            $stmt = $pdo->query("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'settings'
+                  AND COLUMN_NAME = 'allow_calendar_feeds'");
+            $setting_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if (!$setting_exists) {
+                $pdo->exec("ALTER TABLE `settings` ADD `allow_calendar_feeds` TINYINT(1) NOT NULL DEFAULT '0'");
+            }
+        }
+        CalendarFeed::resetAvailable();
     }
 
     /*

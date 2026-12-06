@@ -436,9 +436,10 @@ class Hosting
     /*
      * The hosting time zone: the expiration email task's zone (the installation's, or the zone of the administrator who
      * last picked a different hour for the email), read from the database each time, so every hosting view agrees, or
-     * UTC when the row or zone isn't usable
+     * UTC when the row or zone isn't usable. With $throw, a database error is thrown instead of taken as UTC (for the
+     * calendar feed, which answers 503 rather than dates a day out).
      */
-    public static function hostingZone(\PDO $pdo)
+    public static function hostingZone(\PDO $pdo, $throw = false)
     {
         try {
             $stmt = $pdo->prepare("
@@ -451,6 +452,7 @@ class Hosting
             $zone = $stmt->fetchColumn();
             $stmt->closeCursor();
         } catch (\Throwable $e) {
+            if ($throw) throw $e;
             $zone = false;
         }
 
@@ -462,11 +464,11 @@ class Hosting
      * The hosting date (Y-m-d): today in the hosting time zone. Every hosting date comparison (the Hosting list and the
      * service page, the email's hosting section, At-Risk, Hosting Renewals, the Renewal Calendar's marks for hosting
      * services, and the dashboard's hosting panels and chart) uses it, so they all agree on when a renewal date has
-     * passed.
+     * passed. $throw is hostingZone()'s.
      */
-    public static function hostingDate(\PDO $pdo, $now = null)
+    public static function hostingDate(\PDO $pdo, $now = null, $throw = false)
     {
-        return self::dateInZone(self::hostingZone($pdo), $now);
+        return self::dateInZone(self::hostingZone($pdo, $throw), $now);
     }
 
     // Today's date (Y-m-d) in $zone at the Unix time $now (default now)

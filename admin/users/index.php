@@ -46,6 +46,15 @@ $two_factor = new DomainMOD\TwoFactor();
 $two_factor_available = $two_factor->isAvailableNow();
 $two_factor_column = $two_factor_available ? "u.two_factor_secret != '' AS two_factor_on" : "'0' AS two_factor_on";
 
+// Whether each user has a calendar feed and when it was last used, once the database has the feature (see
+// DomainMOD\CalendarFeed)
+$calendar_available = DomainMOD\CalendarFeed::isAvailable($pdo);
+$calendar_feeds = $calendar_available ? DomainMOD\CalendarFeed::lastUsedByUser($pdo) : array();
+$calendar_text = function ($user_id) use ($calendar_feeds, $time) {
+    if (!array_key_exists((int) $user_id, $calendar_feeds)) return array(_('Off'), '');
+    return array(_('On'), $time->toUserTimezone($calendar_feeds[(int) $user_id], 'Y-m-d H:i', _('Never')));
+};
+
 $result = $pdo->query("
     SELECT u.id, u.first_name, u.last_name, u.username, u.email_address, u.admin, u.read_only, u.active, u.number_of_logins, u.last_login, u.creation_type_id, u.created_by, u.insert_time, u.update_time, us.default_language, us.default_currency, us.default_timezone, " . $two_factor_column . "
     FROM users AS u, user_settings AS us
@@ -73,6 +82,9 @@ if ($export_data === 1) {
         _('Admin') . '?',
         _('Read-Only') . '?',
         _('MFA'),
+    );
+    if ($calendar_available) array_push($row_contents, _('Calendar Feed'), _('Calendar Feed Last Used'));
+    array_push($row_contents,
         _('Default Language'),
         _('Default Currency'),
         _('Default Timezone'),
@@ -137,6 +149,9 @@ if ($export_data === 1) {
                 $is_admin,
                 $is_read_only,
                 $row->two_factor_on == '1' ? _('On') : _('Off'),
+            );
+            if ($calendar_available) array_push($row_contents, ...$calendar_text($row->id));
+            array_push($row_contents,
                 $row->default_language,
                 $row->default_currency,
                 $row->default_timezone,
@@ -184,6 +199,9 @@ if ($result) { ?>
             <th><?php echo _('Email'); ?></th><?php
             if ($two_factor_available) { ?>
             <th><?php echo _('MFA'); ?></th><?php
+            }
+            if ($calendar_available) { ?>
+            <th><?php echo _('Calendar Feed'); ?></th><?php
             } ?>
         </tr>
         </thead>
@@ -208,6 +226,11 @@ if ($result) { ?>
             </td><?php
             if ($two_factor_available) { ?>
             <td><?php echo $row->two_factor_on == '1' ? _('On') : _('Off'); ?></td><?php
+            }
+            if ($calendar_available) {
+                list($calendar_state, $calendar_used) = $calendar_text($row->id); ?>
+            <td><?php echo htmlspecialchars($calendar_state, ENT_QUOTES, 'UTF-8');
+                if ($calendar_used !== '') { ?><br><span class="small text-body-secondary"><?php echo sprintf(_('Last Used: %s'), $layout->ltr($calendar_used)); ?></span><?php } ?></td><?php
             } ?>
             </tr><?php
 

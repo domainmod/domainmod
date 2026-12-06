@@ -39,7 +39,7 @@ class FeeStatusTest extends TestCase
         // A plain currency format, so the test doesn't depend on the page language (Currency::format() checks it)
         $currency = new class extends Currency {
             public function __construct() {}
-            public function format($amount, $symbol, $order, $space) { return $symbol . number_format((float) $amount, 2); }
+            public function format($amount, $symbol, $order, $space, $rtl = null) { return $symbol . number_format((float) $amount, 2); }
         };
         return Instance::withoutConstructor(FeeStatus::class,
             array('currency' => $currency, 'layout' => new Layout(), 'web_root' => '/dm'));

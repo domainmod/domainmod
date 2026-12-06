@@ -50,9 +50,10 @@ class HostingReport
      * type, and its cost in the user's currency. Fees and conversion rates are left joins, so a service with no fee, or
      * whose fee's currency has no rate for the user, is still listed with has_fee and has_rate saying why. $end_date
      * (YYYY-MM-DD, included) leaves out services whose stored date is after it, since they have no renewal before then.
-     * Sorted by renewal date, then name. Returns nothing before the database update.
+     * Sorted by renewal date, then name. Returns nothing before the database update. $segment_id (0 for none) keeps
+     * only the services linked to at least one of the segment's domains (domain_hosting_services), for the calendar feed.
      */
-    public function services($end_date = '')
+    public function services($end_date = '', $segment_id = 0)
     {
         if (!Hosting::isAvailable($this->pdo)) return array();
 
@@ -70,10 +71,13 @@ class HostingReport
             LEFT JOIN currencies AS fc ON fc.id = f.currency_id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE hs.active NOT IN ('" . Hosting::CANCELLED . "')" . ($end_date !== '' ? "
-              AND hs.expiry_date <= :end_date" : "") . "
+              AND hs.expiry_date <= :end_date" : "") . ((int) $segment_id > 0 ? "
+              AND hs.id IN (SELECT dhs.service_id FROM domain_hosting_services AS dhs JOIN domains AS d ON d.id = dhs.domain_id
+                            WHERE d.domain IN (SELECT domain FROM segment_data WHERE segment_id = :segment_id))" : "") . "
             ORDER BY hs.expiry_date, hs.name");
         $stmt->bindValue('user_id', $this->user_id, \PDO::PARAM_INT);
         if ($end_date !== '') $stmt->bindValue('end_date', (string) $end_date, \PDO::PARAM_STR);
+        if ((int) $segment_id > 0) $stmt->bindValue('segment_id', (int) $segment_id, \PDO::PARAM_INT);
         $stmt->execute();
 
         return $stmt->fetchAll();

@@ -34,13 +34,16 @@ class Log
         $this->time = new Time();
 
         if (isset($_SERVER['REQUEST_URI'])) {
-            // The security token is never stored in the log, and neither is cron.php's key.
+            // The security token is never stored in the log, and neither is cron.php's key or a calendar feed's token.
             $csrf = new Csrf();
             $this->url = $csrf->removeToken($_SERVER['REQUEST_URI']);
             if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'cron.php') $this->url = $csrf->removeParameter($this->url, 'key');
-            // Single sign-on's callback and link pages are recorded without any query at all, so no code, state, iss,
-            // error description, or link code is ever stored (the callback's error code is logged as a field of its own)
-            if (self::isSsoPage((string) ($_SERVER['SCRIPT_NAME'] ?? ''))) $this->url = explode('?', (string) $this->url, 2)[0];
+            // Single sign-on's callback and link pages, and the calendar feed, are recorded without any query at all, so no
+            // code, state, iss, error description, link code, or feed token is ever stored, however the query is written
+            // (the callback's error code is logged as a field of its own)
+            if (self::isSsoPage((string) ($_SERVER['SCRIPT_NAME'] ?? '')) || basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 'calendar.php') {
+                $this->url = explode('?', (string) $this->url, 2)[0];
+            }
         } else {
             $this->url = '';
         }

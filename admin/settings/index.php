@@ -373,6 +373,60 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['watch_form'] ?? '') === '1'
 
 }
 
+/*
+ * Whether users can have calendar feeds (see DomainMOD\CalendarFeed), saved by its own form, only once the database has
+ * the feature, and never on the demo. One transaction starts the Change History, locks the settings row and the
+ * provider's row, and goes ahead only when the acting administrator still passes every check, as the Password Sign-In
+ * setting's save does. Turning feeds off deletes every feed in the same transaction, with one event for each owner, so
+ * turning them back on never brings an old address back.
+ */
+$calendar_available = DomainMOD\CalendarFeed::isAvailable($pdo) && DEMO_INSTALLATION == false;
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['calendar_form'] ?? '') === '1') {
+
+    if (!$calendar_available) {
+
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+
+    } else {
+
+        $new_allow_calendar_feeds = (int) ($_POST['new_allow_calendar_feeds'] ?? 0) === 1 ? 1 : 0;
+        $pdo->beginTransaction();
+        try {
+            $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ADMIN, $_SESSION['s_user_id']);
+            list($calendar_settings, $calendar_provider) = DomainMOD\Sso::lockForAdmin($pdo);
+            if (DomainMOD\Sso::actorProblem($pdo, $_SESSION, $calendar_settings, $calendar_provider) !== '') {
+                $pdo->rollBack();
+                $_SESSION['s_message_danger'] .= DomainMOD\LastAdministrator::actorMessage() . '<BR>';
+            } else {
+                $history_before = $history_op->capture('setting', array((int) $calendar_settings['id']), array('allow_calendar_feeds'));
+                $stmt = $pdo->prepare("
+                    UPDATE settings
+                    SET allow_calendar_feeds = :allow_calendar_feeds,
+                        update_time = :update_time");
+                $stmt->bindValue('allow_calendar_feeds', $new_allow_calendar_feeds, PDO::PARAM_INT);
+                $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+                $stmt->execute();
+                $history_op->compare($history_before);
+                $calendar_deleted = $new_allow_calendar_feeds === 0 ? DomainMOD\CalendarFeed::deleteAll($pdo, $history_op) : 0;
+                $history_op->finish();
+                $pdo->commit();
+                $_SESSION['s_message_success'] .= _('The Calendar Feeds setting was updated.') . '<BR>';
+                if ($calendar_deleted > 0) {
+                    $_SESSION['s_message_success'] .= sprintf(ngettext('%s calendar feed was turned off.', '%s calendar feeds were turned off.', $calendar_deleted), number_format($calendar_deleted)) . '<BR>';
+                }
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+
+    }
+
+    header("Location: index.php");
+    exit;
+
+}
+
 $new_full_url = isset($_POST['new_full_url']) ? $sanitize->text($_POST['new_full_url']) : '';
 $new_email_address = isset($_POST['new_email_address']) ? $sanitize->text($_POST['new_email_address']) : '';
 $new_expiration_days = (int) ($_POST['new_expiration_days'] ?? 0);
@@ -797,6 +851,17 @@ if ($watch_available) {
     echo $form->showSwitch(_('Use the Watch List'), _('Turn this off to hide the Watch List from every user and stop its checks. Your watched domains are kept, so turning it back on brings everything back.'), 'new_use_watch_list', DomainMOD\WatchList::isEnabled() ? 1 : 0, '<div class="domainmod-span-all mb-3">', '</div>');
     echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Watch List'), 'watch-list', ob_get_clean())
         . $form->showSubmitButton(_('Update Watch List Setting'), '', '') . $form->showFormBottom('') . '</div>';
+
+}
+
+// Whether users can have calendar feeds (see above)
+if ($calendar_available) {
+
+    ob_start();
+    echo $form->showInputHidden('calendar_form', '1');
+    echo $form->showSwitch(_('Allow calendar feeds'), _("Let each user subscribe to renewal dates from their calendar app with a private address. Anyone with a user's address can read their renewals, and calendar services keep a copy. Turning this off turns every user's feed off, and their addresses stop working for good: after it's turned on again, each user has to turn their feed on again to get a new address."), 'new_allow_calendar_feeds', DomainMOD\CalendarFeed::isAllowed($pdo) ? 1 : 0, '<div class="domainmod-span-all mb-3">', '</div>');
+    echo '<div class="mt-5">' . $form->showFormTop('') . $layout->formSection(_('Calendar Feeds'), 'calendar-feeds', ob_get_clean())
+        . $form->showSubmitButton(_('Update Calendar Feeds Setting'), '', '') . $form->showFormBottom('') . '</div>';
 
 }
 ?>

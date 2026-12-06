@@ -111,6 +111,7 @@ $base_password_sign_in = $posted('base_password_sign_in');
 $base_sso_allowed = $posted('base_sso_allowed');
 $current_password = $posted('current_password') ?? '';
 $sso_action = $posted('sso_action') ?? '';
+$calendar_feed_action = $posted('calendar_feed_action') ?? '';
 $turned_on_password = '';
 
 /*
@@ -227,6 +228,16 @@ if ($del === 1) {
                 WHERE user_id = :user_id");
             $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
             $stmt->execute();
+
+            // The user's calendar feed goes in the same transaction, once the table exists (see DomainMOD\CalendarFeed),
+            // and a database error in that check stops the delete rather than skipping the feed
+            if (DomainMOD\CalendarFeed::tableExists($pdo)) {
+                $stmt = $pdo->prepare("
+                    DELETE FROM calendar_feeds
+                    WHERE user_id = :user_id");
+                $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+                $stmt->execute();
+            }
 
             // The user's single sign-on links go in the same transaction
             if (DomainMOD\Sso::hasProviderTable($pdo) && !empty(DomainMOD\Sso::schema($pdo)['tables']['user_identities'])) {
@@ -363,6 +374,38 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && in_array($sso_action, array('unlink'
         $log->critical('Unable to update single sign-on for a user', array('Error' => get_class($e)));
         throw $e;
 
+    }
+
+    header('Location: edit.php?uid=' . $uid);
+    exit;
+
+}
+
+/*
+ * Turn Off Calendar Feed, its own POST with the session's token, for someone whose feed's address may have leaked: one
+ * transaction that checks the acting administrator again, deletes the feed, and records it (see
+ * DomainMOD\CalendarFeed::adminTurnOff())
+ */
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $calendar_feed_action === 'off') {
+
+    if (!DomainMOD\CalendarFeed::isAvailable($pdo) || DEMO_INSTALLATION == true) {
+        $_SESSION['s_message_danger'] .= _('You are not authorized to perform that action.') . '<BR>';
+        header('Location: edit.php?uid=' . $uid);
+        exit;
+    }
+
+    try {
+        $calendar_result = DomainMOD\CalendarFeed::adminTurnOff($pdo, $_SESSION, $uid);
+    } catch (Exception $e) {
+        $log->critical('Unable to turn off a calendar feed', array('Error' => get_class($e)));
+        throw $e;
+    }
+    if ($calendar_result === 'ok') {
+        $_SESSION['s_message_success'] .= _("The user's calendar feed was turned off, and its address no longer works.") . '<BR>';
+    } elseif ($calendar_result === 'actor') {
+        $_SESSION['s_message_danger'] .= DomainMOD\LastAdministrator::actorMessage() . '<BR>';
+    } else {
+        $_SESSION['s_message_warning'] .= _("The user's calendar feed is already turned off.") . '<BR>';
     }
 
     header('Location: edit.php?uid=' . $uid);
@@ -588,6 +631,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         }
         $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
+        // Making a user inactive turns their calendar feed off, so reactivating them never brings an old address back
+        if ($save_active === 0 && (int) $target['active'] === 1 && DomainMOD\CalendarFeed::tableExists($pdo)) {
+            DomainMOD\CalendarFeed::deleteForUser($pdo, $history_op, $uid);
+        }
         if ($turning_on && $two_factor->isAvailableNow()) {
             $two_factor->deleteDevices($uid);
             $history_op->event('user', $uid, 'password_changed', 'changed', 'admin');
@@ -942,6 +989,26 @@ echo $layout->postButton('reset-password.php', _('Reset and Email New Password t
     }
 ?>
 <?php } ?>
+<?php
+// The user's calendar feed, when the database has the feature: whether it's on and when it was last used, with Turn Off
+// Calendar Feed, a POST of its own, for someone whose address may have leaked (never on the demo)
+if (DomainMOD\CalendarFeed::isAvailable($pdo) && DEMO_INSTALLATION == false) {
+
+    $calendar_feed = DomainMOD\CalendarFeed::forUser($pdo, $uid);
+    ob_start();
+    echo '<div class="domainmod-span-all">' . $layout->factList(array(
+        array('label' => _('Calendar Feed'), 'value' => $calendar_feed ? _('On') : _('Off')),
+        array('label' => _('Last Used'), 'value' => $calendar_feed ? $time->toUserTimezone($calendar_feed['last_used'], 'Y-m-d H:i', _('Never')) : '', 'ltr' => true))) . '</div>';
+    if ($calendar_feed && $sso_available) {
+        echo '<p class="domainmod-span-all">' . _('A user removed in your single sign-on provider keeps their calendar feed until you make them inactive or turn their feed off here.') . '</p>';
+    }
+    echo '<div class="domainmod-form' . ($calendar_feed ? '' : ' mb-5') . '">' . $layout->formSection(_('Calendar Feed'), 'calendar-feed', ob_get_clean()) . '</div>';
+    if ($calendar_feed) {
+        echo '<div class="mb-5">' . $layout->postButton('edit.php?uid=' . (int) $uid, _('Turn Off Calendar Feed'), 'secondary', '', array('calendar_feed_action' => 'off')) . '</div>';
+    }
+
+}
+?>
 <?php
 /*
  * Single sign-on for this user: whether they're linked to the configured issuer, Unlink (naming the link it shows), and

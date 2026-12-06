@@ -128,6 +128,10 @@ class HostingTest extends TestCase
         $this->assertSame('UTC', Hosting::hostingZone(new RecordingPdo()));
         $this->assertSame('UTC', Hosting::hostingZone(new RecordingPdo(array('FROM scheduler' => array(array(array('timezone' => 'Mars/Olympus')))))));
         $this->assertSame('UTC', Hosting::hostingZone(new RecordingPdo(array('FROM scheduler' => new \PDOException('gone')))));
+        // With $throw (the calendar feed), an unusable zone still falls back to UTC, but a database error is thrown
+        $this->assertSame('UTC', Hosting::hostingZone(new RecordingPdo(array('FROM scheduler' => array(array(array('timezone' => 'Mars/Olympus'))))), true));
+        $this->expectException(\PDOException::class);
+        Hosting::hostingDate(new RecordingPdo(array('FROM scheduler' => new \PDOException('gone'))), 0, true);
     }
 
     public function testRenewalsInRangeStartsWithTheStoredDate()

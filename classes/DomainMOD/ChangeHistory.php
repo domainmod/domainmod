@@ -251,7 +251,7 @@ class ChangeHistory
             'default_registrar' => 'id', 'default_registrar_account' => 'id', 'default_ssl_provider_account' => 'id',
             'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
             'default_hosting_type' => 'id', 'health_checks' => 'text', 'for_sale_title' => 'text', 'for_sale_intro' => 'text',
-            'for_sale_contact' => 'text', 'for_sale_language' => 'text'),
+            'for_sale_contact' => 'text', 'for_sale_language' => 'text', 'allow_calendar_feeds' => 'int'),
         'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
             'admin' => 'int', 'read_only' => 'int', 'active' => 'int', 'password_sign_in' => 'int', 'sso_allowed' => 'int'),
         // The single sign-on provider's settings (from 5.0.0, see Sso)
@@ -434,7 +434,7 @@ class ChangeHistory
      */
     const EVENT_FIELDS = array(
         'user' => array('password_changed', 'two_factor', 'authenticator_replaced', 'recovery_codes', 'devices_forgotten',
-            'sso_linked', 'sso_unlinked', 'sso_link_code', 'sign_in_unlocked'),
+            'sso_linked', 'sso_unlinked', 'sso_link_code', 'sign_in_unlocked', 'calendar_feed'),
         'system' => array('clear_log', 'clear_queues', 'clear_processing', 'backup_made', 'history_clear',
             'history_clear_done', 'credentials_encrypted', 'key_used_again', 'encryption_stopped'));
 
@@ -489,7 +489,7 @@ class ChangeHistory
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
         // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), sign_in_log, the
         // Sign-in Log (SignInLog), and marketplaces and domain_listings, the Marketplaces list and each domain's listings
-        // (DomainInvesting). sign_in_limits is a runtime table, backed up empty (see RUNTIME_TABLES).
+        // (DomainInvesting). sign_in_limits and calendar_feeds are runtime tables, backed up empty (see RUNTIME_TABLES).
         '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
@@ -507,9 +507,10 @@ class ChangeHistory
     /*
      * Tables that hold only short-lived state, backed up with their structure but none of their rows (the backup's
      * no-data setting), left out of BACKUP_TABLES and the restore's completeness check, and emptied by every restore:
-     * the sign-in limits (SignInLimit)
+     * the sign-in limits (SignInLimit) and the calendar feeds (CalendarFeed), so no feed reset or turned off after a
+     * backup can work again
      */
-    const RUNTIME_TABLES = array('sign_in_limits');
+    const RUNTIME_TABLES = array('sign_in_limits', 'calendar_feeds');
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
     protected static $available = array();

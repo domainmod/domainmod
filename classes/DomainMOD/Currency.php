@@ -32,14 +32,16 @@ class Currency
         $this->log = new Log('class.currency');
     }
 
-    public function format($amount, $symbol, $order, $space)
+    // $rtl, when given, says whether to isolate the amount for a right-to-left language (see formatIn()), as the
+    // calendar feed does for its owner's language. With null, the request's own language decides.
+    public function format($amount, $symbol, $order, $space, $rtl = null)
     {
-        return $this->formatIn($amount, $symbol, $order, $space, null);
+        return $this->formatIn($amount, $symbol, $order, $space, null, $rtl);
     }
 
     // format() for a language other than the request's ($language_code, such as the For Sale List's Page Language), or
-    // the request's own with null
-    public function formatIn($amount, $symbol, $order, $space, $language_code)
+    // the request's own with null. $rtl, when given (true or false), decides instead of either language.
+    public function formatIn($amount, $symbol, $order, $space, $language_code, $rtl = null)
     {
         $amount = $amount ?? 0.0;
         if ($order == "1" && $space == "1") {
@@ -56,8 +58,7 @@ class Currency
         // it), so a page keeps its characters in order: the currency symbol, even one written in Arabic script, and a
         // minus sign stay on their configured side in table cells and sentences. Export::writeRow() takes the marks out
         // again, so exported files are as before.
-        // ($language_code, when given, is used instead of the request's language, for the For Sale List's Page Language)
-        if ((new Layout())->isRtl($language_code)) {
+        if ($rtl ?? (new Layout())->isRtl($language_code)) {
             $formatted_output = "\u{2066}" . $formatted_output . "\u{2069}";
         }
 

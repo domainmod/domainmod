@@ -38,7 +38,7 @@ class ListFeeCellReadOnlyTest extends TestCase
     {
         $currency = new class extends Currency {
             public function __construct() {}
-            public function format($amount, $symbol, $order, $space) { return $symbol . number_format((float) $amount, 2); }
+            public function format($amount, $symbol, $order, $space, $rtl = null) { return $symbol . number_format((float) $amount, 2); }
         };
         $settings = array('s_default_currency_symbol' => '$', 's_default_currency_symbol_order' => '0',
             's_default_currency_symbol_space' => '0', 's_read_only' => $read_only);

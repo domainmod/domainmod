@@ -116,7 +116,8 @@ class ChangeHistoryFieldNames
                     'two_factor_required' => _('Require MFA for All Users'),
                     'password_sign_in_admins_only' => _('Password Sign-In'),
                     'history_retention_months' => _('Keep change history for'), 'sign_in_log_days' => _('Keep the sign-in log for'), 'use_watch_list' => _('Use the Watch List'),
-                    'health_checks' => _('Domain Health Checks'), 'db_version' => _('Database Version'),
+                    'health_checks' => _('Domain Health Checks'), 'allow_calendar_feeds' => _('Allow calendar feeds'),
+                    'db_version' => _('Database Version'),
                     'for_sale_title' => sprintf('%1$s (%2$s)', _('Title'), _('Domains for Sale')),
                     'for_sale_intro' => sprintf('%1$s (%2$s)', _('Introduction'), _('Domains for Sale')),
                     'for_sale_contact' => sprintf('%1$s (%2$s)', _('Contact Line'), _('Domains for Sale')),
@@ -130,7 +131,7 @@ class ChangeHistoryFieldNames
                     'devices_forgotten' => _('Remembered Devices Forgotten'), 'password_sign_in' => _('Password Sign-In') . '?',
                     'sso_allowed' => _('Single Sign-On Allowed') . '?', 'sso_linked' => _('Single Sign-On Account'),
                     'sso_unlinked' => _('Single Sign-On Account'), 'sso_link_code' => _('Single Sign-On Link Code'),
-                    'sign_in_unlocked' => _('Sign-In Unlocked'));
+                    'sign_in_unlocked' => _('Sign-In Unlocked'), 'calendar_feed' => _('Calendar Feed'));
             case 'sso':
                 return array('active' => _('Single Sign-On'), 'name' => _('Provider Name'), 'issuer' => _('Issuer URL'),
                     'client_id' => _('Client ID'), 'client_secret' => _('Client Secret'),

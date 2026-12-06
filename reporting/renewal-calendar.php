@@ -334,6 +334,10 @@ if ($system->isHtmxRequest()) {
  * for every month, so the link is always there to swap.
  */
 $layout->addPageAction(_('Export Report'), $page_url($month, $show, array('export_data' => 1)), 'bi-download', array('id' => 'renewal-calendar-export'));
+// The calendar feed's page, only while an administrator allows calendar feeds (see DomainMOD\CalendarFeed::isAllowed())
+if (DomainMOD\CalendarFeed::isAllowed()) {
+    $layout->addPageAction(_('Add to Calendar App'), WEB_ROOT . '/settings/calendar-feed/', 'bi-calendar-check');
+}
 
 // Each month and filter link updates the calendar in place with htmx, and is a normal link without JavaScript
 $calendar_htmx = 'hx-target="#renewal-calendar" hx-select="#renewal-calendar" hx-select-oob="#renewal-calendar-export" hx-swap="outerHTML" hx-sync="#renewal-calendar:replace"';

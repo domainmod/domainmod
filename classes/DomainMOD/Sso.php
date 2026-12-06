@@ -415,6 +415,16 @@ class Sso
     public static function httpsProblem($full_url)
     {
         if (($GLOBALS['force_https'] ?? 0) !== 1) return 'force_https';
+        return self::addressProblem($full_url);
+    }
+
+    /*
+     * httpsProblem()'s address and path checks without its $force_https condition, also used by the calendar feed (see
+     * CalendarFeed::setupProblem()): why the Full DomainMOD URL isn't a plain https:// address of this installation (a
+     * host and at most a path that's WEB_ROOT, with no query, fragment, or user name), as 'url' or 'path', or ''
+     */
+    public static function addressProblem($full_url)
+    {
         $parts = parse_url((string) $full_url);
         if (!is_array($parts) || strtolower($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') === '') return 'url';
         if (isset($parts['query']) || isset($parts['fragment']) || isset($parts['user']) || isset($parts['pass'])) return 'url';

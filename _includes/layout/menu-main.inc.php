@@ -335,7 +335,16 @@
                         <i class="nav-icon bi"></i>
                         <p><?php echo _('Security') ?></p>
                     </a>
-                </li>
+                </li><?php
+                // Only while an administrator allows calendar feeds (see DomainMOD\CalendarFeed::isAllowed())
+                if ($menu_calendar_feed ?? DomainMOD\CalendarFeed::isAllowed()) { ?>
+                <li class="nav-item">
+                    <a href="<?php echo $web_root; ?>/settings/calendar-feed/" class="nav-link<?php if ($slug == "settings-calendar-feed") echo " active"; ?>" aria-label="<?php echo _('Calendar Feed'); ?>">
+                        <i class="nav-icon bi"></i>
+                        <p><?php echo _('Calendar Feed') ?></p>
+                    </a>
+                </li><?php
+                } ?>
             </ul>
         </li>
         <?php

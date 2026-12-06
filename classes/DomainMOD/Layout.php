@@ -438,11 +438,13 @@ class Layout
     }
 
     /*
-     * A titled card that groups some of an edit form's fields (the edit domain and SSL certificate pages): a section
-     * named by its heading, with the fields in two columns on wider screens and one on phones. $body is the fields'
-     * markup, already built, so a card whose fields aren't drawn (a menu whose lookup table is empty) is left out
-     * entirely rather than shown empty. $title is already translated and is escaped here. $id names the section's
-     * heading. $heading_level is 2 by default, a section under the page's h1, and the title looks the same at any level.
+     * A card that groups some of an edit form's fields (the edit domain and SSL certificate pages): a section, named by
+     * its heading when it has a title, with the fields in two columns on wider screens and one on phones. $body is the
+     * fields' markup, already built, so a card whose fields aren't drawn (a menu whose lookup table is empty) is left
+     * out entirely rather than shown empty. $title is already translated and is escaped here. A $title of '' leaves out
+     * the header and its heading, for a card whose title would only repeat the page's (the calendar feed page), so that
+     * card has no domainmod-section-<id> heading to link to. $id names the section's heading. $heading_level is 2 by
+     * default, a section under the page's h1, and the title looks the same at any level.
      */
     public function formSection($title, $id, $body, $heading_level = 2)
     {
@@ -452,10 +454,14 @@ class Layout
 
         ob_start(); ?>
 
+        <?php if ($title === '') { // A card with no title, such as one that would only repeat the page's own ?>
+        <section class="card domainmod-form-section">
+        <?php } else { ?>
         <section class="card domainmod-form-section" aria-labelledby="<?php echo $heading_id; ?>">
             <div class="card-header">
                 <h<?php echo $heading_level; ?> class="card-title h5 mb-0" id="<?php echo $heading_id; ?>"><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></h<?php echo $heading_level; ?>>
             </div>
+        <?php } ?>
             <div class="card-body domainmod-form-section-grid"><?php echo $body; ?>
             </div>
         </section><?php
@@ -910,11 +916,11 @@ class Layout
      * Whether the page's language is written right to left (Arabic, Persian, and Urdu today, plus Hebrew and Pashto so a
      * future translation in either needs no extra work). It's the one place the direction is decided: htmlTag() writes
      * it as the page's dir attribute, head-tags.inc.php and offline.php load the mirrored stylesheets from it, and the
-     * CSS and scripts read the dir attribute.
+     * CSS and scripts read the dir attribute. $language_code is another language to judge (the calendar feed's owner's,
+     * or the For Sale List's Page Language), or null for the page's own.
      */
     public function isRtl($language_code = null)
     {
-        // $language_code, when given, is used instead of the request's language (the For Sale List's Page Language)
         $language = $language_code ?? (defined('DEFAULT_LANGUAGE') ? (string) DEFAULT_LANGUAGE : '');
         $language = (string) $language;
         return in_array(strtolower(substr($language, 0, 2)), array('ar', 'fa', 'ur', 'he', 'ps'), true);

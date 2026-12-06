@@ -94,12 +94,15 @@ class Reporting
 
     /*
      * renewalDomains()'s rows one at a time, in the same order, as a generator (see eachRow()), for the Dashboard's
-     * renewal chart, so a very large installation's renewals are never all held in memory. Nothing is read until the
-     * first row is asked for.
+     * renewal chart and the calendar feed, so a very large installation's renewals are never all held in memory.
+     * Nothing is read until the first row is asked for. $start_date is as renewalDomains() takes it, $segment_id (0 for
+     * none) keeps only the segment's domains, and $user_id is the user whose conversion rates turn the costs into their
+     * currency (the signed-in user's when it's null), for the calendar feed, which has no session.
      */
-    public function renewalDomainsEach($end_date)
+    public function renewalDomainsEach($end_date, $start_date = '', $segment_id = 0, $user_id = null)
     {
-        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalDomainRows($end_date, '', false, true));
+        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalDomainRows($end_date, $start_date, false, true,
+            $segment_id, $user_id));
     }
 
     // renewalDomainsWithStatus()'s rows one at a time, in the same order, as renewalDomainsEach() gives renewalDomains()'s
@@ -111,9 +114,11 @@ class Reporting
 
     /*
      * The statement behind renewalDomains() and renewalDomainsWithStatus(), with the status columns when $with_status.
-     * With $statement, it returns the statement with its values bound but not run, for eachRow().
+     * With $statement, it returns the statement with its values bound but not run, for eachRow(). $segment_id and
+     * $user_id are as renewalDomainsEach() takes them. The segment's domains are found with the subquery the Domains
+     * list's menus use, with the id bound, so a large segment never builds a long statement.
      */
-    private function renewalDomainRows($end_date, $start_date, $with_status, $statement = false)
+    private function renewalDomainRows($end_date, $start_date, $with_status, $statement = false, $segment_id = 0, $user_id = null)
     {
         $pdo = Database::getInstance()->cnxx;
         $status_columns = $with_status ? ", d.transfer_lock, (" . DomainStatus::findInSet(array_merge(DomainStatus::HOLD_CODES,
@@ -132,11 +137,13 @@ class Reporting
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE d.active NOT IN ('0', '10')
               AND d.expiry_date < :end_date" . ($start_date !== '' ? "
-              AND d.expiry_date >= :start_date" : "") . "
+              AND d.expiry_date >= :start_date" : "") . ((int) $segment_id > 0 ? "
+              AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = :segment_id)" : "") . "
             ORDER BY d.expiry_date, d.domain");
-        $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
+        $stmt->bindValue('user_id', (int) ($user_id ?? $_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
         $stmt->bindValue('end_date', $end_date, \PDO::PARAM_STR);
         if ($start_date !== '') $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
+        if ((int) $segment_id > 0) $stmt->bindValue('segment_id', (int) $segment_id, \PDO::PARAM_INT);
         if ($statement) return $stmt;
         $stmt->execute();
 
@@ -158,8 +165,11 @@ class Reporting
      * SslOrderDate::reissueFirst()). With $statement, it returns the statement with its values bound but not run, for
      * renewalCertsEach(). $sort_by ('renewal_date' or 'next_date') sorts them by that date instead, then by name, in
      * the database's own name order, as the Expiry Date sort does (the same order until the update adds order dates).
+     * $segment_id (0 for none) keeps only the certificates whose linked domain is in the segment, and $user_id is the
+     * user whose conversion rates turn the costs into their currency (the signed-in user's when it's null), for the
+     * calendar feed.
      */
-    public function renewalCerts($end_date, $start_date = '', $statement = false, $sort_by = 'expiry_date')
+    public function renewalCerts($end_date, $start_date = '', $statement = false, $sort_by = 'expiry_date', $segment_id = 0, $user_id = null)
     {
         $pdo = Database::getInstance()->cnxx;
         $order_dates = SslOrderDate::isAvailable($pdo);
@@ -192,10 +202,12 @@ class Reporting
             LEFT JOIN currencies AS fc ON fc.id = f.currency_id
             LEFT JOIN currency_conversions AS cc ON cc.currency_id = fc.id AND cc.user_id = :user_id
             WHERE sslc.active NOT IN ('0', '10')
-              AND " . $bounds . "
+              AND " . $bounds . ((int) $segment_id > 0 ? "
+              AND d.domain IN (SELECT domain FROM segment_data WHERE segment_id = :segment_id)" : "") . "
             ORDER BY " . (in_array($sort_by, array('renewal_date', 'next_date'), true) ? $sort_by : "sslc.expiry_date") . ", sslc.name");
-        $stmt->bindValue('user_id', (int) ($_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
+        $stmt->bindValue('user_id', (int) ($user_id ?? $_SESSION['s_user_id'] ?? 0), \PDO::PARAM_INT);
         $stmt->bindValue('end_date', $end_date, \PDO::PARAM_STR);
+        if ((int) $segment_id > 0) $stmt->bindValue('segment_id', (int) $segment_id, \PDO::PARAM_INT);
         if ($start_date !== '') {
             $stmt->bindValue('start_date', $start_date, \PDO::PARAM_STR);
             if ($order_dates) {
@@ -210,10 +222,11 @@ class Reporting
     }
 
     // renewalCerts()'s rows one at a time, in the same order (sorted by $sort_by, as renewalCerts() sorts them), as
-    // renewalDomainsEach() gives renewalDomains()'s
-    public function renewalCertsEach($end_date, $sort_by = 'expiry_date')
+    // renewalDomainsEach() gives renewalDomains()'s, with renewalCerts()'s $start_date, $segment_id, and $user_id
+    public function renewalCertsEach($end_date, $sort_by = 'expiry_date', $start_date = '', $segment_id = 0, $user_id = null)
     {
-        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalCerts($end_date, '', true, $sort_by));
+        yield from self::eachRow(Database::getInstance()->cnxx, $this->renewalCerts($end_date, $start_date, true, $sort_by,
+            $segment_id, $user_id));
     }
 
     /*
