@@ -212,7 +212,8 @@ $bulk_history_capture = function (DomainMOD\ChangeHistoryOperation $op, array $d
 /*
  * What Delete Domains' confirm page shows (see DomainMOD\BulkDeleteConfirm): the listed domains' ids, read again before
  * any transaction, each with its name as it was pasted, in the order the names were pasted, how many subdomains and
- * linked SSL certificates go with them, and the fingerprint the confirm post carries back
+ * linked SSL certificates go with them, whether their entries in the offers log go too (whenever its table is there, as
+ * DomainMOD\DomainInvesting::deleteForDomains() deletes them then), and the fingerprint the confirm post carries back
  */
 $bulk_confirm = null;
 $bulk_delete_summary = function (array $domain_names) use ($pdo, $bulk_lookup_ids, $bulk_pasted_order, &$bulk_known_ids) {
@@ -227,10 +228,12 @@ $bulk_delete_summary = function (array $domain_names) use ($pdo, $bulk_lookup_id
     }
     $ids = $bulk_pasted_order(array_keys($names), $domain_names);
     $counts = DomainMOD\BulkDeleteConfirm::domainCounts($pdo, $ids);
+    $offers_log = DomainMOD\DomainInvesting::tableExists($pdo, 'domain_offers', 'domain_id');
     $listed = array();
     foreach ($ids as $id) $listed[] = $names[$id];
     return array('names' => $listed, 'subdomains' => $counts['subdomains'], 'ssl_certs' => $counts['ssl_certs'],
-        'fingerprint' => DomainMOD\BulkDeleteConfirm::fingerprint($ids, $counts['subdomains'], $counts['ssl_certs']));
+        'offers_log' => $offers_log,
+        'fingerprint' => DomainMOD\BulkDeleteConfirm::fingerprint($ids, $counts['subdomains'], $counts['ssl_certs'], $offers_log));
 };
 
 $new_renewal_years = (int) ($_POST['new_renewal_years'] ?? 0);
@@ -1415,6 +1418,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
 
                     }
 
+                } elseif ($action == "DD" && ($bulk_delete_refusal = DomainMOD\DomainInvesting::deleteRefusal($pdo)) !== '') {
+
+                    // A domain investing table that needs repair (see DomainMOD\DomainInvesting::deleteRefusal()), so
+                    // nothing is confirmed or deleted
+                    $_SESSION['s_message_danger'] .= $bulk_delete_refusal . '<BR>';
+                    $submission_failed = 1;
+
                 } elseif ($action == "DD" && DomainMOD\BulkDeleteConfirm::posted($_POST[DomainMOD\BulkDeleteConfirm::FIELD] ?? null) === '') {
 
                     // Nothing is deleted until the list is confirmed: this post shows what it matched, to check
@@ -1459,7 +1469,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                         // anything else deletes nothing (the rollback undoes the steps above), and the confirm page is
                         // shown again
                         $bulk_list_changed = !DomainMOD\BulkDeleteConfirm::matches($bulk_posted_fingerprint,
-                            DomainMOD\BulkDeleteConfirm::fingerprint($domain_id_list, $deleted_subdomains ?? 0, $unlinked_ssl_certs));
+                            DomainMOD\BulkDeleteConfirm::fingerprint($domain_id_list, $deleted_subdomains ?? 0, $unlinked_ssl_certs,
+                                DomainMOD\DomainInvesting::tableExists($pdo, 'domain_offers', 'domain_id')));
 
                         if ($domain_id_list && !$bulk_list_changed) {
 
@@ -1483,7 +1494,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             DomainMOD\RedirectCheck::deleteRows($pdo, $domain_id_list);
                             // and their hosting links (their delete rows' snapshots list them)
                             if ($links_available) (new DomainMOD\DomainHostingLinks($pdo))->deleteForDomains($domain_id_list);
-                            // and their listings (see DomainMOD\DomainInvesting::deleteForDomains())
+                            // and their listings and offers (see DomainMOD\DomainInvesting::deleteForDomains())
                             DomainMOD\DomainInvesting::deleteForDomains($pdo, $domain_id_list);
 
 
@@ -1514,6 +1525,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $is_submitted === 1) {
                             }
 
                         }
+
+                    } catch (DomainMOD\DomainDeleteRefused $e) {
+
+                        // A domain investing table that came to need repair since the check above (see
+                        // DomainMOD\DomainInvesting::deleteRefusal()): nothing is deleted
+                        if ($pdo->InTransaction()) $pdo->rollback();
+                        $_SESSION['s_message_danger'] .= $e->getMessage() . '<BR>';
+                        $submission_failed = 1;
 
                     } catch (Exception $e) {
 
@@ -2848,7 +2867,7 @@ if ($bulk_confirm !== null) {
     echo '<div class="alert alert-danger d-flex align-items-start gap-2 py-2">'
         . '<i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>'
         . '<div class="domainmod-message-text">' . htmlspecialchars(implode(' ', DomainMOD\BulkDeleteConfirm::domainSentences($bulk_count,
-            $bulk_confirm['subdomains'], $bulk_confirm['ssl_certs'])), ENT_QUOTES, 'UTF-8')
+            $bulk_confirm['subdomains'], $bulk_confirm['ssl_certs'], $bulk_confirm['offers_log'])), ENT_QUOTES, 'UTF-8')
         . ' ' . htmlspecialchars(_("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead."), ENT_QUOTES, 'UTF-8') . '</div></div>';
     echo '<h3 class="h6" id="bulk-delete-list-heading">' . htmlspecialchars(_('The domains to delete'), ENT_QUOTES, 'UTF-8') . '</h3>';
     echo '<div class="domainmod-confirm-list mb-3" tabindex="0" role="region" aria-labelledby="bulk-delete-list-heading"><ul class="mb-0">';
@@ -2934,6 +2953,9 @@ if ($bulk_confirm !== null) {
                 . '<div class="domainmod-message-text">' . _('Deleting these domains also deletes their custom field data. Any linked SSL certificates are kept without a domain.')
                 // From the 5.0.0 update, their subdomains go with them too
                 . (DomainMOD\Subdomains::isAvailable($pdo) ? ' ' . _('Their subdomains are deleted too, with their links to hosting services.') : '')
+                // From the 5.01.0 update, so are their entries in the offers log (whenever its table is there, as the
+                // delete deletes them then, see DomainMOD\DomainInvesting::deleteForDomains())
+                . (DomainMOD\DomainInvesting::tableExists($pdo, 'domain_offers', 'domain_id') ? ' ' . _("These domains' entries in the offers log are deleted as well.") : '')
                 . ' ' . _("If you don't want to completely remove all traces of the domains from the system, you may be better off marking them as expired instead.") . '</div></div>';
 
         }

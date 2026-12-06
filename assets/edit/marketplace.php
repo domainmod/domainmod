@@ -105,10 +105,29 @@ if ($available && $del === 1) {
         $listings = (int) $stmt->fetchColumn();
         $stmt->closeCursor();
 
+        // The offers that came from it (the offers log, see DomainMOD\DomainOffers), counted whenever their table exists,
+        // whatever the part's availability, so an offer never names a deleted marketplace
+        $offers = 0;
+        if (DomainMOD\DomainInvesting::tableExists($pdo, 'domain_offers', 'marketplace_id')) {
+            $stmt = $pdo->prepare("
+                SELECT count(*)
+                FROM domain_offers
+                WHERE marketplace_id = :mpid");
+            $stmt->bindValue('mpid', $mpid, PDO::PARAM_INT);
+            $stmt->execute();
+            $offers = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
+        }
+
         if ($listings > 0) {
 
             $_SESSION['s_message_danger'] .= sprintf(ngettext('This Marketplace has %s domain listed on it and cannot be deleted.',
                 'This Marketplace has %s domains listed on it and cannot be deleted.', $listings), number_format($listings)) . '<BR>';
+
+        } elseif ($offers > 0) {
+
+            $_SESSION['s_message_danger'] .= sprintf(ngettext('This Marketplace has %s offer or inquiry from it and cannot be deleted.',
+                'This Marketplace has %s offers or inquiries from it and cannot be deleted.', $offers), number_format($offers)) . '<BR>';
 
         } else {
 
@@ -292,7 +311,7 @@ if (!$available) {
 
     // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'market', (int) $mpid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-    $layout->dangerZone(_('Marketplace'), $new_marketplace, 'marketplace.php?mpid=' . $mpid, _('Delete this marketplace'), sprintf(_('This removes %s. It can only be deleted when no domains are listed on it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_marketplace, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
+    $layout->dangerZone(_('Marketplace'), $new_marketplace, 'marketplace.php?mpid=' . $mpid, _('Delete this marketplace'), sprintf(_('This removes %s. It can only be deleted when no domains are listed on it and no offers or inquiries came from it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_marketplace, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
         array('new_generation' => (string) DomainMOD\RestoreGeneration::current()));
 
 } ?>

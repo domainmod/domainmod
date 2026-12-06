@@ -343,6 +343,8 @@ abstract class ListQuery
 
         foreach ($this->exportKeyBatches($this->fromSql() . $filter_sql, $params, $keys_per_chunk) as $keys) {
 
+            $this->exportKeyBatch($keys);
+
             foreach (self::byteGroups($keys) as $group) {
 
                 $ids = array_values(array_unique(array_column($group, 'ks_id')));
@@ -366,6 +368,12 @@ abstract class ListQuery
             }
 
         }
+    }
+
+    // Called with each key batch exportChunks() reads, before its groups are read, so a list can read what its rows
+    // need once per batch rather than once per group (see DomainList::exportKeyBatch()). Nothing by default.
+    protected function exportKeyBatch(array $keys)
+    {
     }
 
     // A statement's rows one at a time, as a generator, so only the database driver's copy of a group is held in full

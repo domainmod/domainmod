@@ -181,11 +181,8 @@ class DomainHealth
         return $problems;
     }
 
-    /*
-     * Whether a table is one inserts can rely on: the InnoDB engine, its primary key exactly on $primary_key, and no
-     * column outside $columns that an insert would fail on (not nullable and with no default)
-     */
-    public static function tableIsSound($pdo, $table, $primary_key, array $columns)
+    // A table's storage engine, in lower case ('innodb'), or '' when the table isn't there
+    public static function tableEngine($pdo, $table)
     {
         $stmt = $pdo->prepare("
             SELECT ENGINE
@@ -196,7 +193,19 @@ class DomainHealth
         $stmt->execute();
         $engine = strtolower((string) $stmt->fetchColumn());
         $stmt->closeCursor();
-        if ($engine !== 'innodb') return false;
+        return $engine;
+    }
+
+    /*
+     * Whether a table is one inserts can rely on: the InnoDB engine, its primary key exactly on $primary_key, and no
+     * column outside $columns that an insert would fail on (not nullable and with no default). With $auto_increment, the
+     * primary key's column must also be AUTO_INCREMENT (a key with a default would take the same id twice), and with
+     * $only_primary_unique, the table must have no unique index but its primary key (one a dump or an administrator
+     * added could make a write that's otherwise sound fail).
+     */
+    public static function tableIsSound($pdo, $table, $primary_key, array $columns, $auto_increment = false, $only_primary_unique = false)
+    {
+        if (self::tableEngine($pdo, $table) !== 'innodb') return false;
 
         $stmt = $pdo->prepare("
             SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)
@@ -210,6 +219,21 @@ class DomainHealth
         $stmt->closeCursor();
         if ($primary !== strtolower($primary_key)) return false;
 
+        if ($only_primary_unique) {
+            $stmt = $pdo->prepare("
+                SELECT DISTINCT INDEX_NAME
+                FROM INFORMATION_SCHEMA.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name
+                  AND NON_UNIQUE = 0
+                  AND INDEX_NAME <> 'PRIMARY'");
+            $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
+            $stmt->execute();
+            $other_unique = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+            $stmt->closeCursor();
+            if ($other_unique) return false;
+        }
+
         $stmt = $pdo->prepare("
             SELECT COLUMN_NAME, IS_NULLABLE, COLUMN_DEFAULT, EXTRA
             FROM INFORMATION_SCHEMA.COLUMNS
@@ -220,6 +244,8 @@ class DomainHealth
         $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
         $stmt->closeCursor();
         foreach ($rows as $row) {
+            if ($auto_increment && strtolower((string) $row[0]) === strtolower($primary_key)
+                && stripos((string) $row[3], 'auto_increment') === false) return false;
             if (in_array(strtolower((string) $row[0]), $columns, true)) continue;
             $has_default = self::normalizeDefault($row[2]) !== null || stripos((string) $row[3], 'auto_increment') !== false;
             if (strtoupper((string) $row[1]) !== 'YES' && !$has_default) return false;

@@ -73,6 +73,12 @@ $domain_for_sale_offered = $domain_for_sale_available && ($_POST['domain_for_sal
 $for_sale_columns = array('for_sale' => 'display_domain_for_sale', 'asking_price' => 'display_domain_asking_price',
     'min_offer' => 'display_domain_min_offer', 'listed_on' => 'display_domain_listed_on');
 $new_display_for_sale = array_fill_keys(array_values($for_sale_columns), '0');
+// The offers log's three columns (DomainMOD\DomainOffers) the same way, once the 5.01.0 database update is done
+$domain_offers_available = DomainMOD\DomainOffers::isAvailable($pdo);
+$domain_offers_offered = $domain_offers_available && ($_POST['domain_offers_offered'] ?? '') === '1';
+$offer_columns = array('offers' => 'display_domain_offers', 'highest_offer' => 'display_domain_highest_offer',
+    'latest_offer' => 'display_domain_latest_offer');
+$new_display_offers = array_fill_keys(array_values($offer_columns), '0');
 // The SSL list's Order Expiry column (DomainMOD\SslOrderDate) the same way, once the 5.01.0 database update is done
 $ssl_order_expiry_available = DomainMOD\SslOrderDate::isAvailable($pdo);
 $ssl_order_expiry_offered = $ssl_order_expiry_available && ($_POST['ssl_order_expiry_offered'] ?? '') === '1';
@@ -117,6 +123,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (in_array("health", $domain_column_options)) { $new_display_domain_health = '1'; } else { $new_display_domain_health = '0'; }
     foreach ($for_sale_columns as $option => $column) {
         $new_display_for_sale[$column] = in_array($option, $domain_column_options, true) ? '1' : '0';
+    }
+    foreach ($offer_columns as $option => $column) {
+        $new_display_offers[$column] = in_array($option, $domain_column_options, true) ? '1' : '0';
     }
 
     if (in_array("expiry", $ssl_column_options)) { $new_display_ssl_expiry_date = '1'; } else { $new_display_ssl_expiry_date = '0'; }
@@ -190,6 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
         if ($domain_live_dns_offered) $history_columns[] = 'display_domain_live_dns';
         if ($domain_health_offered) $history_columns[] = 'display_domain_health';
         if ($domain_for_sale_offered) $history_columns = array_merge($history_columns, array_values($for_sale_columns));
+        if ($domain_offers_offered) $history_columns = array_merge($history_columns, array_values($offer_columns));
         if ($ssl_order_expiry_offered) $history_columns[] = 'display_ssl_order_expiry_date';
         if ($hosting_offered) $history_columns = array_merge($history_columns, array_values($hosting_columns), array('number_of_hosting_services'));
         if ($getting_started_offered && $user->canHideGettingStarted()) $history_columns[] = 'display_getting_started';
@@ -301,6 +311,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
                     display_domain_listed_on = :display_domain_listed_on
                 WHERE user_id = :user_id");
             foreach ($new_display_for_sale as $column => $value) {
+                $stmt->bindValue($column, $value, PDO::PARAM_INT);
+            }
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($domain_offers_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_domain_offers = :display_domain_offers,
+                    display_domain_highest_offer = :display_domain_highest_offer,
+                    display_domain_latest_offer = :display_domain_latest_offer
+                WHERE user_id = :user_id");
+            foreach ($new_display_offers as $column => $value) {
                 $stmt->bindValue($column, $value, PDO::PARAM_INT);
             }
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
@@ -443,6 +469,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
     if ($domain_for_sale_offered) {
         foreach ($new_display_for_sale as $column => $value) $_SESSION['s_' . $column] = $value;
     }
+    if ($domain_offers_offered) {
+        foreach ($new_display_offers as $column => $value) $_SESSION['s_' . $column] = $value;
+    }
     if ($ssl_order_expiry_offered) $_SESSION['s_display_ssl_order_expiry_date'] = $new_display_ssl_order_expiry_date;
     if ($hosting_offered) {
         $_SESSION['s_number_of_hosting_services'] = $new_number_of_hosting_services;
@@ -569,6 +598,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
 
         }
 
+        if ($domain_offers_available) {
+
+            $stmt = $pdo->prepare("
+                SELECT display_domain_offers, display_domain_highest_offer, display_domain_latest_offer
+                FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $offers_row = $stmt->fetch(PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            foreach ($offer_columns as $column) {
+                $new_display_offers[$column] = (string) ($offers_row[$column] ?? '0');
+            }
+
+        }
+
         if ($ssl_order_expiry_available) {
 
             $stmt = $pdo->prepare("
@@ -650,11 +695,17 @@ if ($domain_for_sale_available) {
     echo $form->showMultipleSelectOption(_('Minimum Offer'), 'min_offer', $new_display_for_sale['display_domain_min_offer']);
     echo $form->showMultipleSelectOption(_('Listed On'), 'listed_on', $new_display_for_sale['display_domain_listed_on']);
 }
+if ($domain_offers_available) {
+    echo $form->showMultipleSelectOption(_('Offers'), 'offers', $new_display_offers['display_domain_offers']);
+    echo $form->showMultipleSelectOption(_('Highest Offer'), 'highest_offer', $new_display_offers['display_domain_highest_offer']);
+    echo $form->showMultipleSelectOption(_('Latest Offer'), 'latest_offer', $new_display_offers['display_domain_latest_offer']);
+}
 echo $form->showMultipleSelectBottom('');
 if ($domain_lock_available) echo $form->showInputHidden('domain_lock_offered', '1');
 if ($domain_live_dns_available) echo $form->showInputHidden('domain_live_dns_offered', '1');
 if ($domain_health_available) echo $form->showInputHidden('domain_health_offered', '1');
 if ($domain_for_sale_available) echo $form->showInputHidden('domain_for_sale_offered', '1');
+if ($domain_offers_available) echo $form->showInputHidden('domain_offers_offered', '1');
 
 $display_fields_shown = array();
 echo $form->showMultipleSelectTop('custom_domain_fields', _('Custom Domain Fields to Display'), '');

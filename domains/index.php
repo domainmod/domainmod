@@ -98,6 +98,9 @@ $forsale = DomainMOD\DomainFilters::normalize('forsale', $_REQUEST['forsale'] ??
 // the listings
 $mpid = DomainMOD\DomainList::normalizeMarketplace($_REQUEST['mpid'] ?? 0);
 $investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
+// The Offers filter (DomainMOD\DomainOffers), only once the 5.01.0 database update has added the offers log
+$offers = DomainMOD\DomainFilters::normalize('offers', $_REQUEST['offers'] ?? '');
+$offers_available = DomainMOD\DomainOffers::isAvailable($pdo);
 
 list($new_start_date, $new_end_date) = $date->splitAndCheckRange($daterange);
 
@@ -240,6 +243,15 @@ if ($export_data === 1 && !$investing_available && (is_string($_GET['forsale'] ?
 
 }
 
+// The same for an export with an Offers filter once the offers log (DomainMOD\DomainOffers) is gone
+if ($export_data === 1 && !$offers_available && is_string($_GET['offers'] ?? null) && $_GET['offers'] !== '') {
+
+    $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainOffers::exportRefusedMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+    header('Location: index.php?' . http_build_query(array_diff_key($back_filters, array('offers' => true))));
+    exit;
+
+}
+
 // A segment that no longer exists (a link or tab from before it was deleted) is dropped, as if none were chosen. Its
 // stored domain list is read once, here, and handed to the filters, so it can't change between this check and them.
 $segment_list = null;
@@ -321,7 +333,7 @@ $domain_list->withHealth($export_data === 1 || ($_SESSION['s_display_domain_heal
 $list_state = array('pcid' => $pcid, 'oid' => $oid, 'dnsid' => $dnsid, 'ipid' => $ipid, 'hsid' => $hsid, 'rid' => $rid,
     'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns,
     'health' => $health, 'redirect' => $redirect, 'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh,
-    'forsale' => $forsale, 'mpid' => $mpid);
+    'forsale' => $forsale, 'mpid' => $mpid, 'offers' => $offers);
 $filter_parts = $domain_list->filterParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date,
     $segment_list);
 
@@ -692,6 +704,15 @@ if ($export_data == 1) {
 
         }
 
+        if ($offers !== '') {
+
+            $search_filter_rows[] = array(
+                DomainMOD\DomainFilters::name('offers') . ':',
+                DomainMOD\DomainFilters::filterChoices('offers')[$offers]
+            );
+
+        }
+
         if ($filter_start_date != '' && $filter_start_date != 'YYYY-MM-DD') {
 
             $row_contents = array(
@@ -1036,6 +1057,15 @@ if ($export_data == 1) {
             $row_contents[$count++] = _('Sale Currency');
             $row_contents[$count++] = _('Listed On');
         }
+        // The offers log's summary (DomainMOD\DomainOffers), whatever the list shows: the number of offers and inquiries,
+        // the highest offer in its own currency (with its code in the next column, so no rate is baked into the file),
+        // and the latest one's date
+        if ($offers_available) {
+            $row_contents[$count++] = _('Offers');
+            $row_contents[$count++] = _('Highest Offer');
+            $row_contents[$count++] = _('Highest Offer Currency');
+            $row_contents[$count++] = _('Latest Offer');
+        }
         $row_contents[$count++] = _('Category');
         $row_contents[$count++] = _('Category Stakeholder');
         $row_contents[$count++] = _('Owner');
@@ -1154,6 +1184,13 @@ if ($export_data == 1) {
                     // The listings, as "Marketplace: URL", separated by " | " (a marketplace's name can't hold a |). The
                     // URLs are stored as plain text, so the names are decoded here and the cell isn't decoded again.
                     $row_contents[$count++] = DomainMOD\Export::decoded(DomainMOD\DomainInvesting::exportListings((array) ($row->listing_names ?? array())));
+                }
+                if ($offers_available) {
+                    $offer_summary = $row->offer_summary ?? null;
+                    $row_contents[$count++] = $offer_summary === null ? 0 : (int) $offer_summary['count'];
+                    $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['highest_amount'];
+                    $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['highest_currency'];
+                    $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['latest'];
                 }
                 $row_contents[$count++] = $row->category_name;
                 $row_contents[$count++] = $row->stakeholder;
@@ -1284,6 +1321,8 @@ if ($_SESSION['s_has_domain'] != '1' && $_SESSION['s_has_registrar'] == '1' && $
  * deleted) moves to the last one. A page always starts on a multiple of its size, as DataTables' own paging does.
  */
 $list_columns = new DomainMOD\DomainListColumns(DomainMOD\DomainListColumns::sessionCopy($_SESSION), $dfd_fields);
+// The offer columns' values, only while one of them is shown (see DomainMOD\DomainList::withOffers())
+$domain_list->withOffers($list_columns->hasOfferColumns());
 $list_page_sizes = DomainMOD\DomainList::pageSizes($_SESSION['s_number_of_domains']);
 $list_length = DomainMOD\DomainList::checkedLength($_GET['length'] ?? '', $list_page_sizes);
 $list_start = DomainMOD\DomainList::checkedStart($_GET['start'] ?? 0);
@@ -1353,6 +1392,7 @@ if ($sslcert !== '') $filter_toolbar->addFilter('sslcert', $sslcert, '', DomainM
 if ($refresh !== '') $filter_toolbar->addFilter('refresh', $refresh, '', DomainMOD\DomainFilters::filterChoices('refresh')[$refresh], DomainMOD\DomainFilters::name('refresh'));
 if ($forsale !== '') $filter_toolbar->addFilter('forsale', $forsale, '', DomainMOD\DomainFilters::filterChoices('forsale')[$forsale], DomainMOD\DomainFilters::name('forsale'));
 if ($mpid !== 0) $filter_toolbar->addFilter('mpid', $mpid, 0, $filter_name("SELECT `name` FROM marketplaces WHERE id = :id", $mpid), _('Listed On'));
+if ($offers !== '') $filter_toolbar->addFilter('offers', $offers, '', DomainMOD\DomainFilters::filterChoices('offers')[$offers], DomainMOD\DomainFilters::name('offers'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -1807,6 +1847,22 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 }
 
 
+                // OFFERS (DomainMOD\DomainFilters and DomainMOD\DomainOffers), once the 5.01.0 database update has added the
+                // offers log
+                if ($offers_available) {
+
+                    echo $form->showDropdownTop('offers', DomainMOD\DomainFilters::name('offers'), '', '', '');
+                    echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('offers') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainFilters::filterChoices('offers') as $offers_value => $offers_label) {
+
+                        echo $form->showDropdownOption($offers_value, $offers_label, $offers);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
                 // CUSTOM FIELDS
                 echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -2012,7 +2068,7 @@ if ($result) {
         $domain_filters_active = $segid !== 0 || $pcid !== 0 || $oid !== 0 || $dnsid !== 0 || $ipid !== 0 || $hsid !== 0
             || $rid !== 0 || $raid !== 0 || $tld != '' || $list_has_range || $list_has_search || $is_active != 'LIVE'
             || $cf_state !== array() || $lock !== '' || $livedns !== '' || $health !== '' || $redirect !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
-            || $refresh !== '' || $forsale !== '' || $mpid !== 0;
+            || $refresh !== '' || $forsale !== '' || $mpid !== 0 || $offers !== '';
 
         // The list shows every domain, with or without a fee, so a domain the filters match that doesn't show was dropped
         // by one of the list's other joins (such as missing custom field data). This count reads

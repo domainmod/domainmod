@@ -189,18 +189,24 @@ class Conversion
     }
 
     /*
-     * The currencies domain investing uses (5.01.0, see DomainInvesting): the asking prices' sale_currency_id (part 1),
-     * as SQL selecting currency ids, or '' before the database update adds the column. The offers' and the ledger's
-     * currencies join it with their parts. They're rates for viewing only, never part of the fee currencies, so the
+     * The currencies domain investing uses (5.01.0, see DomainInvesting): the asking prices' sale_currency_id (part 1)
+     * and the offers' currency_id (part 2, while the offers log is there, see DomainOffers::isAvailable(), and never an
+     * Inquiry's 0), as SQL selecting currency ids, or '' before the database update adds them. The ledger's currencies
+     * join it with their part. They're rates for viewing only, never part of the fee currencies, so the
      * Profile page's all-or-nothing batch (getActiveCurrencies() and lockedActiveCurrencyIds()) never waits on them.
      */
     public function investingCurrencies()
     {
         if (!DomainInvesting::isAvailable($this->deeb->cnxx)) return '';
+        $offers = DomainOffers::isAvailable($this->deeb->cnxx) ? "
+               UNION
+               SELECT currency_id
+               FROM domain_offers
+               WHERE currency_id <> 0" : '';
         return "
                SELECT sale_currency_id
                FROM domains
-               WHERE sale_currency_id <> 0";
+               WHERE sale_currency_id <> 0" . $offers;
     }
 
     // Whether a rate lookup gave a usable rate: a failed one gives false, null, or 0, and a broken answer can give text,

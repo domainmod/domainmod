@@ -528,7 +528,7 @@ class DomainList extends ListQuery
             . ($parts['autorenew_string'] ?? '') . ($parts['privacy_string'] ?? '') . ($parts['sslcert_string'] ?? '')
             . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '')
             . ($parts['health_string'] ?? '') . ($parts['redirect_string'] ?? '') . ($parts['forsale_string'] ?? '')
-            . ($parts['mpid_string'] ?? '');
+            . ($parts['mpid_string'] ?? '') . ($parts['offers_string'] ?? '');
     }
 
     /*
@@ -643,7 +643,21 @@ class DomainList extends ListQuery
             . ($this->hasStatusColumns() ? DomainStatus::selectSql('d') : '')
             . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '')
             . ($this->with_health ? DomainHealth::listSelect() : '')
-            . ($this->forSaleAvailable() ? DomainInvesting::listSelect($this->user_id) : '') . $this->field_columns;
+            . ($this->forSaleAvailable() ? DomainInvesting::listSelect($this->user_id) : '')
+            . ($this->with_offers ? DomainOffers::listSelect($this->user_id) : '') . $this->field_columns;
+    }
+
+    /*
+     * Whether the rows include the offer columns' values (see DomainOffers::listSelect()): only while one of the Offers,
+     * Highest Offer, and Latest Offer columns is shown, since each is a subquery, and only while the offers log is there.
+     * The export reads its own summaries instead (see exportKeyBatch()).
+     */
+    public $with_offers = false;
+
+    public function withOffers($with = true)
+    {
+        $this->with_offers = $with && DomainOffers::isAvailable($this->pdo);
+        return $this;
     }
 
     // Whether the database has the 5.01.0 update's for-sale columns and listings (see DomainInvesting::isAvailable())
@@ -671,7 +685,8 @@ class DomainList extends ListQuery
     public static function builtInColumnNames()
     {
         return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name', 'service_names', 'for_sale',
-            'asking_price', 'min_offer', 'sale_currency_id', 'sale_currency', 'sale_conversion', 'listing_names'));
+            'asking_price', 'min_offer', 'sale_currency_id', 'sale_currency', 'sale_conversion', 'listing_names', 'offer_count',
+            'offer_rows', 'offer_highest', 'offer_latest', 'offer_summary'));
     }
 
     /*
@@ -702,18 +717,37 @@ class DomainList extends ListQuery
     }
 
     /*
-     * The export's groups (see ListQuery::exportChunks()), each with its rows' hosting services and listings once their
-     * tables are there: a group is read in full first, which its byte estimate already bounds (see rowBytesSql())
+     * The export's groups (see ListQuery::exportChunks()), each with its rows' hosting services, listings, and offer
+     * summaries once their tables are there: a group is read in full first, which its byte estimate already bounds (see
+     * rowBytesSql())
      */
     public function exportChunks($filter_sql, array $params, $keys_per_chunk = null)
     {
+        $this->batch_offers = null;
         foreach (parent::exportChunks($filter_sql, $params, $keys_per_chunk) as $group) {
-            if (!$this->linksAvailable() && !$this->forSaleAvailable()) {
+            if (!$this->linksAvailable() && !$this->forSaleAvailable() && $this->batch_offers === null) {
                 yield $group;
                 continue;
             }
-            yield $this->attachListings($this->attachServices(iterator_to_array($group, false)));
+            $rows = $this->attachListings($this->attachServices(iterator_to_array($group, false)));
+            if ($this->batch_offers !== null) {
+                foreach ($rows as $row) $row->offer_summary = $this->batch_offers[(int) $row->id] ?? null;
+            }
+            yield $rows;
         }
+        $this->batch_offers = null;
+    }
+
+    // The current key batch's offer summaries (DomainOffers::summaries(), by domain id), or null when the offers log
+    // isn't there (see exportKeyBatch())
+    protected $batch_offers = null;
+
+    // Reads the offer summaries of a whole key batch's domains in one grouped query (see DomainOffers::summaries()), so
+    // a batch split into several byte groups reads each domain's offers once
+    protected function exportKeyBatch(array $keys)
+    {
+        $this->batch_offers = DomainOffers::isAvailable($this->pdo)
+            ? DomainOffers::summaries($this->pdo, array_column($keys, 'ks_id'), $this->user_id) : null;
     }
 
     // Each row's size in bytes, as SQL (see ListQuery::rowBytesSql()), with an allowance for each hosting service link

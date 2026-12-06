@@ -1182,6 +1182,26 @@ class ChangeHistoryOperation
             }
         }
 
+        // A domain's number of offers (from the 5.01.0 update's offers log, see DomainOffers), as the 'offers' value, read
+        // with the offer rows locked after the domains, so a deleted domain's snapshot (read before they're deleted)
+        // says how many went with it. Read whenever the table exists, as DomainInvesting::deleteForDomains() deletes
+        // them, so a part turned off by an unrelated column still records the count.
+        $offer_counts = array();
+        if ($type === 'domain' && $images && DomainInvesting::tableExists($this->pdo, 'domain_offers', 'domain_id')) {
+            foreach (array_chunk(array_map('intval', array_keys($images)), 1000) as $chunk) {
+                $stmt = $this->pdo->prepare("
+                    SELECT domain_id, COUNT(*)
+                    FROM domain_offers
+                    WHERE domain_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ")
+                    GROUP BY domain_id
+                    LOCK IN SHARE MODE");
+                $stmt->execute($chunk);
+                foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $count) {
+                    $offer_counts[(int) $id] = array('v' => (string) (int) $count, 'd' => '');
+                }
+            }
+        }
+
         // A segment's domain list, as its count and its first SEGMENT_SAMPLE domains in alphabetical order (from 5.0.0)
         $segment_lists = array();
         if ($type === 'segment') {
@@ -1214,6 +1234,7 @@ class ChangeHistoryOperation
             if ($type === 'ssl') $values['issuer'] = array('v' => $issuers[$id] ?? '', 'd' => '');
             if (isset($services[$id])) $values['services'] = $services[$id];
             if (isset($listings[$id])) $values['listings'] = $listings[$id];
+            if (isset($offer_counts[$id])) $values['offers'] = $offer_counts[$id];
             if (isset($segment_lists[$id])) $values['domains'] = $segment_lists[$id];
             $snapshots[$id] = array('name' => $image['name'], 'json' => ChangeHistory::snapshotJson($values));
         }

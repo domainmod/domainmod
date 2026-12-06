@@ -27,7 +27,8 @@ namespace DomainMOD;
  * works as soon as its own schema is there, and a database restored from an older backup simply doesn't show it until
  * Upgrade Database. Part 1, 'for_sale', is the managed Marketplaces list (marketplaces), each domain's listings
  * (domain_listings), the for-sale columns on domains, the For Sale List's four settings, and the four Domains list
- * Display Settings. Later parts (the offers log and Profit and Loss) add their own parts here.
+ * Display Settings. Part 2, 'offers', is the offers log (domain_offers, see DomainOffers) and its three Domains list
+ * Display Settings. Profit and Loss adds its own part here.
  */
 class DomainInvesting
 {
@@ -36,6 +37,7 @@ class DomainInvesting
 
     // The parts
     const FOR_SALE = 'for_sale';
+    const OFFERS = 'offers';
 
     // The empty date, as the other date columns use it
     const NOT_SET = '1970-01-01';
@@ -79,7 +81,28 @@ class DomainInvesting
                 'id' => array('int unsigned', 'NO', null),
                 'domain_id' => array('int unsigned', 'NO', null),
                 'marketplace_id' => array('int unsigned', 'NO', null),
-                'listing_url' => array('varchar(2048)', 'NO', ''))));
+                'listing_url' => array('varchar(2048)', 'NO', ''))),
+        self::OFFERS => array(
+            'user_settings' => array(
+                'display_domain_offers' => array('tinyint', 'NO', '0'),
+                'display_domain_highest_offer' => array('tinyint', 'NO', '0'),
+                'display_domain_latest_offer' => array('tinyint', 'NO', '0')),
+            // The new table's columns the code reads and writes
+            'domain_offers' => array(
+                'id' => array('int unsigned', 'NO', null),
+                'domain_id' => array('int unsigned', 'NO', null),
+                'offer_date' => array('date', 'NO', null),
+                'kind' => array('tinyint', 'NO', null),
+                'amount' => array('decimal(12,2)', 'NO', '0.00'),
+                'currency_id' => array('int unsigned', 'NO', '0'),
+                'marketplace_id' => array('int unsigned', 'NO', '0'),
+                'outcome' => array('tinyint', 'NO', '1'),
+                'outcome_date' => array('date', 'NO', self::NOT_SET),
+                'notes' => array('longtext', 'NO', null),
+                'revision' => array('int unsigned', 'NO', '0'),
+                'created_by' => array('int unsigned', 'NO', '0'),
+                'insert_time' => array('datetime', 'NO', '1970-01-01 00:00:00'),
+                'update_time' => array('datetime', 'NO', '1970-01-01 00:00:00'))));
 
     /*
      * The new columns' definitions, by part, for the update block and the restore recovery's repair (see
@@ -116,18 +139,43 @@ class DomainInvesting
                 'display_domain_min_offer' => array('TINYINT(1)', "'0'", 'display_domain_asking_price',
                     "CONCAT('', `display_domain_min_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_min_offer` BETWEEN -128 AND 127"),
                 'display_domain_listed_on' => array('TINYINT(1)', "'0'", 'display_domain_min_offer',
-                    "CONCAT('', `display_domain_listed_on`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_listed_on` BETWEEN -128 AND 127"))));
+                    "CONCAT('', `display_domain_listed_on`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_listed_on` BETWEEN -128 AND 127"))),
+        self::OFFERS => array(
+            'user_settings' => array(
+                'display_domain_offers' => array('TINYINT(1)', "'0'", 'display_domain_listed_on',
+                    "CONCAT('', `display_domain_offers`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_offers` BETWEEN -128 AND 127"),
+                'display_domain_highest_offer' => array('TINYINT(1)', "'0'", 'display_domain_offers',
+                    "CONCAT('', `display_domain_highest_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_highest_offer` BETWEEN -128 AND 127"),
+                'display_domain_latest_offer' => array('TINYINT(1)', "'0'", 'display_domain_highest_offer',
+                    "CONCAT('', `display_domain_latest_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_latest_offer` BETWEEN -128 AND 127"))));
 
     // Each part's new tables (see tableSql()), in the order they're created
-    const TABLES = array(self::FOR_SALE => array('marketplaces', 'domain_listings'));
+    const TABLES = array(self::FOR_SALE => array('marketplaces', 'domain_listings'), self::OFFERS => array('domain_offers'));
+
+    /*
+     * Each part's tables that must also be sound (see isAvailable()): InnoDB, with id as their primary key, id
+     * AUTO_INCREMENT, and no other unique index (DomainHealth::tableIsSound()). A log changed to another engine or given
+     * an extra unique key outside a restore is treated as unavailable rather than written to.
+     */
+    const SOUND_TABLES = array(self::OFFERS => array('domain_offers'));
+
+    /*
+     * The tables whose rows deleteForDomains() deletes that must be InnoDB, or a domain can't be deleted (see
+     * deleteRefusal()), since a delete that doesn't roll back could lose their rows when the domain's delete rolls back
+     */
+    const DELETE_NEEDS_INNODB = array('domain_offers');
 
     // Whether each part is there, by connection and part (see isAvailable())
     protected static $available = array();
 
+    // The parts that are there apart from a SOUND_TABLES table that isn't sound, by connection and part (see
+    // isAvailable() and needsRepair())
+    protected static $unsound = array();
+
     /*
-     * Whether the database has a part ($part, FOR_SALE by default): version AVAILABLE_FROM or later, and every one of the
-     * part's new columns and tables in its expected shape. Worked out once per request for each connection, and false if
-     * it can't be read.
+     * Whether the database has a part ($part, FOR_SALE by default): version AVAILABLE_FROM or later, every one of the
+     * part's new columns and tables in its expected shape, and its SOUND_TABLES sound. Worked out once per request for
+     * each connection, and false if it can't be read.
      */
     public static function isAvailable($pdo = null, $part = self::FOR_SALE)
     {
@@ -148,17 +196,92 @@ class DomainInvesting
                 FROM settings")->fetchColumn();
             $available = $version !== '' && version_compare($version, self::AVAILABLE_FROM, '>=')
                 && DomainHealth::shapeProblems($pdo, self::COLUMN_SHAPES[$part]) === array();
+            foreach (self::SOUND_TABLES[$part] ?? array() as $table) {
+                if (!$available) break;
+                $available = DomainHealth::tableIsSound($pdo, $table, 'id',
+                    array_values(array_diff(array_keys(self::COLUMN_SHAPES[$part][$table]), array('id'))), true, true);
+                if (!$available) self::$unsound[$key] = true;
+            }
         } catch (\Throwable $e) {
             $available = false;
+            unset(self::$unsound[$key]);
         }
 
         return self::$available[$key] = $available;
     }
 
-    // Forgets what isAvailable() worked out (after an upgrade or a restore, and for tests)
+    /*
+     * Whether a part isn't there only because one of its SOUND_TABLES tables isn't sound: the database is upgraded and
+     * the part's columns and tables have their expected shape, but such a table was changed to another engine, lost
+     * AUTO_INCREMENT on its id, or was given another unique index, so it needs repair rather than a database update
+     */
+    public static function needsRepair($pdo = null, $part = self::FOR_SALE)
+    {
+        if (self::isAvailable($pdo, $part)) return false;
+        try {
+            $pdo = $pdo ?? Database::getInstance()->cnxx;
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_object($pdo)) return false;
+        return isset(self::$unsound[spl_object_id($pdo) . ':' . $part]);
+    }
+
+    // Forgets what isAvailable() and tableExists() worked out (after an upgrade or a restore, and for tests)
     public static function resetAvailable()
     {
         self::$available = array();
+        self::$unsound = array();
+        self::$tables = array();
+    }
+
+    // The domain investing tables that exist, with their columns, by connection (see tableExists())
+    protected static $tables = array();
+
+    /*
+     * Whether a domain investing table exists, with the column a delete or count filters on ($column, such as domain_id),
+     * whatever its part's availability (read from INFORMATION_SCHEMA.COLUMNS once per request for each connection).
+     * Deletes check it rather than isAvailable(), which also depends on unrelated columns such as the Display Settings
+     * ones, so a part turned off by a misshapen column never leaves rows behind (a domain's offers when it's deleted) or
+     * lets a marketplace still named by them be deleted. A table that's missing the column is left alone, so its damage
+     * never stops a domain or marketplace being deleted (the next restore or update recreates it). So is every table
+     * while the database is older than AVAILABLE_FROM (such as a 5.0.0 backup restored over a newer one): its tables are
+     * leftovers the update drops and creates again empty, so their rows never describe the restored domains. False if
+     * it can't be read.
+     */
+    public static function tableExists($pdo, $table, $column)
+    {
+        try {
+            $pdo = $pdo ?? Database::getInstance()->cnxx;
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_object($pdo)) return false;
+
+        $key = spl_object_id($pdo);
+        if (!isset(self::$tables[$key])) {
+            try {
+                $columns = array();
+                $version = (string) $pdo->query("
+                    SELECT db_version
+                    FROM settings")->fetchColumn();
+                if ($version === '' || version_compare($version, self::AVAILABLE_FROM, '<')) {
+                    self::$tables[$key] = $columns;
+                    return false;
+                }
+                foreach ($pdo->query("
+                    SELECT TABLE_NAME, COLUMN_NAME
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME IN ('marketplaces', 'domain_listings', 'domain_offers')")->fetchAll(\PDO::FETCH_NUM) as $row) {
+                    $columns[strtolower((string) $row[0])][] = strtolower((string) $row[1]);
+                }
+                self::$tables[$key] = $columns;
+            } catch (\Throwable $e) {
+                return false;
+            }
+        }
+        return in_array(strtolower((string) $column), self::$tables[$key][strtolower((string) $table)] ?? array(), true);
     }
 
     // A new table's definition, as install/go.php, the update block, and the restore recovery create it
@@ -192,6 +315,30 @@ class DomainInvesting
             `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             PRIMARY KEY  (`id`),
             UNIQUE KEY `domain_marketplace` (`domain_id`, `marketplace_id`),
+            KEY `marketplace_id` (`marketplace_id`, `domain_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
+
+            // The offers log (part 2, see DomainOffers): one row per inquiry or offer
+            case 'domain_offers':
+                return "
+        CREATE TABLE IF NOT EXISTS `domain_offers` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `domain_id` INT(10) UNSIGNED NOT NULL,
+            `offer_date` DATE NOT NULL,
+            `kind` TINYINT(2) NOT NULL,
+            `amount` DECIMAL(12,2) NOT NULL DEFAULT '0.00',
+            `currency_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `marketplace_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `outcome` TINYINT(2) NOT NULL DEFAULT '1',
+            `outcome_date` DATE NOT NULL DEFAULT '" . self::NOT_SET . "',
+            `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`),
+            KEY `domain_date` (`domain_id`, `offer_date`),
+            KEY `date_domain` (`offer_date`, `domain_id`),
             KEY `marketplace_id` (`marketplace_id`, `domain_id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
 
@@ -609,13 +756,22 @@ class DomainInvesting
         return $rows;
     }
 
-    // Whether a saved list's SQL reads anything the 5.01.0 update adds for domain investing (the for-sale columns or
-    // domain_listings), so Raw List can tell a list saved before a restore of an older backup (see raw.php). Quoted
-    // values, such as a keyword, are left out first, so a keyword that names a column isn't taken for one.
+    /*
+     * The domain investing parts a saved list's SQL reads (FOR_SALE for the for-sale columns or domain_listings, OFFERS
+     * for domain_offers), so Raw List can tell a list saved before a restore of an older backup (see raw.php). Quoted
+     * values, such as a keyword, are left out first, so a keyword that names a column isn't taken for one, and
+     * domain_offers counts only as a table (after FROM or JOIN), so a custom field named domain_offers, which the SQL
+     * names as a column, isn't taken for it.
+     */
     public static function sqlUsesInvesting($sql)
     {
         $sql = preg_replace("/'(?:[^'\\\\]|\\\\.|'')*'/s", "''", (string) $sql) ?? (string) $sql;
-        return preg_match('/\bd\.(for_sale|asking_price|min_offer|sale_currency_id)\b|\bdomain_listings\b/', $sql) === 1;
+        $parts = array();
+        if (preg_match('/\bd\.(for_sale|asking_price|min_offer|sale_currency_id)\b|\bdomain_listings\b/', $sql) === 1) {
+            $parts[] = self::FOR_SALE;
+        }
+        if (preg_match('/\b(FROM|JOIN)\s+`?domain_offers\b/i', $sql) === 1) $parts[] = self::OFFERS;
+        return $parts;
     }
 
     /*
@@ -848,23 +1004,86 @@ class DomainInvesting
         return RestoreGeneration::matches($posted);
     }
 
+    // The tables deleteForDomains() deletes from
+    const DELETE_TABLES = array('domain_listings', 'domain_offers');
+
+    // The DELETE_TABLES that exist with their domain_id (tableExists()), read once for a delete, so its refusal and its
+    // deletes always agree on which tables are there
+    protected static function deleteTablesThere(\PDO $pdo)
+    {
+        return array_values(array_filter(self::DELETE_TABLES, function ($table) use ($pdo) {
+            return self::tableExists($pdo, $table, 'domain_id');
+        }));
+    }
+
     /*
-     * Deletes the domains' listings (and, once the later parts are built, their offers and ledger rows), inside the
+     * Why domains can't be deleted now, or '' when they can: one of the DELETE_NEEDS_INNODB tables exists with its
+     * domain_id (tableExists()) but isn't InnoDB, so its delete wouldn't roll back with the domain's. An extra unique index
+     * doesn't stop a delete. The engine is read each time, never from the request's cache. Asked before a delete's
+     * transaction starts (both delete paths), so it forgets which tables it found there, and the delete's own reads
+     * inside the transaction (the Change History snapshot's and deleteForDomains()'s, which checks the engines again) see
+     * the tables as they are then.
+     */
+    public static function deleteRefusal(\PDO $pdo)
+    {
+        $there = self::deleteTablesThere($pdo);
+        unset(self::$tables[spl_object_id($pdo)]);
+        return self::engineRefusal($pdo, $there);
+    }
+
+    // deleteRefusal() for the tables in $there that exist
+    protected static function engineRefusal(\PDO $pdo, array $there)
+    {
+        foreach (self::DELETE_NEEDS_INNODB as $table) {
+            if (!in_array($table, $there, true)) continue;
+            if (DomainHealth::tableEngine($pdo, $table) !== 'innodb') return self::deleteRefusedMessage($table);
+        }
+        return '';
+    }
+
+    // The message for domains that can't be deleted because $table isn't InnoDB (see deleteRefusal())
+    public static function deleteRefusedMessage($table)
+    {
+        switch ($table) {
+            case 'domain_offers':
+                return _("The offers log table needs repair, so domains can't be deleted until it's restored or repaired.");
+        }
+        throw new \InvalidArgumentException('Unknown domain investing table');
+    }
+
+    /*
+     * Deletes the domains' listings and offers (and, once Profit and Loss is built, their ledger rows), inside the
      * caller's transaction, after it has locked the domains. Called beside the delete of their custom field data on both
-     * delete paths (the edit page's and the Bulk Updater's). Returns how many listings it deleted.
+     * delete paths (the edit page's and the Bulk Updater's). Each table is checked on its own, by whether it exists with
+     * its domain_id (tableExists()), not by its part's availability, so a part turned off by an unrelated misshapen column never
+     * leaves a domain's rows behind to show up again once it's repaired. Before anything is deleted, it throws
+     * DomainDeleteRefused when a DELETE_NEEDS_INNODB table isn't InnoDB (as deleteRefusal() says), and the caller rolls
+     * back. Returns how many rows it deleted, by table.
      */
     public static function deleteForDomains(\PDO $pdo, $domain_ids)
     {
         $domain_ids = array_values(array_unique(array_map('intval', (array) $domain_ids)));
-        if (!$domain_ids || !self::isAvailable($pdo)) return 0;
+        $deleted = array('domain_listings' => 0, 'domain_offers' => 0);
+        if (!$domain_ids) return $deleted;
 
-        $deleted = 0;
-        foreach (array_chunk($domain_ids, 1000) as $chunk) {
-            $stmt = $pdo->prepare("
-                DELETE FROM domain_listings
-                WHERE domain_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ")");
-            $stmt->execute($chunk);
-            $deleted += $stmt->rowCount();
+        $there = self::deleteTablesThere($pdo);
+        // Each table whose engine is checked is read first, inside the caller's transaction, so the table's metadata lock
+        // is held until the transaction ends and its engine can't be changed between the check and the delete
+        foreach (array_intersect(self::DELETE_NEEDS_INNODB, $there) as $table) {
+            $pdo->query("SELECT 1 FROM `" . $table . "` WHERE domain_id = 0 LIMIT 1")->closeCursor();
+        }
+        $refusal = self::engineRefusal($pdo, $there);
+        if ($refusal !== '') throw new DomainDeleteRefused($refusal);
+
+        $deletes = array('domain_listings' => "DELETE FROM domain_listings WHERE domain_id IN (",
+            'domain_offers' => "DELETE FROM domain_offers WHERE domain_id IN (");
+        foreach ($deletes as $table => $delete) {
+            if (!in_array($table, $there, true)) continue;
+            foreach (array_chunk($domain_ids, 1000) as $chunk) {
+                $stmt = $pdo->prepare($delete . implode(', ', array_fill(0, count($chunk), '?')) . ")");
+                $stmt->execute($chunk);
+                $deleted[$table] += $stmt->rowCount();
+            }
         }
         return $deleted;
     }

@@ -99,11 +99,24 @@ $flatpickr_code = $flatpickr_codes[substr($_SESSION['s_default_language'] ?? '',
         onReady: domainmodDatePickerReady
     });
 
-    // The Order Expiry Date (DomainMOD\SslOrderDate::field()) has the same calendar, without the Expiry Date's range. It
-    // may be left empty, so a typed value is kept exactly as typed, for the server to check: Flatpickr would otherwise
-    // turn an impossible date such as 2027-02-30 into 2027-03-02, and clear text it can't read, when the field loses
-    // focus, which would save the order date as empty. Only a day picked from the calendar replaces what was typed.
-    document.querySelectorAll('input[name="<?php echo DomainMOD\SslOrderDate::FIELD; ?>"]').forEach(function (field) {
+    // Only a real YYYY-MM-DD date is read, never rolled over into the next month (Flatpickr's own reading turns
+    // 2027-02-30 into 2027-03-02)
+    function domainmodDatePickerParse(text) {
+        var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text).trim());
+        if (!parts) return undefined;
+        var date = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+        return date.getFullYear() === Number(parts[1]) && date.getMonth() === Number(parts[2]) - 1
+            && date.getDate() === Number(parts[3]) ? date : undefined;
+    }
+
+    /*
+     * A calendar (options, Flatpickr's) on a date field that keeps a typed value exactly as typed, for the server to
+     * check: Flatpickr would otherwise turn an impossible date such as 2027-02-30 into 2027-03-02, and clear text it
+     * can't read, when the field loses focus, so the date would be saved as empty, or the server's error shown on an
+     * empty field. Only a day picked from the calendar, or a date the page's own script sets (it then sends the field a
+     * domainmod-date-set event), replaces what was typed. on_ready, when given, runs with the picker once it's ready.
+     */
+    function domainmodDatePickerKeepTyped(field, options, on_ready) {
         // What was typed since a day was last picked, or null. It starts as the value the page was drawn with, so a
         // value the server refused (such as "today", which Flatpickr would read as today's date) is shown as it was.
         var typed = field.value;
@@ -113,54 +126,78 @@ $flatpickr_code = $flatpickr_codes[substr($_SESSION['s_default_language'] ?? '',
         field.addEventListener('input', function (event) {
             if (event.isTrusted) typed = field.value;
         });
-        var picker = flatpickr(field, {
-            dateFormat: 'Y-m-d',
-            static: true,
-            allowInput: true,
-            locale: flatpickr.l10ns['<?php echo $flatpickr_code; ?>'] || flatpickr.l10ns.default,
-            // Only a real YYYY-MM-DD date is read, never rolled over into the next month
-            parseDate: function (text) {
-                var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text).trim());
-                if (!parts) return undefined;
-                var date = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
-                return date.getFullYear() === Number(parts[1]) && date.getMonth() === Number(parts[2]) - 1
-                    && date.getDate() === Number(parts[3]) ? date : undefined;
-            },
-            onOpen: domainmodDatePickerOpen,
-            onReady: function (selected_dates, date_string, picker) {
-                domainmodDatePickerReady(selected_dates, date_string, picker);
-                // The phone's own date input offers only dates the server stores (after the empty 1970-01-01, through
-                // the last date a DATE column holds), and a date it still can't read, such as one past the year 9999,
-                // never reaches Flatpickr, which would clear the field and save the order date as empty. The browser
-                // then refuses to send the form until it's corrected.
-                var mobile = picker.mobileInput;
-                if (mobile) {
-                    mobile.min = '1970-01-02';
-                    mobile.max = '<?php echo DomainMOD\SslOrderDate::LAST_DATE; ?>';
-                    if (mobile.parentNode) mobile.parentNode.addEventListener('change', function (event) {
-                        if (event.target === mobile && mobile.value !== '' && !picker.parseDate(mobile.value, 'Y-m-d')) {
-                            event.stopPropagation();
-                        }
-                    }, true);
-                }
-                // Phones get the browser's own date input instead of the calendar, and it can't hold typed text
-                if (!picker.calendarContainer) return;
-                // A day picked replaces what was typed: Flatpickr picks a day on its click (from a pointer or
-                // assistive technology) or on Enter, and these run just before it does
-                var picked = function (event) {
-                    if (event.target.closest && event.target.closest('.flatpickr-day')) typed = null;
-                };
-                picker.calendarContainer.addEventListener('click', picked, true);
-                picker.calendarContainer.addEventListener('keydown', function (event) {
-                    if (event.key === 'Enter') picked(event);
-                }, true);
-            },
-            onChange: keep,
-            onValueUpdate: keep,
-            onClose: keep
+        field.addEventListener('domainmod-date-set', function () {
+            typed = null;
         });
+        options.parseDate = domainmodDatePickerParse;
+        options.onOpen = domainmodDatePickerOpen;
+        options.onReady = function (selected_dates, date_string, picker) {
+            domainmodDatePickerReady(selected_dates, date_string, picker);
+            if (on_ready) on_ready(picker);
+            // Phones get the browser's own date input instead of the calendar, and it can't hold typed text
+            if (!picker.calendarContainer) return;
+            // A day picked replaces what was typed: Flatpickr picks a day on its click (from a pointer or assistive
+            // technology) or on Enter, and these run just before it does. A day outside the calendar's range can't be
+            // picked, so it leaves what was typed.
+            var picked = function (event) {
+                var day = event.target.closest ? event.target.closest('.flatpickr-day') : null;
+                if (day && !day.classList.contains('flatpickr-disabled')) typed = null;
+            };
+            picker.calendarContainer.addEventListener('click', picked, true);
+            picker.calendarContainer.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') picked(event);
+            }, true);
+        };
+        options.onChange = keep;
+        options.onValueUpdate = keep;
+        options.onClose = keep;
+        var picker = flatpickr(field, options);
         keep();
         // The phone's own date input can't hold typed text, and every date picked in it is kept
         if (picker.mobileInput) typed = null;
+        return picker;
+    }
+
+<?php if (isset($date_picker_offer)) { ?>
+    // The offer form's two dates (domains/offer.php, see DomainMOD\DomainOffers), from the earliest date an offer can
+    // have through the user's today, or a later date the stored offer has ($date_picker_offer). A typed date is kept as
+    // typed, as the Order Expiry Date's is (below), so a date the server refuses is shown with its error.
+    document.querySelectorAll('input[name="new_offer_date"], input[name="new_outcome_date"]').forEach(function (field) {
+        domainmodDatePickerKeepTyped(field, {
+            dateFormat: 'Y-m-d',
+            static: true,
+            allowInput: true,
+            minDate: '<?php echo DomainMOD\DomainOffers::EARLIEST_DATE; ?>',
+            maxDate: '<?php echo htmlspecialchars((string) $date_picker_offer, ENT_QUOTES, 'UTF-8'); ?>',
+            locale: flatpickr.l10ns['<?php echo $flatpickr_code; ?>'] || flatpickr.l10ns.default
+        });
+    });
+<?php } ?>
+
+    // The Order Expiry Date (DomainMOD\SslOrderDate::field()) has the same calendar, without the Expiry Date's range. It
+    // may be left empty, so a typed value is kept exactly as typed (see domainmodDatePickerKeepTyped()): Flatpickr would
+    // otherwise clear text it can't read when the field loses focus, and the order date would be saved as empty.
+    document.querySelectorAll('input[name="<?php echo DomainMOD\SslOrderDate::FIELD; ?>"]').forEach(function (field) {
+        domainmodDatePickerKeepTyped(field, {
+            dateFormat: 'Y-m-d',
+            static: true,
+            allowInput: true,
+            locale: flatpickr.l10ns['<?php echo $flatpickr_code; ?>'] || flatpickr.l10ns.default
+        }, function (picker) {
+            // The phone's own date input offers only dates the server stores (after the empty 1970-01-01, through the
+            // last date a DATE column holds), and a date it still can't read, such as one past the year 9999, never
+            // reaches Flatpickr, which would clear the field and save the order date as empty. The browser then refuses
+            // to send the form until it's corrected.
+            var mobile = picker.mobileInput;
+            if (mobile) {
+                mobile.min = '1970-01-02';
+                mobile.max = '<?php echo DomainMOD\SslOrderDate::LAST_DATE; ?>';
+                if (mobile.parentNode) mobile.parentNode.addEventListener('change', function (event) {
+                    if (event.target === mobile && mobile.value !== '' && !picker.parseDate(mobile.value, 'Y-m-d')) {
+                        event.stopPropagation();
+                    }
+                }, true);
+            }
+        });
     });
 </script>

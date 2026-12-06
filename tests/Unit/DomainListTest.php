@@ -53,7 +53,7 @@ class DomainListTest extends TestCase
         $this->assertSame(array('pcid' => 5, 'oid' => -2, 'dnsid' => 0, 'ipid' => 0, 'rid' => 0, 'raid' => 0,
             'segid' => 7, 'hsid' => 0, 'tld' => 'рф', 'is_active' => '10', 'lock' => '', 'livedns' => '',
             'health' => '', 'redirect' => '', 'autorenew' => '', 'privacy' => '', 'sslcert' => '', 'refresh' => '', 'forsale' => '',
-            'mpid' => 0), $state);
+            'offers' => '', 'mpid' => 0), $state);
 
         // The Health and Redirect filters keep only their own choices, and only while a check counts (see
         // DomainMOD\DomainHealth), so without a database even a valid choice is dropped
@@ -249,7 +249,7 @@ class DomainListTest extends TestCase
     {
         return array('pcid' => 21, 'oid' => 22, 'dnsid' => 23, 'ipid' => 24, 'hsid' => 25, 'rid' => 26, 'raid' => 27, 'segid' => 28,
             'tld' => 'de', 'is_active' => '5', 'lock' => 'locked', 'livedns' => 'ns', 'autorenew' => 'off', 'privacy' => 'on',
-            'sslcert' => 'none', 'refresh' => 'failing', 'forsale' => 'yes', 'mpid' => 29);
+            'sslcert' => 'none', 'refresh' => 'failing', 'forsale' => 'yes', 'mpid' => 29, 'offers' => 'open');
     }
 
     public function testMenuPartsAreWrittenOnTheDomainsTableAlone()

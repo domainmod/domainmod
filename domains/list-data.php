@@ -127,6 +127,11 @@ try {
         && !DomainMOD\DomainInvesting::isAvailable($pdo)) {
         $respond(409, array('error' => DomainMOD\DomainInvesting::filtersGoneMessage(), 'reload' => true, 'reason' => 'health'));
     }
+    // The same for an Offers filter once the offers log (DomainMOD\DomainOffers) is gone, which needs both domain
+    // investing parts, so a database with the for-sale part but not the offers log still filters by For Sale
+    if (is_string($_GET['offers'] ?? null) && $_GET['offers'] !== '' && !DomainMOD\DomainOffers::isAvailable($pdo)) {
+        $respond(409, array('error' => DomainMOD\DomainOffers::filtersGoneMessage(), 'reload' => true, 'reason' => 'health'));
+    }
     $columns = (new DomainMOD\DomainListColumns($settings, $dfd_fields))->useSortUser($user_id);
 
     $sort_map = $columns->sortMap();
@@ -146,6 +151,7 @@ try {
 
     $domain_list = new DomainMOD\DomainList($pdo, $user_id, $dfd_fields);
     $domain_list->withHealth(($settings['s_display_domain_health'] ?? '') == '1');
+    $domain_list->withOffers($columns->hasOfferColumns());
     $filter_sql = DomainMOD\DomainList::filterSql($domain_list->filterParts($state, $search_for, $start_date, $end_date))
         . $cf_filter['sql'];
     $search_sql = $domain_list->searchSql($search_tokens, $columns->searchExpressions());

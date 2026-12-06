@@ -173,6 +173,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $available) {
 
 $built = $available ? $for_sale_list->build() : null;
 $rows = $available ? $for_sale_list->rows() : array();
+
+// The page's own table shows each domain's offers (the offers log, see DomainMOD\DomainOffers), for signed-in users
+// only, never in the downloads: how many, and the highest in the user's currency, with any missing rate looked up
+// first, as the Domains list does
+$offers_available = $available && DomainMOD\DomainOffers::isAvailable($pdo);
+$offer_summaries = array();
+if ($offers_available && $rows) {
+    (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
+    $offer_summaries = DomainMOD\DomainOffers::summaries($pdo, array_column($rows, 'id'), $_SESSION['s_user_id'] ?? 0);
+}
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
@@ -209,7 +219,11 @@ if (!$available) {
                 <th><?php echo _('Domain'); ?></th>
                 <th><?php echo _('Asking Price'); ?></th>
                 <th><?php echo _('Minimum Offer'); ?></th>
-                <th><?php echo _('Listed On'); ?></th>
+                <th><?php echo _('Listed On'); ?></th><?php
+                if ($offers_available) { ?>
+                <th><?php echo _('Offers'); ?></th>
+                <th><?php echo htmlspecialchars(_('Highest Offer') . ' (' . ($_SESSION['s_default_currency'] ?? '') . ')', ENT_QUOTES, 'UTF-8'); ?></th><?php
+                } ?>
             </tr>
             </thead>
             <tbody><?php
@@ -225,7 +239,13 @@ if (!$available) {
                     <td><a href="edit.php?did=<?php echo (int) $row['id']; ?>"><?php echo $layout->ltr(html_entity_decode($row['domain'], ENT_QUOTES, 'UTF-8')); ?></a></td>
                     <td><?php echo $price($row['asking_price']) !== '' ? $price($row['asking_price']) : htmlspecialchars(_('Make an offer'), ENT_QUOTES, 'UTF-8'); ?></td>
                     <td><?php echo $price($row['min_offer']); ?></td>
-                    <td><?php echo implode(', ', $listed); ?></td>
+                    <td><?php echo implode(', ', $listed); ?></td><?php
+                    if ($offers_available) {
+                        $offer_summary = $offer_summaries[(int) $row['id']] ?? null; ?>
+                    <td><?php echo $offer_summary === null ? '' : number_format((int) $offer_summary['count']); ?></td>
+                    <td><?php echo $offer_summary === null ? '' : htmlspecialchars(DomainMOD\DomainOffers::highestText($offer_summary['offer_rows'],
+                        $offer_summary['highest'], $_SESSION, $currency), ENT_QUOTES, 'UTF-8'); ?></td><?php
+                    } ?>
                 </tr><?php
             } ?>
             </tbody>

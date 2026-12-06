@@ -40,19 +40,25 @@ $pdo = $deeb->cnxx;
 
 $export_data = (int) ($_GET['export_data'] ?? 0);
 
-// The Marketplaces list comes with the 5.01.0 update (see DomainMOD\DomainInvesting)
+// The Marketplaces list comes with the 5.01.0 update (see DomainMOD\DomainInvesting), and its Offers column with the
+// offers log (see DomainMOD\DomainOffers)
 $available = DomainMOD\DomainInvesting::isAvailable($pdo);
+$offers_available = $available && DomainMOD\DomainOffers::isAvailable($pdo);
 
 /*
- * Every marketplace, with how many domains are listed on it (domains that aren't Sold or Expired). Every marketplace is
- * shown, used or not, since the edit page offers them all.
+ * Every marketplace, with how many domains are listed on it (domains that aren't Sold or Expired), and how many offers
+ * and inquiries came from it (every one, from its own grouped subquery, so the listings join can't multiply it). Every
+ * marketplace is shown, used or not, since the edit page offers them all.
  */
 $result = $available ? $pdo->query("
     SELECT m.id, m.`name`, m.url, m.notes, m.creation_type_id, m.created_by, m.insert_time, m.update_time,
-        COUNT(d.id) AS listed
+        COUNT(d.id) AS listed" . ($offers_available ? ", COALESCE(MAX(mo.offers), 0) AS offers" : ", 0 AS offers") . "
     FROM marketplaces AS m
     LEFT JOIN domain_listings AS dl ON dl.marketplace_id = m.id
-    LEFT JOIN domains AS d ON d.id = dl.domain_id AND d.active NOT IN ('0', '10')
+    LEFT JOIN domains AS d ON d.id = dl.domain_id AND d.active NOT IN ('0', '10')" . ($offers_available ? "
+    LEFT JOIN (SELECT marketplace_id, COUNT(*) AS offers
+               FROM domain_offers
+               GROUP BY marketplace_id) AS mo ON mo.marketplace_id = m.id" : "") . "
     GROUP BY m.id, m.`name`, m.url, m.notes, m.creation_type_id, m.created_by, m.insert_time, m.update_time
     ORDER BY m.`name`")->fetchAll() : array();
 
@@ -72,12 +78,15 @@ if ($export_data === 1 && $available) {
         _('Marketplace'),
         _('URL'),
         _('Domains Listed'),
+    );
+    if ($offers_available) $row_contents[] = _('Offers');
+    $row_contents = array_merge($row_contents, array(
         _('Notes'),
         _('Creation Type'),
         _('Created By'),
         _('Inserted'),
         _('Updated')
-    );
+    ));
     $export->writeRow($export_file, $row_contents);
 
     foreach ($result as $row) {
@@ -95,12 +104,15 @@ if ($export_data === 1 && $available) {
             $row->name,
             $row->url,
             (int) $row->listed,
+        );
+        if ($offers_available) $row_contents[] = (int) $row->offers;
+        $row_contents = array_merge($row_contents, array(
             $row->notes,
             $creation_type,
             $created_by,
             $time->toUserTimezone($row->insert_time),
             $time->toUserTimezone($row->update_time)
-        );
+        ));
         $export->writeRow($export_file, $row_contents);
 
     }
@@ -139,7 +151,10 @@ if (!$available) {
             <tr>
                 <th><?php echo _('Marketplace'); ?></th>
                 <th><?php echo _('URL'); ?></th>
-                <th><?php echo _('Domains Listed'); ?></th>
+                <th><?php echo _('Domains Listed'); ?></th><?php
+                if ($offers_available) { ?>
+                <th><?php echo _('Offers'); ?></th><?php
+                } ?>
             </tr>
             </thead>
             <tbody><?php
@@ -177,7 +192,10 @@ if (!$available) {
                         echo '-';
 
                     } ?>
-                </td>
+                </td><?php
+                if ($offers_available) { ?>
+                <td><?php echo (int) $row->offers >= 1 ? number_format((int) $row->offers) : '-'; ?></td><?php
+                } ?>
                 </tr><?php
 
             } ?>

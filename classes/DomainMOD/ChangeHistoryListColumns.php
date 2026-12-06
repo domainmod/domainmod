@@ -358,6 +358,8 @@ class ChangeHistoryListColumns extends ListColumns
             $name = (string) $row->old_display;
             return $name !== '' ? (string) (new Unsanitize())->text($name) : substr($field, 3);
         }
+        // A domain's offer (from 5.01.0, see DomainOffers), one field per offer, offer:<id>
+        if ($row->item_type === 'domain' && strpos($field, 'offer:') === 0) return _('Offer');
         // A custom field's display preference keeps the field's name at the time (see ChangeHistory::DISPLAY_FIELD_PREFIX)
         if (strpos($field, ChangeHistory::DISPLAY_FIELD_PREFIX) === 0) return self::displayFieldName($row);
 
@@ -440,7 +442,7 @@ class ChangeHistoryListColumns extends ListColumns
             'redirect_state' => _('Redirect State'), 'redirect_found_http' => _('Redirect Found (HTTP)'),
             'redirect_found_https' => _('Redirect Found (HTTPS)'), 'for_sale' => _('For Sale'),
             'asking_price' => _('Asking Price'), 'min_offer' => _('Minimum Offer'), 'sale_currency_id' => _('Sale Currency'),
-            'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'));
+            'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'), 'offers' => _('Offers'));
     }
 
     protected function fieldCell($row)
@@ -842,17 +844,20 @@ class ChangeHistoryListColumns extends ListColumns
                 $summary = '<span class="domainmod-history-text domainmod-history-preview">' . $this->esc(implode("\n", array_slice($lines, 0, self::SUMMARY_LINES))
                     . ($more ? "\n…" : '')) . '</span>';
             }
-            $full = $this->plain($value);
-            // A shortened value shows the text kept, never the whole note it came from
-            $label = $shortened !== '' ? _('Show retained text') : _('Show full text');
-            // The region's name is the row's own (each region on the page has a different one)
-            // TRANSLATORS: a long value's region, such as "example.com, Notes, From (change 1234)"
-            $region = sprintf(_('%1$s, %2$s, %3$s (change %4$s)'), $this->plain($row->item_name), self::fieldName($row),
-                $side === 'old' ? _('From') : _('To'), (int) $row->id);
-            $details = $full !== '' ? ' <details class="domainmod-history-details"><summary>' . $this->esc($label)
-                . '</summary><div class="domainmod-history-text" tabindex="0" role="region" aria-label="' . $this->esc($region) . '">'
-                . $this->esc($full) . '</div></details>' : '';
-            return $summary . $shortened . $details;
+            return $summary . $shortened . $this->fullText($row, $side, $this->plain($value), $shortened !== '');
+        }
+
+        // A domain's offer (from 5.01.0, see DomainOffers::historyValue()): its details one per line, as a Notes change's
+        // lines are shown, at most SUMMARY_LINES of them in a preview that stays short however long its notes are, with
+        // the whole value a click away
+        if ($row->item_type === 'domain' && strpos($field, 'offer:') === 0) {
+            $text = $this->valueText('domain', $field, $value, $display);
+            if ($text === '') return $shortened;
+            $lines = (array) preg_split('/\r\n|\r|\n/', $text);
+            $more = count($lines) > self::SUMMARY_LINES;
+            return '<span class="domainmod-history-text domainmod-history-preview">' . $this->esc(implode("\n",
+                array_slice($lines, 0, self::SUMMARY_LINES)) . ($more ? "\n…" : '')) . '</span>' . $shortened
+                . $this->fullText($row, $side, $text, $shortened !== '');
         }
 
         // A watched domain's statuses, one code per line
@@ -876,6 +881,21 @@ class ChangeHistoryListColumns extends ListColumns
             return $this->layout->ltr($text) . $shortened;
         }
         return $this->esc($text) . $shortened;
+    }
+
+    // A long value's whole stored text ($full, plain), a click away, or '' when it's empty. A shortened value shows the
+    // text kept, never the whole value it came from.
+    protected function fullText($row, $side, $full, $shortened)
+    {
+        if ($full === '') return '';
+        $label = $shortened ? _('Show retained text') : _('Show full text');
+        // The region's name is the row's own (each region on the page has a different one)
+        // TRANSLATORS: a long value's region, such as "example.com, Notes, From (change 1234)"
+        $region = sprintf(_('%1$s, %2$s, %3$s (change %4$s)'), $this->plain($row->item_name), self::fieldName($row),
+            $side === 'old' ? _('From') : _('To'), (int) $row->id);
+        return ' <details class="domainmod-history-details"><summary>' . $this->esc($label)
+            . '</summary><div class="domainmod-history-text" tabindex="0" role="region" aria-label="' . $this->esc($region) . '">'
+            . $this->esc($full) . '</div></details>';
     }
 
     // Whether every line of $old (blank ones too) is still in $new, so the change only added lines

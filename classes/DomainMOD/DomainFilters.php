@@ -23,7 +23,7 @@ namespace DomainMOD;
 
 /*
  * The Domains list's filters with a fixed list of choices about the domain itself: Auto-Renewal, WHOIS Privacy, SSL
- * Certificate, Refresh Status, and For Sale. Each one's values, labels, and SQL condition are here, so the list, its filter menus,
+ * Certificate, Refresh Status, For Sale, and Offers. Each one's values, labels, and SQL condition are here, so the list, its filter menus,
  * its data endpoint, and Export can't differ. (Registry Status and Live DNS have their own classes.)
  */
 class DomainFilters
@@ -34,7 +34,8 @@ class DomainFilters
         'privacy' => array('on', 'off'),
         'sslcert' => array('live', 'none'),
         'refresh' => array('ok', 'failing', 'never'),
-        'forsale' => array('yes', 'no'));
+        'forsale' => array('yes', 'no'),
+        'offers' => array('any', 'open', 'none'));
 
     // Where the Refresh Status condition reads its rows
     const REFRESH_TABLE = 'FROM domain_refresh_status AS frs';
@@ -47,6 +48,7 @@ class DomainFilters
             case 'privacy': return _('WHOIS Privacy');
             case 'sslcert': return _('SSL Certificate');
             case 'forsale': return _('For Sale');
+            case 'offers': return _('Offers');
             default: return _('Refresh Status');
         }
     }
@@ -62,6 +64,9 @@ class DomainFilters
                 return array('live' => _('Has a Live Certificate'), 'none' => _('No Live Certificate'));
             case 'forsale':
                 return array('yes' => _('For Sale'), 'no' => _('Not for Sale'));
+            case 'offers':
+                return array('any' => _('Any Offers or Inquiries'), 'open' => _('Open Offers or Inquiries'),
+                    'none' => _('No Offers or Inquiries'));
             default:
                 // TRANSLATORS: A Refresh Status filter choice: the domains whose last refresh went well
                 return array('ok' => _('OK'), 'failing' => _('Failing'), 'never' => _('Never Refreshed'));
@@ -76,6 +81,8 @@ class DomainFilters
     public static function isAvailable($key, $pdo = null)
     {
         if ($key === 'forsale') return DomainInvesting::isAvailable($pdo);
+        // Offers reads domain_offers, which comes with the 5.01.0 update's offers log (see DomainOffers::isAvailable())
+        if ($key === 'offers') return DomainOffers::isAvailable($pdo);
         return $key !== 'refresh' || DomainRefresh::scheduleAvailable($pdo);
     }
 
@@ -111,6 +118,11 @@ class DomainFilters
             case 'forsale':
                 // Not for sale is anything but 1, as the domain's edit page shows the switch
                 return " AND d.for_sale" . ($value === 'yes' ? " = '1' " : " <> '1' ");
+
+            case 'offers':
+                // Open is an outcome of Open or Countered, still being talked about (see DomainOffers::OPEN_OUTCOMES)
+                if ($value === 'open') return " AND " . DomainOffers::FILTER_OPEN . " ";
+                return " AND " . ($value === 'none' ? 'NOT ' : '') . DomainOffers::FILTER_ANY . " ";
 
             default:
                 $row = "EXISTS (SELECT 1 " . self::REFRESH_TABLE . " WHERE frs.domain_id = d.id AND ";

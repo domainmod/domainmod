@@ -209,12 +209,21 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' 
     }
 }
 
-// The same for a list saved with a For Sale or Listed On filter or a for-sale column (5.01.0, see
-// DomainMOD\DomainInvesting), when a restore of an older backup has removed the for-sale columns or domain_listings
-if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)
-    && DomainMOD\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) && !DomainMOD\DomainInvesting::isAvailable($pdo)) {
+// The same for a list saved with a For Sale, Listed On, or Offers filter or a for-sale column (5.01.0, see
+// DomainMOD\DomainInvesting), when a restore of an older backup has removed what it reads: each domain investing part
+// the saved SQL names is checked, the offers log only through DomainMOD\DomainOffers::isAvailable() (it needs both parts)
+if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)) {
 
-    $raw_list_message = $raw_list_mismatch;
+    foreach (DomainMOD\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) as $raw_list_part) {
+
+        $raw_list_part_there = $raw_list_part === DomainMOD\DomainInvesting::OFFERS ? DomainMOD\DomainOffers::isAvailable($pdo)
+            : DomainMOD\DomainInvesting::isAvailable($pdo, $raw_list_part);
+        if (!$raw_list_part_there) {
+            $raw_list_message = $raw_list_mismatch;
+            break;
+        }
+
+    }
 
 }
 

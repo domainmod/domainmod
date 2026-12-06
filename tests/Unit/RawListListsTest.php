@@ -97,7 +97,10 @@ class RawListListsTest extends TestCase
         $this->assertSame(5, substr_count($source, "\$raw_list_known && \$raw_list_type === 'domains' && "));
         // ...including domain investing's (5.01.0): a saved query naming the for-sale columns or domain_listings isn't run
         // once a restore of an older backup has removed them
-        $this->assertStringContainsString('DomainMOD\\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) && !DomainMOD\\DomainInvesting::isAvailable($pdo)', $source);
+        // part by part, the offers log through DomainMOD\\DomainOffers::isAvailable(), which needs both parts
+        $this->assertStringContainsString('foreach (DomainMOD\\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) as $raw_list_part)', $source);
+        $this->assertStringContainsString('$raw_list_part === DomainMOD\\DomainInvesting::OFFERS ? DomainMOD\\DomainOffers::isAvailable($pdo)', $source);
+        $this->assertStringContainsString(': DomainMOD\\DomainInvesting::isAvailable($pdo, $raw_list_part);', $source);
         // ...including health's (5.01.0): a saved query with health or redirect SQL isn't run once health or the redirect
         // table is gone, or under another health signature than the one it was written for
         $this->assertStringContainsString('DomainMOD\\DomainHealth::sqlUsesHealth($raw_list_from_sql)', $source);

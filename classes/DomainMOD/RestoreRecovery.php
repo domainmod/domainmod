@@ -986,28 +986,48 @@ class RestoreRecovery
         return $notices;
     }
 
-    // Each domain investing table's columns, and the unique key its writes rely on (see investingCleanup())
+    /*
+     * Each domain investing table's columns, and the unique key its writes rely on (see investingCleanup()). The offers
+     * (domain_offers) have no unique key but their primary key, and must have no other: one a dump added (such as on
+     * domain_id and marketplace_id) could make clearing their marketplaces to Direct collide and fail every retry.
+     */
     const INVESTING_TABLE_SHAPES = array(
         'marketplaces' => array(array('id', 'name', 'url', 'notes', 'creation_type_id', 'created_by', 'insert_time', 'update_time'), 'name'),
-        'domain_listings' => array(array('id', 'domain_id', 'marketplace_id', 'listing_url', 'insert_time', 'update_time'), 'domain_id,marketplace_id'));
+        'domain_listings' => array(array('id', 'domain_id', 'marketplace_id', 'listing_url', 'insert_time', 'update_time'), 'domain_id,marketplace_id'),
+        'domain_offers' => array(array('id', 'domain_id', 'offer_date', 'kind', 'amount', 'currency_id', 'marketplace_id', 'outcome',
+            'outcome_date', 'notes', 'revision', 'created_by', 'insert_time', 'update_time'), 'id', true));
+
+    // The domain investing part a table belongs to (see DomainInvesting::TABLES)
+    protected static function investingPart($table)
+    {
+        foreach (DomainInvesting::TABLES as $part => $part_tables) {
+            if (in_array($table, $part_tables, true)) return $part;
+        }
+        return DomainInvesting::FOR_SALE;
+    }
 
     /*
-     * Domain investing (part 1, the for-sale details, see DomainInvesting) after a restore of a 5.01.0 or later database.
+     * Domain investing (part 1, the for-sale details, and part 2, the offers log, see DomainInvesting) after a restore of
+     * a 5.01.0 or later database.
      * An older one is left alone: the next Upgrade Database drops and creates the tables as leftovers, and
      * DomainInvesting::isAvailable() is false until then, so no stale row is ever read.
      * - Each new column (DomainInvesting::COLUMN_DEFINITIONS) is repaired as healthCleanup() repairs its own: added when
      *   missing, and changed back to its shape, step by step, only when every saved value fits.
-     * - Each table (marketplaces and domain_listings) is decided as hostingLinksCleanup() decides its own: with a saved
+     * - Each table (marketplaces, domain_listings, and domain_offers) is decided as hostingLinksCleanup() decides its own: with a saved
      *   result, its rows are kept only when the import succeeded, the dump created the table, the table has its columns
      *   (those DomainInvesting::COLUMN_SHAPES lists in their expected shapes) and unique key, is one inserts can rely on
      *   (DomainHealth::tableIsSound()), and either there was no manifest or the manifest's row count matches. The decisions are saved in
      *   the result under 'investing_kept', so a retry makes the same choice. The listings are kept only when the
-     *   marketplaces and domains came from the same dump too, as subdomainsCleanup() requires of its own tables. Otherwise
+     *   marketplaces and domains came from the same dump too, as subdomainsCleanup() requires of its own tables, and the
+     *   offers only when the domains did (a saved decision from before the offers log has none for them, so they're
+     *   emptied). Kept offers whose marketplaces weren't kept are set to Direct (0), and administrators are told. Otherwise
      *   the table is emptied (or created
      *   empty when it's missing or misshapen) and administrators are told. With no saved result, the marketplaces are left,
      *   but domain_listings is emptied, since its links are published, and a listing left from the overwritten database
-     *   could pair a restored domain with another domain's buy link.
-     * - Then listings whose domain or marketplace no longer exists are deleted.
+     *   could pair a restored domain with another domain's buy link. domain_offers is emptied too, since an offer left
+     *   from the overwritten database could be shown against another domain.
+     * - Then listings whose domain or marketplace no longer exists are deleted, and offers whose domain no longer exists,
+     *   while an offer whose marketplace no longer exists is kept as Direct.
      * Returns the notices. A database error throws, as the other recovery steps' errors do.
      */
     public static function investingCleanup(\PDO $pdo, $restore_id)
@@ -1019,7 +1039,7 @@ class RestoreRecovery
             SELECT TABLE_NAME
             FROM INFORMATION_SCHEMA.TABLES
             WHERE TABLE_SCHEMA = DATABASE()
-              AND TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings')")->fetchAll(\PDO::FETCH_COLUMN));
+              AND TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings', 'domain_offers')")->fetchAll(\PDO::FETCH_COLUMN));
 
         // The new columns on existing tables, repaired as healthCleanup() repairs its own
         $added = 0;
@@ -1027,11 +1047,11 @@ class RestoreRecovery
         $mode = (string) $pdo->query("SELECT @@SESSION.sql_mode")->fetchColumn();
         $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
         try {
-            foreach (DomainInvesting::COLUMN_DEFINITIONS[DomainInvesting::FOR_SALE] as $table => $columns) {
+            foreach (DomainInvesting::COLUMN_DEFINITIONS as $part => $part_tables) foreach ($part_tables as $table => $columns) {
                 if (!in_array($table, $tables, true)) continue;
                 foreach ($columns as $column => $definition) {
                     list($type_sql, $default_sql, , $fits) = $definition;
-                    $shape = DomainInvesting::COLUMN_SHAPES[DomainInvesting::FOR_SALE][$table][$column];
+                    $shape = DomainInvesting::COLUMN_SHAPES[$part][$table][$column];
                     $have = self::columnShape($pdo, $table, $column);
                     if ($have === null) {
                         $pdo->exec("ALTER TABLE `" . $table . "` ADD `" . $column . "` " . $type_sql . " NOT NULL DEFAULT " . $default_sql);
@@ -1095,18 +1115,20 @@ class RestoreRecovery
                     GROUP BY INDEX_NAME");
                 $stmt->bindValue('table_name', $table, \PDO::PARAM_STR);
                 $stmt->execute();
-                $ok = in_array($expected[1], array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN)), true);
+                $unique = array_map('strtolower', $stmt->fetchAll(\PDO::FETCH_COLUMN));
                 $stmt->closeCursor();
+                $ok = in_array($expected[1], $unique, true) && (empty($expected[2]) || $unique === array($expected[1]));
             }
             // and the columns the code reads and writes in the shapes DomainInvesting::isAvailable() expects, so a table
             // it would refuse is created again rather than leaving the whole feature off
             if ($ok) {
-                $ok = DomainHealth::shapeProblems($pdo, array($table => DomainInvesting::COLUMN_SHAPES[DomainInvesting::FOR_SALE][$table])) === array();
+                $ok = DomainHealth::shapeProblems($pdo, array($table => DomainInvesting::COLUMN_SHAPES[self::investingPart($table)][$table])) === array();
             }
             // and one inserts can rely on (DomainHealth::tableIsSound()): InnoDB, since its writes roll back with the
-            // domain's, its primary key on an id that fills itself in, and no other column an insert would fail on
+            // domain's, its primary key on an id that's AUTO_INCREMENT (an id with a default would take the same value
+            // twice), and no other column an insert would fail on (the offers' other unique indexes are checked above)
             if ($ok) {
-                $ok = DomainHealth::tableIsSound($pdo, $table, 'id', array_values(array_diff($expected[0], array('id'))));
+                $ok = DomainHealth::tableIsSound($pdo, $table, 'id', array_values(array_diff($expected[0], array('id'))), true);
             }
             $shape_ok[$table] = $ok;
         }
@@ -1131,12 +1153,15 @@ class RestoreRecovery
                 $kept = array('marketplaces' => $shape_ok['marketplaces'] && $from_dump('marketplaces'));
                 $kept['domain_listings'] = $shape_ok['domain_listings'] && $from_dump('domain_listings') && $kept['marketplaces']
                     && $from_dump('domains');
+                // An offer belongs to a domain, so it's kept only when the domains came from the dump too (its marketplace
+                // is cleared below when the marketplaces didn't)
+                $kept['domain_offers'] = $shape_ok['domain_offers'] && $from_dump('domain_offers') && $from_dump('domains');
                 if (!self::writeResult($result + array('investing_kept' => $kept))) {
                     throw new \RuntimeException("The restore's clean-up decision couldn't be saved in the temp folder");
                 }
             }
         } else {
-            $kept = array('marketplaces' => true, 'domain_listings' => false);
+            $kept = array('marketplaces' => true, 'domain_listings' => false, 'domain_offers' => false);
         }
 
         $notices = array();
@@ -1153,6 +1178,15 @@ class RestoreRecovery
         } elseif (!$shape_ok['domain_listings'] || !$kept['domain_listings']) {
             $notices[] = _("The domains' marketplace listings couldn't be restored, so no domain is listed on a marketplace. List them again on each domain's edit page or with the Bulk Updater.");
         }
+        if (!$shape_ok['domain_offers'] || !$kept['domain_offers']) {
+            $notices[] = _("The domains' offers couldn't be restored, so no domain has any offers or inquiries. Add them again on each domain's edit page.");
+        } elseif (!$shape_ok['marketplaces'] || !$kept['marketplaces']) {
+            // The kept offers' marketplace ids may name the overwritten database's marketplaces
+            $cleared = $pdo->exec("UPDATE domain_offers SET marketplace_id = 0 WHERE marketplace_id <> 0");
+            if ($cleared > 0) {
+                $notices[] = _("The offers' marketplaces couldn't be restored, so every offer is shown as Direct. Change them on each offer's page if needed.");
+            }
+        }
 
         // Listings whose domain or marketplace no longer exists
         if (in_array('domains', $tables, true)) {
@@ -1160,7 +1194,16 @@ class RestoreRecovery
                 DELETE FROM domain_listings
                 WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = domain_listings.domain_id)
                    OR NOT EXISTS (SELECT 1 FROM marketplaces AS m WHERE m.id = domain_listings.marketplace_id)");
+            // Offers whose domain no longer exists, and an offer whose marketplace no longer exists is kept as Direct
+            $pdo->exec("
+                DELETE FROM domain_offers
+                WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = domain_offers.domain_id)");
         }
+        $pdo->exec("
+            UPDATE domain_offers
+            SET marketplace_id = 0
+            WHERE marketplace_id <> 0
+              AND NOT EXISTS (SELECT 1 FROM marketplaces AS m WHERE m.id = domain_offers.marketplace_id)");
 
         DomainInvesting::resetAvailable();
         return $notices;

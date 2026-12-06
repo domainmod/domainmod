@@ -91,7 +91,8 @@ class DomainListColumnsTest extends TestCase
             's_display_domain_registrar', 's_display_domain_account', 's_display_domain_dns', 's_display_domain_ip',
             's_display_domain_host', 's_display_domain_category', 's_display_domain_owner', 's_display_domain_lock',
             's_display_domain_live_dns', 's_display_domain_health', 's_display_domain_for_sale', 's_display_domain_asking_price',
-            's_display_domain_min_offer', 's_display_domain_listed_on', 's_cdf_data', 's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
+            's_display_domain_min_offer', 's_display_domain_listed_on', 's_display_domain_offers', 's_display_domain_highest_offer',
+            's_display_domain_latest_offer', 's_cdf_data', 's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
             's_default_currency_symbol_space', 's_read_only');
         sort($expected);
         $this->assertSame($expected, $keys);

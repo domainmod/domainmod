@@ -55,14 +55,21 @@ class DomainListColumns extends ListColumns
         'for_sale' => array('s_display_domain_for_sale', array('d.for_sale')),
         'asking_price' => array('s_display_domain_asking_price', array()),
         'min_offer' => array('s_display_domain_min_offer', array()),
-        'listed_on' => array('s_display_domain_listed_on', array(DomainInvesting::LISTED_SORT)));
+        'listed_on' => array('s_display_domain_listed_on', array(DomainInvesting::LISTED_SORT)),
+        // The offers log's columns (from 5.01.0, see DomainOffers): the number of offers and inquiries, the highest offer
+        // (converted for the user's rates, so it's filled in when the columns are built), and the latest one's date (no
+        // offers sorting first ascending)
+        'offers' => array('s_display_domain_offers', array(DomainOffers::COUNT_SQL)),
+        'highest_offer' => array('s_display_domain_highest_offer', array()),
+        'latest_offer' => array('s_display_domain_latest_offer', array(DomainOffers::LATEST_SQL)));
 
     // The session values the columns and cells read, copied by sessionCopy()
     const SESSION_KEYS = array('s_display_domain_expiry_date', 's_display_domain_fee', 's_display_domain_tld',
         's_display_domain_registrar', 's_display_domain_account', 's_display_domain_dns', 's_display_domain_ip',
         's_display_domain_host', 's_display_domain_category', 's_display_domain_owner', 's_display_domain_lock',
         's_display_domain_live_dns', 's_display_domain_health', 's_display_domain_for_sale', 's_display_domain_asking_price',
-        's_display_domain_min_offer', 's_display_domain_listed_on', 's_cdf_data',
+        's_display_domain_min_offer', 's_display_domain_listed_on', 's_display_domain_offers', 's_display_domain_highest_offer',
+        's_display_domain_latest_offer', 's_cdf_data',
         's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
         's_default_currency_symbol_space', 's_read_only');
 
@@ -105,7 +112,9 @@ class DomainListColumns extends ListColumns
             'lock' => _('Transfer Lock'), 'live_dns' => _('Live DNS'), 'health' => _('Health'), 'for_sale' => _('For Sale'),
             'asking_price' => _('Asking Price') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
             'min_offer' => _('Minimum Offer') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
-            'listed_on' => _('Listed On'));
+            'listed_on' => _('Listed On'), 'offers' => _('Offers'),
+            'highest_offer' => _('Highest Offer') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
+            'latest_offer' => _('Latest Offer'));
         foreach (self::OPTIONAL as $key => $optional) {
             if (($settings[$optional[0]] ?? '') == '1') {
                 // The Transfer Lock column's columns come with the 4.27.0 database update, whatever the session says
@@ -128,6 +137,12 @@ class DomainListColumns extends ListColumns
                         $optional[1] = DomainInvesting::priceSort($key, 0);
                     }
                 }
+                // The offers log's columns come with it (see DomainOffers::isAvailable())
+                if (in_array($key, self::OFFER_COLUMNS, true)) {
+                    if (!self::offersAvailable()) continue;
+                    // Written for no user's rates until useSortUser() names the user (only the list's endpoint sorts)
+                    if ($key === 'highest_offer') $optional[1] = DomainOffers::highestSort(0);
+                }
                 $columns[] = array('key' => $key, 'title' => $titles[$key], 'sort' => $optional[1]);
             }
         }
@@ -135,16 +150,37 @@ class DomainListColumns extends ListColumns
         $this->columns = $this->withCustomFields($columns, $settings['s_cdf_data'] ?? array(), $fields);
     }
 
-    // The price columns' sorts, written for the user whose rates convert the prices (see DomainInvesting::priceSort()).
-    // The list's endpoint calls it before sortMap(), since the session copy doesn't carry the user.
+    // The offers log's columns (see DomainOffers)
+    const OFFER_COLUMNS = array('offers', 'highest_offer', 'latest_offer');
+
+    // The price and Highest Offer columns' sorts, written for the user whose rates convert them (see
+    // DomainInvesting::priceSort() and DomainOffers::highestSort()). The list's endpoint calls it before sortMap(), since
+    // the session copy doesn't carry the user.
     public function useSortUser($user_id)
     {
         foreach ($this->columns as $index => $column) {
             if ($column['key'] === 'asking_price' || $column['key'] === 'min_offer') {
                 $this->columns[$index]['sort'] = DomainInvesting::priceSort($column['key'], (int) $user_id);
             }
+            if ($column['key'] === 'highest_offer') $this->columns[$index]['sort'] = DomainOffers::highestSort((int) $user_id);
         }
         return $this;
+    }
+
+    // Whether any of the offers log's columns is shown, so the list reads their values (see DomainList::withOffers())
+    public function hasOfferColumns()
+    {
+        return array_intersect(self::OFFER_COLUMNS, array_column($this->columns, 'key')) !== array();
+    }
+
+    // Whether the shared database has the offers log (a database that can't be asked counts as no)
+    protected static function offersAvailable()
+    {
+        try {
+            return DomainOffers::isAvailable();
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     // Whether the shared database has the for-sale columns (a database that can't be asked counts as no)
@@ -336,6 +372,18 @@ class DomainListColumns extends ListColumns
                     $links[] = DomainInvesting::listingLink($listing['name'], $listing['url']);
                 }
                 return implode(', ', $links);
+
+            // The offers log's columns (DomainOffers::listSelect()): the number of offers and inquiries (blank for none),
+            // the highest offer in the user's currency (or "No rate"), and the latest one's date
+            case 'offers':
+                return (int) ($row->offer_count ?? 0) > 0 ? number_format((int) $row->offer_count) : '';
+
+            case 'highest_offer':
+                return htmlspecialchars(DomainOffers::highestText($row->offer_rows ?? 0, $row->offer_highest ?? null, $s,
+                    $this->currency), ENT_QUOTES, 'UTF-8');
+
+            case 'latest_offer':
+                return htmlspecialchars((string) ($row->offer_latest ?? ''), ENT_QUOTES, 'UTF-8');
 
             default:
                 return $this->customFieldCell($column['field'], $row);

@@ -36,11 +36,12 @@ class BulkDeleteConfirm
 
     // The fingerprint of what a delete acts on: the domains' ids (in any order, each counted once, as domainCounts()
     // reads them), and how many
-    // subdomains and SSL certificates go with them
-    public static function fingerprint(array $domain_ids, $subdomains = 0, $ssl_certs = 0)
+    // subdomains and SSL certificates go with them, and whether their entries in the offers log go too (from 5.01.0)
+    public static function fingerprint(array $domain_ids, $subdomains = 0, $ssl_certs = 0, $offers_log = false)
     {
         $ids = DomainHostingLinks::sortedIds($domain_ids);
-        return hash('sha256', 'DD|' . implode(',', $ids) . '|' . (int) $subdomains . '|' . (int) $ssl_certs);
+        return hash('sha256', 'DD|' . implode(',', $ids) . '|' . (int) $subdomains . '|' . (int) $ssl_certs
+            . ($offers_log ? '|offers' : ''));
     }
 
     // A posted fingerprint, or '' when none was posted or it isn't one (so the confirm page is shown)
@@ -77,9 +78,13 @@ class BulkDeleteConfirm
         return array('subdomains' => (int) $subdomains, 'ssl_certs' => $ssl_certs);
     }
 
-    // What the confirm page says goes with the domains, one sentence each (a count of none isn't mentioned), with the
-    // warning that it can't be undone last
-    public static function domainSentences($count, $subdomains, $ssl_certs)
+    /*
+     * What the confirm page says goes with the domains, one sentence each (a count of none isn't mentioned), with the
+     * warning that it can't be undone last. $offers_log says whether their entries in the offers log go with them (from
+     * 5.01.0, see DomainInvesting::deleteForDomains()), mentioned without a count, as their custom field data is, so an
+     * entry logged after the page was shown is still covered by what it says.
+     */
+    public static function domainSentences($count, $subdomains, $ssl_certs, $offers_log = false)
     {
         // TRANSLATORS: %s is the number of domains the Bulk Updater is about to delete.
         $sentences = array(sprintf(ngettext('%s domain and its custom field data will be deleted.',
@@ -88,6 +93,12 @@ class BulkDeleteConfirm
             // TRANSLATORS: %s is the number of subdomains deleted with the domains.
             $sentences[] = sprintf(ngettext('%s subdomain and its links to hosting services will be deleted too.',
                 '%s subdomains and their links to hosting services will be deleted too.', $subdomains), number_format($subdomains));
+        }
+        if ($offers_log) {
+            // In the plural whatever the count, as the page's heading "The domains to delete" is: the sentence has no
+            // number in it, so a form chosen by the count would read as one domain for counts such as 21 in languages
+            // whose plural rules group those with 1
+            $sentences[] = _("The domains' entries in the offers log will be deleted too.");
         }
         if ($ssl_certs > 0) {
             // TRANSLATORS: %s is the number of SSL certificates linked to the domains about to be deleted.

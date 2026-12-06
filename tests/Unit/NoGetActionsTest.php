@@ -334,7 +334,7 @@ class NoGetActionsTest extends TestCase
     public function testEveryDangerZoneDeleteIsPostedAndComesFirst()
     {
         $pages = self::dangerZonePages();
-        $this->assertCount(25, $pages);
+        $this->assertCount(26, $pages);
         foreach ($pages as $path) {
             $source = self::source($path);
             $this->assertStringContainsString("\$del = DomainMOD\\Form::postedAction('del') ? 1 : 0;", $source, $path);

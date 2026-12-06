@@ -272,7 +272,8 @@ class ChangeHistory
             'display_domain_host' => 'int', 'display_domain_ip' => 'int', 'display_domain_tld' => 'int',
             'display_domain_fee' => 'int', 'display_domain_lock' => 'int', 'display_domain_live_dns' => 'int',
             'display_domain_health' => 'int', 'display_domain_for_sale' => 'int', 'display_domain_asking_price' => 'int',
-            'display_domain_min_offer' => 'int', 'display_domain_listed_on' => 'int',
+            'display_domain_min_offer' => 'int', 'display_domain_listed_on' => 'int', 'display_domain_offers' => 'int',
+            'display_domain_highest_offer' => 'int', 'display_domain_latest_offer' => 'int',
             'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
             'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
             'display_ssl_order_expiry_date' => 'int',
@@ -418,7 +419,7 @@ class ChangeHistory
     // a segment's domain list)
     const EXTRA_FIELDS = array('dns_servers', 'transfer_lock', 'registry_problem', 'epp_status', 'live_ns', 'live_ips',
         'issuer', 'stage', 'registrar', 'statuses', 'moved_domain_id', 'services', 'fee_id', 'db_version', 'domains',
-        'redirect_state', 'redirect_found_http', 'redirect_found_https', 'listings');
+        'redirect_state', 'redirect_found_http', 'redirect_found_https', 'listings', 'offers');
 
     /*
      * The fields stored as plain ASCII rather than HTML-escaped text (from 5.01.0, a domain's Redirects To and the
@@ -488,12 +489,12 @@ class ChangeHistory
             'sso_providers', 'subdomain_hosting_services', 'subdomains', 'timezones', 'user_identities', 'user_recovery_codes',
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
         // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), sign_in_log, the
-        // Sign-in Log (SignInLog), and marketplaces and domain_listings, the Marketplaces list and each domain's listings
-        // (DomainInvesting). sign_in_limits and calendar_feeds are runtime tables, backed up empty (see RUNTIME_TABLES).
+        // Sign-in Log (SignInLog), marketplaces and domain_listings, the Marketplaces list and each domain's listings
+        // (DomainInvesting), and domain_offers, the offers log (DomainOffers). sign_in_limits and calendar_feeds are runtime tables, backed up empty (see RUNTIME_TABLES).
         '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
-            'domain_listings', 'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history',
+            'domain_listings', 'domain_offers', 'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history',
             'domain_queue_temp', 'domain_redirect_check', 'domain_refresh_status',
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
             'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
@@ -634,6 +635,10 @@ class ChangeHistory
                 $fields['for_sale_date'], $fields['for_sale_title'], $fields['for_sale_intro'], $fields['for_sale_contact'],
                 $fields['for_sale_language'], $fields['display_domain_for_sale'], $fields['display_domain_asking_price'],
                 $fields['display_domain_min_offer'], $fields['display_domain_listed_on']);
+        }
+        // The offers log's three Display Settings come with it (DomainOffers)
+        if ($type === 'user_set' && !DomainOffers::isAvailable()) {
+            unset($fields['display_domain_offers'], $fields['display_domain_highest_offer'], $fields['display_domain_latest_offer']);
         }
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);

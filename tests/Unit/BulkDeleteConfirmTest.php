@@ -65,6 +65,8 @@ class BulkDeleteConfirmTest extends TestCase
         $this->assertNotSame($shown, BulkDeleteConfirm::fingerprint(array(1, 2), 1, 1), 'A subdomain added since');
         $this->assertNotSame($shown, BulkDeleteConfirm::fingerprint(array(1, 2), 0, 2), 'A certificate linked since');
         $this->assertNotSame($shown, BulkDeleteConfirm::fingerprint(array(12), 0, 1), 'Ids joined differently');
+        $this->assertNotSame($shown, BulkDeleteConfirm::fingerprint(array(1, 2), 0, 1, true), 'The offers log came since');
+        $this->assertSame($shown, BulkDeleteConfirm::fingerprint(array(1, 2), 0, 1, false));
     }
 
     public function testOnlyAFingerprintCountsAsPosted()
@@ -128,6 +130,29 @@ class BulkDeleteConfirmTest extends TestCase
         $this->assertSame(array('2 domains and their custom field data will be deleted.',
             '3 subdomains and their links to hosting services will be deleted too.',
             '1 linked SSL certificate will be kept without a domain.', "This can't be undone."), BulkDeleteConfirm::domainSentences(2, 3, 1));
+        // The offers log's entries (whenever its table is there) go after the subdomains, before what's kept, without a
+        // count, as the custom field data has none, so an entry logged after the page was shown is still covered
+        $this->assertSame(array('2 domains and their custom field data will be deleted.',
+            '3 subdomains and their links to hosting services will be deleted too.',
+            "The domains' entries in the offers log will be deleted too.",
+            '1 linked SSL certificate will be kept without a domain.', "This can't be undone."), BulkDeleteConfirm::domainSentences(2, 3, 1, true));
+        $this->assertSame(array('1 domain and its custom field data will be deleted.', "The domains' entries in the offers log will be deleted too.",
+            "This can't be undone."), BulkDeleteConfirm::domainSentences(1, 0, 0, true));
+        $this->assertSame(BulkDeleteConfirm::domainSentences(1, 0, 0), BulkDeleteConfirm::domainSentences(1, 0, 0, false));
+    }
+
+    // The form's warning and the confirm page mention the offers log whenever its table is there, as the delete does
+    public function testTheDeleteTextsMentionTheOffersLog()
+    {
+        $main = $this->source('bulk/main/index.php');
+        $this->assertStringContainsString("\$offers_log = DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_offers', 'domain_id');", $main);
+        $this->assertStringContainsString("'offers_log' => \$offers_log,\n        'fingerprint' => DomainMOD\\BulkDeleteConfirm::fingerprint(\$ids, \$counts['subdomains'], \$counts['ssl_certs'], \$offers_log));", $main);
+        $this->assertStringContainsString("\$bulk_confirm['subdomains'], \$bulk_confirm['ssl_certs'], \$bulk_confirm['offers_log'])), ENT_QUOTES, 'UTF-8')", $main);
+        $this->assertStringContainsString("(DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_offers', 'domain_id') ? ' ' . _(\"These domains' entries in the offers log are deleted as well.\") : '')", $main);
+        // The delete itself deletes them on the same condition
+        $investing = $this->source('classes/DomainMOD/DomainInvesting.php');
+        $this->assertStringContainsString("return self::tableExists(\$pdo, \$table, 'domain_id');", $investing);
+        $this->assertContains('domain_offers', \DomainMOD\DomainInvesting::DELETE_TABLES);
     }
 
     public function testTheButtonsSayHowMany()
@@ -175,7 +200,7 @@ class BulkDeleteConfirmTest extends TestCase
         $this->assertLessThan($check, $unlink);
         $this->assertLessThan($delete, $check);
         $this->assertLessThan($check, strpos($branch, '$pdo->beginTransaction();'));
-        $this->assertStringContainsString('DomainMOD\\BulkDeleteConfirm::fingerprint($domain_id_list, $deleted_subdomains ?? 0, $unlinked_ssl_certs)', $branch);
+        $this->assertStringContainsString("DomainMOD\\BulkDeleteConfirm::fingerprint(\$domain_id_list, \$deleted_subdomains ?? 0, \$unlinked_ssl_certs,\n                                DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_offers', 'domain_id')));", $branch);
         $this->assertStringContainsString('if ($domain_id_list && !$bulk_list_changed) {', $branch);
         // A changed list rolls back, so nothing commits, and the confirm page shows again with the message, or the form
         // with its missing-domains error (and not the message) for a name now gone

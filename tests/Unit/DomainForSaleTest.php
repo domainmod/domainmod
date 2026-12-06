@@ -21,6 +21,7 @@
 namespace DomainMOD\Tests\Unit;
 
 use DomainMOD\DomainInvesting;
+use DomainMOD\DomainOffers;
 use DomainMOD\Form;
 use DomainMOD\Tests\Support\FakeDatabase;
 use PHPUnit\Framework\TestCase;
@@ -318,14 +319,23 @@ class DomainForSaleTest extends TestCase
 
     public function testRawListTellsAListThatReadsTheForSaleSchema(): void
     {
-        $this->assertTrue(DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE 1=1 AND d.for_sale = '1' "));
-        $this->assertTrue(DomainInvesting::sqlUsesInvesting(" AND EXISTS (SELECT 1 FROM domain_listings AS fdl WHERE fdl.domain_id = d.id)"));
-        $this->assertTrue(DomainInvesting::sqlUsesInvesting('SELECT d.asking_price FROM domains AS d'));
-        $this->assertFalse(DomainInvesting::sqlUsesInvesting('SELECT d.id, d.domain, d.expiry_date FROM domains AS d'));
+        $for_sale = array(DomainInvesting::FOR_SALE);
+        $offers = array(DomainInvesting::OFFERS);
+        $this->assertSame($for_sale, DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE 1=1 AND d.for_sale = '1' "));
+        $this->assertSame($for_sale, DomainInvesting::sqlUsesInvesting(" AND EXISTS (SELECT 1 FROM domain_listings AS fdl WHERE fdl.domain_id = d.id)"));
+        $this->assertSame($for_sale, DomainInvesting::sqlUsesInvesting('SELECT d.asking_price FROM domains AS d'));
+        $this->assertSame(array(), DomainInvesting::sqlUsesInvesting('SELECT d.id, d.domain, d.expiry_date FROM domains AS d'));
         // a keyword that names one, quoted into the SQL, isn't taken for it
-        $this->assertFalse(DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%domain_listings%'"));
-        $this->assertFalse(DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%it\\'s d.for_sale%'"));
-        $this->assertTrue(DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%x%' AND d.for_sale = '1'"));
+        $this->assertSame(array(), DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%domain_listings%'"));
+        $this->assertSame(array(), DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%it\\'s d.for_sale%'"));
+        $this->assertSame($for_sale, DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.domain LIKE '%x%' AND d.for_sale = '1'"));
+        // The offers log is its own part, named only as a table (the Offers filter's subquery), never as a custom field's
+        // quoted column that happens to share its name
+        $this->assertSame($offers, DomainInvesting::sqlUsesInvesting(" AND " . DomainOffers::FILTER_OPEN . " "));
+        $this->assertSame($offers, DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d JOIN `domain_offers` AS o ON o.domain_id = d.id"));
+        $this->assertSame(array(), DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE dfd.`domain_offers` = 'x'"));
+        $this->assertSame(array(DomainInvesting::FOR_SALE, DomainInvesting::OFFERS),
+            DomainInvesting::sqlUsesInvesting("SELECT d.id FROM domains AS d WHERE d.for_sale = '1' AND " . DomainOffers::FILTER_ANY));
     }
 
     public function testTheFeatureIsOffBeforeTheUpdateOrWhenTheDatabaseCantBeRead(): void

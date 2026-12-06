@@ -288,6 +288,9 @@ try {
             `display_domain_asking_price` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_min_offer` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_listed_on` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_offers` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_highest_offer` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_latest_offer` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_owner` TINYINT(1) NOT NULL DEFAULT '1',
             `display_ssl_provider` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_account` TINYINT(1) NOT NULL DEFAULT '1',
@@ -698,11 +701,12 @@ try {
             KEY `for_sale` (`for_sale`, `domain`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
-    // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, and each domain's listings
+    // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, each domain's listings, and the offers log
     // (DomainMOD\DomainInvesting::tableSql(), which a unit test compares with the update block's)
     $pdo->query(DomainMOD\DomainInvesting::tableSql('marketplaces'));
     DomainMOD\DomainInvesting::seedMarketplaces($pdo, $timestamp);
     $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_listings'));
+    $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_offers'));
 
     $pdo->query("
         CREATE TABLE IF NOT EXISTS `domain_hosting_services` (

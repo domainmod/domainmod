@@ -59,6 +59,11 @@ if ($del === 1) {
 
     try {
 
+        // A domain investing table that needs repair stops the delete before anything is written (see
+        // DomainMOD\DomainInvesting::deleteRefusal())
+        $delete_refusal = DomainMOD\DomainInvesting::deleteRefusal($pdo);
+        if ($delete_refusal !== '') throw new DomainMOD\DomainDeleteRefused($delete_refusal);
+
         $pdo->beginTransaction();
 
         // The delete is recorded in the Change History, in the same transaction (see DomainMOD\ChangeHistory)
@@ -111,7 +116,7 @@ if ($del === 1) {
         $stmt->bindValue('did', $did, PDO::PARAM_INT);
         $stmt->execute();
 
-        // Its listings (see DomainMOD\DomainInvesting::deleteForDomains())
+        // Its listings and offers (see DomainMOD\DomainInvesting::deleteForDomains())
         DomainMOD\DomainInvesting::deleteForDomains($pdo, array($did));
 
         // The Refresh Domains task's schedule for it, and its stored live DNS check (its history stays)
@@ -143,6 +148,13 @@ if ($del === 1) {
 
         header("Location: ../domains/index.php");
         exit;
+
+    } catch (DomainMOD\DomainDeleteRefused $e) {
+
+        // A domain investing table that needs repair (see DomainMOD\DomainInvesting::deleteRefusal()), found before the
+        // transaction or, if it came to need repair since, by the delete itself: nothing is deleted
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . $e->getMessage() . '<BR>';
 
     } catch (Exception $e) {
 
@@ -974,6 +986,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 }
 
 ?>
+<?php
+// The Offers section (DomainMOD\DomainOffers), once the 5.01.0 database update has added the offers log. A domain with an
+// Offer row looks up any missing rates first, as the Domains list does, so its Highest Offer is converted.
+$offers_available = DomainMOD\DomainOffers::isAvailable($pdo);
+if ($offers_available && DomainMOD\DomainOffers::hasOfferRows($pdo, $did)) {
+    (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
+}
+?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
 <?php echo $layout->htmlTag(); ?>
 <head>
@@ -1153,6 +1173,13 @@ if ($investing_available && $for_sale_state !== null && ($_SESSION['s_read_only'
     echo $layout->formSection(_('For Sale'), 'for-sale', DomainMOD\DomainInvesting::editFields($form, $for_sale_state,
         $marketplaces, $sale_currencies, $listings_drawn, (string) DomainMOD\RestoreGeneration::current(),
         DomainMOD\DomainInvesting::isClosedStatus($new_active)));
+}
+
+// Offers (DomainMOD\DomainOffers), display only, never part of the page's Save. Users who can change data add, edit, and
+// delete offers on their own page (domains/offer.php).
+if ($offers_available) {
+    echo $layout->formSection(_('Offers'), 'offers', DomainMOD\DomainOffers::editSection($pdo, $layout, $did,
+        $_SESSION['s_user_id'] ?? 0, $_SESSION, ($_SESSION['s_read_only'] ?? '') != '1', (string) DomainMOD\RestoreGeneration::current()));
 }
 
 ob_start();

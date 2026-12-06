@@ -531,13 +531,25 @@ class SslOrderDateTest extends TestCase
     {
         $footer = file_get_contents(DIR_ROOT . '/_includes/layout/date-picker-footer.inc.php');
         $order = substr($footer, strpos($footer, 'DomainMOD\\SslOrderDate::FIELD'));
-        foreach (array('flatpickr(field, {', 'allowInput: true,', 'static: true,', 'onOpen: domainmodDatePickerOpen,',
-                     'domainmodDatePickerReady(selected_dates, date_string, picker);', 'parseDate: function (text) {',
-                     "if (event.isTrusted) typed = field.value;", 'if (!picker.calendarContainer) return;', "closest('.flatpickr-day')) typed = null;",
-                     "addEventListener('click', picked, true);", "if (event.key === 'Enter') picked(event);",
-                     'var typed = field.value;', 'if (picker.mobileInput) typed = null;', "onClose: keep\n        });\n        keep();", 'onChange: keep,', 'onValueUpdate: keep,', 'onClose: keep') as $part) {
+        foreach (array('domainmodDatePickerKeepTyped(field, {', 'allowInput: true,', 'static: true,', '}, function (picker) {') as $part) {
             $this->assertStringContainsString($part, $order, $part);
         }
+        // The calendar that keeps what was typed (shared with the offer form's dates)
+        $helper = substr($footer, strpos($footer, 'function domainmodDatePickerKeepTyped(field, options, on_ready) {'));
+        $helper = substr($helper, 0, strpos($helper, "\n    }\n"));
+        foreach (array('var picker = flatpickr(field, options);', 'options.onOpen = domainmodDatePickerOpen;',
+                     'domainmodDatePickerReady(selected_dates, date_string, picker);', 'options.parseDate = domainmodDatePickerParse;',
+                     "if (event.isTrusted) typed = field.value;", 'if (!picker.calendarContainer) return;', "if (day && !day.classList.contains('flatpickr-disabled')) typed = null;",
+                     "addEventListener('click', picked, true);", "if (event.key === 'Enter') picked(event);",
+                     'var typed = field.value;', 'if (picker.mobileInput) typed = null;', "var picker = flatpickr(field, options);\n        keep();",
+                     'options.onChange = keep;', 'options.onValueUpdate = keep;', 'options.onClose = keep;') as $part) {
+            $this->assertStringContainsString($part, $helper, $part);
+        }
+        // The phone's input is set up after the shared ready handling and before the calendar's listeners
+        $this->assertLessThan(strpos($helper, 'if (!picker.calendarContainer) return;'), strpos($helper, 'if (on_ready) on_ready(picker);'));
+        $this->assertLessThan(strpos($helper, 'if (on_ready) on_ready(picker);'), strpos($helper, 'domainmodDatePickerReady(selected_dates, date_string, picker);'));
+        $parse = substr($footer, strpos($footer, 'function domainmodDatePickerParse(text) {'));
+        $this->assertStringContainsString('date.getDate() === Number(parts[3]) ? date : undefined;', substr($parse, 0, strpos($parse, "\n    }\n")));
         // On phones the native input offers only dates the server stores, and a date it can't read never clears the field
         foreach (array("mobile.min = '1970-01-02';", "mobile.max = '<?php echo DomainMOD\\SslOrderDate::LAST_DATE; ?>';",
                      "if (event.target === mobile && mobile.value !== '' && !picker.parseDate(mobile.value, 'Y-m-d')) {",
@@ -547,6 +559,8 @@ class SslOrderDateTest extends TestCase
         // No range, no button, and the Expiry Date's calendar shares the same open and keyboard handling
         $this->assertStringNotContainsString('minDate', $order);
         $this->assertStringNotContainsString('maxDate', $order);
+        $this->assertStringNotContainsString('minDate', $helper);
+        $this->assertStringNotContainsString('maxDate', $helper);
         $this->assertStringNotContainsString('Choose a Date', $footer . SslOrderDate::field(new \DomainMOD\Form(), ''));
         $this->assertStringContainsString("onOpen: domainmodDatePickerOpen,\n        onReady: domainmodDatePickerReady", $footer);
         $this->assertStringNotContainsString("'mousedown'", $order);

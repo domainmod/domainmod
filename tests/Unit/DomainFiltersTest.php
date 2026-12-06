@@ -66,13 +66,29 @@ class DomainFiltersTest extends TestCase
                 $this->assertStringNotContainsString(':', str_replace(DomainRefreshSchedule::UNSET_TIME, '', DomainFilters::condition($key, $value)));
             }
         }
-        $this->assertCount(5, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
+        $this->assertCount(6, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
         // Each choice's label, so the menu, the chips, and Export say what the filter does
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('autorenew'));
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('privacy'));
         $this->assertSame(array('live' => 'Has a Live Certificate', 'none' => 'No Live Certificate'), DomainFilters::filterChoices('sslcert'));
         $this->assertSame(array('ok' => 'OK', 'failing' => 'Failing', 'never' => 'Never Refreshed'), DomainFilters::filterChoices('refresh'));
         $this->assertSame(array('yes' => 'For Sale', 'no' => 'Not for Sale'), DomainFilters::filterChoices('forsale'));
+        $this->assertSame(array('any' => 'Any Offers or Inquiries', 'open' => 'Open Offers or Inquiries',
+            'none' => 'No Offers or Inquiries'), DomainFilters::filterChoices('offers'));
+    }
+
+    // The Offers filter reads the offers log on the domain alone: any row, an Open or Countered one, or none
+    public function testTheOffersConditions()
+    {
+        $any = "EXISTS (SELECT 1 FROM domain_offers AS fdo WHERE fdo.domain_id = d.id)";
+        $this->assertSame(" AND " . $any . " ", DomainFilters::condition('offers', 'any'));
+        $this->assertSame(" AND NOT " . $any . " ", DomainFilters::condition('offers', 'none'));
+        $this->assertSame(" AND EXISTS (SELECT 1 FROM domain_offers AS fdo WHERE fdo.domain_id = d.id AND fdo.outcome IN ('1', '2')) ",
+            DomainFilters::condition('offers', 'open'));
+        $this->assertSame('', DomainFilters::condition('offers', 'closed'));
+        $this->assertSame('', DomainFilters::condition('offers', array('any')));
+        // Without a database the offers log isn't there, so even a valid choice is dropped
+        $this->assertSame('', DomainFilters::normalize('offers', 'any'));
     }
 
     public function testTheConditions()
