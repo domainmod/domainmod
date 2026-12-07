@@ -36,7 +36,7 @@ class TileRowGapTest extends TestCase
         $root = dirname(__DIR__, 2);
         $files = $this->tileFiles($root);
         $this->assertSame(array('_includes/layout/cost-report.inc.php', 'reporting/costs.php', 'reporting/domains/at-risk.php',
-            'reporting/domains/tld-pricing.php', 'reporting/domains/upcoming-renewals.php', 'reporting/dw/potential-problems.php',
+            'reporting/domains/profit-loss.php', 'reporting/domains/tld-pricing.php', 'reporting/domains/upcoming-renewals.php', 'reporting/dw/potential-problems.php',
             'reporting/hosting/at-risk.php', 'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php',
             'reporting/ssl/at-risk.php', 'reporting/ssl/ssl-pricing.php', 'reporting/ssl/upcoming-renewals.php',
             'reporting/upcoming-renewals.php'), $files);
@@ -73,11 +73,12 @@ class TileRowGapTest extends TestCase
             $paragraphs[] = $path;
             $this->assertMatchesRegularExpression('#\bclass="[^"]*\bmt-4\b#', $element[2], $path);
         }
-        // The six paragraphs that follow a row: the cost reports' and All Costs' lines about the items left out for having
-        // no fee or rate (DomainMOD\FeeNotes::reportLines()), the lines under At-Risk Domains' tiles, the line under
-        // At-Risk Hosting Services' tiles, the hosting renewals note, and the no-fee note
+        // The seven paragraphs that follow a row: the cost reports' and All Costs' lines about the items left out for having
+        // no fee or rate (DomainMOD\FeeNotes::reportLines()), the lines under At-Risk Domains' tiles, Profit and Loss's
+        // note when its chart is too long to draw, the line under At-Risk Hosting Services' tiles, the hosting renewals
+        // note, and the no-fee note
         $this->assertSame(array('_includes/layout/cost-report.inc.php', 'reporting/costs.php', 'reporting/domains/at-risk.php',
-            'reporting/hosting/at-risk.php', 'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php'), $paragraphs);
+            'reporting/domains/profit-loss.php', 'reporting/hosting/at-risk.php', 'reporting/hosting/upcoming-renewals.php', 'reporting/renewal-calendar.php'), $paragraphs);
     }
 
     // The pages and includes that draw Dashboard::displayPanel() cards

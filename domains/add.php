@@ -120,6 +120,24 @@ $for_sale_valid = true;
 $for_sale_save = array('0.00', '0.00', 0, array());
 
 /*
+ * The Purchase block (Profit and Loss, see DomainMOD\DomainLedger::purchaseBlockHtml()), once the 5.01.0 database update
+ * is done: only a post with "Record a Purchase" ticked records one. The Purchase is worked out in full (its amount,
+ * currency, and booked amount) before the domain is inserted, and written with it in the add's one transaction.
+ */
+$ledger_available = DomainMOD\DomainLedger::isAvailable($pdo);
+$purchase_booked_currency = $ledger_available ? DomainMOD\DomainLedger::defaultCurrency($pdo, $_SESSION['s_user_id'] ?? 0) : array(0, '');
+$purchase_state = $ledger_available && $_SERVER['REQUEST_METHOD'] == 'POST' ? DomainMOD\DomainLedger::purchaseState($_POST)
+    : array('on' => false, 'method' => (string) DomainMOD\DomainLedger::METHOD_HAND, 'date' => $time->userToday(), 'years' => '1',
+        'marketplace_id' => '0', 'use_fee' => true, 'amount' => '', 'currency_id' => (string) $purchase_booked_currency[0],
+        'booked' => '', 'drawn' => '', 'booked_currency_id' => (string) $purchase_booked_currency[0]);
+$purchase_valid = true;
+$purchase_values = null;
+$purchase_resolved = null;
+$purchase_booked = '';
+$purchase_resolved_text = '';
+$purchase_note = '';
+
+/*
  * Adding a domain from the Watch List (watch=ID, from a watched domain's "I own this now"): the entry is read by its id,
  * and its domain, known expiry date, and notes fill in the form when it's first shown. The id travels in a hidden field,
  * and an add of that entry's own domain is recorded with the Watch List as its source. Nothing is archived from the link
@@ -170,6 +188,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             // The posted marketplace and currency ids may name others now, so the form is drawn again without them
             $for_sale_state['listings'] = array();
             $for_sale_state['currency_id'] = 0;
+            // and so may the Purchase's
+            if ($ledger_available) {
+                $purchase_state['marketplace_id'] = '0';
+                $purchase_state['currency_id'] = '';
+                $purchase_state['booked_currency_id'] = '';
+                $purchase_state['booked'] = '';
+                // and the amount, which was typed in the currency it can't keep, so it's typed again with one chosen
+                $purchase_state['amount'] = '';
+            }
         } else {
             $for_sale_save = DomainMOD\DomainInvesting::checkedState($form, $for_sale_state, $marketplaces,
                 array_column($sale_currencies, 'id'));
@@ -177,9 +204,97 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         }
     }
 
+    // A Purchase asked for on a form drawn while Profit and Loss was there, which has gone since (its table needs repair),
+    // refuses the add rather than adding the domain without it
+    if (!$ledger_available && (int) ($_POST[DomainMOD\DomainLedger::PURCHASE_TICK] ?? 0) === 1) {
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . DomainMOD\DomainLedger::unavailableMessage($pdo) . '<BR>';
+        $purchase_valid = false;
+    }
+
+    // The Purchase block's values, checked, priced, and booked before anything is locked (section 6.3 of the plan)
+    if ($ledger_available && $purchase_state['on']) {
+        $purchase_values = DomainMOD\DomainLedger::purchaseChecked($form, $purchase_state, $time->userToday(),
+            array_column($sale_currencies, 'id'), array_keys($marketplaces));
+        $purchase_valid = $purchase_values !== null;
+        if ($purchase_valid && $purchase_values['use_fee']) {
+            $stmt = $pdo->prepare("
+                SELECT registrar_id
+                FROM registrar_accounts
+                WHERE id = :new_account_id");
+            $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $purchase_registrar_id = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
+            $purchase_resolved = $purchase_registrar_id === 0 ? null : DomainMOD\DomainLedger::purchaseFee($pdo, $purchase_registrar_id,
+                $domain->getTld($new_domain), $new_privacy, $purchase_values['years']);
+            if ($purchase_resolved === null) {
+                $form->addFieldError('new_purchase_use_fee', DomainMOD\DomainLedger::noPurchaseFeeMessage());
+                $purchase_valid = false;
+            }
+        } elseif ($purchase_valid) {
+            $purchase_resolved = array($purchase_values['amount'], $purchase_values['currency_id'],
+                DomainMOD\DomainLedger::currencyCode($pdo, $purchase_values['currency_id']), 0);
+        }
+        if ($purchase_resolved !== null) {
+            // A booked amount typed after an error counts only for the amount it was shown beside
+            $purchase_drawn = DomainMOD\DomainLedger::purchaseDrawn($purchase_resolved[0], $purchase_resolved[1], $purchase_booked_currency[0]);
+            $purchase_same = $purchase_resolved[1] === (int) $purchase_booked_currency[0];
+            $purchase_resolved_text = $purchase_resolved[0] . ' ' . $purchase_resolved[2];
+            $purchase_ignored = false; // whether a typed booked amount was cleared for a purchase in the user's own currency
+            // A booked amount typed while another default currency was shown is cleared (as the Sale block does)
+            if ($purchase_state['booked'] !== '' && $purchase_state['booked_currency_id'] !== (string) $purchase_booked_currency[0]) {
+                $purchase_state['booked'] = '';
+                if (!$purchase_same) {
+                    $form->addFieldError('new_purchase_booked', DomainMOD\DomainLedger::bookedRelabelledMessage());
+                    $purchase_valid = false;
+                }
+                if ($purchase_same) $purchase_ignored = true;
+                $purchase_values['booked'] = $purchase_values['booked_error'] = '';
+            }
+            $purchase_state['booked_currency_id'] = (string) $purchase_booked_currency[0];
+            if ($purchase_state['booked'] !== '' && $purchase_state['drawn'] !== '' && $purchase_state['drawn'] !== $purchase_drawn) {
+                $purchase_state['booked'] = '';
+                if (!$purchase_same) {
+                    $form->addFieldError('new_purchase_booked', DomainMOD\DomainLedger::bookedClearedMessage());
+                    $purchase_valid = false;
+                }
+                if ($purchase_same) $purchase_ignored = true;
+                $purchase_values['booked'] = $purchase_values['booked_error'] = '';
+            }
+            $purchase_state['drawn'] = $purchase_drawn;
+            if (!$purchase_same && $purchase_values['booked_error'] !== '') {
+                $form->addFieldError('new_purchase_booked', $purchase_values['booked_error']);
+                $purchase_valid = false;
+            }
+            if ($purchase_valid) {
+                if ($purchase_same) {
+                    $purchase_booked = $purchase_resolved[0];
+                    if ($purchase_values['booked'] !== '' || $purchase_values['booked_error'] !== '' || $purchase_ignored) {
+                        $purchase_note = _('The booked amount was ignored, since the purchase is in your own currency.');
+                    }
+                } elseif ($purchase_values['booked'] !== '') {
+                    $purchase_booked = $purchase_values['booked'];
+                } else {
+                    $purchase_booked = DomainMOD\DomainLedger::bookedFromRate($pdo, $purchase_resolved[0],
+                        DomainMOD\DomainLedger::fetchRate($purchase_resolved[2], $purchase_booked_currency[1])) ?? '';
+                    if ($purchase_booked === '') {
+                        $form->addFieldError('new_purchase_booked', DomainMOD\DomainLedger::noRateMessage($purchase_booked_currency[1]));
+                        $purchase_valid = false;
+                    }
+                }
+            }
+        } else {
+            // Without a resolved amount, a typed booked amount is cleared (section 6.3 of the plan), so it can't be booked
+            // against an amount it wasn't typed for
+            $purchase_state['booked'] = '';
+            $purchase_state['drawn'] = '';
+            $purchase_state['booked_currency_id'] = (string) $purchase_booked_currency[0];
+        }
+    }
+
     if ($date->checkDateFormat($new_expiry_date) && $domain->checkFormat($new_domain) && $new_cat_id !== 0 &&
         $new_dns_id !== 0 && $new_ip_id !== 0 && $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid
-        && $for_sale_valid) {
+        && $for_sale_valid && $purchase_valid) {
 
         $stmt = $pdo->prepare("
             SELECT domain
@@ -274,6 +389,44 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 }
 
+                /*
+                 * The registration fee option, priced again under the fee lock: the account's registrar and owner are read
+                 * again as a locking read (an account moved meanwhile refuses the add, or adds it under the new owner), and
+                 * a fee that changed meanwhile sends the form back with the new figure, so nothing is saved that wasn't shown
+                 */
+                if ($purchase_values !== null && $purchase_values['use_fee']) {
+                    $stmt = $pdo->prepare("
+                        SELECT registrar_id, owner_id
+                        FROM registrar_accounts
+                        WHERE id = :new_account_id
+                        LOCK IN SHARE MODE");
+                    $stmt->bindValue('new_account_id', $new_account_id, PDO::PARAM_INT);
+                    $stmt->execute();
+                    $purchase_account = $stmt->fetch(PDO::FETCH_ASSOC);
+                    $stmt->closeCursor();
+                    if ($purchase_account === false || (int) $purchase_account['registrar_id'] !== $purchase_resolved[3]
+                        || (int) $purchase_account['registrar_id'] !== (int) $new_registrar_id) {
+                        // The form comes back quoting the fee of the registrar the account is under now (or none)
+                        $purchase_moved = $purchase_account === false ? null : DomainMOD\DomainLedger::purchaseFee($pdo,
+                            (int) $purchase_account['registrar_id'], $tld, $new_privacy, $purchase_values['years']);
+                        $pdo->rollback();
+                        $purchase_state['booked'] = '';
+                        $purchase_state['drawn'] = $purchase_moved === null ? '' : DomainMOD\DomainLedger::purchaseDrawn($purchase_moved[0], $purchase_moved[1], $purchase_booked_currency[0]);
+                        $purchase_resolved_text = $purchase_moved === null ? '' : $purchase_moved[0] . ' ' . $purchase_moved[2];
+                        throw new DomainMOD\PurchaseRefused(DomainMOD\DomainLedger::registrarMovedMessage());
+                    }
+                    $new_owner_id = (int) $purchase_account['owner_id'];
+                    $purchase_again = DomainMOD\DomainLedger::purchaseFee($pdo, $purchase_resolved[3], $tld, $new_privacy, $purchase_values['years']);
+                    if ($purchase_again === null || $purchase_again[0] !== $purchase_resolved[0] || $purchase_again[1] !== $purchase_resolved[1]) {
+                        $pdo->rollback();
+                        $purchase_state['booked'] = '';
+                        $purchase_state['drawn'] = $purchase_again === null ? '' : DomainMOD\DomainLedger::purchaseDrawn($purchase_again[0], $purchase_again[1], $purchase_booked_currency[0]);
+                        $purchase_resolved_text = $purchase_again === null ? '' : $purchase_again[0] . ' ' . $purchase_again[2];
+                        throw new DomainMOD\PurchaseRefused($purchase_again === null ? DomainMOD\DomainLedger::noPurchaseFeeMessage()
+                            : DomainMOD\DomainLedger::purchaseFeeChangedMessage());
+                    }
+                }
+
                 // The fee for the registrar and TLD by the shared rules (see DomainMOD\FeeAssign::itemFee()), or none, with
                 // the cost worked out from the same fee row
                 list($new_fee_id, $new_total_cost) = DomainMOD\FeeAssign::itemFee($pdo, 'domain',
@@ -288,22 +441,22 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         INSERT INTO domains
                         (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
                          fee_id, total_cost, `function`, notes, autorenew, privacy, created_by,
-                         active, insert_time)
+                         active, " . DomainMOD\DomainLedger::insertColumns($pdo) . "insert_time)
                         VALUES
                         (:new_owner_id, :new_registrar_id, :new_account_id, :new_domain, :tld, :new_expiry_date, :new_cat_id,
                          :new_dns_id, :new_ip_id, :new_fee_id, :new_total_cost, :new_function, :new_notes,
-                         :new_autorenew, :new_privacy, :user_id, :new_active, :timestamp)");
+                         :new_autorenew, :new_privacy, :user_id, :new_active, " . DomainMOD\DomainLedger::insertValues($pdo) . ":timestamp)");
                 } else {
                     // Legacy: domains.hosting_id before 4.27.0
                     $stmt = $pdo->prepare("
                         INSERT INTO domains
                         (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
                          hosting_id, fee_id, total_cost, `function`, notes, autorenew, privacy, created_by,
-                         active, insert_time)
+                         active, " . DomainMOD\DomainLedger::insertColumns($pdo) . "insert_time)
                         VALUES
                         (:new_owner_id, :new_registrar_id, :new_account_id, :new_domain, :tld, :new_expiry_date, :new_cat_id,
                          :new_dns_id, :new_ip_id, 0, :new_fee_id, :new_total_cost, :new_function, :new_notes,
-                         :new_autorenew, :new_privacy, :user_id, :new_active, :timestamp)");
+                         :new_autorenew, :new_privacy, :user_id, :new_active, " . DomainMOD\DomainLedger::insertValues($pdo) . ":timestamp)");
                 }
                 $stmt->bindValue('new_owner_id', $new_owner_id, PDO::PARAM_INT);
                 $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
@@ -323,6 +476,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
                 $stmt->bindValue('new_active', $new_active, PDO::PARAM_INT);
                 $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+                DomainMOD\DomainLedger::bindInsert($stmt, $time->userToday(), $pdo);
                 $stmt->execute();
 
                 $temp_domain_id = $pdo->lastInsertId('id');
@@ -377,6 +531,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 }
 
                 $history_op->created('domain', $temp_domain_id);
+
+                // The Purchase row (worked out above), in the same transaction and Change History action, with its
+                // marketplace locked so it can't be deleted before the commit
+                if ($purchase_values !== null) {
+                    if ((int) $purchase_values['marketplace_id'] !== 0 && !isset(DomainMOD\DomainInvesting::lockMarketplaces($pdo,
+                            array((int) $purchase_values['marketplace_id']))[(int) $purchase_values['marketplace_id']])) {
+                        $pdo->rollback();
+                        throw new DomainMOD\PurchaseRefused(DomainMOD\DomainInvesting::marketplaceGoneMessage());
+                    }
+                    DomainMOD\DomainLedger::book($pdo, $history_op, (int) $temp_domain_id, array('type' => DomainMOD\DomainLedger::TYPE_PURCHASE,
+                        'date' => $purchase_values['date'], 'amount' => $purchase_resolved[0], 'currency_id' => $purchase_resolved[1],
+                        'booked_amount' => $purchase_booked, 'booked_currency_id' => $purchase_booked_currency[0],
+                        'years' => $purchase_values['method'] === DomainMOD\DomainLedger::METHOD_HAND ? $purchase_values['years'] : 0,
+                        'method' => $purchase_values['method'], 'marketplace_id' => $purchase_values['marketplace_id'],
+                        'source' => $purchase_values['use_fee'] ? DomainMOD\DomainLedger::SOURCE_AT_FEE : DomainMOD\DomainLedger::SOURCE_ENTERED),
+                        $_SESSION['s_user_id'], $timestamp);
+                }
 
                 // The domain's hosting services (its create row's snapshot lists them)
                 if ($new_service_ids) {
@@ -438,6 +609,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 // The domain links to its edit page, and the form stays here for the next domain
                 $_SESSION['s_message_success'] .= sprintf(_('Domain %s added'), '<a href="edit.php?did=' . $temp_domain_id . '">' . $layout->ltr($unsanitize->text($new_domain)) . '</a>') . '<BR>';
+                if ($purchase_values !== null) {
+                    $purchase_message = $purchase_resolved[1] === (int) $purchase_booked_currency[0]
+                        /* TRANSLATORS: %s is an amount with its currency code, such as 15.00 EUR. */
+                        ? sprintf(_('Purchase recorded: %s.'), $purchase_resolved[0] . ' ' . $purchase_resolved[2])
+                        /* TRANSLATORS: %1$s is the amount paid and %2$s what it was booked as, each with its currency code, such as 15.00 EUR and 17.10 USD. */
+                        : sprintf(_('Purchase recorded: %1$s, booked as %2$s.'), $purchase_resolved[0] . ' ' . $purchase_resolved[2],
+                            $purchase_booked . ' ' . $purchase_booked_currency[1]);
+                    $_SESSION['s_message_success'] .= htmlspecialchars($purchase_message, ENT_QUOTES, 'UTF-8') . '<BR>';
+                    if ($purchase_note !== '') $_SESSION['s_message_success'] .= htmlspecialchars($purchase_note, ENT_QUOTES, 'UTF-8') . '<BR>';
+                }
 
                 // A domain added without a fee can't be costed, so the add says so (DomainMOD\FeeStatus)
                 $fee_status = new DomainMOD\FeeStatus();
@@ -447,6 +628,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             } catch (DomainMOD\HostingServiceRefused $e) {
 
                 $form->addFieldError(DomainMOD\DomainHostingLinks::FIELD, $e->getMessage());
+
+            } catch (DomainMOD\PurchaseRefused $e) {
+
+                // Nothing was saved: the form shows again, with the message under the Purchase block
+                $form->addFieldError('new_purchase_booked', $e->getMessage());
 
             } catch (DomainMOD\ListingsChanged $e) {
 
@@ -743,6 +929,16 @@ if ($investing_available) {
         $marketplaces, $sale_currencies, '', (string) DomainMOD\RestoreGeneration::current()));
 }
 
+// The Purchase block (Profit and Loss, see above), collapsed until "Record a Purchase" is ticked
+if ($ledger_available) {
+    echo $layout->formSection(_('Purchase'), 'purchase', DomainMOD\DomainLedger::purchaseBlockHtml($form, $purchase_state,
+        $sale_currencies, $marketplaces, $purchase_booked_currency[1], $purchase_resolved_text));
+} elseif ((int) ($_POST[DomainMOD\DomainLedger::PURCHASE_TICK] ?? 0) === 1) {
+    // A Purchase refused because Profit and Loss went unavailable keeps its tick, so adding again is refused again rather
+    // than adding the domain without it
+    echo $form->showInputHidden(DomainMOD\DomainLedger::PURCHASE_TICK, '1');
+}
+
 ob_start();
 echo $form->showInputTextarea('new_notes', _('Notes'), '', $unsanitize->text($new_notes), '', '<div class="domainmod-span-all">', '</div>');
 echo $layout->formSection(_('Notes'), 'notes', ob_get_clean());
@@ -828,5 +1024,6 @@ echo $form->showFormBottom('');
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/for-sale-section.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/add-purchase.js'); ?>"></script>
 </body>
 </html>

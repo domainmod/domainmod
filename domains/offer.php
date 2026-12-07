@@ -398,6 +398,25 @@ echo $form->showInputHidden('new_generation', $generation);
 echo $form->showSubmitButton($oid === 0 ? _('Add Offer') : _('Save'), '', '');
 echo $form->showFormBottom('');
 
+// Record the Sale (Profit and Loss, see DomainMOD\DomainLedger::saleOfferProblem()): an accepted offer that can still be
+// booked as the domain's sale opens the domain's edit page with Sold chosen and the Sale block filled in from it
+if ($stored !== null && ($_SESSION['s_read_only'] ?? '') != '1' && DomainMOD\DomainLedger::isAvailable($pdo)
+    && DomainMOD\DomainLedger::saleOfferProblem($pdo, $did, $oid) === '') {
+    $stmt = $pdo->prepare("
+        SELECT active
+        FROM domains
+        WHERE id = :did");
+    $stmt->bindValue('did', $did, PDO::PARAM_INT);
+    $stmt->execute();
+    $sold_now = (int) $stmt->fetchColumn() === DomainMOD\DomainLedger::STATUS_SOLD;
+    $stmt->closeCursor();
+    if (!$sold_now) {
+        echo '<p>' . $layout->linkButton('edit.php?' . http_build_query(array('did' => $did, 'sale_offer' => $oid,
+            'gen' => (string) DomainMOD\RestoreGeneration::current())) . '#details',
+            _('Record the Sale'), 'outline-secondary', 'bi-cash-coin') . '</p>';
+    }
+}
+
 if ($oid !== 0 && $stored !== null && ($_SESSION['s_read_only'] ?? '') != '1') {
     // The stored offer's date (what's deleted), never the posted one, which the dialog would show as HTML
     $layout->dangerZone(_('Offer'), (string) $stored['offer_date'], 'offer.php?' . http_build_query(array('did' => $did, 'id' => $oid)),

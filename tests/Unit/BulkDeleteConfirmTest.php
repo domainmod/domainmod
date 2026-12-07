@@ -149,6 +149,7 @@ class BulkDeleteConfirmTest extends TestCase
         $this->assertStringContainsString("'offers_log' => \$offers_log,\n        'fingerprint' => DomainMOD\\BulkDeleteConfirm::fingerprint(\$ids, \$counts['subdomains'], \$counts['ssl_certs'], \$offers_log));", $main);
         $this->assertStringContainsString("\$bulk_confirm['subdomains'], \$bulk_confirm['ssl_certs'], \$bulk_confirm['offers_log'])), ENT_QUOTES, 'UTF-8')", $main);
         $this->assertStringContainsString("(DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_offers', 'domain_id') ? ' ' . _(\"These domains' entries in the offers log are deleted as well.\") : '')", $main);
+        $this->assertStringContainsString("(DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_transactions', 'domain_id') ? ' ' . _(\"Their Profit and Loss entries are deleted too, so they drop out of the Profit and Loss report.\") : '')", $main);
         // The delete itself deletes them on the same condition
         $investing = $this->source('classes/DomainMOD/DomainInvesting.php');
         $this->assertStringContainsString("return self::tableExists(\$pdo, \$table, 'domain_id');", $investing);

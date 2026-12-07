@@ -20,9 +20,10 @@
 
 /*
  * Draws the reports' charts (see DomainMOD\Chart). Each chart is a canvas whose data-domainmod-chart attribute holds
- * JSON with its type (doughnut, bar, hbar for a horizontal bar chart, pricebar for a price comparison, or stacked for
- * stacked counts or amounts), labels, values, and the user's currency format. A bar chart with series stacks its
- * amounts. The colours come from css/base.css, so the charts match the colour mode, and they're redrawn in the new
+ * JSON with its type (doughnut, bar, hbar for a horizontal bar chart, pricebar for a price comparison, stacked for
+ * stacked counts or amounts, or signed for amounts that can go below zero, with an optional line), labels, values, and
+ * the user's currency format. A bar chart with series stacks its amounts. A dataset that carries each point's exact text
+ * (signed's texts) shows that text in its tooltip instead of formatting the plotted number. The colours come from css/base.css, so the charts match the colour mode, and they're redrawn in the new
  * colours when it changes. Animation is off for users who prefer reduced motion. Loaded by
  * _includes/layout/chart-footer.inc.php, after Chart.js.
  */
@@ -111,6 +112,20 @@
      * each series' own solid colour.
      */
     function datasets(data) {
+        // Amounts that can go below zero: each series as bars side by side, and the line (such as the net) over them,
+        // each carrying its points' exact texts for the tooltips
+        if (data.type === 'signed') {
+            var sets = data.series.map(function (item) {
+                return {label: item.name, data: item.values, backgroundColor: colour(item.colour), borderWidth: 0,
+                    domainmodTexts: item.texts, order: 2};
+            });
+            if (data.line) {
+                sets.push({type: 'line', label: data.line.name, data: data.line.values, borderColor: colour(data.line.colour),
+                    backgroundColor: colour(data.line.colour), borderWidth: 2, pointRadius: 3, tension: 0,
+                    domainmodTexts: data.line.texts, order: 1});
+            }
+            return sets;
+        }
         if (data.type === 'bar' && data.series) {
             return data.series.map(function (item, series_index) {
                 var overdue = function (context) {
@@ -369,17 +384,34 @@
         var tooltip = {
             callbacks: {
                 label: function (context) {
-                    var horizontal = data.type === 'hbar' || data.type === 'pricebar' || data.type === 'stacked';
+                    var horizontal = data.type === 'hbar' || data.type === 'pricebar' || data.type === 'stacked'
+                        || (data.type === 'signed' && data.horizontal);
                     var value = data.type === 'doughnut' ? context.parsed : (horizontal ? context.parsed.x : context.parsed.y);
                     var prefix = data.type === 'stacked' || data.series ? context.dataset.label + ': ' : '';
+                    // A point's exact text, when its dataset carries one, rather than the plotted number formatted here
+                    var texts = context.dataset.domainmodTexts;
+                    if (texts && typeof texts[context.dataIndex] === 'string') {
+                        return ' ' + prefix + isolate(texts[context.dataIndex]);
+                    }
                     // A group's share of the report comes from PHP (a doughnut or a cost report's bars), and a stacked
                     // segment's share of its bar is worked out here
                     var share = data.shares ? data.shares[context.dataIndex]
-                        : (data.series ? stackShare(context.chart, data, context.dataIndex, value) : '');
+                        : (data.series && data.type !== 'signed' ? stackShare(context.chart, data, context.dataIndex, value) : '');
                     return ' ' + prefix + withShare(isolate(amount(value, data)), share, data);
                 }
             }
         };
+        // A chart of amounts that can go below zero lists every series of the bar, under the bar's own title when it has
+        // one (such as "Marketplace: Sedo")
+        if (data.type === 'signed') {
+            tooltip.mode = 'index';
+            tooltip.axis = data.horizontal ? 'y' : 'x';
+            tooltip.callbacks.title = function (items) {
+                if (!items.length) return '';
+                var index = items[0].dataIndex;
+                return data.titles && typeof data.titles[index] === 'string' ? data.titles[index] : data.labels[index];
+            };
+        }
         // A stacked monthly chart's tooltip lists every series in the month, then their total, each with its series'
         // solid colour (an Overdue bar's stripes would make a hard-to-read swatch)
         if (data.type === 'bar' && data.series) {
@@ -449,9 +481,50 @@
             }
             return common;
         }
-        common.plugins.legend = data.type === 'stacked' || data.series
+        common.plugins.legend = data.type === 'stacked' || (data.series && (data.type !== 'signed' || data.series.length > 1 || data.line))
             ? {position: 'top', rtl: rtl, textDirection: rtl ? 'rtl' : 'ltr', labels: {color: text}}
             : {display: false};
+        // Amounts that can go below zero: a value axis with zero inside it, and the labels (a group's name, or a period)
+        // on the other, in italics for the labels marked so (such as a special group)
+        if (data.type === 'signed') {
+            var italic = data.italic || [];
+            var label_ticks = {
+                color: text,
+                autoSkip: !data.horizontal,
+                font: function (context) {
+                    return italic.indexOf(context.index) !== -1 ? {style: 'italic'} : {};
+                },
+                callback: function (value) {
+                    return shortLabel(this.getLabelForValue(value));
+                }
+            };
+            var value_axis = {
+                beginAtZero: true,
+                grace: '5%',
+                ticks: {
+                    color: text,
+                    callback: function (value) {
+                        return isolate(money(value, data.currency));
+                    }
+                },
+                grid: {
+                    color: grid,
+                    // The zero line stands out, so what's below it reads as a loss
+                    lineWidth: function (context) {
+                        return context.tick && context.tick.value === 0 ? 2 : 1;
+                    }
+                }
+            };
+            if (data.horizontal) {
+                common.indexAxis = 'y';
+                value_axis.reverse = rtl;
+                common.scales = {x: value_axis, y: {position: rtl ? 'right' : 'left', ticks: label_ticks, grid: {display: false}}};
+            } else {
+                value_axis.position = rtl ? 'right' : 'left';
+                common.scales = {x: {reverse: rtl, ticks: label_ticks, grid: {color: grid}, afterFit: reversedLabelRoom}, y: value_axis};
+            }
+            return common;
+        }
         // A stacked monthly chart's legend keeps each series' own solid colour, which Chart.js would otherwise take from
         // the first bar, the Overdue bar's stripes when there is one, with no border
         if (data.type === 'bar' && data.series) {

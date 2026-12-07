@@ -324,11 +324,10 @@ class DomainAdd
         list($fee_id, $total_cost) = FeeAssign::itemFee($this->deeb->cnxx, 'domain',
             array('registrar_id' => (int) $registrar_id, 'tld' => (string) $tld), 0, (int) $privacy);
 
-        $void = $this->domain->addDomain($registrar_account_owner_id, $registrar_id, $account_id, $domain, $tld,
+        // The new domain's id, so the CSV Importer can add the row's own listings and ledger rows to it (see Csv::parse())
+        return (int) $this->domain->addDomain($registrar_account_owner_id, $registrar_id, $account_id, $domain, $tld,
             $expiry, $cat_id, $dns_id, $domain_ip_id, $fee_id, $total_cost, $function, $domain_notes,
             $auto_renewal, $privacy, $creation_type_id, $user_id, $status);
-
-        return true;
 
     }
 

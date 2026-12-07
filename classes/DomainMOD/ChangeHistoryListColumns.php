@@ -360,6 +360,8 @@ class ChangeHistoryListColumns extends ListColumns
         }
         // A domain's offer (from 5.01.0, see DomainOffers), one field per offer, offer:<id>
         if ($row->item_type === 'domain' && strpos($field, 'offer:') === 0) return _('Offer');
+        // A domain's Profit and Loss entry (from 5.01.0, see DomainLedger), one field per entry, ledger:<id>
+        if ($row->item_type === 'domain' && strpos($field, 'ledger:') === 0) return _('Profit and Loss Entry');
         // A custom field's display preference keeps the field's name at the time (see ChangeHistory::DISPLAY_FIELD_PREFIX)
         if (strpos($field, ChangeHistory::DISPLAY_FIELD_PREFIX) === 0) return self::displayFieldName($row);
 
@@ -442,7 +444,8 @@ class ChangeHistoryListColumns extends ListColumns
             'redirect_state' => _('Redirect State'), 'redirect_found_http' => _('Redirect Found (HTTP)'),
             'redirect_found_https' => _('Redirect Found (HTTPS)'), 'for_sale' => _('For Sale'),
             'asking_price' => _('Asking Price'), 'min_offer' => _('Minimum Offer'), 'sale_currency_id' => _('Sale Currency'),
-            'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'), 'offers' => _('Offers'));
+            'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'), 'offers' => _('Offers'),
+            'status_date' => _('Status Date'), 'ledger' => _('Profit and Loss Entries'));
     }
 
     protected function fieldCell($row)
@@ -847,10 +850,10 @@ class ChangeHistoryListColumns extends ListColumns
             return $summary . $shortened . $this->fullText($row, $side, $this->plain($value), $shortened !== '');
         }
 
-        // A domain's offer (from 5.01.0, see DomainOffers::historyValue()): its details one per line, as a Notes change's
-        // lines are shown, at most SUMMARY_LINES of them in a preview that stays short however long its notes are, with
-        // the whole value a click away
-        if ($row->item_type === 'domain' && strpos($field, 'offer:') === 0) {
+        // A domain's offer or Profit and Loss entry (from 5.01.0, see DomainOffers::historyValue() and
+        // DomainLedger::historyValue()): its details one per line, as a Notes change's lines are shown, at most
+        // SUMMARY_LINES of them in a preview that stays short however long its notes are, with the whole value a click away
+        if ($row->item_type === 'domain' && (strpos($field, 'offer:') === 0 || strpos($field, 'ledger:') === 0)) {
             $text = $this->valueText('domain', $field, $value, $display);
             if ($text === '') return $shortened;
             $lines = (array) preg_split('/\r\n|\r|\n/', $text);

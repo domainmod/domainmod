@@ -199,7 +199,8 @@ class ChangeHistory
             'expiry_date' => 'date', 'cat_id' => 'id', 'dns_id' => 'id', 'ip_id' => 'id', 'service_id' => 'id',
             'function' => 'text', 'notes' => 'long', 'autorenew' => 'int', 'privacy' => 'int', 'active' => 'int',
             'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int', 'for_sale' => 'int',
-            'asking_price' => 'text', 'min_offer' => 'text', 'sale_currency_id' => 'id', 'for_sale_date' => 'date'),
+            'asking_price' => 'text', 'min_offer' => 'text', 'sale_currency_id' => 'id', 'for_sale_date' => 'date',
+            'status_date' => 'date'),
         'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
             'order_expiry_date' => 'date', 'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
@@ -251,7 +252,7 @@ class ChangeHistory
             'default_registrar' => 'id', 'default_registrar_account' => 'id', 'default_ssl_provider_account' => 'id',
             'default_ssl_type' => 'id', 'default_ssl_provider' => 'id', 'default_hosting_provider_account' => 'id',
             'default_hosting_type' => 'id', 'health_checks' => 'text', 'for_sale_title' => 'text', 'for_sale_intro' => 'text',
-            'for_sale_contact' => 'text', 'for_sale_language' => 'text', 'allow_calendar_feeds' => 'int'),
+            'for_sale_contact' => 'text', 'for_sale_language' => 'text', 'record_renewals' => 'int', 'allow_calendar_feeds' => 'int'),
         'user' => array('first_name' => 'text', 'last_name' => 'text', 'username' => 'text', 'email_address' => 'text',
             'admin' => 'int', 'read_only' => 'int', 'active' => 'int', 'password_sign_in' => 'int', 'sso_allowed' => 'int'),
         // The single sign-on provider's settings (from 5.0.0, see Sso)
@@ -493,12 +494,13 @@ class ChangeHistory
             'user_remembered_devices', 'user_settings', 'users', 'watch_domains'),
         // 5.01.0: domain_redirect_check, each redirect domain's latest redirect check (RedirectCheck), sign_in_log, the
         // Sign-in Log (SignInLog), marketplaces and domain_listings, the Marketplaces list and each domain's listings
-        // (DomainInvesting), and domain_offers, the offers log (DomainOffers). sign_in_limits and calendar_feeds are runtime tables, backed up empty (see RUNTIME_TABLES).
+        // (DomainInvesting), domain_offers, the offers log (DomainOffers), and domain_transactions, Profit and Loss's ledger
+        // (DomainLedger). sign_in_limits and calendar_feeds are runtime tables, backed up empty (see RUNTIME_TABLES).
         '5.01.0' => array('api_registrars', 'categories', 'change_history', 'change_operations', 'creation_types',
             'currencies', 'currency_conversions', 'custom_field_types', 'dns', 'domain_dns_check',
             'domain_field_data', 'domain_fields', 'domain_hosting_services',
             'domain_listings', 'domain_offers', 'domain_queue', 'domain_queue_history', 'domain_queue_list', 'domain_queue_list_history',
-            'domain_queue_temp', 'domain_redirect_check', 'domain_refresh_status',
+            'domain_queue_temp', 'domain_redirect_check', 'domain_refresh_status', 'domain_transactions',
             'domains', 'dw_servers', 'fees', 'goal_activity', 'hosting', 'hosting_fees', 'hosting_provider_accounts',
             'hosting_service_field_data', 'hosting_service_fields', 'hosting_services', 'hosting_types', 'ip_addresses',
             'languages', 'log', 'marketplaces', 'owners',
@@ -640,6 +642,11 @@ class ChangeHistory
                 $fields['for_sale_language'], $fields['display_domain_for_sale'], $fields['display_domain_asking_price'],
                 $fields['display_domain_min_offer'], $fields['display_domain_listed_on']);
         }
+        // A domain's Status Date comes with Profit and Loss's two status columns, recorded whenever they're there (the
+        // same check as the status writes, DomainLedger::statusColumnsAvailable()), and System Settings' "Record
+        // Renewals" default with the ledger itself (DomainLedger::isAvailable())
+        if ($type === 'domain' && !DomainLedger::statusColumnsAvailable()) unset($fields['status_date']);
+        if ($type === 'setting' && !DomainLedger::isAvailable()) unset($fields['record_renewals']);
         // The offers log's three Display Settings come with it (DomainOffers)
         if ($type === 'user_set' && !DomainOffers::isAvailable()) {
             unset($fields['display_domain_offers'], $fields['display_domain_highest_offer'], $fields['display_domain_latest_offer']);

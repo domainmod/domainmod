@@ -288,17 +288,18 @@ class ReportTypesTest extends TestCase
         $this->assertStringContainsString('/history/', file_get_contents($root . '/_includes/layout/menu-main.inc.php'));
     }
 
-    // Every cost report is in the Reporting page's Costs section (Greg's choice, 2026-11-26), last on the page after
-    // Needs Attention and Renewals (Greg's choice, 2026-11-27, so what needs action comes first): Total Costs, the fees
-    // report, and the price comparisons, each as a menu card. Renewals holds two menu cards, and Needs Attention holds
-    // At-Risk Renewals' menu card and the Potential Problems tile.
+    // Every cost report is in the Reporting page's Costs section (Greg's choice, 2026-11-26), after Needs Attention and
+    // Renewals (Greg's choice, 2026-11-27, so what needs action comes first): Total Costs, the fees report, and the price
+    // comparisons, each as a menu card. Domain Investing comes last (Greg's choice, 2026-12-06), with the Domains for
+    // Sale and Profit and Loss tiles. Renewals holds two menu cards, and Needs Attention holds At-Risk Renewals' menu
+    // card and the Potential Problems tile.
     public function testTheReportingPageGroupsEveryCostReportUnderCosts(): void
     {
         $source = file_get_contents(dirname(__DIR__, 2) . '/reporting/index.php');
         preg_match_all('~<h2 class="h5[^"]*"><\?php echo _\(\'([^\']+)\'\); \?></h2>~', $source, $matches);
-        $this->assertSame(array('Needs Attention', 'Renewals', 'Costs'), $matches[1]);
+        $this->assertSame(array('Needs Attention', 'Renewals', 'Costs', 'Domain Investing'), $matches[1]);
         $start = strpos($source, "_('Costs'); ?></h2>");
-        $costs = substr($source, $start);
+        $costs = substr($source, $start, strpos($source, "_('Domain Investing'); ?></h2>") - $start);
         $last = -1;
         foreach (array("->landingLinks(_('Total Costs')", "->landingLinks(_('Registrar and Provider Fees')",
             "->landingLinks(_('Price Comparisons')") as $item) {
@@ -309,9 +310,16 @@ class ReportTypesTest extends TestCase
         }
         $this->assertSame(3, substr_count($costs, '->landingLinks('));
         $this->assertSame(1, substr_count($costs, "->landingLinks(_('Total Costs'), _('By category, IP address, month, owner, and more'), \$with_figures(DomainMOD\\ReportTypes::menu('costs', \$hosting_available),"));
-        // and the one tile, Domains for Sale (from 5.01.0), after them
-        $this->assertSame(1, substr_count($costs, '->landingTile('));
-        $this->assertGreaterThan($last, strpos($costs, "->landingTile('/domains/for-sale.php', _('Domains for Sale')"));
+        // and no tiles: Domains for Sale and Profit and Loss (both from 5.01.0) are Domain Investing's, in that order,
+        // and the section is drawn only when either tile is there
+        $this->assertSame(0, substr_count($costs, '->landingTile('));
+        $investing = substr($source, strpos($source, "_('Domain Investing'); ?></h2>"));
+        $this->assertSame(2, substr_count($investing, '->landingTile('));
+        $this->assertSame(0, substr_count($investing, '->landingLinks('));
+        $for_sale = strpos($investing, "->landingTile('/domains/for-sale.php', _('Domains for Sale')");
+        $this->assertNotFalse($for_sale);
+        $this->assertGreaterThan($for_sale, strpos($investing, "->landingTile('/reporting/domains/profit-loss.php', _('Profit and Loss')"));
+        $this->assertStringContainsString("if (\$for_sale_count !== null || \$profit_loss !== null) { ?>\n<h2 class=\"h5 mt-4 mb-3\"><?php echo _('Domain Investing'); ?></h2>", $source);
         $start = strpos($source, "_('Needs Attention'); ?></h2>");
         $attention = substr($source, $start, strpos($source, "_('Renewals'); ?></h2>") - $start);
         $this->assertSame(1, substr_count($attention, "->landingLinks(_('At-Risk Renewals')"));

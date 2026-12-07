@@ -28,7 +28,8 @@ namespace DomainMOD;
  * Upgrade Database. Part 1, 'for_sale', is the managed Marketplaces list (marketplaces), each domain's listings
  * (domain_listings), the for-sale columns on domains, the For Sale List's four settings, and the four Domains list
  * Display Settings. Part 2, 'offers', is the offers log (domain_offers, see DomainOffers) and its three Domains list
- * Display Settings. Profit and Loss adds its own part here.
+ * Display Settings. Part 3, 'ledger', is Profit and Loss (domain_transactions, see DomainLedger), each domain's
+ * status_date and status_revision, and settings.record_renewals.
  */
 class DomainInvesting
 {
@@ -38,6 +39,7 @@ class DomainInvesting
     // The parts
     const FOR_SALE = 'for_sale';
     const OFFERS = 'offers';
+    const LEDGER = 'ledger';
 
     // The empty date, as the other date columns use it
     const NOT_SET = '1970-01-01';
@@ -102,6 +104,34 @@ class DomainInvesting
                 'revision' => array('int unsigned', 'NO', '0'),
                 'created_by' => array('int unsigned', 'NO', '0'),
                 'insert_time' => array('datetime', 'NO', '1970-01-01 00:00:00'),
+                'update_time' => array('datetime', 'NO', '1970-01-01 00:00:00'))),
+        self::LEDGER => array(
+            'domains' => array(
+                'status_date' => array('date', 'NO', self::NOT_SET),
+                'status_revision' => array('int unsigned', 'NO', '0')),
+            'settings' => array(
+                'record_renewals' => array('tinyint', 'NO', '1')),
+            // The new table's columns the code reads and writes
+            'domain_transactions' => array(
+                'id' => array('int unsigned', 'NO', null),
+                'domain_id' => array('int unsigned', 'NO', null),
+                'type' => array('tinyint', 'NO', null),
+                'transaction_date' => array('date', 'NO', null),
+                'amount' => array('decimal(12,2)', 'NO', null),
+                'currency_id' => array('int unsigned', 'NO', null),
+                'booked_amount' => array('decimal(12,2)', 'NO', null),
+                'booked_currency_id' => array('int unsigned', 'NO', null),
+                'years' => array('tinyint unsigned', 'NO', '0'),
+                'paid_through' => array('date', 'NO', self::NOT_SET),
+                'method' => array('tinyint', 'NO', '0'),
+                'marketplace_id' => array('int unsigned', 'NO', '0'),
+                'source' => array('tinyint', 'NO', '1'),
+                'offer_id' => array('int unsigned', 'NO', '0'),
+                'period_id' => array('int unsigned', 'NO', '0'),
+                'notes' => array('longtext', 'NO', null),
+                'revision' => array('int unsigned', 'NO', '0'),
+                'created_by' => array('int unsigned', 'NO', '0'),
+                'insert_time' => array('datetime', 'NO', '1970-01-01 00:00:00'),
                 'update_time' => array('datetime', 'NO', '1970-01-01 00:00:00'))));
 
     /*
@@ -147,23 +177,33 @@ class DomainInvesting
                 'display_domain_highest_offer' => array('TINYINT(1)', "'0'", 'display_domain_offers',
                     "CONCAT('', `display_domain_highest_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_highest_offer` BETWEEN -128 AND 127"),
                 'display_domain_latest_offer' => array('TINYINT(1)', "'0'", 'display_domain_highest_offer',
-                    "CONCAT('', `display_domain_latest_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_latest_offer` BETWEEN -128 AND 127"))));
+                    "CONCAT('', `display_domain_latest_offer`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_latest_offer` BETWEEN -128 AND 127"))),
+        self::LEDGER => array(
+            'domains' => array(
+                'status_date' => array('DATE', "'" . self::NOT_SET . "'", 'for_sale_date',
+                    "CAST(`status_date` AS CHAR) REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"),
+                'status_revision' => array('INT(10) UNSIGNED', "'0'", 'status_date',
+                    "CONCAT('', `status_revision`) REGEXP '^[0-9]{1,10}$' AND `status_revision` <= 4294967295")),
+            'settings' => array(
+                'record_renewals' => array('TINYINT(1)', "'1'", 'for_sale_language',
+                    "CONCAT('', `record_renewals`) REGEXP '^-?[0-9]{1,3}$' AND `record_renewals` BETWEEN -128 AND 127"))));
 
     // Each part's new tables (see tableSql()), in the order they're created
-    const TABLES = array(self::FOR_SALE => array('marketplaces', 'domain_listings'), self::OFFERS => array('domain_offers'));
+    const TABLES = array(self::FOR_SALE => array('marketplaces', 'domain_listings'), self::OFFERS => array('domain_offers'),
+        self::LEDGER => array('domain_transactions'));
 
     /*
      * Each part's tables that must also be sound (see isAvailable()): InnoDB, with id as their primary key, id
      * AUTO_INCREMENT, and no other unique index (DomainHealth::tableIsSound()). A log changed to another engine or given
      * an extra unique key outside a restore is treated as unavailable rather than written to.
      */
-    const SOUND_TABLES = array(self::OFFERS => array('domain_offers'));
+    const SOUND_TABLES = array(self::OFFERS => array('domain_offers'), self::LEDGER => array('domain_transactions'));
 
     /*
      * The tables whose rows deleteForDomains() deletes that must be InnoDB, or a domain can't be deleted (see
      * deleteRefusal()), since a delete that doesn't roll back could lose their rows when the domain's delete rolls back
      */
-    const DELETE_NEEDS_INNODB = array('domain_offers');
+    const DELETE_NEEDS_INNODB = array('domain_offers', 'domain_transactions');
 
     // Whether each part is there, by connection and part (see isAvailable())
     protected static $available = array();
@@ -273,7 +313,7 @@ class DomainInvesting
                     SELECT TABLE_NAME, COLUMN_NAME
                     FROM INFORMATION_SCHEMA.COLUMNS
                     WHERE TABLE_SCHEMA = DATABASE()
-                      AND TABLE_NAME IN ('marketplaces', 'domain_listings', 'domain_offers')")->fetchAll(\PDO::FETCH_NUM) as $row) {
+                      AND TABLE_NAME IN ('marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')")->fetchAll(\PDO::FETCH_NUM) as $row) {
                     $columns[strtolower((string) $row[0])][] = strtolower((string) $row[1]);
                 }
                 self::$tables[$key] = $columns;
@@ -339,6 +379,36 @@ class DomainInvesting
             PRIMARY KEY  (`id`),
             KEY `domain_date` (`domain_id`, `offer_date`),
             KEY `date_domain` (`offer_date`, `domain_id`),
+            KEY `marketplace_id` (`marketplace_id`, `domain_id`)
+        ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
+
+            // Profit and Loss's ledger (part 3, see DomainLedger): one row per amount paid or received for a domain
+            case 'domain_transactions':
+                return "
+        CREATE TABLE IF NOT EXISTS `domain_transactions` (
+            `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+            `domain_id` INT(10) UNSIGNED NOT NULL,
+            `type` TINYINT(2) NOT NULL,
+            `transaction_date` DATE NOT NULL,
+            `amount` DECIMAL(12,2) NOT NULL,
+            `currency_id` INT(10) UNSIGNED NOT NULL,
+            `booked_amount` DECIMAL(12,2) NOT NULL,
+            `booked_currency_id` INT(10) UNSIGNED NOT NULL,
+            `years` TINYINT(3) UNSIGNED NOT NULL DEFAULT '0',
+            `paid_through` DATE NOT NULL DEFAULT '" . self::NOT_SET . "',
+            `method` TINYINT(2) NOT NULL DEFAULT '0',
+            `marketplace_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `source` TINYINT(2) NOT NULL DEFAULT '1',
+            `offer_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `period_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `notes` LONGTEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL,
+            `revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `created_by` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            PRIMARY KEY  (`id`),
+            KEY `domain_date` (`domain_id`, `transaction_date`),
+            KEY `date_domain` (`transaction_date`, `domain_id`),
             KEY `marketplace_id` (`marketplace_id`, `domain_id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
 
@@ -1023,7 +1093,7 @@ class DomainInvesting
     }
 
     // The tables deleteForDomains() deletes from
-    const DELETE_TABLES = array('domain_listings', 'domain_offers');
+    const DELETE_TABLES = array('domain_listings', 'domain_offers', 'domain_transactions');
 
     // The DELETE_TABLES that exist with their domain_id (tableExists()), read once for a delete, so its refusal and its
     // deletes always agree on which tables are there
@@ -1065,12 +1135,14 @@ class DomainInvesting
         switch ($table) {
             case 'domain_offers':
                 return _("The offers log table needs repair, so domains can't be deleted until it's restored or repaired.");
+            case 'domain_transactions':
+                return _("The Profit and Loss table needs repair, so domains can't be deleted until it's restored or repaired.");
         }
         throw new \InvalidArgumentException('Unknown domain investing table');
     }
 
     /*
-     * Deletes the domains' listings and offers (and, once Profit and Loss is built, their ledger rows), inside the
+     * Deletes the domains' listings, offers, and ledger rows (Profit and Loss), inside the
      * caller's transaction, after it has locked the domains. Called beside the delete of their custom field data on both
      * delete paths (the edit page's and the Bulk Updater's). Each table is checked on its own, by whether it exists with
      * its domain_id (tableExists()), not by its part's availability, so a part turned off by an unrelated misshapen column never
@@ -1081,7 +1153,7 @@ class DomainInvesting
     public static function deleteForDomains(\PDO $pdo, $domain_ids)
     {
         $domain_ids = array_values(array_unique(array_map('intval', (array) $domain_ids)));
-        $deleted = array('domain_listings' => 0, 'domain_offers' => 0);
+        $deleted = array('domain_listings' => 0, 'domain_offers' => 0, 'domain_transactions' => 0);
         if (!$domain_ids) return $deleted;
 
         $there = self::deleteTablesThere($pdo);
@@ -1094,7 +1166,8 @@ class DomainInvesting
         if ($refusal !== '') throw new DomainDeleteRefused($refusal);
 
         $deletes = array('domain_listings' => "DELETE FROM domain_listings WHERE domain_id IN (",
-            'domain_offers' => "DELETE FROM domain_offers WHERE domain_id IN (");
+            'domain_offers' => "DELETE FROM domain_offers WHERE domain_id IN (",
+            'domain_transactions' => "DELETE FROM domain_transactions WHERE domain_id IN (");
         foreach ($deletes as $table => $delete) {
             if (!in_array($table, $there, true)) continue;
             foreach (array_chunk($domain_ids, 1000) as $chunk) {

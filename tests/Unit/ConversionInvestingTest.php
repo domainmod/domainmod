@@ -195,4 +195,46 @@ class ConversionInvestingTest extends TestCase
         $this->assertGreaterThan($write, strpos($source, '$conversion->dropOtherRates($_SESSION[\'s_user_id\'], $kept_rate_ids);'));
     }
 
+    // The ledger's currencies, paid and booked, join the investing currencies only while Profit and Loss is there
+    public function testTheLedgersCurrenciesJoinWithTheirPart(): void
+    {
+        \DomainMOD\DomainInvesting::resetAvailable();
+        $pdo = new \DomainMOD\Tests\Support\RecordingPdo();
+        $conversion = \DomainMOD\Tests\Support\Instance::withoutConstructor(Conversion::class, array('deeb' => (object) array('cnxx' => $pdo)));
+        $property = new \ReflectionProperty(\DomainMOD\DomainInvesting::class, 'available');
+        $set = function (array $parts) use ($property, $pdo) {
+            $available = array();
+            foreach ($parts as $part) $available[spl_object_id($pdo) . ':' . $part] = true;
+            foreach (array(\DomainMOD\DomainInvesting::FOR_SALE, \DomainMOD\DomainInvesting::OFFERS, \DomainMOD\DomainInvesting::LEDGER) as $part) {
+                $available += array(spl_object_id($pdo) . ':' . $part => false);
+            }
+            $property->setValue(null, $available);
+        };
+        $set(array(\DomainMOD\DomainInvesting::FOR_SALE));
+        $this->assertStringNotContainsString('domain_transactions', $conversion->investingCurrencies());
+        $set(array(\DomainMOD\DomainInvesting::FOR_SALE, \DomainMOD\DomainInvesting::LEDGER));
+        $sql = $conversion->investingCurrencies();
+        $this->assertStringContainsString("SELECT currency_id\n               FROM domain_transactions\n               WHERE currency_id <> 0", $sql);
+        $this->assertStringContainsString("SELECT booked_currency_id\n               FROM domain_transactions\n               WHERE booked_currency_id <> 0", $sql);
+        \DomainMOD\DomainInvesting::resetAvailable();
+    }
+
+    // An administrator's change to a user's default currency drops that user's rates into the old one, as the Profile
+    // page does, keeping only the new currency's own rate, and looks up none
+    public function testEditUserDropsTheRatesIntoTheOldCurrency(): void
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/admin/users/edit.php');
+        $read = strpos($source, "SELECT default_currency\n            FROM user_settings\n            WHERE user_id = :user_id\n            FOR UPDATE");
+        $update = strpos($source, 'UPDATE user_settings', (int) $read);
+        $this->assertNotFalse($read);
+        $this->assertGreaterThan($read, $update);
+        $drop = strpos($source, "if (\$old_currency !== '' && \$old_currency !== (string) \$new_currency) {", $update);
+        $this->assertNotFalse($drop);
+        $branch = substr($source, $drop, strpos($source, "\n        }\n", $drop) - $drop);
+        $this->assertStringContainsString('$user_conversion->writeRates($uid, array((int) $new_currency_id => 1));', $branch);
+        $this->assertStringContainsString('$user_conversion->dropOtherRates($uid, $kept_rate_ids);', $branch);
+        $this->assertStringNotContainsString('getConvRate', $branch);
+        $this->assertStringNotContainsString('ensureRates', $branch);
+    }
+
 } //@formatter:on

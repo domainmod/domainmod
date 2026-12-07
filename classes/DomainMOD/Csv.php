@@ -23,7 +23,15 @@ namespace DomainMOD;
 
 class Csv
 {
-    const COLUMNS = 64; // the number of columns in the CSV Import Template
+    const COLUMNS = 64; // the number of columns in the CSV Import Template before 5.01.0
+    /*
+     * The template's width from 5.01.0: the 64 columns followed by fifteen for domain investing, in this order (see
+     * importInvesting()). A file may use either width, and every row has one of the two.
+     */
+    const WIDE_COLUMNS = 79;
+    const INVESTING_COLUMNS = array('for_sale', 'asking_price', 'min_offer', 'sale_listing_currency', 'listed_on',
+        'purchase_price', 'purchase_currency', 'purchase_date', 'acquisition_method', 'purchase_years', 'purchase_marketplace',
+        'sale_price', 'sale_currency', 'sale_date', 'sale_marketplace');
 
     public $assets;
     public $conversion;
@@ -40,6 +48,9 @@ class Csv
     // a stored domain (name => parent name)
     public $subdomain_names = array();
     public $look_like_subdomains = array();
+    // The for-sale and Profit and Loss parts of rows that were skipped, each with its domain and why (the domain itself
+    // was still imported)
+    public $investing_notes = array();
     // Whether parse() stopped because the hostname lock was busy (see Subdomains)
     public $busy = false;
 
@@ -81,6 +92,17 @@ class Csv
         // snapshot before the import's locking reads
         Hosting::legacyDomainColumn($this->deeb->cnxx);
 
+        // The fifteen domain investing columns are imported only while the Profit and Loss part is there, with the rates
+        // their rows need fetched in one pass here, before the transaction and its locks (see investingRates())
+        $investing = DomainLedger::isAvailable($this->deeb->cnxx);
+        // (without it, the database version decides what the skipped rows' note says: repair the table, or upgrade first)
+        $investing_table = !$investing && version_compare((string) $this->deeb->cnxx->query("
+            SELECT db_version
+            FROM settings")->fetchColumn(), DomainInvesting::AVAILABLE_FROM, '>=');
+        $investing_booked = $investing ? DomainLedger::defaultCurrency($this->deeb->cnxx, $user_id) : array(0, '');
+        $investing_rates = $investing ? $this->investingRates($filename, $investing_booked[1]) : array();
+        $investing_marketplaces = $investing ? $this->marketplacesByName() : array();
+
         // From the 5.0.0 update, the import holds the hostname lock until after its commit, so a subdomain with one of
         // its names can't be saved in between (see Subdomains). Without it, nothing is imported.
         $subdomains_on = Subdomains::isAvailable($this->deeb->cnxx);
@@ -107,6 +129,13 @@ class Csv
         $this->domainadd->credential_writer = KeyState::writer($this->deeb->cnxx);
         $history_costs = $history_op->captureCosts('domain');
         $this->domainadd->domain->history_op = $history_op;
+
+        // The marketplaces the investing columns can name, locked (LOCK IN SHARE MODE) so none can be deleted before the
+        // commit, with the names read again from the locked rows (see marketplacesByName())
+        if ($investing && $investing_marketplaces) {
+            $investing_marketplaces = $this->marketplacesByName(DomainInvesting::lockMarketplaces($this->deeb->cnxx,
+                array_values($investing_marketplaces)));
+        }
 
         $user_currency = $this->user->getDefaultCurrency($user_id);
 
@@ -232,7 +261,19 @@ class Csv
                     $this->credential_error = $e->getMessage();
                     return false;
                 }
-                if ($added === true && $parent) $this->look_like_subdomains[$domain] = $parent['name'];
+                if ($added !== false && $parent) $this->look_like_subdomains[$domain] = $parent['name'];
+                // The row's own listings, Purchase, and Sale, only for a domain it really added (a skipped duplicate never
+                // gains another row's details)
+                if ($added !== false && $investing && count($row) === self::WIDE_COLUMNS) {
+                    $this->importInvesting($history_op, (int) $added, $domain, array_slice($row, self::COLUMNS),
+                        $row[11], $user_id, $investing_booked, $investing_rates, $investing_marketplaces);
+                } elseif ($added !== false && count($row) === self::WIDE_COLUMNS
+                    && implode('', array_map('trim', array_slice($row, self::COLUMNS))) !== '') {
+                    // Filled-in investing columns that can't be saved are reported, never dropped without a word
+                    $this->investingNote($domain, $investing_table
+                        ? _("Its for-sale, Purchase, and Sale columns weren't imported, because the marketplace or Profit and Loss tables need repair.")
+                        : _("Its for-sale, Purchase, and Sale columns weren't imported, because the database needs to be upgraded first."));
+                }
 
             }
 
@@ -343,7 +384,7 @@ class Csv
 
             $row_number++;
             if ($this->isBlankRow($row)) continue;
-            if (count($row) === self::COLUMNS) continue;
+            if (count($row) === self::COLUMNS || count($row) === self::WIDE_COLUMNS) continue;
 
             // Only the first few are kept, since a large file could have millions.
             $this->invalid_row_count++;
@@ -354,6 +395,243 @@ class Csv
         fclose($handle);
 
         return $this->invalid_row_count === 0;
+    }
+
+    /*
+     * The rates the domain investing columns need, fetched before the import's transaction (each is a network request),
+     * from each wide row's purchase and sale currencies (the fee currency when blank) into the user's currency $booked_code,
+     * as array(currency code => rate or null)
+     */
+    public function investingRates($filename, $booked_code)
+    {
+        $codes = array();
+        $handle = fopen($filename, "r");
+        if ($handle === false) return array();
+        $row_number = 0;
+        while (($row = fgetcsv($handle, null, ',', '"', '')) !== false) {
+            $row_number++;
+            if ($row_number === 1 || $this->isBlankRow($row) || count($row) !== self::WIDE_COLUMNS) continue;
+            $columns = array_combine(self::INVESTING_COLUMNS, array_slice($row, self::COLUMNS));
+            foreach (array('purchase', 'sale') as $part) {
+                if (trim((string) $columns[$part . '_price']) === '') continue;
+                $code = strtoupper(trim((string) $columns[$part . '_currency']));
+                if ($code === '') $code = self::feeCurrencyCode($row[11]);
+                $codes[$code] = true;
+            }
+        }
+        fclose($handle);
+        // Only the codes of currencies DomainMOD has (any other skips its part of the row), so nothing else is sent to
+        // the rate provider
+        $known = array();
+        $known_codes = $this->deeb->cnxx->query("
+            SELECT currency
+            FROM currencies")->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($known_codes as $known_code) $known[strtoupper((string) $known_code)] = true;
+        $codes = array_intersect_key($codes, $known);
+        // The lookups share one time limit (see DomainLedger::withRateBudget()), so a provider that stops answering can't
+        // hold the import: a code it doesn't reach has no rate, as a failed lookup has
+        return DomainLedger::withRateBudget(function () use ($codes, $booked_code) {
+            $rates = array();
+            foreach (array_keys($codes) as $code) {
+                $rates[$code] = $code === (string) $booked_code ? '1' : DomainLedger::fetchRate($code, (string) $booked_code);
+            }
+            return $rates;
+        });
+    }
+
+    // The marketplaces by name, ignoring case (names are unique that way), as array(lowercase name => id), from $rows (id =>
+    // name) or every marketplace
+    public function marketplacesByName(?array $rows = null)
+    {
+        $names = array();
+        foreach ($rows ?? DomainInvesting::marketplaces($this->deeb->cnxx) as $id => $name) {
+            $names[mb_strtolower(trim(htmlspecialchars_decode((string) $name, ENT_QUOTES)), 'UTF-8')] = (int) $id;
+        }
+        return $names;
+    }
+
+    // A row's fee currency as the import uses it: its code, or USD when it's blank, as DomainAdd does
+    public static function feeCurrencyCode($fee_currency)
+    {
+        $code = strtoupper(trim((string) $fee_currency));
+        return $code === '' ? 'USD' : $code;
+    }
+
+    // A note for a skipped part of a row (the domain itself was imported)
+    protected function investingNote($domain, $message)
+    {
+        $this->investing_notes[] = array((string) $domain, (string) $message);
+    }
+
+    /*
+     * A new domain's for-sale details, listings, Purchase, and Sale from its row's fifteen investing columns ($columns,
+     * in INVESTING_COLUMNS' order), in the import's transaction and Change History action (section 6.6 of the plan).
+     * Each part that can't be saved is skipped and noted ($investing_notes), never stopping the rest.
+     */
+    public function importInvesting(ChangeHistoryOperation $history_op, $domain_id, $domain, array $columns, $fee_currency,
+                                    $user_id, array $booked, array $rates, array $marketplaces)
+    {
+        $pdo = $this->deeb->cnxx;
+        $c = array_combine(self::INVESTING_COLUMNS, array_map(function ($value) {
+            return trim((string) $value);
+        }, $columns));
+        $today = $this->time->userToday();
+        $timestamp = $this->time->stamp();
+        $stmt = $pdo->prepare("
+            SELECT active
+            FROM domains
+            WHERE id = :domain_id");
+        $stmt->bindValue('domain_id', (int) $domain_id, \PDO::PARAM_INT);
+        $stmt->execute();
+        $active = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+        $fee_code = self::feeCurrencyCode($fee_currency);
+        $currency_of = function ($code) use ($pdo, $fee_code) {
+            $code = strtoupper($code === '' ? $fee_code : $code);
+            return array($code, (int) DomainInvesting::currencyId($pdo, $code));
+        };
+        $marketplace_of = function ($name) use ($marketplaces) {
+            $key = mb_strtolower(trim($name), 'UTF-8');
+            return $key === '' ? 0 : ($marketplaces[$key] ?? -1);
+        };
+
+        // For sale: yes or no (blank is no, and Sold or Expired is always no), the prices, their currency, and the listings
+        $for_sale = in_array(strtolower($c['for_sale']), array('yes', '1', 'y', 'true'), true) && !DomainInvesting::isClosedStatus($active) ? 1 : 0;
+        list($asking_error, $asking) = DomainInvesting::parsePrice($c['asking_price']);
+        list($min_error, $min) = DomainInvesting::parsePrice($c['min_offer']);
+        list(, $sale_listing_currency_id) = $currency_of($c['sale_listing_currency']);
+        if ($asking_error !== '' || $min_error !== '') {
+            $this->investingNote($domain, _("Its for-sale prices weren't valid amounts, so they weren't saved."));
+            $asking = $min = '0.00';
+        } elseif (DomainInvesting::priceOrderError($asking, $min) !== '') {
+            // The domain forms' rule (see DomainInvesting::priceOrderError())
+            $this->investingNote($domain, _("Its Minimum Offer was more than its Asking Price, so its prices weren't saved."));
+            $asking = $min = '0.00';
+        }
+        $priced = !DomainInvesting::isZero($asking) || !DomainInvesting::isZero($min);
+        if ($priced && $sale_listing_currency_id === 0) {
+            $this->investingNote($domain, _("Its sale listing currency wasn't found, so its prices weren't saved."));
+            $asking = $min = '0.00';
+            $priced = false;
+        }
+        $listings = array();
+        foreach ($c['listed_on'] === '' ? array() : explode('|', $c['listed_on']) as $name) {
+            $marketplace_id = $marketplace_of($name);
+            if ($marketplace_id > 0) {
+                $listings[$marketplace_id] = '';
+            } elseif (trim($name) !== '') {
+                /* TRANSLATORS: %s is a marketplace name from the file. */
+                $this->investingNote($domain, sprintf(_('The marketplace %s wasn\'t found, so that listing was skipped.'), trim($name)));
+            }
+        }
+        if ($for_sale === 1 || $priced || $listings) {
+            $stmt = $pdo->prepare("
+                UPDATE domains
+                SET for_sale = :for_sale,
+                    for_sale_date = :for_sale_date,
+                    asking_price = :asking_price,
+                    min_offer = :min_offer,
+                    sale_currency_id = :sale_currency_id
+                WHERE id = :domain_id");
+            $stmt->bindValue('for_sale', $for_sale, \PDO::PARAM_INT);
+            $stmt->bindValue('for_sale_date', $for_sale === 1 ? $today : DomainInvesting::NOT_SET, \PDO::PARAM_STR);
+            $stmt->bindValue('asking_price', $asking, \PDO::PARAM_STR);
+            $stmt->bindValue('min_offer', $min, \PDO::PARAM_STR);
+            $stmt->bindValue('sale_currency_id', $priced ? $sale_listing_currency_id : 0, \PDO::PARAM_INT);
+            $stmt->bindValue('domain_id', (int) $domain_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            if ($listings) DomainInvesting::writeListings($pdo, (int) $domain_id, array(), $listings, $timestamp);
+        }
+
+        // The Purchase and the Sale, each only when its price is filled in
+        $book = function ($part, $type, array $extra) use ($pdo, $history_op, $domain_id, $domain, $c, $currency_of, $marketplace_of,
+            $booked, $rates, $user_id, $today, $timestamp) {
+            if ($c[$part . '_price'] === '') return null;
+            $label = $part === 'purchase' ? _('Its purchase') : _('Its sale');
+            list($error, $amount) = DomainLedger::parseAmount($c[$part . '_price']);
+            if ($error !== '') {
+                /* TRANSLATORS: %1$s is "Its purchase" or "Its sale", and %2$s why it was skipped. */
+                $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), $label, $error));
+                return null;
+            }
+            list($code, $currency_id) = $currency_of($c[$part . '_currency']);
+            if ($currency_id === 0) {
+                $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), $label, _("Its currency wasn't found.")));
+                return null;
+            }
+            $date = $c[$part . '_date'] === '' ? $today : $c[$part . '_date'];
+            if (!DomainLedger::dateInRange($date, $today)) {
+                /* TRANSLATORS: %1$s is the earliest date that can be saved, 1985-01-01, and %2$s is today's date. */
+                $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), $label,
+                    sprintf(_('Enter a date from %1$s to %2$s, as YYYY-MM-DD.'), DomainLedger::EARLIEST_DATE, $today)));
+                return null;
+            }
+            if (isset($extra['not_before']) && strcmp($date, $extra['not_before']) < 0) {
+                $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), $label, _("Its date is before the domain's purchase.")));
+                return null;
+            }
+            $marketplace_id = $marketplace_of($c[$part . '_marketplace']);
+            if ($marketplace_id < 0) {
+                /* TRANSLATORS: %s is a marketplace name from the file. */
+                $this->investingNote($domain, sprintf(_('The marketplace %s wasn\'t found, so it was left out.'), $c[$part . '_marketplace']));
+                $marketplace_id = 0;
+            }
+            if ((int) $currency_id === (int) $booked[0]) {
+                $booked_amount = $amount;
+            } else {
+                $booked_amount = DomainLedger::bookedFromRate($pdo, $amount, $rates[$code] ?? null);
+                if ($booked_amount === null) {
+                    /* TRANSLATORS: %s is a currency code, such as USD. */
+                    $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), $label,
+                        sprintf(_('No conversion rate into %s could be found.'), (string) $booked[1])));
+                    return null;
+                }
+            }
+            $values = $extra + array('type' => $type, 'date' => $date, 'amount' => $amount, 'currency_id' => $currency_id,
+                'booked_amount' => $booked_amount, 'booked_currency_id' => (int) $booked[0], 'source' => DomainLedger::SOURCE_IMPORTED,
+                'marketplace_id' => $marketplace_id);
+            unset($values['not_before']);
+            return array(DomainLedger::book($pdo, $history_op, $domain_id, $values, $user_id, $timestamp), $date);
+        };
+
+        $methods = array('hand' => DomainLedger::METHOD_HAND, 'aftermarket' => DomainLedger::METHOD_AFTERMARKET,
+            'auction' => DomainLedger::METHOD_AUCTION, 'backorder' => DomainLedger::METHOD_BACKORDER, 'other' => DomainLedger::METHOD_OTHER);
+        $method = $methods[strtolower($c['acquisition_method'])] ?? ($c['acquisition_method'] === '' ? DomainLedger::METHOD_OTHER : 0);
+        $years = 0;
+        $purchase_ok = true;
+        if ($c['purchase_price'] !== '') {
+            if ($method === 0) {
+                $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), _('Its purchase'),
+                    _('Its acquisition method should be hand, aftermarket, auction, backorder, or other.')));
+                $purchase_ok = false;
+            } elseif ($c['purchase_years'] !== '') {
+                // Years (1 to 10, or blank, stored as 0) are kept only for Hand Registered
+                $years = preg_match('/^(10|[1-9])$/', $c['purchase_years']) ? (int) $c['purchase_years'] : 0;
+                if ($years === 0) {
+                    /* TRANSLATORS: %s is the most years a renewal can pay for, 10. */
+                    $this->investingNote($domain, sprintf(_('%1$s was skipped: %2$s'), _('Its purchase'),
+                        sprintf(_('Enter a whole number of years from 1 to %s, or leave it blank.'), DomainLedger::MAX_YEARS)));
+                    $purchase_ok = false;
+                }
+                if ($method !== DomainLedger::METHOD_HAND) $years = 0;
+            }
+        }
+        // A Hand Registered Purchase has no marketplace
+        $purchase = $purchase_ok ? $book('purchase', DomainLedger::TYPE_PURCHASE, array('method' => $method, 'years' => $years)
+            + ($method === DomainLedger::METHOD_HAND ? array('marketplace_id' => 0) : array())) : null;
+        $sale = $book('sale', DomainLedger::TYPE_SALE, array('period_id' => $purchase !== null ? $purchase[0] : 0)
+            + ($purchase !== null ? array('not_before' => $purchase[1]) : array()));
+
+        // A Sale recorded for a domain imported as Sold sets its closing date (any other Sold or Expired one stays Unknown)
+        if ($sale !== null && $active === DomainLedger::STATUS_SOLD && DomainLedger::statusColumnsAvailable($pdo)) {
+            $stmt = $pdo->prepare("
+                UPDATE domains
+                SET status_date = :status_date
+                WHERE id = :domain_id");
+            $stmt->bindValue('status_date', $sale[1], \PDO::PARAM_STR);
+            $stmt->bindValue('domain_id', (int) $domain_id, \PDO::PARAM_INT);
+            $stmt->execute();
+        }
     }
 
     // fgetcsv() returns a blank line as a single null field.

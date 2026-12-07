@@ -331,4 +331,172 @@ class CsvTest extends TestCase
         $this->assertSame(array('checkForDnsProfile', 'checkForFee'), $direct[1]);
     }
 
+    // From 5.01.0 the template has the fifteen domain investing columns after the 64, and a file of either width passes
+    public function testBothWidthsPass()
+    {
+        $this->assertSame(79, Csv::WIDE_COLUMNS);
+        $this->assertCount(Csv::WIDE_COLUMNS - Csv::COLUMNS, Csv::INVESTING_COLUMNS);
+        $this->assertSame(array(true, array(), 0), $this->checked(self::row() . "\n" . self::row(Csv::WIDE_COLUMNS) . "\n"));
+        $this->assertSame(array(false, array(2), 1), $this->checked(self::row() . "\n" . self::row(70) . "\n"));
+        $sample = file(dirname(__DIR__, 2) . '/import-template-sample.csv');
+        foreach ($sample as $line) $this->assertCount(Csv::WIDE_COLUMNS, str_getcsv($line, ',', '"', ''));
+    }
+
+    // An importer with a database answering $answers (a domain whose status is $active), today 2026-12-06, and the
+    // fifteen columns from $columns
+    private function investing($active, array $columns, array $marketplaces = array('sedo' => 3), array $rates = array(),
+                                $status_columns = false)
+    {
+        $pdo = new class(array('SELECT active' => array(array(array('active' => $active))),
+            'FROM currencies' => function ($sql, $params) {
+                // the Change History's codes, or one currency by its code
+                if (strpos($sql, 'SELECT id, currency') !== false) return array(array('id' => 1, 'currency' => 'USD'), array('id' => 2, 'currency' => 'EUR'));
+                return array(array('id' => array('USD' => 1, 'EUR' => 2)[$params['currency'] ?? ''] ?? 0));
+            },
+            'SELECT db_version' => array(array(array('db_version' => '4.0'))))) extends RecordingPdo {
+            public function lastInsertId(?string $name = null): string|false
+            {
+                return '42';
+            }
+        };
+        $time = $this->createStub(\DomainMOD\Time::class);
+        $time->method('userToday')->willReturn('2026-12-06');
+        $time->method('stamp')->willReturn('2026-12-06 10:00:00');
+        $csv = Instance::withoutConstructor(Csv::class, array('deeb' => (object) array('cnxx' => $pdo), 'time' => $time));
+        $values = array_merge(array_fill_keys(Csv::INVESTING_COLUMNS, ''), $columns);
+        // With $status_columns, the database answers as one from 5.01.0, with the domain status columns (only for this call)
+        $cache = new \ReflectionProperty(\DomainMOD\DomainLedger::class, 'status_available');
+        if ($status_columns) $cache->setValue(null, array(spl_object_id($pdo) => true) + $cache->getValue());
+        try {
+            $csv->importInvesting($this->createStub(\DomainMOD\ChangeHistoryOperation::class), 9, 'example.com',
+                array_values($values), 'USD', 7, array(1, 'USD'), $rates, $marketplaces);
+        } finally {
+            $saved = $cache->getValue();
+            unset($saved[spl_object_id($pdo)]);
+            $cache->setValue(null, $saved);
+        }
+        return array($pdo, $csv->investing_notes);
+    }
+
+    // A row's Purchase and Sale are booked as imported entries, with the Sale linked to the Purchase, and a listing on an
+    // unknown marketplace is skipped with a note
+    // While Profit and Loss needs repair, a wide row's filled-in investing columns are reported for its domain rather
+    // than dropped without a word (a row with them all blank says nothing)
+    public function testInvestingColumnsThatCantBeSavedAreReported()
+    {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/classes/DomainMOD/Csv.php');
+        $this->assertMatchesRegularExpression('/\\} elseif \(\$added !== false && count\(\$row\) === self::WIDE_COLUMNS\s+&& implode\(\'\', array_map\(\'trim\', array_slice\(\$row, self::COLUMNS\)\)\) !== \'\'\) \{[^}]+\$this->investingNote\(\$domain, \$investing_table\s+\? _\("Its for-sale, Purchase, and Sale columns weren\'t imported, because the marketplace or Profit and Loss tables need repair\."\)\s+: _\("Its for-sale, Purchase, and Sale columns weren\'t imported, because the database needs to be upgraded first\."\)\);/', $source);
+        // (which of the two is worked out before the import's transaction)
+        $this->assertLessThan(strpos($source, '$this->deeb->cnxx->beginTransaction()'), strpos($source, "\$investing_table = !\$investing && version_compare("));
+        $this->assertStringContainsString("FROM settings\")->fetchColumn(), DomainInvesting::AVAILABLE_FROM, '>=');", $source);
+    }
+
+    public function testAWideRowsPurchaseAndSale()
+    {
+        list($pdo, $notes) = $this->investing(1, array('for_sale' => 'yes', 'asking_price' => '500', 'listed_on' => 'Sedo|Nowhere',
+            'purchase_price' => '100', 'acquisition_method' => 'aftermarket', 'purchase_date' => '2026-01-01', 'sale_price' => '300',
+            'sale_currency' => 'USD', 'sale_date' => '2026-06-01'));
+        $inserts = $pdo->statementsWith('INSERT INTO domain_transactions');
+        $this->assertCount(2, $inserts);
+        $this->assertSame(array(1, '2026-01-01', '100.00', 2, 3), array($inserts[0]['params']['type'], $inserts[0]['params']['transaction_date'],
+            $inserts[0]['params']['amount'], $inserts[0]['params']['method'], $inserts[0]['params']['source']));
+        $this->assertSame(array(5, '300.00', 42), array($inserts[1]['params']['type'], $inserts[1]['params']['amount'], $inserts[1]['params']['period_id']));
+        $this->assertCount(1, $pdo->statementsWith('INSERT INTO domain_listings'));
+        $this->assertSame(array(array('example.com', "The marketplace Nowhere wasn't found, so that listing was skipped.")), $notes);
+        // a held domain's closing date isn't touched
+        $this->assertCount(0, $pdo->statementsWith('SET status_date'));
+    }
+
+    // A Minimum Offer above the Asking Price is refused, as the domain forms refuse it, and an equal one is kept
+    public function testForSalePricesKeepTheFormsOrder()
+    {
+        list($pdo, $notes) = $this->investing(1, array('for_sale' => 'yes', 'asking_price' => '500', 'min_offer' => '750',
+            'sale_listing_currency' => 'USD'));
+        $update = $pdo->statementsWith('asking_price = :asking_price');
+        $this->assertSame(array('0.00', '0.00'), array($update[0]['params']['asking_price'], $update[0]['params']['min_offer']));
+        $this->assertSame(array(array('example.com', "Its Minimum Offer was more than its Asking Price, so its prices weren't saved.")), $notes);
+        list($pdo, $notes) = $this->investing(1, array('for_sale' => 'yes', 'asking_price' => '500', 'min_offer' => '500',
+            'sale_listing_currency' => 'USD'));
+        $update = $pdo->statementsWith('asking_price = :asking_price');
+        $this->assertSame(array('500.00', '500.00'), array($update[0]['params']['asking_price'], $update[0]['params']['min_offer']));
+        $this->assertSame(array(), $notes);
+    }
+
+    // A blank sale_date is today, and an invalid one skips the Sale (the Purchase is still imported)
+    public function testTheSaleDate()
+    {
+        list($pdo) = $this->investing(1, array('sale_price' => '300'));
+        $this->assertSame('2026-12-06', $pdo->statementsWith('INSERT INTO domain_transactions')[0]['params']['transaction_date']);
+        list($pdo, $notes) = $this->investing(1, array('purchase_price' => '100', 'acquisition_method' => 'hand', 'purchase_years' => '2',
+            'sale_price' => '300', 'sale_date' => '2026-13-01'));
+        $inserts = $pdo->statementsWith('INSERT INTO domain_transactions');
+        $this->assertCount(1, $inserts);
+        $this->assertSame(array(1, 2, 0), array($inserts[0]['params']['type'], $inserts[0]['params']['years'], $inserts[0]['params']['marketplace_id']));
+        $this->assertStringStartsWith('Its sale was skipped', $notes[0][1]);
+        // and a Sale dated before the Purchase is skipped too
+        list($pdo, $notes) = $this->investing(1, array('purchase_price' => '100', 'purchase_date' => '2026-05-01', 'sale_price' => '300',
+            'sale_date' => '2026-04-01'));
+        $this->assertCount(1, $pdo->statementsWith('INSERT INTO domain_transactions'));
+        $this->assertStringContainsString("before the domain's purchase", $notes[0][1]);
+    }
+
+    // A domain imported as Sold is never for sale, and its Sale sets its closing date while the status columns are there
+    public function testASoldRowsSale()
+    {
+        list($pdo) = $this->investing(10, array('for_sale' => 'yes', 'sale_price' => '300', 'sale_date' => '2026-06-01'));
+        $this->assertSame(0, $pdo->statementsWith('SET for_sale = :for_sale')[0]['params']['for_sale'] ?? 0);
+        // (without the status columns, before the 5.01.0 update, nothing is set)
+        $this->assertCount(0, $pdo->statementsWith('SET status_date'));
+        // with them, the closing date is the Sale's date, not the import's
+        list($pdo) = $this->investing(10, array('sale_price' => '300', 'sale_date' => '2026-06-01'), array(), array(), true);
+        $set = $pdo->statementsWith('SET status_date');
+        $this->assertCount(1, $set);
+        $this->assertSame(array('2026-06-01', 9), array($set[0]['params']['status_date'], $set[0]['params']['domain_id']));
+        // and a domain imported as Active keeps it unset, as one with no Sale does
+        list($pdo) = $this->investing(1, array('sale_price' => '300', 'sale_date' => '2026-06-01'), array(), array(), true);
+        $this->assertCount(0, $pdo->statementsWith('SET status_date'));
+        list($pdo) = $this->investing(10, array('purchase_price' => '100'), array(), array(), true);
+        $this->assertCount(0, $pdo->statementsWith('SET status_date'));
+    }
+
+    // A currency that isn't found, a missing rate, and an unknown method each skip their part with a note
+    public function testSkippedParts()
+    {
+        list($pdo, $notes) = $this->investing(1, array('purchase_price' => '100', 'purchase_currency' => 'XXX', 'sale_price' => '5',
+            'sale_currency' => 'EUR'), array(), array('EUR' => null));
+        $this->assertCount(0, $pdo->statementsWith('INSERT INTO domain_transactions'));
+        $this->assertSame(array("Its purchase was skipped: Its currency wasn't found.",
+            'Its sale was skipped: No conversion rate into USD could be found.'), array_column($notes, 1));
+        list($pdo, $notes) = $this->investing(1, array('purchase_price' => '100', 'acquisition_method' => 'gift'));
+        $this->assertCount(0, $pdo->statementsWith('INSERT INTO domain_transactions'));
+        $this->assertStringContainsString('hand, aftermarket, auction, backorder, or other', $notes[0][1]);
+    }
+
+
+    // The rate lookups before the import: a blank currency falls back to the row's fee currency, and a blank fee currency
+    // to USD (as DomainAdd does), and only codes of currencies DomainMOD has are looked up
+    public function testInvestingRatesLookUpOnlyKnownCurrencies(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'csv');
+        $this->files[] = $file;
+        $row = function ($fee_currency, $purchase_price, $purchase_currency) {
+            $row = array_fill(0, Csv::WIDE_COLUMNS, '');
+            $row[11] = $fee_currency;
+            $investing = array_fill_keys(Csv::INVESTING_COLUMNS, '');
+            $investing['purchase_price'] = $purchase_price;
+            $investing['purchase_currency'] = $purchase_currency;
+            return array_merge(array_slice($row, 0, Csv::COLUMNS), array_values($investing));
+        };
+        $handle = fopen($file, 'w');
+        foreach (array(array_fill(0, Csv::WIDE_COLUMNS, 'header'), $row('', '10.00', ''), $row('usd', '10.00', 'ZZZ'),
+                     $row('', '10.00', 'http://example.com/'), $row('', '', 'QQQ')) as $line) {
+            fputcsv($handle, $line, ',', '"', '');
+        }
+        fclose($handle);
+        $pdo = new RecordingPdo(array('SELECT currency' => array(array(array('currency' => 'USD'), array('currency' => 'EUR')))));
+        $csv = Instance::withoutConstructor(Csv::class, array('deeb' => (object) array('cnxx' => $pdo)));
+        $this->assertSame(array('USD' => '1'), $csv->investingRates($file, 'USD'));
+        $this->assertSame('USD', Csv::feeCurrencyCode(' '));
+        $this->assertSame('EUR', Csv::feeCurrencyCode(' eur '));
+    }
 } //@formatter:on

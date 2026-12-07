@@ -45,6 +45,9 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'assets/edit/ssl-provider-fee.php', 'assets/edit/ssl-provider.php', 'assets/edit/ssl-type.php',
         // The Domains for Sale page's text and language (5.01.0), captured and compared as settings
         'domains/for-sale.php',
+        // Profit and Loss (5.01.0): the entry page's closing date, and DomainLedger's status_revision raise and imported
+        // closing dates, each inside its caller's recorded action (status_revision itself isn't a recorded field)
+        'domains/ledger.php', 'classes/DomainMOD/DomainLedger.php',
         'assets/zero-out-domain-fees.php', 'assets/zero-out-ssl-fees.php', 'bulk/cf/step-two/index.php',
         'bulk/main/index.php', 'classes/DomainMOD/CustomFieldSchema.php', 'classes/DomainMOD/Domain.php',
         'classes/DomainMOD/DomainQueue.php', 'classes/DomainMOD/DomainRefresh.php', 'classes/DomainMOD/Maintenance.php',

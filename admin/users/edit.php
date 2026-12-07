@@ -646,6 +646,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
             $history_op->event('user', $uid, 'password_changed', 'changed', 'admin');
         }
 
+        // The user's default currency as stored, locked, so a change can drop the rates into the old one (below)
+        $stmt = $pdo->prepare("
+            SELECT default_currency
+            FROM user_settings
+            WHERE user_id = :user_id
+            FOR UPDATE");
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+        $stmt->execute();
+        $old_currency = (string) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
         $stmt = $pdo->prepare("
             UPDATE user_settings
             SET default_language = :new_language,
@@ -662,6 +673,23 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         $stmt->bindValue('update_time', $bind_timestamp, PDO::PARAM_STR);
         $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
+
+        /*
+         * A changed default currency drops every one of the user's rates but the new currency's own (always written as
+         * 1), since they convert into the old one, as the user's own Profile change does (see
+         * DomainMOD\Conversion::dropOtherRates()). No rate is looked up here: ensureRates() fetches the rest into the
+         * new currency on the user's next report, or the update task does.
+         */
+        if ($old_currency !== '' && $old_currency !== (string) $new_currency) {
+            $user_conversion = new DomainMOD\Conversion();
+            $kept_rate_ids = array();
+            $new_currency_id = (new DomainMOD\Currency())->getCurrencyId($new_currency);
+            if ($new_currency_id) {
+                $user_conversion->writeRates($uid, array((int) $new_currency_id => 1));
+                $kept_rate_ids[] = (int) $new_currency_id;
+            }
+            $user_conversion->dropOtherRates($uid, $kept_rate_ids);
+        }
 
         $history_op->compare($history_before);
         $history_op->compare($history_settings_before);

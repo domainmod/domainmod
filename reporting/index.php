@@ -137,6 +137,31 @@ $total_costs_figure = function ($type) use ($cost_totals, $money) {
         'spoken' => sprintf(_('%s a year in total'), $cost), 'tone' => '');
 };
 
+// The domains for sale (from the 5.01.0 database update, see DomainMOD\DomainInvesting), or null before it
+$for_sale_count = $figures->forSaleCount();
+
+// This calendar year's profit or loss, as Profit and Loss's By Year shows this year's net (see
+// ReportFigures::profitLossThisYear()), or null before the ledger is there (the 5.01.0 database update)
+$profit_loss = $figures->profitLossThisYear();
+
+// Profit and Loss's figure: this year's profit or loss in the user's currency, shown as the report shows it (exact, in
+// the currency it was worked out in), "Broke even this year" when it nets to zero, "Nothing recorded this year" (as the
+// report says "Nothing Recorded Yet") with no entries this year, or no figure when every entry this year is left out
+// for having no conversion rate, since its Net would then leave out everything recorded
+$profit_loss_figure = function ($profit_loss) use ($currency) {
+    if ($profit_loss === null) return '';
+    if ($profit_loss['entries'] === 0) return _('Nothing recorded this year');
+    if ($profit_loss['valued'] === 0) return '';
+    $net = $profit_loss['net'];
+    $sign = DomainMOD\DomainLedger::compare($net, '0');
+    if ($sign === 0) return _('Broke even this year');
+    $amount = $profit_loss['report']->moneyText($currency, ltrim($net, '-'));
+    // TRANSLATORS: This year's profit on the Reporting page's Profit and Loss tile. %s is an amount, such as "$1,240.00".
+    if ($sign > 0) return sprintf(_('%s profit this year'), $amount);
+    // TRANSLATORS: This year's loss on the Reporting page's Profit and Loss tile. %s is an amount, such as "$310.00".
+    return sprintf(_('%s loss this year'), $amount);
+};
+
 // Whether nothing in Needs Attention has anything to show. Until the Data Warehouse's problems are counted here (with
 // its on/off switch, held/dw-switch.patch), an installation with a Data Warehouse server never gets the all-clear,
 // since Potential Problems may list something.
@@ -195,15 +220,26 @@ if ($attention_clear) { ?>
         array('/reporting/ssl/ssl-pricing.php', _('SSL Certificates'), _('SSL Price Comparison'), 'bi-lock',
             // The potential yearly saving, as SSL Price Comparison's Potential Savings totals it, when there is one
             $ssl_saving !== null && round($ssl_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($ssl_saving['total'])),
-                'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags');
-    // The domains for sale (from the 5.01.0 database update, see DomainMOD\DomainInvesting), a tile that opens the
-    // Domains for Sale page with its downloads
-    $for_sale_count = $figures->forSaleCount();
+                'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags'); ?>
+</div><?php
+// Domain Investing (Greg's choice, 2026-12-06): the domains for sale and Profit and Loss side by side, after Costs,
+// shown once either is there
+if ($for_sale_count !== null || $profit_loss !== null) { ?>
+<h2 class="h5 mt-4 mb-3"><?php echo _('Domain Investing'); ?></h2>
+<div class="row g-3"><?php
+    // The domains for sale, a tile that opens the Domains for Sale page with its downloads
     if ($for_sale_count !== null) {
         echo $layout->landingTile('/domains/for-sale.php', _('Domains for Sale'), _('Your domains for sale, with a page and a CSV to upload anywhere'), 'bi-shop', 'secondary',
             sprintf(ngettext('%s domain for sale', '%s domains for sale', $for_sale_count), number_format($for_sale_count)));
+    }
+
+    // Profit and Loss, once the ledger is there, with this year's profit or loss
+    if ($profit_loss !== null) {
+        echo $layout->landingTile('/reporting/domains/profit-loss.php', _('Profit and Loss'), _('What each domain cost and earned, by domain, period, or group'), 'bi-graph-up-arrow', 'secondary',
+            $profit_loss_figure($profit_loss));
     } ?>
-</div>
+</div><?php
+} ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>
 </body>
 </html>

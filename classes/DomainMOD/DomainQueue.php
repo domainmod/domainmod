@@ -2384,19 +2384,19 @@ class DomainQueue
                 $stmt = $pdo->prepare("
                     INSERT INTO domains
                     (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
-                     notes, autorenew, privacy, creation_type_id, created_by, insert_time)
+                     notes, autorenew, privacy, creation_type_id, created_by, " . DomainLedger::insertColumns($pdo) . "insert_time)
                     VALUES
                     (:owner_id, :registrar_id, :account_id, :domain, :tld, :expiry_date, :cat_id, :dns_id, :ip_id,
-                     :notes, :autorenew, :privacy, :creation_type_id, :created_by, :insert_time)");
+                     :notes, :autorenew, :privacy, :creation_type_id, :created_by, " . DomainLedger::insertValues($pdo) . ":insert_time)");
             } else {
                 // Legacy: domains.hosting_id before 4.27.0
                 $stmt = $pdo->prepare("
                     INSERT INTO domains
                     (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id, hosting_id,
-                     notes, autorenew, privacy, creation_type_id, created_by, insert_time)
+                     notes, autorenew, privacy, creation_type_id, created_by, " . DomainLedger::insertColumns($pdo) . "insert_time)
                     VALUES
                     (:owner_id, :registrar_id, :account_id, :domain, :tld, :expiry_date, :cat_id, :dns_id, :ip_id,
-                     0, :notes, :autorenew, :privacy, :creation_type_id, :created_by, :insert_time)");
+                     0, :notes, :autorenew, :privacy, :creation_type_id, :created_by, " . DomainLedger::insertValues($pdo) . ":insert_time)");
             }
             $stmt->bindParam('owner_id', $bind_owner_id, \PDO::PARAM_INT);
             $stmt->bindParam('registrar_id', $bind_registrar_id, \PDO::PARAM_INT);
@@ -2448,6 +2448,7 @@ class DomainQueue
                 $bind_autorenew = $row->autorenew;
                 $bind_privacy = $row->privacy;
                 $bind_created_by = $row->created_by;
+                DomainLedger::bindInsert($stmt, $this->time->userToday(), $pdo);
                 $stmt->execute();
 
                 $new_domain_id = $pdo->lastInsertId('id');

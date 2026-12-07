@@ -1187,17 +1187,21 @@ class ChangeHistoryOperation
         // says how many went with it. Read whenever the table exists, as DomainInvesting::deleteForDomains() deletes
         // them, so a part turned off by an unrelated column still records the count.
         $offer_counts = array();
-        if ($type === 'domain' && $images && DomainInvesting::tableExists($this->pdo, 'domain_offers', 'domain_id')) {
+        // A domain's number of Profit and Loss entries (from the 5.01.0 update's ledger, see DomainLedger), as the
+        // 'ledger' value, read the same way
+        $ledger_counts = array();
+        foreach (array('domain_offers' => 'offer_counts', 'domain_transactions' => 'ledger_counts') as $count_table => $count_var) {
+            if ($type !== 'domain' || !$images || !DomainInvesting::tableExists($this->pdo, $count_table, 'domain_id')) continue;
             foreach (array_chunk(array_map('intval', array_keys($images)), 1000) as $chunk) {
                 $stmt = $this->pdo->prepare("
                     SELECT domain_id, COUNT(*)
-                    FROM domain_offers
+                    FROM " . $count_table . "
                     WHERE domain_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ")
                     GROUP BY domain_id
                     LOCK IN SHARE MODE");
                 $stmt->execute($chunk);
                 foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $count) {
-                    $offer_counts[(int) $id] = array('v' => (string) (int) $count, 'd' => '');
+                    ${$count_var}[(int) $id] = array('v' => (string) (int) $count, 'd' => '');
                 }
             }
         }
@@ -1235,6 +1239,7 @@ class ChangeHistoryOperation
             if (isset($services[$id])) $values['services'] = $services[$id];
             if (isset($listings[$id])) $values['listings'] = $listings[$id];
             if (isset($offer_counts[$id])) $values['offers'] = $offer_counts[$id];
+            if (isset($ledger_counts[$id])) $values['ledger'] = $ledger_counts[$id];
             if (isset($segment_lists[$id])) $values['domains'] = $segment_lists[$id];
             $snapshots[$id] = array('name' => $image['name'], 'json' => ChangeHistory::snapshotJson($values));
         }

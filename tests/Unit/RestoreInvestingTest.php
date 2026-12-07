@@ -27,7 +27,7 @@ use PHPUnit\Framework\TestCase;
 
 /*
  * The restore's clean-up of domain investing (RestoreRecovery::investingCleanup(), from the 5.01.0 update): which of
- * the marketplaces, listings, and offers it keeps, empties, or creates again, the decision it saves for a retry, and its notices.
+ * the marketplaces, listings, offers, and Profit and Loss entries it keeps, empties, or creates again, the decision it saves for a retry, and its notices.
  * The saved result is a real file, in a temp folder of its own, as RestoreHostingLinksTest writes it.
  */
 class RestoreInvestingTest extends TestCase
@@ -91,9 +91,9 @@ class RestoreInvestingTest extends TestCase
             "COLUMN_NAME = 'db_version'" => array(array(array('n' => 1))),
             'SELECT db_version' => array(array(array('db_version' => $version))),
             'SELECT @@SESSION.sql_mode' => array(array(array('m' => ''))),
-            "TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings', 'domain_offers')" => array(array(
+            "TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')" => array(array(
                 array('t' => 'domains'), array('t' => 'settings'), array('t' => 'user_settings'), array('t' => 'marketplaces'),
-                array('t' => 'domain_listings'), array('t' => 'domain_offers'))),
+                array('t' => 'domain_listings'), array('t' => 'domain_offers'), array('t' => 'domain_transactions'))),
             'COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT' => function ($sql, $params) use ($shapes) {
                 $shape = $shapes[$params['table_name']][$params['column_name']] ?? null;
                 return $shape === null ? array() : array(array('t' => $shape[0], 'n' => $shape[1], 'd' => $shape[2]));
@@ -117,7 +117,9 @@ class RestoreInvestingTest extends TestCase
         foreach ($pdo->log as $entry) {
             foreach (array('DELETE FROM `marketplaces`', 'DELETE FROM `domain_listings`', 'DELETE FROM `domain_offers`',
                          'DROP TABLE IF EXISTS `marketplaces`', 'DROP TABLE IF EXISTS `domain_listings`',
-                         'DROP TABLE IF EXISTS `domain_offers`', 'DELETE FROM domain_listings', 'DELETE FROM domain_offers',
+                         'DROP TABLE IF EXISTS `domain_offers`', 'DELETE FROM `domain_transactions`',
+                         'DROP TABLE IF EXISTS `domain_transactions`', 'DELETE FROM domain_listings', 'DELETE FROM domain_offers',
+                         'DELETE FROM domain_transactions', 'UPDATE domain_transactions SET marketplace_id = 0 WHERE marketplace_id <> 0',
                          'UPDATE domain_offers SET marketplace_id = 0 WHERE marketplace_id <> 0', 'ALTER TABLE') as $kind) {
                 if (strpos($entry['sql'], $kind) !== false) $kinds[] = $kind;
             }
@@ -133,17 +135,19 @@ class RestoreInvestingTest extends TestCase
         $this->assertSame(array(), $this->touched($pdo));
     }
 
-    // With no saved result, the marketplaces stay, but the listings (whose links are published) and the offers (which
-    // could be shown against another domain) are emptied
+    // With no saved result, the marketplaces stay, but the listings (whose links are published), the offers (which
+    // could be shown against another domain), and the Profit and Loss entries (which could add another install's money to
+    // a domain) are emptied
     public function testWithNoSavedResultTheListingsAndOffersAreEmptied(): void
     {
         $pdo = $this->database('5.01.0');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
-        $this->assertCount(2, $notices);
+        $this->assertCount(3, $notices);
         $this->assertStringContainsString("marketplace listings couldn't be restored", $notices[0]);
         $this->assertStringContainsString("offers couldn't be restored", $notices[1]);
-        $this->assertSame(array('DELETE FROM `domain_listings`', 'DELETE FROM `domain_offers`', 'DELETE FROM domain_listings',
-            'DELETE FROM domain_offers'), $this->touched($pdo));
+        $this->assertStringContainsString("Profit and Loss entries couldn't be restored", $notices[2]);
+        $this->assertSame(array('DELETE FROM `domain_listings`', 'DELETE FROM `domain_offers`', 'DELETE FROM `domain_transactions`',
+            'DELETE FROM domain_listings', 'DELETE FROM domain_offers', 'DELETE FROM domain_transactions'), $this->touched($pdo));
     }
 
     // A full dump of all four tables keeps the three investing ones, and saves the decision. Only rows whose domain or
@@ -151,31 +155,39 @@ class RestoreInvestingTest extends TestCase
     public function testACompleteDumpKeepsEverything(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0');
         $this->assertSame(array(), RestoreRecovery::investingCleanup($pdo, 'r1'));
-        $this->assertSame(array('DELETE FROM domain_listings', 'DELETE FROM domain_offers'), $this->touched($pdo));
+        $this->assertSame(array('DELETE FROM domain_listings', 'DELETE FROM domain_offers', 'DELETE FROM domain_transactions'),
+            $this->touched($pdo));
+        // A kept ledger row's links that no longer name a row of its own domain are cleared
+        foreach (array('NOT EXISTS (SELECT 1 FROM marketplaces AS m WHERE m.id = domain_transactions.marketplace_id)',
+                     'AND o.domain_id = domain_transactions.domain_id', 'LEFT JOIN domain_transactions AS p ON p.id = dt.period_id') as $text) {
+            $this->assertCount(1, $pdo->statementsWith($text), $text);
+        }
         // Only the offers whose domain is gone
         $this->assertCount(1, $pdo->statementsWith('DELETE FROM domain_offers
                 WHERE NOT EXISTS (SELECT 1 FROM domains AS d WHERE d.id = domain_offers.domain_id)'));
-        $this->assertSame(array('marketplaces' => true, 'domain_listings' => true, 'domain_offers' => true),
+        $this->assertSame(array('marketplaces' => true, 'domain_listings' => true, 'domain_offers' => true, 'domain_transactions' => true),
             RestoreRecovery::readResult('r1', true)['investing_kept']);
         $orphans = $pdo->statementsWith('NOT EXISTS (SELECT 1 FROM marketplaces AS m WHERE m.id = domain_offers.marketplace_id)');
         $this->assertCount(1, $orphans);
         $this->assertStringContainsString('SET marketplace_id = 0', $orphans[0]['sql']);
     }
 
-    // A decision saved before the offers log was built has none for the offers, which counts as not kept
+    // A decision saved before the offers log was built has none for the offers (or the ledger), which counts as not kept
     public function testASavedDecisionWithoutOffersEmptiesThem(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
             'investing_kept' => array('marketplaces' => true, 'domain_listings' => true)));
         $pdo = $this->database('5.01.0');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
-        $this->assertCount(1, $notices);
+        $this->assertCount(2, $notices);
         $this->assertStringContainsString("offers couldn't be restored", $notices[0]);
+        $this->assertStringContainsString("Profit and Loss entries couldn't be restored", $notices[1]);
+        $this->assertContains('DELETE FROM `domain_transactions`', $this->touched($pdo));
         $this->assertContains('DELETE FROM `domain_offers`', $this->touched($pdo));
         $this->assertNotContains('DELETE FROM `domain_listings`', $this->touched($pdo));
     }
@@ -189,7 +201,9 @@ class RestoreInvestingTest extends TestCase
         $pdo = $this->database('5.01.0');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
         $this->assertStringContainsString("marketplaces couldn't be restored", $notices[0]);
-        $this->assertCount(1, $notices);
+        // (the ledger wasn't in this dump, so it's emptied)
+        $this->assertStringContainsString("Profit and Loss entries couldn't be restored", $notices[1]);
+        $this->assertCount(2, $notices);
         $this->assertNotContains('DELETE FROM `domain_offers`', $this->touched($pdo));
         $this->assertContains('UPDATE domain_offers SET marketplace_id = 0 WHERE marketplace_id <> 0', $this->touched($pdo));
         $this->assertTrue(RestoreRecovery::readResult('r1', true)['investing_kept']['domain_offers']);
@@ -209,7 +223,7 @@ class RestoreInvestingTest extends TestCase
     public function testAnOffersTableWithAnotherUniqueKeyIsCreatedAgain(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers')));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')));
         $pdo = $this->database('5.01.0', '', 3, '', '', '', 'domain_offers');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
         $this->assertCount(1, $notices);
@@ -226,7 +240,7 @@ class RestoreInvestingTest extends TestCase
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('marketplaces', 'domain_listings', 'domain_offers')));
         $pdo = $this->database('5.01.0');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
-        $this->assertCount(2, $notices);
+        $this->assertCount(3, $notices);
         $this->assertContains('DELETE FROM `domain_listings`', $this->touched($pdo));
         $this->assertNotContains('DELETE FROM `marketplaces`', $this->touched($pdo));
     }
@@ -235,8 +249,8 @@ class RestoreInvestingTest extends TestCase
     public function testAnUnverifiedTableIsEmptiedAndTheDecisionKept(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 9, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 9, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
         $this->assertCount(1, $notices);
@@ -252,7 +266,7 @@ class RestoreInvestingTest extends TestCase
     // A misshapen table is created again empty
     public function testAMisshapenTableIsCreatedAgain(): void
     {
-        RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers')));
+        RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true, 'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')));
         $pdo = $this->database('5.01.0', 'domain_listings');
         $this->assertCount(1, RestoreRecovery::investingCleanup($pdo, 'r1'));
         $this->assertContains('DROP TABLE IF EXISTS `domain_listings`', $this->touched($pdo));
@@ -264,8 +278,8 @@ class RestoreInvestingTest extends TestCase
     public function testAMistypedTableIsCreatedAgain(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0', '', 3, 'domain_listings');
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
         $this->assertCount(1, $notices);
@@ -282,8 +296,8 @@ class RestoreInvestingTest extends TestCase
     public function testATableThatCantRollBackIsCreatedAgain(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0', '', 3, '', 'domain_listings');
         $this->assertCount(1, RestoreRecovery::investingCleanup($pdo, 'r1'));
         $this->assertContains('DROP TABLE IF EXISTS `domain_listings`', $this->touched($pdo));
@@ -295,8 +309,8 @@ class RestoreInvestingTest extends TestCase
     public function testATableWhoseIdDoesntFillItselfInIsCreatedAgain(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0', '', 3, '', '', 'domain_listings');
         $this->assertCount(1, RestoreRecovery::investingCleanup($pdo, 'r1'));
         $this->assertContains('DROP TABLE IF EXISTS `domain_listings`', $this->touched($pdo));
@@ -308,8 +322,8 @@ class RestoreInvestingTest extends TestCase
     public function testATableWhoseIdHasADefaultIsCreatedAgain(): void
     {
         RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0', '', 3, '', '', 'domain_offers', '', true);
         $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
         $this->assertCount(1, $notices);
@@ -319,10 +333,46 @@ class RestoreInvestingTest extends TestCase
         $this->assertNotContains('DROP TABLE IF EXISTS `domain_listings`', $this->touched($pdo));
         // With AUTO_INCREMENT, the same table is kept
         RestoreRecovery::writeResult(array('restore_id' => 'r2', 'import_ok' => true,
-            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers'),
-            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3)));
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions'),
+            'manifest' => array('domains' => 3, 'marketplaces' => 3, 'domain_listings' => 3, 'domain_offers' => 3, 'domain_transactions' => 3)));
         $pdo = $this->database('5.01.0');
         $this->assertSame(array(), RestoreRecovery::investingCleanup($pdo, 'r2'));
+        $this->assertNotContains('DROP TABLE IF EXISTS `domain_offers`', $this->touched($pdo));
+    }
+
+    // Profit and Loss entries need their domains from the same dump, but not the marketplaces or offers: kept entries
+    // whose marketplaces weren't kept lose them, with a notice, and without the domains they're emptied
+    public function testLedgerRowsKeptWithoutTheirMarketplacesLoseThem(): void
+    {
+        RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
+            'tables' => array('domains', 'domain_offers', 'domain_transactions')));
+        $pdo = $this->database('5.01.0');
+        $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
+        $this->assertNotContains('DELETE FROM `domain_transactions`', $this->touched($pdo));
+        $this->assertContains('UPDATE domain_transactions SET marketplace_id = 0 WHERE marketplace_id <> 0', $this->touched($pdo));
+        $this->assertTrue(RestoreRecovery::readResult('r1', true)['investing_kept']['domain_transactions']);
+        foreach ($notices as $notice) $this->assertStringNotContainsString("Profit and Loss entries couldn't be restored", $notice);
+
+        @unlink(domainmod_restore_path('result'));
+        RestoreRecovery::writeResult(array('restore_id' => 'r2', 'import_ok' => true,
+            'tables' => array('marketplaces', 'domain_transactions')));
+        $pdo = $this->database('5.01.0');
+        $notices = RestoreRecovery::investingCleanup($pdo, 'r2');
+        $this->assertContains('DELETE FROM `domain_transactions`', $this->touched($pdo));
+        $this->assertStringContainsString("Profit and Loss entries couldn't be restored", end($notices));
+    }
+
+    // A ledger table in the wrong shape is created again empty, and the other tables are kept
+    public function testAMisshapenLedgerIsCreatedAgain(): void
+    {
+        RestoreRecovery::writeResult(array('restore_id' => 'r1', 'import_ok' => true,
+            'tables' => array('domains', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')));
+        $pdo = $this->database('5.01.0', 'domain_transactions');
+        $notices = RestoreRecovery::investingCleanup($pdo, 'r1');
+        $this->assertCount(1, $notices);
+        $this->assertStringContainsString("Profit and Loss entries couldn't be restored", $notices[0]);
+        $this->assertContains('DROP TABLE IF EXISTS `domain_transactions`', $this->touched($pdo));
+        $this->assertNotEmpty($pdo->statementsWith('CREATE TABLE IF NOT EXISTS `domain_transactions`'));
         $this->assertNotContains('DROP TABLE IF EXISTS `domain_offers`', $this->touched($pdo));
     }
 

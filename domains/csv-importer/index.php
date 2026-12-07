@@ -104,7 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $more = $csv->invalid_row_count - count($rows);
 
                     $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
-                    $_SESSION['s_message_danger'] .= sprintf(_('Nothing was imported because these rows don\'t have the %s columns that the CSV Import Template has'), DomainMOD\Csv::COLUMNS) . ': '
+                    /* TRANSLATORS: %1$s and %2$s are the two column counts a file can have, 64 and 79. */
+                    $_SESSION['s_message_danger'] .= sprintf(_('Nothing was imported because these rows don\'t have the %1$s or %2$s columns that the CSV Import Template has'), DomainMOD\Csv::COLUMNS, DomainMOD\Csv::WIDE_COLUMNS) . ': '
                         . implode(', ', $rows) . ($more > 0 ? ' ' . sprintf(_('(and %s more)'), $more) : '') . '.<BR>';
 
                     header("Location: ./");
@@ -114,6 +115,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
                 $_SESSION['s_message_success'] .= _('Your CSV Import has been completed.') . '<BR>';
+
+                // The for-sale and Profit and Loss parts that were skipped (their domains were still imported)
+                if (!empty($csv->investing_notes)) {
+
+                    $_SESSION['s_message_warning'] = $_SESSION['s_message_warning'] ?? '';
+                    $_SESSION['s_message_warning'] .= htmlspecialchars(_('Some details were skipped, though their domains were imported:'), ENT_QUOTES, 'UTF-8') . '<BR>'
+                        . implode('<BR>', array_map(function ($note) {
+                            return '<bdi>' . htmlspecialchars($note[0], ENT_QUOTES, 'UTF-8') . '</bdi>: ' . htmlspecialchars($note[1], ENT_QUOTES, 'UTF-8');
+                        }, $csv->investing_notes)) . '<BR>';
+
+                }
 
                 if (!empty($csv->invalid_domains)) {
 

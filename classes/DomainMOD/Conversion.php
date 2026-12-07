@@ -203,10 +203,20 @@ class Conversion
                SELECT currency_id
                FROM domain_offers
                WHERE currency_id <> 0" : '';
+        // and, from part 3, the ledger's currencies, paid and booked (see DomainLedger)
+        $ledger = DomainLedger::isAvailable($this->deeb->cnxx) ? "
+               UNION
+               SELECT currency_id
+               FROM domain_transactions
+               WHERE currency_id <> 0
+               UNION
+               SELECT booked_currency_id
+               FROM domain_transactions
+               WHERE booked_currency_id <> 0" : '';
         return "
                SELECT sale_currency_id
                FROM domains
-               WHERE sale_currency_id <> 0" . $offers;
+               WHERE sale_currency_id <> 0" . $offers . $ledger;
     }
 
     // Whether a rate lookup gave a usable rate: a failed one gives false, null, or 0, and a broken answer can give text,

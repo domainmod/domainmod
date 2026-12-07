@@ -302,6 +302,8 @@ $new_account_id = (int) ($_POST['new_account_id'] ?? 0);
 $new_autorenew = (int) ($_POST['new_autorenew'] ?? 0);
 $new_privacy = (int) ($_POST['new_privacy'] ?? 0);
 $new_active = (int) ($_POST['new_active'] ?? 0);
+$sale_recorded = false; // whether the Sale block records a price or fee (set where it's checked, below)
+$status_row_drawn = null; // the GET's own read of the status fields, when the form is drawn from the database
 $new_notes = isset($_POST['new_notes']) ? $sanitize->text($_POST['new_notes']) : '';
 /*
  * The domain's redirect (DomainMOD\RedirectCheck), once the 5.01.0 database update has added its columns. Only a post
@@ -341,6 +343,45 @@ $for_sale_save = null;
 $marketplaces = $investing_available ? DomainMOD\DomainInvesting::marketplaces($pdo) : array();
 $sale_currencies = $investing_available ? DomainMOD\DomainInvesting::currencies($pdo) : array();
 
+/*
+ * Profit and Loss (DomainMOD\DomainLedger): the two status columns (status_date and status_revision, written by every
+ * status change while they're there, DomainLedger::statusColumnsAvailable()), the Status Date field, and the Sale block.
+ * The form carries the domain's status revision and the Status Date it was drawn with, so a Save that changes the status
+ * or the Status Date is refused as a whole when either changed since. Only a post with the Sale block's marker, choosing
+ * Sold, can book a sale.
+ */
+$status_columns = DomainMOD\DomainLedger::statusColumnsAvailable($pdo);
+$ledger_available = DomainMOD\DomainLedger::isAvailable($pdo);
+$posted_string = function ($name) {
+    return is_string($_POST[$name] ?? null) ? trim($_POST[$name]) : '';
+};
+$status_shown = $status_columns && isset($_POST['new_status_revision']);
+$status_revision_drawn = $posted_string('new_status_revision');
+$status_date_drawn = $posted_string('new_status_date_drawn');
+$status_date_field_shown = $status_shown && isset($_POST['new_status_date']);
+$status_date_posted = $posted_string('new_status_date');
+// The value the field started with (new_status_date_initial): the stored date for a Sold or Expired domain, and blank for
+// any other, whose stored date is the day it became that status, so choosing Sold or Expired never offers that date as
+// the closing one, and any date typed there counts (left blank, the closing date is the Sale Date or today)
+$status_date_initial = isset($_POST['new_status_date_initial']) ? $posted_string('new_status_date_initial') : $status_date_drawn;
+// The Status Date counts only while the chosen status is Sold or Expired (js/ledger-sale.js hides it otherwise), and only
+// when it's no longer the value it started with
+$status_date_changed = $status_date_field_shown && DomainMOD\DomainInvesting::isClosedStatus($new_active)
+    && $status_date_posted !== $status_date_initial;
+$status_valid = true;
+// A Status Date typed on a form drawn while the status columns were there, which have gone since (they need repair), is
+// refused, and kept on the form drawn again, rather than saving the status without it
+$status_date_lost = !$status_columns && isset($_POST['new_status_revision'], $_POST['new_status_date'])
+    && DomainMOD\DomainInvesting::isClosedStatus($new_active) && $status_date_posted !== $status_date_initial;
+$sale_shown = $ledger_available && isset($_POST[DomainMOD\DomainLedger::SALE_MARKER]) && $new_active === DomainMOD\DomainLedger::STATUS_SOLD;
+$sale_state = $sale_shown ? DomainMOD\DomainLedger::saleState($_POST) : null;
+$sale_values = null;
+$sale_bookings = array(null, null);
+$sale_valid = true;
+$sale_booked_currency = $ledger_available ? DomainMOD\DomainLedger::defaultCurrency($pdo, $_SESSION['s_user_id'] ?? 0) : array(0, '');
+$renewal_offer = null;
+$renewal_note = '';
+
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
 // settings above (such as notes) can't overwrite it (see DomainMOD\CustomField::inputName()).
 $custom_field = new DomainMOD\CustomField();
@@ -353,6 +394,20 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? '');
 
     $refresh = new DomainMOD\DomainRefresh();
+
+    // Both Refresh paths' renewal offer (Profit and Loss, see DomainMOD\DomainLedger::makeRenewalOffer()), kept in the session
+    // under a one-use token now the session is held again, or the note saying why there's none
+    $refresh_offer_html = function (array $parts) {
+        if (!empty($parts['renewal_offer'])) {
+            $offer = $parts['renewal_offer'];
+            return '<div class="mt-2">' . DomainMOD\DomainLedger::offerHtml(DomainMOD\DomainLedger::keepRenewalOffer($_SESSION,
+                $_SESSION['s_user_id'], $offer), $offer) . '</div>';
+        }
+        if (($parts['renewal_note'] ?? '') !== '') {
+            return '<div class="mt-2">' . htmlspecialchars($parts['renewal_note'], ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+        return '';
+    };
 
     // The Refresh button at the top of the page runs in place (htmx, see js/domain-refresh.js): it answers with the
     // result message and, after a refresh that worked, the saved values of the fields Refresh owns, so the page can
@@ -390,6 +445,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
         echo '<div data-domainmod-focus>';
         // The compact result: a summary, any reasons, the changes, and the notes behind "Why?"
         echo $system->showMessageResult($refreshed ? 'success' : 'danger', $refresh_parts);
+        // A renewal offer, when the refresh moved the expiry date forward by whole years (see DomainMOD\DomainLedger)
+        echo $refresh_offer_html($refresh_parts);
 
         if ($refreshed) {
 
@@ -446,7 +503,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
     }
 
     // The result is shown under the Refresh button after the redirect, on this domain's page only (see below)
-    $_SESSION['s_refresh_result'] = array('did' => (int) $did, 'type' => $refreshed ? 'success' : 'danger', 'parts' => $refresh_parts);
+    $_SESSION['s_refresh_result'] = array('did' => (int) $did, 'type' => $refreshed ? 'success' : 'danger', 'parts' => $refresh_parts,
+        'offer_html' => $refresh_offer_html($refresh_parts));
 
     header('Location: edit.php?did=' . $did);
     exit;
@@ -477,8 +535,98 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     }
 
+    // A corrected Status Date: a real date from 1985-01-01 to the user's today, or blank for Unknown
+    if ($status_date_changed && $status_date_posted !== '' && !DomainMOD\DomainLedger::dateInRange($status_date_posted, $time->userToday())) {
+        /* TRANSLATORS: %1$s is the earliest date that can be saved, 1985-01-01, and %2$s is today's date. */
+        $form->addFieldError('new_status_date', sprintf(_('Enter a date from %1$s to %2$s, as YYYY-MM-DD.'),
+            DomainMOD\DomainLedger::EARLIEST_DATE, $time->userToday()));
+        $status_valid = false;
+    }
+
+    if ($status_date_lost) {
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . DomainMOD\DomainLedger::unavailableMessage($pdo) . '<BR>';
+        $status_valid = false;
+    }
+
+    // A Sale with a price or fee, on a form drawn while Profit and Loss was there, which has gone since (its table needs
+    // repair), refuses the save rather than marking the domain Sold without it
+    if (!$ledger_available && isset($_POST[DomainMOD\DomainLedger::SALE_MARKER]) && $new_active === DomainMOD\DomainLedger::STATUS_SOLD) {
+        $sale_lost = DomainMOD\DomainLedger::saleState($_POST);
+        if ($sale_lost['price'] !== '' || $sale_lost['fee'] !== '') {
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . DomainMOD\DomainLedger::unavailableMessage($pdo) . '<BR>';
+            $sale_valid = false;
+        }
+    }
+
+    // The Sale block (section 6.4 of the plan), checked and booked (its rates fetched) before anything is locked. A form
+    // drawn before a restore saves nothing.
+    if ($sale_shown) {
+        if (!DomainMOD\DomainInvesting::generationHolds($sale_state['generation'])) {
+            $_SESSION['s_message_danger'] .= DomainMOD\RestoreGeneration::changedMessage() . '<BR>';
+            header('Location: edit.php?did=' . $did);
+            exit;
+        }
+        // A domain whose status changed since the form was drawn (such as one another user marked Sold) is refused now,
+        // before any other check, so a form shown again for another field's error never drops the Sale block and lets
+        // the next Save go ahead without it (the Save checks the same under the domain's lock)
+        $stmt = $pdo->prepare("
+            SELECT status_revision
+            FROM domains
+            WHERE id = :did");
+        $stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $stmt->execute();
+        $sale_revision_now = $stmt->fetchColumn();
+        $stmt->closeCursor();
+        if ($sale_revision_now === false || (string) $sale_revision_now !== $sale_state['status_revision']) {
+            $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainLedger::statusChangedMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+            header('Location: edit.php?did=' . $did);
+            exit;
+        }
+        $sale_codes = array();
+        foreach ($sale_currencies as $sale_currency_row) $sale_codes[(int) $sale_currency_row->id] = (string) $sale_currency_row->currency;
+        $sale_values = DomainMOD\DomainLedger::saleChecked($form, $sale_state, $time->userToday(), array_keys($sale_codes), array_keys($marketplaces));
+        $sale_valid = $sale_values !== null;
+        // The Sale Date matters only when a price or fee is recorded (a blank price changes only the status)
+        $sale_recorded = $sale_valid && ($sale_values['price'] !== '' || $sale_values['fee'] !== '');
+        if ($sale_recorded && $status_date_changed && $status_date_posted !== '' && strcmp($sale_values['date'], $status_date_posted) > 0) {
+            $form->addFieldError('new_sale_date', _("The Sale Date can't be after the Status Date."));
+            $sale_valid = false;
+        }
+        if ($sale_recorded) {
+            $sale_latest = DomainMOD\DomainLedger::latestPurchase(DomainMOD\DomainLedger::rowsForDomain($pdo, $did));
+            if ($sale_latest !== null && strcmp($sale_values['date'], (string) $sale_latest['date']) < 0) {
+                /* TRANSLATORS: %s is the date of the domain's latest purchase, such as 2026-06-01. */
+                $form->addFieldError('new_sale_date', sprintf(_("The Sale Date can't be before the domain's latest purchase, on %s."), $sale_latest['date']));
+                $sale_valid = false;
+            }
+        }
+        // Booked amounts typed while another default currency was shown are cleared, even when another field is wrong,
+        // since the form comes back labelled with the current one
+        if (($sale_state['booked'] !== '' || $sale_state['fee_booked'] !== '')
+            && (string) $sale_booked_currency[0] !== $sale_state['booked_currency_id']) {
+            // (the fields were hidden, and ignored, while the sale's currency was the one shown)
+            if ($sale_state['price_currency_id'] !== $sale_state['booked_currency_id']) {
+                $form->addFieldError('new_sale_booked', DomainMOD\DomainLedger::bookedRelabelledMessage());
+                $sale_valid = false;
+            }
+            $sale_state['booked'] = $sale_state['fee_booked'] = '';
+        }
+        if ($sale_valid) {
+            $sale_bookings = DomainMOD\DomainLedger::saleBookings($pdo, $sale_values, $sale_booked_currency[0], $sale_codes);
+            if ($sale_bookings[0] === false) {
+                $form->addFieldError('new_sale_booked', DomainMOD\DomainLedger::noRateMessage($sale_booked_currency[1]));
+                $sale_valid = false;
+            }
+            if ($sale_bookings[1] === false) {
+                $form->addFieldError('new_sale_fee_booked', DomainMOD\DomainLedger::noRateMessage($sale_booked_currency[1]));
+                $sale_valid = false;
+            }
+        }
+    }
+
     if ($date->checkDateFormat($new_expiry_date) && $new_cat_id !== 0 && $new_dns_id !== 0 && $new_ip_id !== 0 &&
-        $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid && $for_sale_valid
+        $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid && $for_sale_valid &&
+        $status_valid && $sale_valid
     ) {
 
         /*
@@ -538,6 +686,67 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
                 // The domain as it was, locked, so only what this Save really changes is recorded
                 $history_before = $history_op->capture('domain', array($did));
+
+                /*
+                 * The status, its date, and its revision, read under the domain's lock (with the expiry date and registrar,
+                 * for a renewal offer). A Save that changes the status or the Status Date, or books a sale, goes ahead only
+                 * when the revision and the stored Status Date are still the ones the form was drawn with (otherwise the
+                 * whole Save is refused). The new status_date is the Status Date field when it was changed, the Sale Date
+                 * when the Save marks the domain Sold with a sale, today when the status changed, and otherwise as stored.
+                 */
+                $ledger_before = null;
+                $new_status_date = null;
+                $new_status_revision = null;
+                if ($status_columns) {
+                    $ledger_before = DomainMOD\DomainLedger::lockDomain($pdo, $did);
+                    $status_changed = (int) $ledger_before['active'] !== $new_active;
+                    $stored_status_date = (string) $ledger_before['status_date'] === DomainMOD\DomainLedger::NOT_SET ? '' : (string) $ledger_before['status_date'];
+                    $sale_books = $sale_shown && (int) $ledger_before['active'] !== DomainMOD\DomainLedger::STATUS_SOLD;
+                    $stale = ($status_changed || $status_date_changed || $sale_books) && (!$status_shown
+                        || (string) $ledger_before['status_revision'] !== $status_revision_drawn || $stored_status_date !== $status_date_drawn);
+                    if ($sale_shown && ((int) $ledger_before['active'] === DomainMOD\DomainLedger::STATUS_SOLD
+                        || (string) $ledger_before['status_revision'] !== $sale_state['status_revision']
+                        || !DomainMOD\DomainInvesting::generationHolds($sale_state['generation']))) {
+                        $stale = true;
+                    }
+                    $sale_rows = array();
+                    if ($sale_books && !$stale) {
+                        $sale_rows = DomainMOD\DomainLedger::rowsForDomain($pdo, $did, 'update');
+                        $sale_latest = DomainMOD\DomainLedger::latestPurchase($sale_rows);
+                        if ($sale_recorded && $sale_latest !== null && strcmp($sale_values['date'], (string) $sale_latest['date']) < 0) $stale = true;
+                        if (ctype_digit($sale_state['offer_id']) && (int) $sale_state['offer_id'] !== 0
+                            && DomainMOD\DomainLedger::saleOfferProblem($pdo, $did, (int) $sale_state['offer_id'], $sale_state['offer_revision'], true) !== '') {
+                            $stale = true;
+                        }
+                    }
+                    // The sale's marketplace, locked so it can't be deleted before the commit
+                    if ($sale_books && !$stale && ($sale_values['price'] !== '' || $sale_values['fee'] !== '')
+                        && (int) $sale_values['marketplace_id'] !== 0 && !isset(DomainMOD\DomainInvesting::lockMarketplaces($pdo,
+                            array((int) $sale_values['marketplace_id']))[(int) $sale_values['marketplace_id']])) {
+                        if ($pdo->InTransaction()) $pdo->rollback();
+                        if ($hosting_locked) DomainMOD\Hosting::unlock($pdo);
+                        $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainInvesting::marketplaceGoneMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+                        header('Location: edit.php?did=' . $did);
+                        exit;
+                    }
+                    if ($stale) {
+                        if ($pdo->InTransaction()) $pdo->rollback();
+                        if ($hosting_locked) DomainMOD\Hosting::unlock($pdo);
+                        $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\DomainLedger::statusChangedMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+                        header('Location: edit.php?did=' . $did);
+                        exit;
+                    }
+                    if ($status_date_changed) {
+                        $new_status_date = $status_date_posted === '' ? DomainMOD\DomainLedger::NOT_SET : $status_date_posted;
+                    } elseif ($sale_books && $sale_recorded) {
+                        $new_status_date = $sale_values['date'];
+                    } elseif ($status_changed) {
+                        $new_status_date = $time->userToday();
+                    } else {
+                        $new_status_date = (string) $ledger_before['status_date'];
+                    }
+                    $new_status_revision = (int) $ledger_before['status_revision'] + ($status_changed || $status_date_changed ? 1 : 0);
+                }
 
                 /*
                  * The redirect, read under the domain's lock: a Save that leaves the fields as they were drawn keeps whatever
@@ -690,7 +899,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                         notes = :new_notes,
                         autorenew = :new_autorenew,
                         privacy = :new_privacy,
-                        active = :new_active,
+                        " . ($status_columns ? "status_date = :new_status_date,
+                        status_revision = :new_status_revision,
+                        " : "") . "active = :new_active,
                         fee_fixed = :temp_fee_fixed,
                         update_time = :timestamp
                     WHERE id = :did");
@@ -709,6 +920,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('new_autorenew', $new_autorenew, PDO::PARAM_INT);
                 $stmt->bindValue('new_privacy', $new_privacy, PDO::PARAM_INT);
                 $stmt->bindValue('new_active', $new_active, PDO::PARAM_INT);
+                if ($status_columns) {
+                    $stmt->bindValue('new_status_date', $new_status_date, PDO::PARAM_STR);
+                    $stmt->bindValue('new_status_revision', $new_status_revision, PDO::PARAM_INT);
+                }
                 $stmt->bindValue('temp_fee_fixed', $temp_fee_fixed, PDO::PARAM_INT);
                 $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
                 $stmt->bindValue('did', $did, PDO::PARAM_INT);
@@ -797,6 +1012,35 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     $history_op->recordServices($did, $services_current, $new_service_ids);
                 }
 
+                // The Sale block's Sale and Sale Fee rows (section 6.4 of the plan), linked to the domain's latest Purchase
+                if ($status_columns && $sale_books) {
+                    $sale_link = DomainMOD\DomainLedger::saleLink($sale_rows, $sale_values['date']);
+                    $sale_offer_id = ctype_digit($sale_state['offer_id']) ? (int) $sale_state['offer_id'] : 0;
+                    if ($sale_values['price'] !== '') {
+                        DomainMOD\DomainLedger::book($pdo, $history_op, $did, array('type' => DomainMOD\DomainLedger::TYPE_SALE,
+                            'date' => $sale_values['date'], 'amount' => $sale_values['price'], 'currency_id' => $sale_values['currency_id'],
+                            'booked_amount' => $sale_bookings[0], 'booked_currency_id' => $sale_booked_currency[0],
+                            'marketplace_id' => $sale_values['marketplace_id'], 'source' => DomainMOD\DomainLedger::SOURCE_ENTERED,
+                            'offer_id' => $sale_offer_id, 'period_id' => $sale_link), $_SESSION['s_user_id'], $timestamp);
+                    }
+                    if ($sale_values['fee'] !== '') {
+                        DomainMOD\DomainLedger::book($pdo, $history_op, $did, array('type' => DomainMOD\DomainLedger::TYPE_SALE_FEE,
+                            'date' => $sale_values['date'], 'amount' => $sale_values['fee'], 'currency_id' => $sale_values['currency_id'],
+                            'booked_amount' => $sale_bookings[1], 'booked_currency_id' => $sale_booked_currency[0],
+                            'marketplace_id' => $sale_values['marketplace_id'], 'source' => DomainMOD\DomainLedger::SOURCE_ENTERED),
+                            $_SESSION['s_user_id'], $timestamp);
+                    }
+                }
+
+                // A renewal offer when the Save moved the expiry date forward by whole years (section 4 of the plan), worked
+                // out from the write itself, under the same lock
+                if ($ledger_available && $ledger_before !== null) {
+                    list($renewal_offer, $renewal_note) = DomainMOD\DomainLedger::makeRenewalOffer($pdo, $ledger_before,
+                        array('id' => $did, 'expiry_date' => $new_expiry_date, 'registrar_id' => $new_registrar_id,
+                            'account_id' => $new_account_id, 'fee_id' => $temp_fee_id, 'privacy' => $new_privacy,
+                            'active' => $new_active), $_SESSION['s_user_id'], $time->userToday(), true);
+                }
+
                 $maint->updateSegments();
 
                 $queryB = new DomainMOD\QueryBuild();
@@ -817,6 +1061,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 DomainMOD\LiveDns::recompare($pdo, $did);
 
                 $_SESSION['s_message_success'] .= sprintf(_('Domain %s updated'), $new_domain) . '<BR>';
+                if ($renewal_offer !== null) {
+                    $_SESSION['s_message_success'] .= DomainMOD\DomainLedger::offerHtml(DomainMOD\DomainLedger::keepRenewalOffer($_SESSION,
+                        $_SESSION['s_user_id'], $renewal_offer), $renewal_offer) . '<BR>';
+                } elseif ($renewal_note !== '') {
+                    $_SESSION['s_message_warning'] = ($_SESSION['s_message_warning'] ?? '') . htmlspecialchars($renewal_note, ENT_QUOTES, 'UTF-8') . '<BR>';
+                }
 
                 // A domain saved without a fee can't be costed, so the save says so (DomainMOD\FeeStatus)
                 $fee_status = new DomainMOD\FeeStatus();
@@ -938,7 +1188,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 } else {
 
     $stmt = $pdo->prepare("
-        SELECT d.domain, d.tld, d.expiry_date, d.cat_id, d.dns_id, d.ip_id, d.function, d.notes, d.autorenew, d.privacy, d.active, ra.id AS account_id
+        SELECT d.domain, d.tld, d.expiry_date, d.cat_id, d.dns_id, d.ip_id, d.function, d.notes, d.autorenew, d.privacy, d.active, ra.id AS account_id" .
+            ($status_columns ? ", d.status_date, d.status_revision" : "") . "
         FROM domains AS d, registrar_accounts AS ra
         WHERE d.account_id = ra.id
           AND d.id = :did");
@@ -961,6 +1212,12 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_autorenew = $result->autorenew;
         $new_privacy = $result->privacy;
         $new_active = $result->active;
+        // The status, its date, and its revision from this one read, so the form never pairs one status with another's
+        // revision (see the status fields, below)
+        if ($status_columns) {
+            $status_row_drawn = array('active' => $result->active, 'status_date' => $result->status_date,
+                'status_revision' => $result->status_revision);
+        }
         $new_account_id = $result->account_id;
 
     } else {
@@ -1013,9 +1270,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <?php
 // The Offers section (DomainMOD\DomainOffers), once the 5.01.0 database update has added the offers log. A domain with an
 // Offer row looks up any missing rates first, as the Domains list does, so its Highest Offer is converted.
+// So does a domain with Profit and Loss entries, so its Costs, Income, and Profit or Loss are converted, into the user's
+// default currency as stored (an administrator's Edit User save doesn't update another user's session). One lookup
+// covers both, so the page waits for one time budget at most.
 $offers_available = DomainMOD\DomainOffers::isAvailable($pdo);
-if ($offers_available && DomainMOD\DomainOffers::hasOfferRows($pdo, $did)) {
-    (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $_SESSION['s_default_currency'] ?? '');
+$rates_for_ledger = $ledger_available && DomainMOD\DomainLedger::rowsForDomain($pdo, $did);
+if ($rates_for_ledger || ($offers_available && DomainMOD\DomainOffers::hasOfferRows($pdo, $did))) {
+    (new DomainMOD\Conversion())->ensureRates($_SESSION['s_user_id'] ?? 0, $rates_for_ledger
+        ? DomainMOD\DomainLedger::defaultCurrency($pdo, $_SESSION['s_user_id'] ?? 0)[1] : ($_SESSION['s_default_currency'] ?? ''));
 }
 ?>
 <?php require_once DIR_INC . '/doctype.inc.php'; ?>
@@ -1078,7 +1340,8 @@ if (($_SESSION['s_read_only'] ?? '') != '1') {
     // A result stored by a refresh without JavaScript, shown once, and only on the page of the domain it belongs to
     $stored_refresh = $_SESSION['s_refresh_result'] ?? null;
     if (is_array($stored_refresh) && (int) ($stored_refresh['did'] ?? 0) === (int) $did) {
-        echo '<div data-domainmod-focus>' . $system->showMessageResult($stored_refresh['type'] === 'danger' ? 'danger' : 'success', $stored_refresh['parts']) . '</div>';
+        echo '<div data-domainmod-focus>' . $system->showMessageResult($stored_refresh['type'] === 'danger' ? 'danger' : 'success', $stored_refresh['parts'])
+            . (is_string($stored_refresh['offer_html'] ?? null) ? $stored_refresh['offer_html'] : '') . '</div>';
         unset($_SESSION['s_refresh_result']);
     } ?></div>
 
@@ -1132,6 +1395,22 @@ if ($result) {
 
 }
 
+// Record the Sale (an accepted offer's link, domains/edit.php?did=N&sale_offer=M&gen=G) opens the page with Sold chosen and the
+// Sale block filled in from the offer, below, while the offer still passes the checks
+$sale_offer_id = (int) (is_scalar($_GET['sale_offer'] ?? null) ? $_GET['sale_offer'] : 0);
+// The offer is read once, before the checks (which also hold it to that row's revision), and that row fills the block,
+// so a change between the two leaves the page as it was, and any later change is refused as stale when the form is saved
+$sale_offer_ok = $sale_offer_id !== 0 && $_SERVER['REQUEST_METHOD'] !== 'POST' && $ledger_available && $offers_available
+    && ($_SESSION['s_read_only'] ?? '') != '1'
+    // and a link drawn before a restore, whose ids may now name another domain's offer, fills nothing in (as on the
+    // ledger and offer pages, a link without one is taken as current)
+    && DomainMOD\DomainInvesting::generationHolds(is_string($_GET['gen'] ?? null) ? $_GET['gen']
+        : (string) DomainMOD\RestoreGeneration::current());
+$sale_offer_row = $sale_offer_ok ? DomainMOD\DomainOffers::offer($pdo, $did, $sale_offer_id) : null;
+$sale_offer_ok = $sale_offer_row !== null
+    && DomainMOD\DomainLedger::saleOfferProblem($pdo, $did, $sale_offer_id, $sale_offer_row['revision']) === '';
+if ($sale_offer_ok) $new_active = DomainMOD\DomainLedger::STATUS_SOLD;
+
 echo $form->showDropdownTop('new_active', _('Domain Status'), '', '', '');
 echo $form->showDropdownOption('1', _('Active'), $new_active);
 echo $form->showDropdownOption('5', _('Pending (Registration)'), $new_active);
@@ -1141,6 +1420,87 @@ echo $form->showDropdownOption('4', _('Pending (Other)'), $new_active);
 echo $form->showDropdownOption('10', _('Sold'), $new_active);
 echo $form->showDropdownOption('0', _('Expired'), $new_active);
 echo $form->showDropdownBottom('');
+
+/*
+ * Profit and Loss's status fields (DomainMOD\DomainLedger): the Status Date, shown while the chosen status is Sold or
+ * Expired so a closing date can be corrected, and the Sale block, shown while Sold is chosen for a domain that isn't Sold
+ * yet (js/ledger-sale.js shows and hides them, and without JavaScript both show). The form carries the status revision
+ * and Status Date it was drawn with: a form shown again after an error keeps the ones it was first drawn with.
+ */
+$sale_block_drawn = false;
+if ($status_columns) {
+    if ($status_row_drawn !== null) {
+        $status_row = $status_row_drawn;
+    } else {
+        $status_stmt = $pdo->prepare("
+            SELECT active, status_date, status_revision
+            FROM domains
+            WHERE id = :did");
+        $status_stmt->bindValue('did', $did, PDO::PARAM_INT);
+        $status_stmt->execute();
+        $status_row = $status_stmt->fetch(PDO::FETCH_ASSOC);
+        $status_stmt->closeCursor();
+    }
+    $stored_active = $status_row !== false ? (int) $status_row['active'] : $new_active;
+    $drawn_revision = $status_shown ? $status_revision_drawn : (string) (int) ($status_row['status_revision'] ?? 0);
+    $drawn_status_date = $status_shown ? $status_date_drawn
+        : ((string) ($status_row['status_date'] ?? '') === DomainMOD\DomainLedger::NOT_SET ? '' : (string) ($status_row['status_date'] ?? ''));
+    $status_date_start = $status_shown ? $status_date_initial
+        : (DomainMOD\DomainInvesting::isClosedStatus($stored_active) ? $drawn_status_date : '');
+    $status_date_value = $status_date_field_shown ? $status_date_posted : $status_date_start;
+    $can_change = ($_SESSION['s_read_only'] ?? '') != '1';
+    echo '<div data-domainmod-status-fields data-domainmod-stored-active="' . (int) $stored_active . '">';
+    echo '<div data-domainmod-status-date>';
+    echo $form->showInputText('new_status_date', _('Status Date') . ' (YYYY-MM-DD)',
+        htmlspecialchars(DomainMOD\DomainInvesting::isClosedStatus($stored_active)
+            ? _('The day the domain was sold or expired. Leave it blank if it isn\'t known.')
+            : _('The day the domain was sold or expired. Leave it blank for the Sale Date, or for today without a sale.'), ENT_QUOTES, 'UTF-8'),
+        $status_date_value, '10', '', '', '', '');
+    echo '</div>';
+    echo $form->showInputHidden('new_status_revision', $drawn_revision);
+    echo $form->showInputHidden('new_status_date_drawn', $drawn_status_date);
+    echo $form->showInputHidden('new_status_date_initial', $status_date_start);
+    if ($ledger_available && $can_change && $stored_active !== DomainMOD\DomainLedger::STATUS_SOLD) {
+        $sale_offer = null;
+        $sale_same_day = false;
+        if ($sale_state === null) {
+            $sale_state = array('date' => $time->userToday(), 'price' => '', 'price_currency_id' => (string) $sale_booked_currency[0],
+                'marketplace_id' => '0', 'fee' => '', 'fee_kind' => 'amount', 'booked' => '', 'fee_booked' => '', 'offer_id' => '',
+                'offer_revision' => '');
+            // Opened from an accepted offer (Record the Sale), the block is filled in from it
+            if ($sale_offer_ok) {
+                $sale_offer = $sale_offer_row;
+                $sale_state['price'] = (string) $sale_offer['amount'];
+                $sale_state['price_currency_id'] = (string) (int) $sale_offer['currency_id'];
+                $sale_state['marketplace_id'] = (string) (int) $sale_offer['marketplace_id'];
+                $sale_state['offer_id'] = (string) $sale_offer_id;
+                $sale_state['offer_revision'] = (string) (int) $sale_offer['revision'];
+                $sale_latest = DomainMOD\DomainLedger::latestPurchase(DomainMOD\DomainLedger::rowsForDomain($pdo, $did));
+                $sale_same_day = $sale_latest !== null && (string) $sale_latest['date'] === (string) $sale_offer['offer_date'];
+            }
+        }
+        echo DomainMOD\DomainLedger::saleBlockHtml($form, $sale_state, $sale_currencies, $marketplaces, $sale_booked_currency[0],
+            $sale_booked_currency[1], $drawn_revision, (string) DomainMOD\RestoreGeneration::current(), $sale_offer, $sale_same_day);
+        $sale_block_drawn = true;
+    }
+    echo '</div>';
+}
+// A Status Date posted while the status columns weren't there (see $status_date_lost) goes back as posted, with the
+// values the form was first drawn with, so saving again is refused again
+if (!$status_columns && isset($_POST['new_status_revision'], $_POST['new_status_date'])) {
+    foreach (array('new_status_date', 'new_status_revision', 'new_status_date_drawn', 'new_status_date_initial') as $status_field) {
+        if (isset($_POST[$status_field])) echo $form->showInputHidden($status_field, $posted_string($status_field));
+    }
+}
+// A posted sale drawn again when the Sale block can't be shown (the domain was marked Sold meanwhile, or Profit and Loss
+// or its status columns went unavailable) keeps its marker and every field as posted, with the revision and restore
+// generation it was drawn with, so the next Save is refused again rather than marking the domain Sold without it
+if (!$sale_block_drawn && isset($_POST[DomainMOD\DomainLedger::SALE_MARKER]) && $new_active === DomainMOD\DomainLedger::STATUS_SOLD) {
+    echo $form->showInputHidden(DomainMOD\DomainLedger::SALE_MARKER, '1');
+    foreach (DomainMOD\DomainLedger::saleState($_POST) as $sale_key => $sale_value) {
+        echo $form->showInputHidden('new_sale_' . $sale_key, $sale_value);
+    }
+}
 
 echo $layout->formSection(_('Details'), 'details', ob_get_clean());
 
@@ -1204,6 +1564,18 @@ if ($investing_available && $for_sale_state !== null && ($_SESSION['s_read_only'
 if ($offers_available) {
     echo $layout->formSection(_('Offers'), 'offers', DomainMOD\DomainOffers::editSection($pdo, $layout, $did,
         $_SESSION['s_user_id'] ?? 0, $_SESSION, ($_SESSION['s_read_only'] ?? '') != '1', (string) DomainMOD\RestoreGeneration::current()));
+}
+
+// Profit and Loss (DomainMOD\DomainLedger), display only, never part of the page's Save. Users who can change data add,
+// edit, and delete entries on their own page (domains/ledger.php).
+// Its reads run in one read-only snapshot, so the viewer's currency and the rates converting into it always agree.
+if ($ledger_available) {
+    $ledger_generation = (string) DomainMOD\RestoreGeneration::current();
+    echo $layout->formSection(_('Profit and Loss'), 'profit-loss', DomainMOD\ListQuery::readInSnapshot($pdo,
+        function () use ($pdo, $layout, $did, $time, $ledger_generation) {
+            return DomainMOD\DomainLedger::editSection($pdo, $layout, $did, $_SESSION['s_user_id'] ?? 0, $time->userToday(),
+                ($_SESSION['s_read_only'] ?? '') != '1', $ledger_generation);
+        }));
 }
 
 ob_start();
@@ -1622,5 +1994,6 @@ $layout->dangerZone(_('Domain'), $new_domain, 'edit.php?did=' . $did, _('Delete 
 <script src="<?php echo $layout->assetUrl('js/hosting-service-ip.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/redirect-section.js'); ?>"></script>
 <script src="<?php echo $layout->assetUrl('js/for-sale-section.js'); ?>"></script>
+<script src="<?php echo $layout->assetUrl('js/ledger-sale.js'); ?>"></script>
 </body>
 </html>

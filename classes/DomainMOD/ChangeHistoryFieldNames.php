@@ -121,7 +121,8 @@ class ChangeHistoryFieldNames
                     'for_sale_title' => sprintf('%1$s (%2$s)', _('Title'), _('Domains for Sale')),
                     'for_sale_intro' => sprintf('%1$s (%2$s)', _('Introduction'), _('Domains for Sale')),
                     'for_sale_contact' => sprintf('%1$s (%2$s)', _('Contact Line'), _('Domains for Sale')),
-                    'for_sale_language' => sprintf('%1$s (%2$s)', _('Page Language'), _('Domains for Sale'))) + $defaults;
+                    'for_sale_language' => sprintf('%1$s (%2$s)', _('Page Language'), _('Domains for Sale')),
+                    'record_renewals' => _("Tick 'Record Renewals' by Default")) + $defaults;
             case 'user':
                 return array('first_name' => _('First Name'), 'last_name' => _('Last Name'), 'username' => _('Username'),
                     'email_address' => _('Email Address'), 'admin' => _('Admin Privileges'), 'read_only' => _('Read-Only'),

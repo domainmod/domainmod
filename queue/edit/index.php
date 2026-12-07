@@ -297,22 +297,22 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
                     INSERT INTO domains
                     (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
                      fee_id, total_cost, `function`, notes, autorenew, privacy, creation_type_id, created_by,
-                     active, insert_time)
+                     active, " . DomainMOD\DomainLedger::insertColumns($pdo) . "insert_time)
                     VALUES
                     (:new_owner_id, :new_registrar_id, :new_account_id, :new_domain, :tld, :new_expiry_date, :new_cat_id,
                      :new_dns_id, :new_ip_id, :new_fee_id, :new_total_cost, :new_function, :new_notes,
-                     :new_autorenew, :new_privacy, :creation_type_id, :user_id, :new_active, :timestamp)");
+                     :new_autorenew, :new_privacy, :creation_type_id, :user_id, :new_active, " . DomainMOD\DomainLedger::insertValues($pdo) . ":timestamp)");
             } else {
                 // Legacy: domains.hosting_id before 4.27.0
                 $stmt = $pdo->prepare("
                     INSERT INTO domains
                     (owner_id, registrar_id, account_id, domain, tld, expiry_date, cat_id, dns_id, ip_id,
                      hosting_id, fee_id, total_cost, `function`, notes, autorenew, privacy, creation_type_id, created_by,
-                     active, insert_time)
+                     active, " . DomainMOD\DomainLedger::insertColumns($pdo) . "insert_time)
                     VALUES
                     (:new_owner_id, :new_registrar_id, :new_account_id, :new_domain, :tld, :new_expiry_date, :new_cat_id,
                      :new_dns_id, :new_ip_id, 0, :new_fee_id, :new_total_cost, :new_function, :new_notes,
-                     :new_autorenew, :new_privacy, :creation_type_id, :user_id, :new_active, :timestamp)");
+                     :new_autorenew, :new_privacy, :creation_type_id, :user_id, :new_active, " . DomainMOD\DomainLedger::insertValues($pdo) . ":timestamp)");
             }
             $stmt->bindValue('new_owner_id', $new_owner_id, PDO::PARAM_INT);
             $stmt->bindValue('new_registrar_id', $new_registrar_id, PDO::PARAM_INT);
@@ -333,6 +333,7 @@ if ($edited_creation_type_id && $queue_row && $_SERVER['REQUEST_METHOD'] == 'POS
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->bindValue('new_active', $new_active, PDO::PARAM_INT);
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
+            DomainMOD\DomainLedger::bindInsert($stmt, $time->userToday(), $pdo);
             $stmt->execute();
 
             $temp_domain_id = $pdo->lastInsertId('id');

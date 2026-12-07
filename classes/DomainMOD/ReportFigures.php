@@ -27,8 +27,8 @@ namespace DomainMOD;
  * worked out in one place from the same rows and rules the reports use, so a figure always matches the report it
  * opens: what's at risk (At-Risk Domains, SSL Certificates, and Hosting Services), the fees that are missing (the fees
  * reports' Missing Fees sections), what renews in the next 30 days (the Upcoming Renewals reports' 30-day tiles), what
- * the cost reports add up to (their totals), and TLD Price Comparison's and SSL Price Comparison's potential yearly
- * savings. Each reader is run at most once per
+ * the cost reports add up to (their totals), TLD Price Comparison's and SSL Price Comparison's potential yearly
+ * savings, and this year's profit or loss (Profit and Loss's By Year). Each reader is run at most once per
  * page, and a report can hand over the renewal rows it has already read, so the figures add few database reads.
  */
 class ReportFigures
@@ -380,6 +380,26 @@ class ReportFigures
     public function forSaleCount()
     {
         return DomainInvesting::forSaleCount($this->pdo);
+    }
+
+    /*
+     * This calendar year's profit or loss in the user's currency, as Profit and Loss's By Year shows this year's net with
+     * its default settings (see ProfitLossReport::yearFigures()), with the report as 'report' (whose moneyText() shows
+     * the amount as the report does), or null before the ledger is there (the 5.01.0 database update). It uses the
+     * conversion rates already saved, as the other figures do, and reads the user's currency and the entries in one
+     * read-only snapshot, as the report does, so they always agree.
+     */
+    public function profitLossThisYear()
+    {
+        if (!DomainLedger::isAvailable($this->pdo)) return null;
+        $today = $this->today('user');
+        $pdo = $this->pdo;
+        $user_id = $this->user_id;
+        return ListQuery::readInSnapshot($pdo, function () use ($pdo, $user_id, $today) {
+            $viewer = ProfitLossReport::viewerCurrency($pdo, $user_id);
+            $report = new ProfitLossReport($pdo, $user_id, $viewer, $today, false);
+            return $report->yearFigures(substr($today, 0, 4)) + array('report' => $report);
+        });
     }
 
     // TLD Price Comparison's or SSL Price Comparison's potential yearly saving from Reporting::tldSavings() or

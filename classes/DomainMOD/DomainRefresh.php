@@ -377,7 +377,8 @@ class DomainRefresh
             'expiry_date' => $details['expiry_date'] !== '' ? $details['expiry_date'] : (string) $row->expiry_date,
             'lines' => array_merge(array($first_line), $fallback_lines, $lines),
             'parts' => array('summary' => $first_line, 'reasons' => $parts['reasons'], 'changes' => $parts['changes'],
-                'notes' => array_merge($fallback_lines, $parts['notes']))) + $outcome;
+                'notes' => array_merge($fallback_lines, $parts['notes'])) + array_intersect_key($parts,
+                array('expiry' => true, 'renewal_offer' => true, 'renewal_note' => true))) + $outcome;
 
         $success_outcome = $this->withLiveDns($success_outcome, $row, $user_id, $deadline, $scheduled,
             $this->startedUs($started, $started_us, $entry_us), false);
@@ -1411,6 +1412,26 @@ class DomainRefresh
                 $history_op->record('domain', (int) $row->id, 'dns_servers', $history_dns[0], $history_dns[1], $source);
             }
             $this->recordStatus($history_op, (int) $row->id, $status, $status_history);
+
+            /*
+             * Profit and Loss (see DomainLedger::makeRenewalOffer()): a Refresh run by a user that moved the expiry date
+             * offers to record the renewal, worked out from this write (the expiry date read under the lock above and
+             * the one just written), with the fee, status revision, and restore generation read in this transaction.
+             * The scheduled task makes no offer.
+             */
+            $expiry_part = array();
+            if ($history_source === ChangeHistory::SOURCE_REFRESH && (string) $new['expiry_date'] !== (string) $row->expiry_date
+                && DomainLedger::isAvailable($pdo)) {
+                list($renewal_offer, $renewal_note) = DomainLedger::makeRenewalOffer($pdo,
+                    array('expiry_date' => (string) $row->expiry_date, 'registrar_id' => (int) $row->registrar_id),
+                    array('id' => (int) $row->id, 'expiry_date' => (string) $new['expiry_date'], 'registrar_id' => (int) $row->registrar_id,
+                        'account_id' => (int) $row->account_id, 'fee_id' => $sql_fees !== '' ? (int) $fee_id : (int) $row->fee_id,
+                        'privacy' => (int) $new['privacy'], 'active' => (int) $row->active), $user_id, $this->time->userToday(),
+                    $sql_fees !== '');
+                $expiry_part = array('expiry' => array((string) $row->expiry_date, (string) $new['expiry_date']),
+                    'renewal_offer' => $renewal_offer, 'renewal_note' => $renewal_note);
+            }
+
             $history_op->compare($history_before, '', $source);
             $history_op->finish();
 
@@ -1418,7 +1439,7 @@ class DomainRefresh
 
             return array(true, array_merge($changes, $cost_lines, $notes_lines),
                 array('reasons' => array(), 'changes' => $changes, 'notes' => array_merge($notes_lines, $cost_lines),
-                    'changed' => true, 'dns_changed' => $new['dns_id'] !== (int) $row->dns_id));
+                    'changed' => true, 'dns_changed' => $new['dns_id'] !== (int) $row->dns_id) + $expiry_part);
 
         } catch (\Throwable $e) {
 

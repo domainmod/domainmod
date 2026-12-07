@@ -681,6 +681,8 @@ try {
             `min_offer` DECIMAL(12,2) NOT NULL DEFAULT '0.00',
             `sale_currency_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `for_sale_date` DATE NOT NULL DEFAULT '1970-01-01',
+            `status_date` DATE NOT NULL DEFAULT '1970-01-01',
+            `status_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `redirect_url` VARCHAR(2048) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             `redirect_type` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0',
             `redirect_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
@@ -703,12 +705,13 @@ try {
             KEY `for_sale` (`for_sale`, `domain`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
-    // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, each domain's listings, and the offers log
-    // (DomainMOD\DomainInvesting::tableSql(), which a unit test compares with the update block's)
+    // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, each domain's listings, the offers log, and
+    // Profit and Loss's ledger (DomainMOD\DomainInvesting::tableSql(), which a unit test compares with the update block's)
     $pdo->query(DomainMOD\DomainInvesting::tableSql('marketplaces'));
     DomainMOD\DomainInvesting::seedMarketplaces($pdo, $timestamp);
     $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_listings'));
     $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_offers'));
+    $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_transactions'));
 
     $pdo->query("
         CREATE TABLE IF NOT EXISTS `domain_hosting_services` (
@@ -2038,6 +2041,7 @@ try {
             `for_sale_intro` VARCHAR(1000) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `for_sale_contact` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `for_sale_language` VARCHAR(50) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
+            `record_renewals` TINYINT(1) NOT NULL DEFAULT '1',
             `allow_calendar_feeds` TINYINT(1) NOT NULL DEFAULT '0',
             `notify_fanout_batch` SMALLINT UNSIGNED NOT NULL DEFAULT '500',
             `notify_housekeeping_batch` SMALLINT UNSIGNED NOT NULL DEFAULT '5000',

@@ -259,6 +259,67 @@ class Chart
                 + $this->stackedShares($shares, $clean, count($labels)));
     }
 
+    /*
+     * A bar chart of amounts that can go below zero (such as a profit or a loss), one bar per label, with one or more
+     * series side by side and an optional line over them. Each of $series, and $line, is array('name' => ...,
+     * 'values' => one amount per label (plotted as numbers, so they can be approximate), 'texts' => each amount's exact
+     * text, already formatted (Currency::formatDecimal()), 'colour' => a palette colour name, such as '3' for green).
+     * The tooltips and the accessible list under the chart show each point's exact text, never the plotted number, so
+     * a total past what a float holds to the cent still reads exactly. $options can set 'horizontal' (bars run
+     * sideways, one row per label, for long names), 'titles' (each bar's tooltip title, such as "Marketplace: Sedo"),
+     * 'italic' (the indexes of labels shown in italics, such as a special group), and 'currency' (array('symbol',
+     * 'order', 'space') for the axis, when it isn't the session's). $after is HTML shown under the chart.
+     */
+    public function signedBars($id, $title, $labels, $series, $line = null, $after = '', $options = array())
+    {
+        $labels = array_values($labels);
+        if (!$labels || !$series) return '';
+
+        $clean = function ($item) {
+            return array(
+                'name' => html_entity_decode((string) $item['name'], ENT_QUOTES, 'UTF-8'),
+                'values' => array_map('floatval', array_values($item['values'])),
+                'texts' => array_map(function ($text) {
+                    return html_entity_decode((string) $text, ENT_QUOTES, 'UTF-8');
+                }, array_values($item['texts'] ?? array())),
+                'colour' => (string) $item['colour']);
+        };
+        $clean_series = array_map($clean, $series);
+        $clean_line = $line === null ? null : $clean($line);
+        $titles = array_map(function ($text) {
+            return html_entity_decode((string) $text, ENT_QUOTES, 'UTF-8');
+        }, array_values($options['titles'] ?? array()));
+
+        $extra = array('series' => $clean_series, 'horizontal' => !empty($options['horizontal']),
+            'italic' => array_values(array_map('intval', $options['italic'] ?? array())), 'titles' => $titles);
+        if ($clean_line !== null) $extra['line'] = $clean_line;
+        if (isset($options['currency'])) {
+            $extra['currency'] = array(
+                'symbol' => html_entity_decode((string) $options['currency']['symbol'], ENT_QUOTES, 'UTF-8'),
+                'order' => (string) $options['currency']['order'], 'space' => (string) $options['currency']['space']);
+        }
+
+        // The same figures for screen readers, as each point's name and exact amount (the canvas only names the chart)
+        $items = '';
+        $decoded_labels = array_map(function ($label) {
+            return html_entity_decode((string) $label, ENT_QUOTES, 'UTF-8');
+        }, $labels);
+        foreach ($decoded_labels as $index => $label) {
+            $parts = array();
+            foreach (array_merge($clean_series, $clean_line === null ? array() : array($clean_line)) as $item) {
+                if (!isset($item['texts'][$index])) continue;
+                // TRANSLATORS: One amount in a chart's list for screen readers, such as "Money In: $1,234.56". %1$s is the
+                // series' name and %2$s the amount.
+                $parts[] = sprintf(_('%1$s: %2$s'), $item['name'], $item['texts'][$index]);
+            }
+            $name = $titles[$index] ?? $label;
+            $items .= '<li>' . htmlspecialchars($name . ' (' . implode(', ', $parts) . ')', ENT_QUOTES, 'UTF-8') . '</li>';
+        }
+        $list = '<ul class="visually-hidden">' . $items . '</ul>';
+
+        return $this->card($id, 'signed', $title, $labels, array_fill(0, count($labels), 0), false, false, $list . $after, $extra);
+    }
+
     private function card($id, $type, $title, $labels, $values, $first_is_overdue, $has_other, $after = '', $extra = array())
     {
         $labels = array_map(function ($label) {
@@ -285,7 +346,7 @@ class Chart
         // A horizontal bar chart's height follows its bars, so each keeps the same thickness. A stacked chart also has a
         // legend above it, so it's never shorter than three bars' height.
         $bars = 0;
-        if (in_array($type, array('hbar', 'pricebar', 'stacked'), true)) {
+        if (in_array($type, array('hbar', 'pricebar', 'stacked'), true) || ($type === 'signed' && !empty($extra['horizontal']))) {
             $bars = min(count($values), self::MAX_HEIGHT_BARS);
             if ($type === 'stacked') $bars = max($bars, 3);
         }

@@ -119,6 +119,19 @@ if ($available && $del === 1) {
             $stmt->closeCursor();
         }
 
+        // And the Profit and Loss entries that name it (the ledger, see DomainMOD\DomainLedger), counted the same way
+        $entries = 0;
+        if (DomainMOD\DomainInvesting::tableExists($pdo, 'domain_transactions', 'marketplace_id')) {
+            $stmt = $pdo->prepare("
+                SELECT count(*)
+                FROM domain_transactions
+                WHERE marketplace_id = :mpid");
+            $stmt->bindValue('mpid', $mpid, PDO::PARAM_INT);
+            $stmt->execute();
+            $entries = (int) $stmt->fetchColumn();
+            $stmt->closeCursor();
+        }
+
         if ($listings > 0) {
 
             $_SESSION['s_message_danger'] .= sprintf(ngettext('This Marketplace has %s domain listed on it and cannot be deleted.',
@@ -128,6 +141,11 @@ if ($available && $del === 1) {
 
             $_SESSION['s_message_danger'] .= sprintf(ngettext('This Marketplace has %s offer or inquiry from it and cannot be deleted.',
                 'This Marketplace has %s offers or inquiries from it and cannot be deleted.', $offers), number_format($offers)) . '<BR>';
+
+        } elseif ($entries > 0) {
+
+            $_SESSION['s_message_danger'] .= sprintf(ngettext('This Marketplace is used by %s Profit and Loss entry and cannot be deleted.',
+                'This Marketplace is used by %s Profit and Loss entries and cannot be deleted.', $entries), number_format($entries)) . '<BR>';
 
         } else {
 

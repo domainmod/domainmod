@@ -292,11 +292,12 @@ class DomainOffersTest extends TestCase
     }
 
     // The pages that show a converted Highest Offer look up missing rates first: the edit page only for a domain with an
-    // Offer row, and Domains for Sale for its signed-in table (never the downloads)
+    // Offer row (or, from part 3, a Profit and Loss entry, in the same one lookup), and Domains for Sale for its
+    // signed-in table (never the downloads)
     public function testThePagesLookUpMissingRates(): void
     {
         $edit = self::source('domains/edit.php');
-        $check = strpos($edit, 'if ($offers_available && DomainMOD\\DomainOffers::hasOfferRows($pdo, $did)) {');
+        $check = strpos($edit, 'if ($rates_for_ledger || ($offers_available && DomainMOD\\DomainOffers::hasOfferRows($pdo, $did))) {');
         $this->assertNotFalse($check);
         $this->assertSame($check, strrpos(substr($edit, 0, strpos($edit, '->ensureRates(', $check)), 'if ('));
         $this->assertLessThan(strpos($edit, "DomainMOD\\DomainOffers::editSection("), strpos($edit, '->ensureRates('));
@@ -323,7 +324,10 @@ class DomainOffersTest extends TestCase
         }
         // The deletes ask whether the table exists instead, whatever the part's availability
         $this->assertStringContainsString("DomainMOD\\DomainInvesting::tableExists(\$pdo, 'domain_offers', 'marketplace_id')", self::source('assets/edit/marketplace.php'));
-        $this->assertStringContainsString("DomainInvesting::tableExists(\$this->pdo, 'domain_offers', 'domain_id')", self::source('classes/DomainMOD/ChangeHistoryOperation.php'));
+        // (the delete snapshot's counts read the offers and the ledger the same way, from 5.01.0's Profit and Loss)
+        $operation = self::source('classes/DomainMOD/ChangeHistoryOperation.php');
+        $this->assertStringContainsString("array('domain_offers' => 'offer_counts', 'domain_transactions' => 'ledger_counts')", $operation);
+        $this->assertStringContainsString("DomainInvesting::tableExists(\$this->pdo, \$count_table, 'domain_id')", $operation);
     }
 
     // A domain's offers are deleted with it whenever their table has its domain_id, whatever the part's availability,
@@ -450,7 +454,7 @@ class DomainOffersTest extends TestCase
             $this->assertCount(0, $pdo->statementsWith('DELETE FROM'));
         }
         // An empty list of domains deletes no rows and is never refused
-        $this->assertSame(array('domain_listings' => 0, 'domain_offers' => 0), DomainInvesting::deleteForDomains(self::offersTable('MyISAM'), array()));
+        $this->assertSame(array('domain_listings' => 0, 'domain_offers' => 0, 'domain_transactions' => 0), DomainInvesting::deleteForDomains(self::offersTable('MyISAM'), array()));
     }
 
     // Both delete paths show the refusal and roll back: the edit page checks before its transaction and catches the

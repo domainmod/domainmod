@@ -19,8 +19,9 @@
  */
 
 /*
- * The cost reports' Group By menu and date range apply as soon as they're changed, by submitting the report's form, just
- * as Filter Report does, so the address is the same either way. It follows js/filter-auto-apply.js (the list filter
+ * The cost reports' Group By menu (and Profit and Loss's View menu, which works the same way) and date range apply as
+ * soon as they're changed, by submitting the report's form, just as Filter Report does, so the address is the same
+ * either way. It follows js/filter-auto-apply.js (the list filter
  * panels' script) where the two overlap:
  * - Group By applies when it's changed with the mouse or a touch, or picked from its open list. Arrowing through the
  *   closed menu changes its value at every key press in some browsers, so a change made that way waits until Enter or
@@ -39,12 +40,13 @@
  * Nothing reloads when a value is unchanged. After the reload, focus goes back to the field that changed, through a
  * one-time signal in sessionStorage (the same report, within a minute), so it never reaches an address, an export, or a
  * bookmark. Without JavaScript the form works as before with Filter Report. Loaded by the cost reports
- * (reporting/costs.php and _includes/layout/cost-report.inc.php), after the date range picker.
+ * (reporting/costs.php and _includes/layout/cost-report.inc.php) and Profit and Loss
+ * (reporting/domains/profit-loss.php), after the date range picker.
  */
 (function () {
     'use strict';
 
-    var group = document.querySelector('form select[name="group"]');
+    var group = document.querySelector('form select[name="group"], form select[name="view"]');
     if (!group || !group.form) return;
     var form = group.form;
     var range = form.querySelector('input[name="daterange"]');
@@ -115,7 +117,7 @@
         pressed = null;
         var target = event.target instanceof Element ? event.target : null;
         if (!target || (picker && picker.calendarContainer.contains(target))) return;
-        var control = target.closest('a[href], [type="submit"], select[name="group"]');
+        var control = target.closest('a[href], [type="submit"], select[name="group"], select[name="view"]');
         if (control === group || (control && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)) {
             pressed = control;
         }
@@ -303,7 +305,7 @@
     var signal = readSignal();
     if (!signal || signal.path !== window.location.pathname) return;
     if (typeof signal.at !== 'number' || Date.now() - signal.at > 60000) return;
-    if (signal.name === 'group') {
+    if (signal.name === group.name) {
         group.focus();
     } else if (signal.name === 'daterange' && range) {
         range.focus();

@@ -448,6 +448,14 @@ $new_smtp_password = isset($_POST['new_smtp_password']) ? $sanitize->text($_POST
 $new_smtp_password_remove = (int) ($_POST['new_smtp_password_remove'] ?? 0) === 1 && $new_smtp_password === '';
 $new_debug_mode = (int) ($_POST['new_debug_mode'] ?? 0);
 $new_local_php_log = (int) ($_POST['new_local_php_log'] ?? 0);
+// Profit and Loss's "Tick 'Record Renewals' by Default" (see DomainMOD\DomainLedger), shown only while the ledger is
+// there, and saved only from a form that showed it (it sends new_record_renewals_shown), so a form drawn without it
+// never turns it off
+$record_renewals_available = DomainMOD\DomainLedger::isAvailable($pdo);
+$record_renewals_saved = $record_renewals_available && (int) ($_POST['new_record_renewals_shown'] ?? 0) === 1;
+// (a form that didn't show it, sent back with an error, shows it as stored, never as unticked)
+$new_record_renewals = $record_renewals_saved ? ((int) ($_POST['new_record_renewals'] ?? 0) === 1 ? 1 : 0)
+    : ($record_renewals_available ? (int) $pdo->query("SELECT record_renewals FROM settings LIMIT 1")->fetchColumn() : 1);
 // A username and password are never sent without encryption, so signing in needs TLS or SSL.
 $smtp_sign_in_unencrypted = $new_smtp_protocol === '' && ($new_smtp_username !== '' || $new_smtp_password !== '');
 
@@ -568,9 +576,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
             $smtp_password_to_store = $credential_writer->store('settings', 'smtp_password', $credential_writer->state['id'], $smtp_password_to_store);
         }
         $history_before = $history_op->capture('setting', $pdo->query("SELECT id FROM settings FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN),
-            array('full_url', 'email_address', 'use_smtp', 'smtp_server', 'smtp_protocol', 'smtp_port', 'smtp_email_address',
+            array_merge(array('full_url', 'email_address', 'use_smtp', 'smtp_server', 'smtp_protocol', 'smtp_port', 'smtp_email_address',
                 'smtp_username', 'smtp_password', 'expiration_days', 'email_signature', 'currency_converter', 'debug_mode',
-                'local_php_log'));
+                'local_php_log'), $record_renewals_saved ? array('record_renewals') : array()));
 
         $stmt = $pdo->prepare("
             UPDATE settings
@@ -588,7 +596,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
                 currency_converter = :new_currency_converter,
                 debug_mode = :new_debug_mode,
                 local_php_log = :new_local_php_log,
-                update_time = :timestamp");
+                " . ($record_renewals_saved ? "record_renewals = :new_record_renewals,
+                " : "") . "update_time = :timestamp");
         $stmt->bindValue('new_full_url', $new_full_url, PDO::PARAM_STR);
         $stmt->bindValue('new_email_address', $new_email_address, PDO::PARAM_STR);
         $stmt->bindValue('new_use_smtp', $new_use_smtp, PDO::PARAM_INT);
@@ -603,6 +612,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
         $stmt->bindValue('new_currency_converter', $new_currency_converter, PDO::PARAM_STR);
         $stmt->bindValue('new_debug_mode', $new_debug_mode, PDO::PARAM_INT);
         $stmt->bindValue('new_local_php_log', $new_local_php_log, PDO::PARAM_INT);
+        if ($record_renewals_saved) $stmt->bindValue('new_record_renewals', $new_record_renewals, PDO::PARAM_INT);
         $timestamp = $time->stamp();
         $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
         $stmt->execute();
@@ -683,6 +693,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_email_address != '' && $new_ful
             $new_currency_converter = $result->currency_converter;
             $new_debug_mode = $result->debug_mode;
             $new_local_php_log = $result->local_php_log;
+            $new_record_renewals = $record_renewals_available ? (int) $pdo->query("SELECT record_renewals FROM settings LIMIT 1")->fetchColumn() : 1;
 
         }
 
@@ -735,6 +746,12 @@ echo $form->showSwitch(_('Local PHP Log') . '',
     _('This allows you to log PHP errors in a local file called domainmod.log, instead of recording them in the main PHP log.') . '<BR>' .
     '<strong>' . _('Warning') . ':</strong> ' . sprintf(_("Only enable this feature temporarily for troubleshooting, and if you're asked to by %s support."), SOFTWARE_TITLE) .
     ' ' . sprintf(_('Leaving it enabled all the time will cause logged errors to be visible to everyone who knows the URL to your %s installation, which could allow them to compromise your system.'), SOFTWARE_TITLE), 'new_local_php_log', $new_local_php_log, '<div class="mb-3">', '</div>');
+
+// Profit and Loss: whether the Bulk Updater's "Record These Renewals in Profit and Loss" tick box starts ticked
+if ($record_renewals_available) {
+    echo $form->showSwitch(_("Tick 'Record Renewals' by Default"), _("Whether the Bulk Updater's Renew Domains actions start with 'Record These Renewals in Profit and Loss' ticked."), 'new_record_renewals', $new_record_renewals, '<div class="mb-3">', '</div>');
+    echo $form->showInputHidden('new_record_renewals_shown', '1');
+}
 
 // The SMTP settings in their own card, always open, with the switch that turns them on first
 ob_start();

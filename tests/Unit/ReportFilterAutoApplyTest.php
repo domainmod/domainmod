@@ -59,11 +59,28 @@ class ReportFilterAutoApplyTest extends TestCase
     {
         $script = file_get_contents(dirname(__DIR__, 2) . '/js/report-filter-auto-apply.js');
         $this->assertStringStartsWith("/**\n * /js/report-filter-auto-apply.js\n", $script);
-        $this->assertStringContainsString("var group = document.querySelector('form select[name=\"group\"]');", $script);
+        $this->assertStringContainsString("var group = document.querySelector('form select[name=\"group\"], form select[name=\"view\"]');", $script);
         $this->assertSame(1, substr_count($script, 'form.submit();'));
         $this->assertStringContainsString("var storage_key = 'domainmod-report-filter-focus';", $script);
         $this->assertStringNotContainsString('fetch(', $script);
         $this->assertStringNotContainsString('XMLHttpRequest', $script);
+    }
+
+    // Profit and Loss's View menu is treated as Group By wherever the script looks for one: the form lookup (above), the
+    // press that waits for a pending date change, and the focus put back after the reload
+    public function testTheViewMenuWorksAsGroupBy()
+    {
+        $script = file_get_contents(dirname(__DIR__, 2) . '/js/report-filter-auto-apply.js');
+        $this->assertStringContainsString("var control = target.closest('a[href], [type=\"submit\"], select[name=\"group\"], select[name=\"view\"]');", $script);
+        $this->assertStringContainsString("if (signal.name === group.name) {", $script);
+        $this->assertStringNotContainsString("if (signal.name === 'group') {", $script);
+
+        $page = file_get_contents(dirname(__DIR__, 2) . '/reporting/domains/profit-loss.php');
+        $tag = "<script src=\"<?php echo \$layout->assetUrl('js/report-filter-auto-apply.js'); ?>\"></script>";
+        $this->assertSame(1, substr_count($page, $tag));
+        $this->assertGreaterThan(strpos($page, "require_once DIR_INC . '/layout/date-range-picker-footer.inc.php';"), strpos($page, $tag));
+        $this->assertStringContainsString('<select name="view" id="view"', $page);
+        $this->assertStringNotContainsString('<select name="group"', $page);
     }
 
     // A range typed while the calendar is closed is checked only after Flatpickr has read it on blur (the field's change

@@ -321,6 +321,20 @@ class DomainOffers
                 . $line(_('Latest Offer'), $esc($summary['latest'] ?? $rows[0]->offer_date)) . '</div>';
             $kinds = self::kinds();
             $outcomes = self::outcomes();
+            // The accepted offers that can still be booked as the domain's sale (Profit and Loss, see
+            // DomainLedger::saleOfferIds()), while the domain isn't Sold
+            $sale_offer_ids = array();
+            if ($can_change && DomainLedger::isAvailable($pdo)) {
+                $stmt = $pdo->prepare("
+                    SELECT active
+                    FROM domains
+                    WHERE id = :domain_id");
+                $stmt->bindValue('domain_id', (int) $domain_id, \PDO::PARAM_INT);
+                $stmt->execute();
+                $sold = (int) $stmt->fetchColumn() === DomainLedger::STATUS_SOLD;
+                $stmt->closeCursor();
+                if (!$sold) $sale_offer_ids = array_flip(DomainLedger::saleOfferIds($pdo, $domain_id, $rows));
+            }
             $unsanitize = new Unsanitize();
             $html .= '<div class="domainmod-span-all mb-3"><div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="'
                 . $esc(_('Offers')) . '"><table class="table domainmod-dense-table domainmod-table-start"><thead><tr>'
@@ -343,6 +357,12 @@ class DomainOffers
                     : ($row->marketplace === null ? '-' : '<bdi>' . $esc($unsanitize->text($row->marketplace)) . '</bdi>');
                 $outcome = $esc($outcomes[(int) $row->outcome] ?? '');
                 if ((int) $row->outcome !== self::OUTCOME_OPEN) $outcome .= ', ' . $esc($row->outcome_date);
+                // An accepted offer that can still be booked as the domain's sale links to the edit page with the Sale
+                // block filled in from it (carrying the restore generation, so a link drawn before a restore fills nothing)
+                if (isset($sale_offer_ids[(int) $row->id])) {
+                    $outcome .= ' <a href="edit.php?' . $esc(http_build_query(array('did' => (int) $domain_id,
+                        'sale_offer' => (int) $row->id, 'gen' => (string) $generation))) . '#details">' . $esc(_('Record the Sale')) . '</a>';
+                }
                 $html .= '<tr><td>' . $date . '</td><td>' . $esc($kinds[(int) $row->kind] ?? '') . '</td><td>' . $amount
                     . '</td><td>' . $marketplace . '</td><td>' . $outcome . '</td></tr>';
             }

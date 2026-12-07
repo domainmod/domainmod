@@ -226,10 +226,11 @@ class DomainHostingServiceTest extends TestCase
         }, (new \ReflectionMethod(\DomainMOD\Domain::class, 'addDomain'))->getParameters());
         $this->assertNotContains('hosting_id', $parameters);
         $this->assertSame(18, count($parameters));
-        // The template keeps its shape
+        // The template keeps its shape, with the fifteen domain investing columns after the 64 (from 5.01.0)
         $sample = file(DIR_ROOT . '/import-template-sample.csv');
         $this->assertNotFalse($sample);
-        $this->assertSame(64, count(str_getcsv($sample[0], ',', '"', '')));
+        $this->assertSame(\DomainMOD\Csv::WIDE_COLUMNS, count(str_getcsv($sample[0], ',', '"', '')));
+        $this->assertSame(79, \DomainMOD\Csv::WIDE_COLUMNS);
     }
 
     // The service delete's unlink changes only the given domains that still have that service
