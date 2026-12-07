@@ -96,6 +96,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/DwClean.php' => 'the Data Warehouse tables',
         'classes/DomainMOD/HostingLinkImport.php' => "the 4.27.0 database update's import of the old hosting links, before the history starts",
         'classes/DomainMOD/Segment.php' => 'the segment tables',
+        // From 5.01.0, the notifications' own tables, and settings' notify_* bookkeeping columns (in NEVER)
+        'classes/DomainMOD/Notify.php' => "the notification tables and the settings' notify_* bookkeeping (in NEVER)",
         // From 5.0.0, the audit trail's bookkeeping in files with no recorded writes (their UPDATE statements are checked
         // against NEVER in testBookkeepingWritesOnlyNeverColumns())
         'index.php' => "the password rehash at sign-in (users.password, in NEVER)",

@@ -239,6 +239,10 @@ if ($del === 1) {
                 $stmt->execute();
             }
 
+            // The user's notification channels go in the same transaction, and they leave every system channel's pause
+            // email list (see DomainMOD\Notify::deleteUser())
+            DomainMOD\Notify::deleteUser($pdo, $uid);
+
             // The user's single sign-on links go in the same transaction
             if (DomainMOD\Sso::hasProviderTable($pdo) && !empty(DomainMOD\Sso::schema($pdo)['tables']['user_identities'])) {
                 $stmt = $pdo->prepare("
@@ -631,6 +635,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
         }
         $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
         $stmt->execute();
+        // A new address is a new destination for the user's Email to me channel (see DomainMOD\Notify::emailAddressChanged())
+        if ($save_email !== $target['email_address']) DomainMOD\Notify::emailAddressChanged($pdo, $uid);
         // Making a user inactive turns their calendar feed off, so reactivating them never brings an old address back
         if ($save_active === 0 && (int) $target['active'] === 1 && DomainMOD\CalendarFeed::tableExists($pdo)) {
             DomainMOD\CalendarFeed::deleteForUser($pdo, $history_op, $uid);

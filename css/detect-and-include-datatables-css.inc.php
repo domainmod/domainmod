@@ -5,6 +5,7 @@ switch ($slug ?? '') {
     case 'admin-custom-ssl-fields':
     case 'admin-custom-domain-fields':
     case 'admin-custom-hosting-fields':
+    case 'admin-notifications-main':
     case 'admin-scheduler-main':
     case 'admin-users-main':
     case 'admin-debug-log-main':
@@ -41,6 +42,7 @@ switch ($slug ?? '') {
     case 'reporting-ssl-fees':
     case 'queue-main':
     case 'segments-main':
+    case 'settings-notifications-main':
     case 'search-main':
     case 'ssl-main':
     case 'watch-main':

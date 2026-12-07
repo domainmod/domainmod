@@ -121,13 +121,16 @@ $sidebar_search_term = $sidebar_search_term ?? '';
                         </li>
                         <li><hr class="dropdown-divider my-1"></li><?php
                         // The same order as the Settings menu in the sidebar, with Calendar Feed only while an
-                        // administrator allows calendar feeds (worked out once here, and used by the sidebar too)
+                        // administrator allows calendar feeds, and Notifications once the database update adds them
+                        // (each worked out once here, and used by the sidebar too)
                         $menu_calendar_feed = DomainMOD\CalendarFeed::isAllowed();
+                        $menu_notifications = DomainMOD\Notify::isAvailable();
                         $user_menu_links = array(array('/settings/profile/', 'bi-person-circle', _('User Profile')),
                                      array('/settings/display/', 'bi-display', _('Display Settings')),
                                      array('/settings/defaults/', 'bi-person-gear', _('User Defaults')),
                                      array('/settings/security/', 'bi-shield-lock', _('Security')));
                         if ($menu_calendar_feed) $user_menu_links[] = array('/settings/calendar-feed/', 'bi-calendar-check', _('Calendar Feed'));
+                        if ($menu_notifications) $user_menu_links[] = array('/settings/notifications/', 'bi-bell', _('Notifications'));
                         foreach ($user_menu_links as $user_menu_link) { ?>
 
                         <li><a class="dropdown-item d-flex align-items-center" href="<?php echo $web_root . $user_menu_link[0]; ?>"><i class="bi <?php echo $user_menu_link[1]; ?> me-2" aria-hidden="true"></i><?php echo $user_menu_link[2]; ?></a></li><?php

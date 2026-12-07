@@ -70,7 +70,8 @@ class KeyState
                 SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLLATION_NAME
                 FROM INFORMATION_SCHEMA.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE()
-                  AND TABLE_NAME IN ('registrar_accounts', 'ssl_accounts', 'dw_servers', 'settings', 'users', 'sso_providers')");
+                  AND TABLE_NAME IN ('registrar_accounts', 'ssl_accounts', 'dw_servers', 'settings', 'users', 'sso_providers',
+                                     'notification_channels')");
             while (is_array($row = $stmt->fetch(\PDO::FETCH_NUM))) {
                 list($table, $column, $type, $collation) = $row;
                 if ($table === 'settings' && in_array($column, self::SETTINGS_COLUMNS, true)) $schema['settings'][$column] = true;

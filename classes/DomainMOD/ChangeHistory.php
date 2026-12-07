@@ -344,7 +344,8 @@ class ChangeHistory
         // Dashboard suggestions' one-time flags
         'setting' => array('id', 'db_version', 'upgrade_available', 'latest_version', 'latest_version_checked',
             'cron_last_run', 'cron_raise_paused_until', 'refresh_suggestion', 'ssl_find_suggestion', 'mfa_key_suggestion', 'dynadot_secret_suggestion',
-            'current_key_fingerprint', 'key_history', 'sign_in_limit_key', 'insert_time', 'update_time'),
+            'current_key_fingerprint', 'key_history', 'sign_in_limit_key', 'notify_fanout_batch', 'notify_housekeeping_batch',
+            'notify_stuck_history_id', 'notify_stuck_attempts', 'notify_run_count', 'insert_time', 'update_time'),
         // The stored discovery document and keys and their bookkeeping, and the counters a save raises (see Sso)
         'sso' => array('id', 'discovery', 'jwks', 'cache_time', 'cache_attempt_time', 'cache_version', 'revision',
             'registration', 'update_time'),
@@ -510,10 +511,11 @@ class ChangeHistory
     /*
      * Tables that hold only short-lived state, backed up with their structure but none of their rows (the backup's
      * no-data setting), left out of BACKUP_TABLES and the restore's completeness check, and emptied by every restore:
-     * the sign-in limits (SignInLimit) and the calendar feeds (CalendarFeed), so no feed reset or turned off after a
-     * backup can work again
+     * the sign-in limits (SignInLimit), the calendar feeds (CalendarFeed), so no feed reset or turned off after a
+     * backup can work again, and from 5.01.0 the notification tables (Notify), so a restore removes every channel
      */
-    const RUNTIME_TABLES = array('sign_in_limits', 'calendar_feeds');
+    const RUNTIME_TABLES = array('sign_in_limits', 'calendar_feeds', 'notification_channels', 'notification_outbox',
+        'notification_deliveries', 'notification_tests', 'notification_slow_ops');
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
     protected static $available = array();
@@ -1165,6 +1167,7 @@ class ChangeHistory
                 `source` VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
                 `user_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
                 `changed_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+                `notified_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
                 PRIMARY KEY  (`id`),
                 UNIQUE KEY `operation_item` (`operation_id`, `item_type`, `item_id`, `field`, `change_type`),
                 KEY `item` (`item_type`, `item_id`, `id`),
@@ -1172,7 +1175,8 @@ class ChangeHistory
                 KEY `changed_time` (`changed_time`, `id`),
                 KEY `source` (`source`, `changed_time`),
                 KEY `user_id` (`user_id`, `changed_time`),
-                KEY `field` (`field`, `changed_time`)
+                KEY `field` (`field`, `changed_time`),
+                KEY `notified_time` (`notified_time`, `id`)
             ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
     }
 

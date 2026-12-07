@@ -734,6 +734,8 @@ class RestoreRecovery
         $pdo = Database::getInstance()->cnxx;
         self::historyCleanup($pdo, $restore_id);
         ChangeHistory::forgetAvailability();
+        // Every notification channel goes with a restore (see Notify::restoreCleanup())
+        Notify::restoreCleanup($pdo, self::restoredVersion($pdo));
         self::watchCleanup($pdo, $restore_id);
         self::refreshCleanup($pdo, $restore_id);
         self::sslRefreshCleanup($pdo, $restore_id);

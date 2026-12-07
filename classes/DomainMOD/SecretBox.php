@@ -54,7 +54,9 @@ class SecretBox
         'dw_servers' => array('api_token', 'hash'),
         'settings' => array('smtp_password'),
         // From 5.0.0, single sign-on's client secret (Sso), always row 1
-        'sso_providers' => array('client_secret'));
+        'sso_providers' => array('client_secret'),
+        // From 5.01.0, a notification channel's secrets, sealed as one JSON object (Notify)
+        'notification_channels' => array('secrets'));
     // The Account ID's two kinds: sealed as a secret (its registrar's API keeps one there, such as OVH's consumer key)
     // or as a plain account number
     const KIND_SECRET = 'secret';

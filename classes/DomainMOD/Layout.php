@@ -80,11 +80,12 @@ class Layout
 
     /*
      * The page's main add action, the one red button in the page header. A second call replaces the first. Read-only
-     * users can't add anything, so it does nothing for them (the add pages turn them away too).
+     * users can't add anything, so it does nothing for them (the add pages turn them away too), unless $read_only_ok
+     * is true, for a page where they add only their own things (Settings -> Notifications).
      */
-    public function setPageAddAction($label, $url, $icon = 'bi-plus-lg')
+    public function setPageAddAction($label, $url, $icon = 'bi-plus-lg', $read_only_ok = false)
     {
-        if ($this->isReadOnly()) return;
+        if ($this->isReadOnly() && !$read_only_ok) return;
         self::$page_add_action = array('label' => $label, 'url' => $url, 'icon' => $icon, 'options' => array());
     }
 
@@ -481,9 +482,11 @@ class Layout
      * level. The section stops at the same width as the forms (.domainmod-form). Read-only users can't delete
      * anything, so it's left out for them (the page turns them away too).
      */
-    public function dangerZone($item_type, $item_name, $url, $action, $description, $heading_level = 2, $fields = array())
+    public function dangerZone($item_type, $item_name, $url, $action, $description, $heading_level = 2, $fields = array(), $read_only_ok = false)
     {
-        if ($this->isReadOnly()) return;
+        // Read-only users can't delete anything, apart from their own things on a page that lets them ($read_only_ok,
+        // such as their own notification channels)
+        if ($this->isReadOnly() && !$read_only_ok) return;
 
         ob_start(); ?>
 

@@ -100,6 +100,7 @@ $temp_task_scheduler_ten = _('Refresh Domains');
 $temp_task_scheduler_eleven = _('Refresh SSL Certificates');
 $temp_task_scheduler_twelve = _('Find Missing SSL Certificates');
 $temp_task_scheduler_thirteen = _('Check Redirects');
+$temp_task_scheduler_fourteen = _('Send Notifications');
 
 // System Settings
 $installation_language = DEFAULT_LANGUAGE ?? '';
@@ -1660,6 +1661,8 @@ try {
     $pdo->query(DomainMOD\SignInLimit::tableSql());
     // The calendar feeds (DomainMOD\CalendarFeed::tableSql()), turned off until an administrator allows them
     $pdo->query(DomainMOD\CalendarFeed::tableSql());
+    // The notification tables (DomainMOD\Notify::tableSql()), empty until someone adds a channel
+    foreach (DomainMOD\Notify::tableSql() as $notify_table_sql) $pdo->query($notify_table_sql);
 
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
@@ -1842,6 +1845,7 @@ try {
             `source` VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `user_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             `changed_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+            `notified_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             PRIMARY KEY  (`id`),
             UNIQUE KEY `operation_item` (`operation_id`, `item_type`, `item_id`, `field`, `change_type`),
             KEY `item` (`item_type`, `item_id`, `id`),
@@ -1849,7 +1853,8 @@ try {
             KEY `changed_time` (`changed_time`, `id`),
             KEY `source` (`source`, `changed_time`),
             KEY `user_id` (`user_id`, `changed_time`),
-            KEY `field` (`field`, `changed_time`)
+            KEY `field` (`field`, `changed_time`),
+            KEY `notified_time` (`notified_time`, `id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
     /*
@@ -1962,6 +1967,16 @@ try {
     $stmt->bindValue('temp_task_description_thirteen', DomainMOD\RedirectCheck::TASK_DESCRIPTION, PDO::PARAM_STR);
     $stmt->execute();
 
+    $stmt = $pdo->prepare("
+        INSERT INTO scheduler
+        (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
+         VALUES
+        (:temp_task_scheduler_fourteen, :temp_task_description_fourteen, 'Every 10 Minutes', '*/10 * * * *', 'notifications', '140', '0', '1', :next_run, '" . $timestamp . "')");
+    $stmt->bindValue('temp_task_scheduler_fourteen', $temp_task_scheduler_fourteen, PDO::PARAM_STR);
+    $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+    $stmt->bindValue('temp_task_description_fourteen', DomainMOD\Notify::TASK_DESCRIPTION, PDO::PARAM_STR);
+    $stmt->execute();
+
 
     $pdo->query("
         CREATE TABLE IF NOT EXISTS `settings` (
@@ -2024,6 +2039,11 @@ try {
             `for_sale_contact` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `for_sale_language` VARCHAR(50) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '',
             `allow_calendar_feeds` TINYINT(1) NOT NULL DEFAULT '0',
+            `notify_fanout_batch` SMALLINT UNSIGNED NOT NULL DEFAULT '500',
+            `notify_housekeeping_batch` SMALLINT UNSIGNED NOT NULL DEFAULT '5000',
+            `notify_stuck_history_id` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `notify_stuck_attempts` TINYINT UNSIGNED NOT NULL DEFAULT '0',
+            `notify_run_count` INT(10) UNSIGNED NOT NULL DEFAULT '0',
             PRIMARY KEY  (`id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 

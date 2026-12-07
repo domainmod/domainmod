@@ -64,7 +64,9 @@ class SignInLogSchemaTest extends TestCase
         $this->assertContains('sign_in_log', ChangeHistory::BACKUP_TABLES['5.01.0']);
         $this->assertNotContains('sign_in_limits', ChangeHistory::BACKUP_TABLES['5.01.0']);
         // (and from the calendar feed, its feeds, see ICAL-EXPIRY-FEED-PLAN.local.md)
-        $this->assertSame(array('sign_in_limits', 'calendar_feeds'), ChangeHistory::RUNTIME_TABLES);
+        // (and from notifications, its five tables, see NOTIFICATIONS-PLAN.local.md)
+        $this->assertSame(array('sign_in_limits', 'calendar_feeds', 'notification_channels', 'notification_outbox',
+            'notification_deliveries', 'notification_tests', 'notification_slow_ops'), ChangeHistory::RUNTIME_TABLES);
         $download = self::source('admin/backup/download/index.php');
         $this->assertStringContainsString("'no-data' => DomainMOD\\ChangeHistory::RUNTIME_TABLES", $download);
         // The demo's backup has no addresses, names, or accounts in the log

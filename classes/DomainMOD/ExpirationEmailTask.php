@@ -44,7 +44,23 @@ class ExpirationEmailTask extends ScheduledTask
 
     public function description()
     {
-        return _("Emails everyone who's subscribed about upcoming domain, hosting service, and SSL certificate renewals. Users can subscribe in their User Profile, and administrators can set the From address and the number of days the email covers in System Settings.");
+        return _("Emails everyone who's subscribed about upcoming domain, hosting service, and SSL certificate renewals. Users can subscribe in their User Profile, and administrators can set the From address and the number of days the email covers in System Settings. It also sends the email that tells people a notification channel was paused.");
+    }
+
+    /*
+     * After the report: the notification channels' pause emails (see Email::sendPauseNotices()), which never change the
+     * task's result, after any attempt that worked (whether or not anything was expiring), a retry included, so a
+     * failed first attempt doesn't hold them back. Each email is claimed before it's sent, so a second pass in the same
+     * slot doesn't send it again.
+     */
+    public function afterScheduledRun(TaskResult $result, TaskContext $context)
+    {
+        if (!in_array($result->status, array(TaskResult::SUCCESS, TaskResult::NOTHING), true)) return;
+        try {
+            $this->email()->sendPauseNotices();
+        } catch (\Throwable $e) {
+            error_log('DomainMOD: the notification pause emails could not be sent (' . get_class($e) . ')');
+        }
     }
 
     public function logLabel()

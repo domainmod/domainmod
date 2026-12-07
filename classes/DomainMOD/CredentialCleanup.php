@@ -58,7 +58,7 @@ class CredentialCleanup
                         WHERE LENGTH(ra.account_id) > 0
                         ORDER BY ra.id")->fetchAll(\PDO::FETCH_ASSOC);
                 } else {
-                    $name = $table === 'settings' ? "''" : (in_array($table, array('dw_servers', 'sso_providers'), true) ? '`name`' : 'username');
+                    $name = $table === 'settings' ? "''" : (in_array($table, array('dw_servers', 'sso_providers', 'notification_channels'), true) ? '`name`' : 'username');
                     $rows = $pdo->query("
                         SELECT id, `" . $column . "` AS stored, " . $name . " AS name
                         FROM `" . $table . "`
@@ -382,13 +382,16 @@ class CredentialCleanup
         $name = html_entity_decode((string) $item['name'], ENT_QUOTES, 'UTF-8');
         $columns = array('password' => _('Password'), 'account_id' => _('Account ID'), 'api_key' => _('API Key'),
             'api_secret' => _('API Secret'), 'api_token' => _('API Token'), 'hash' => _('Remote Access Key/Hash'),
-            'smtp_password' => _('SMTP Password'), 'two_factor_secret' => _('MFA secret'), 'client_secret' => _('Client Secret'));
+            'smtp_password' => _('SMTP Password'), 'two_factor_secret' => _('MFA secret'), 'client_secret' => _('Client Secret'),
+            'secrets' => _('Credentials'));
         $column = $columns[$item['column']] ?? $item['column'];
         if ($item['table'] === 'registrar_accounts') return sprintf(_('Registrar account %1$s: %2$s'), $name, $column);
         if ($item['table'] === 'ssl_accounts') return sprintf(_('SSL provider account %1$s: %2$s'), $name, $column);
         if ($item['table'] === 'dw_servers') return sprintf(_('Data Warehouse server %1$s: %2$s'), $name, $column);
         if ($item['table'] === 'users') return sprintf(_('User %1$s: %2$s'), $name, $column);
         if ($item['table'] === 'sso_providers') return sprintf(_('Single Sign-On: %s'), $column);
+        // TRANSLATORS: %1$s is the channel's name and %2$s what's saved, such as Credentials.
+        if ($item['table'] === 'notification_channels') return sprintf(_('Notification channel %1$s: %2$s'), $name, $column);
         return sprintf(_('System Settings: %s'), $column);
     }
 

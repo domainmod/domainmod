@@ -355,7 +355,7 @@ class DayEmail extends Email
         return $this->expiring ? array(array((object) array('id' => 1)), '0', array()) : false;
     }
 
-    public function send($email_title, $to_address, $subject, $message_html, $message_text)
+    public function send($email_title, $to_address, $subject, $message_html, $message_text, $timeout = null)
     {
         $this->sent_to[] = $to_address;
         if ($this->after_send !== null) ($this->after_send)($to_address);

@@ -1426,21 +1426,31 @@ class ChangeHistoryOperation
 
     protected function insertBatch(array $batch)
     {
+        /*
+         * From 5.01.0 (once Notify::isAvailable()), every row gets notified_time set to its changed_time unless it's an
+         * alertable update row (NotifyFields::alertable()), which is left unset for the notifications' fan-out, so a
+         * bulk delete or a fee change adds nothing to its work
+         */
+        $notify = Notify::isAvailable($this->pdo);
         $placeholders = array();
         $params = array();
         foreach ($batch as $row) {
-            $placeholders[] = '(?, ' . implode(', ', array_fill(0, count($row), '?')) . ', ?, ?, ?)';
+            $placeholders[] = '(?, ' . implode(', ', array_fill(0, count($row), '?')) . ', ?, ?, ?' . ($notify ? ', ?' : '') . ')';
             $params[] = $this->operation_id;
             foreach ($row as $value) $params[] = $value;
             $params[] = $this->source;
             $params[] = $this->user_id;
             $params[] = $this->time;
+            if ($notify) {
+                list($item_type, , , $change_type, $field, $old, $new) = array_values($row);
+                $params[] = NotifyFields::alertable($item_type, $field, $old, $new, $change_type) ? Notify::UNSET_TIME : $this->time;
+            }
         }
 
         $stmt = $this->pdo->prepare("
             INSERT INTO change_history
             (operation_id, item_type, item_id, item_name, change_type, field, old_value, new_value, old_display,
-             new_display, old_hash, old_length, snapshot, via, detail, source, user_id, changed_time)
+             new_display, old_hash, old_length, snapshot, via, detail, source, user_id, changed_time" . ($notify ? ", notified_time" : "") . ")
             VALUES " . implode(', ', $placeholders));
         foreach ($params as $n => $value) {
             $stmt->bindValue($n + 1, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_STR);

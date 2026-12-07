@@ -79,7 +79,7 @@ class OutboundSourceTest extends TestCase
             $this->method('classes/DomainMOD/Whois.php', 'query'));
         $this->assertStringContainsString('OutboundGuard::check($ascii_host, self::PORT, OutboundGuard::PUBLIC, $deadline',
             $this->method('classes/DomainMOD/SslLookup.php', 'resolve'));
-        $this->assertStringContainsString('OutboundGuard::check($entry[\'host\'], $entry[\'port\'], OutboundGuard::ADMIN_SMTP)',
+        $this->assertStringContainsString('OutboundGuard::check($entry[\'host\'], $entry[\'port\'], OutboundGuard::ADMIN_SMTP, $deadline)',
             $this->method('classes/DomainMOD/Smtp.php', 'destinations'));
 
         // every other HttpClient::init() caller gets FIXED, the default, which init() guards whenever it has to

@@ -154,6 +154,10 @@ echo DomainMOD\MfaKeySuggestion::keyStateHtml($system, $pdo, $mfa_key_admin, $mf
 echo DomainMOD\Sso::problemHtml($system, $pdo, $mfa_key_admin, DEMO_INSTALLATION == true);
 // ===== END: Single sign-on, keys too old =====
 
+// Paused notification channels and alerts that couldn't be sent: the user's own, and for an administrator who isn't
+// read-only, the system channels' (see DomainMOD\Notify::problemHtml())
+echo DomainMOD\Notify::problemHtml($system, $pdo, $_SESSION, $mfa_key_admin === 1 && $mfa_key_flags['read_only'] !== 1, DEMO_INSTALLATION == true);
+
 // To add the API Secret to the Dynadot accounts that still use Dynadot's legacy API, which Dynadot plans to retire,
 // while there are any (see DomainMOD\DynadotSecretSuggestion), with the administrator and read-only flags as the
 // database has them, as admin/scheduler/suggestion.php checks them before hiding it

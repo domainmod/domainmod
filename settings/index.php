@@ -51,6 +51,10 @@ $system->authCheck();
     // Only while an administrator allows calendar feeds (see DomainMOD\CalendarFeed::isAllowed())
     if (DomainMOD\CalendarFeed::isAllowed()) {
         echo $layout->landingTile('/settings/calendar-feed/', _('Calendar Feed'), _('Subscribe to renewal dates in your calendar app'), 'bi-calendar-check', 'secondary', '', 2);
+    }
+    // Once the database update adds notifications (DomainMOD\Notify)
+    if (DomainMOD\Notify::isAvailable()) {
+        echo $layout->landingTile('/settings/notifications/', _('Notifications'), _('Expiry reminders and change alerts through Telegram, Slack, Teams, and other chat services, webhooks, or email'), 'bi-bell', 'secondary', '', 2);
     } ?>
 </div>
 <?php require_once DIR_INC . '/layout/footer.inc.php'; ?>

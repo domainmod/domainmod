@@ -344,6 +344,15 @@
                         <p><?php echo _('Calendar Feed') ?></p>
                     </a>
                 </li><?php
+                }
+                // Once the database update adds notifications (DomainMOD\Notify)
+                if ($menu_notifications ?? DomainMOD\Notify::isAvailable()) { ?>
+                <li class="nav-item">
+                    <a href="<?php echo $web_root; ?>/settings/notifications/" class="nav-link<?php if ($slug == "settings-notifications-main" || $slug == "settings-notifications-add" || $slug == "settings-notifications-edit") echo " active"; ?>" aria-label="<?php echo _('Notifications'); ?>">
+                        <i class="nav-icon bi"></i>
+                        <p><?php echo _('Notifications') ?></p>
+                    </a>
+                </li><?php
                 } ?>
             </ul>
         </li>
@@ -432,6 +441,16 @@
                             <p><?php echo _('Single Sign-On') ?></p>
                         </a>
                     </li>
+                    <?php
+                    // Once the database update adds notifications (DomainMOD\Notify)
+                    if ($menu_notifications ?? DomainMOD\Notify::isAvailable()) { ?>
+                    <li class="nav-item">
+                        <a href="<?php echo $web_root; ?>/admin/notifications/" class="nav-link<?php if ($slug == "admin-notifications-main" || $slug == "admin-notifications-add" || $slug == "admin-notifications-edit") echo " active"; ?>" aria-label="<?php echo _('Notifications'); ?>">
+                            <i class="nav-icon bi"></i>
+                            <p><?php echo _('Notifications') ?></p>
+                        </a>
+                    </li>
+                    <?php } ?>
                     <li class="nav-item">
                         <a href="<?php echo $web_root; ?>/admin/sign-in-log/" class="nav-link<?php if ($slug == "admin-sign-in-log") echo " active"; ?>" aria-label="<?php echo _('Sign-In Log'); ?>">
                             <i class="nav-icon bi"></i>

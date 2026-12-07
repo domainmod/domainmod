@@ -131,6 +131,53 @@ class SmtpPlainRelayTest extends TestCase
         $this->assertSame('<div class="mb-3"><strong>Protocol</strong><BR>', trim($form->showRadioTop('Protocol', '', '')));
     }
 
+    // A saved relay list sent with a deadline checks the relays one at a time: the second is looked up only once the
+    // first has failed, so a slow lookup for a later relay can't use up the first one's time. Without a deadline, every
+    // relay is checked first, as before.
+    public function testARelayListWithADeadlineChecksOneRelayAtATime()
+    {
+        PublicResolver::install(array('relay-a' => array('10.1.2.4'), 'relay-b' => array('10.1.2.5')));
+        $cases = array(array(10, array(array(true, 0), array(true, 1))), array(null, array(array(false, 0))));
+        foreach ($cases as list($timeout, $expected)) {
+            $mail = $this->getMockBuilder(PHPMailer::class)->onlyMethods(array('postSend', 'smtpConnect'))->getMock();
+            $hosts = array();
+            $mail->method('smtpConnect')->willReturnCallback(function () use ($mail, &$hosts) {
+                $hosts[] = $mail->Host;
+                return $mail->Host === '10.1.2.5';
+            });
+            $mail->method('postSend')->willReturn(true);
+            $smtp = new class extends Smtp {
+                public $mailer;
+                public $calls = array();
+                public function __construct()
+                {
+                }
+                public function getMailer()
+                {
+                    return $this->mailer;
+                }
+                public function destinations($deadline = null, $first_only = false, $start = 0)
+                {
+                    $this->calls[] = array($first_only, $start);
+                    return parent::destinations($deadline, $first_only, $start);
+                }
+            };
+            $smtp->mailer = $mail;
+            $smtp->log = $this->createMock(Log::class);
+            $smtp->format = new Format();
+            $smtp->server = 'relay-a:1025;relay-b:1025';
+            $smtp->protocol = '';
+            $smtp->port = '';
+            $smtp->email_address = 'smtp@example.invalid';
+            $smtp->username = '';
+            $smtp->password = '';
+
+            $this->assertTrue($smtp->send('Test', 'to@example.invalid', 'reply@example.invalid', 'Subject', '<p>Hi</p>', 'Hi', $timeout));
+            $this->assertSame($expected, $smtp->calls);
+            $this->assertSame(array('10.1.2.4', '10.1.2.5'), $hosts);
+        }
+    }
+
     // The mailer Smtp::send() used, with the given protocol and login, after a send that never reaches a server.
     private function sentWith($protocol, $username, $password)
     {

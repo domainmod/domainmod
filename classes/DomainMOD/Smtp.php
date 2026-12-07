@@ -44,6 +44,9 @@ class Smtp
      */
     public $last_failure = '';
 
+    // With destinations()' $first_only, the entry to start from next time
+    public $next_entry = 0;
+
     const CONNECT_FAILED = 'SMTP Error: Could not connect to SMTP host.'; // PHPMailer's own message for it
 
     public function __construct()
@@ -66,10 +69,23 @@ class Smtp
      * or with a prefix or port in it, is split as PHPMailer would split it, and each entry checked and tried in order,
      * except with private hosts blocked, where it's refused.
      */
-    public function send($email_title, $to_address, $reply_address, $subject, $message_html, $message_text)
+    public function send($email_title, $to_address, $reply_address, $subject, $message_html, $message_text, $timeout = null)
     {
         $this->last_failure = '';
         $mail = $this->getMailer();
+        // A sender with a deadline (notifications) gives the whole send $timeout seconds: each connection attempt and SMTP
+        // reply gets what's left of it (through SmtpDeadline, since PHPMailer gives each reply its own limit), and nothing
+        // more is tried once it's used up
+        $send_deadline = $timeout !== null ? microtime(true) + max(1, (int) $timeout) : null;
+        $left = function () use ($send_deadline) {
+            return max(1, (int) ceil($send_deadline - microtime(true)));
+        };
+        if ($timeout !== null) {
+            $connection = new SmtpDeadline();
+            $connection->deadline = $send_deadline;
+            $mail->setSMTPInstance($connection);
+            $mail->Timeout = $left();
+        }
         // $mail->SMTPDebug = 3;  // Enable verbose debug output
         $mail->isSMTP();
         $mail->SMTPSecure = $this->protocol;
@@ -112,8 +128,11 @@ class Smtp
 
         }
 
-        // Every entry's destination, checked before anything is built or sent
-        list($candidates, $refusal) = $this->destinations();
+        // Every entry's destination, checked before anything is built or sent. A sender with a deadline checks them one at
+        // a time instead (the first that's allowed, and the next only once that one has failed), so a slow lookup for a
+        // later entry can't use up the time a working first one needs
+        $lazy = $send_deadline !== null;
+        list($candidates, $refusal) = $this->destinations($send_deadline, $lazy);
         if (!$candidates) {
 
             $this->last_failure = $refusal === '' ? '' : ($refusal === 'not_allowed' ? 'not_allowed' : 'local');
@@ -138,29 +157,44 @@ class Smtp
 
             if ($mail->preSend()) {
 
-                foreach ($candidates as $candidate) {
-                    list($destination, $secure, $plain, $entered) = $candidate;
-                    foreach ($destination->addresses as $address) {
-                        // An IPv4-mapped address goes in its IPv4 form, since PHPMailer's host check refuses dots in
-                        // brackets
-                        $packed = OutboundGuard::pack($address);
-                        if ($packed !== null && strlen($packed) === 4) $address = (string) inet_ntop($packed);
-                        $mail->Host = strpos($address, ':') !== false ? '[' . $address . ']' : $address;
-                        $mail->Port = $destination->port;
-                        $mail->SMTPSecure = $secure;
-                        // PHPMailer skips opportunistic STARTTLS for a host of exactly localhost, which a pinned
-                        // 127.0.0.1 would change, so a local relay that sends today still sends
-                        $mail->SMTPAutoTLS = !$plain && strtolower(rtrim($entered, '.')) !== 'localhost';
-                        // The TLS name is the host as entered (beside any options the mailer already has)
-                        $mail->SMTPOptions = array_replace_recursive($ssl_options, array('ssl' => array('peer_name' => rtrim($entered, '.'))));
-                        try {
-                            $connected = $mail->smtpConnect($mail->SMTPOptions);
-                        } catch (\Throwable $e) {
-                            $error = $e->getMessage();
-                            $connected = false;
+                while ($candidates) {
+                    foreach ($candidates as $candidate) {
+                        list($destination, $secure, $plain, $entered) = $candidate;
+                        foreach ($destination->addresses as $address) {
+                            // An IPv4-mapped address goes in its IPv4 form, since PHPMailer's host check refuses dots in
+                            // brackets
+                            $packed = OutboundGuard::pack($address);
+                            if ($packed !== null && strlen($packed) === 4) $address = (string) inet_ntop($packed);
+                            $mail->Host = strpos($address, ':') !== false ? '[' . $address . ']' : $address;
+                            $mail->Port = $destination->port;
+                            $mail->SMTPSecure = $secure;
+                            // PHPMailer skips opportunistic STARTTLS for a host of exactly localhost, which a pinned
+                            // 127.0.0.1 would change, so a local relay that sends today still sends
+                            $mail->SMTPAutoTLS = !$plain && strtolower(rtrim($entered, '.')) !== 'localhost';
+                            // The TLS name is the host as entered (beside any options the mailer already has)
+                            $mail->SMTPOptions = array_replace_recursive($ssl_options, array('ssl' => array('peer_name' => rtrim($entered, '.'))));
+                            if ($send_deadline !== null) {
+                                if (microtime(true) >= $send_deadline) break 3;
+                                $mail->Timeout = $left();
+                            }
+                            try {
+                                $connected = $mail->smtpConnect($mail->SMTPOptions);
+                            } catch (\Throwable $e) {
+                                $error = $e->getMessage();
+                                $connected = false;
+                            }
+                            if ($connected) break 3;
                         }
-                        if ($connected) break 2;
                     }
+                    // Only a lazy check has more entries to look at
+                    $candidates = $lazy && microtime(true) < $send_deadline ? $this->destinations($send_deadline, true, $this->next_entry)[0] : array();
+                }
+
+                // Past the deadline, the message isn't started
+                if ($connected && $send_deadline !== null && microtime(true) >= $send_deadline) {
+                    $mail->smtpClose();
+                    $connected = false;
+                    $error = self::CONNECT_FAILED;
                 }
 
                 if ($connected) {
@@ -227,9 +261,10 @@ class Smtp
      * up, 'not_allowed' when the guard refused every entry, or '' for an ordinary failure: nothing to try (every entry of
      * a saved list malformed by PHPMailer's own test, which are skipped as they are today), or, with private hosts
      * allowed, a name that didn't resolve, which is a DNS problem rather than a refusal, and wins over a refused entry as
-     * an entry that was tried does.
+     * an entry that was tried does. With $deadline, no lookup starts once it has passed. With $first_only, it stops at
+     * the first allowed entry and sets next_entry, so a later call from $start checks the rest.
      */
-    public function destinations()
+    public function destinations($deadline = null, $first_only = false, $start = 0)
     {
         if (OutboundGuard::settings()['ranges_error'] !== '') return array(array(), 'bad_config');
 
@@ -245,14 +280,17 @@ class Smtp
         $refused = false;
         $unresolved = false;
         $local = '';
-        foreach ($entries as $entry) {
+        $this->next_entry = count($entries);
+        foreach (array_slice($entries, (int) $start, null, true) as $index => $entry) {
             if (!$entry['valid']) continue;
+            // A send with a deadline resolves no more entries once it has passed (what's resolved so far is tried)
+            if ($deadline !== null && microtime(true) >= $deadline) break;
             // An entry's own ssl:// or tls:// prefix wins over the protocol field, as PHPMailer has it, and only an
             // entry with neither is plain SMTP (any other protocol value, an unrecognized one included, can start
             // STARTTLS)
             $secure = $entry['prefix'] !== '' ? $entry['prefix'] : (string) $this->protocol;
             $plain = $entry['prefix'] === '' && (string) $this->protocol === '';
-            $destination = OutboundGuard::check($entry['host'], $entry['port'], OutboundGuard::ADMIN_SMTP);
+            $destination = OutboundGuard::check($entry['host'], $entry['port'], OutboundGuard::ADMIN_SMTP, $deadline);
             if (!$destination->allowed) {
                 if ($destination->isServerProblem()) {
                     $local = $destination->reason;
@@ -268,6 +306,10 @@ class Smtp
                 continue;
             }
             $candidates[] = array($destination, $secure, $plain, $entry['host']);
+            if ($first_only) {
+                $this->next_entry = $index + 1;
+                break;
+            }
         }
 
         if ($candidates) return array($candidates, '');

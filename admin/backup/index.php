@@ -530,7 +530,9 @@ ob_start(); ?>
 <div class="domainmod-span-all mb-3">
     <label class="form-label" for="domainmod-restore-file"><?php echo _('Database Restore File'); ?></label>
     <input type="file" class="form-control" name="file" id="domainmod-restore-file" accept=".sql" aria-describedby="domainmod-restore-warning domainmod-restore-help">
-    <p class="form-text mb-0" id="domainmod-restore-help"><?php echo _("After restoring a database, you're signed out, and can then sign in with the accounts in the restored data."); ?></p>
+    <p class="form-text mb-0" id="domainmod-restore-help"><?php echo _("After restoring a database, you're signed out, and can then sign in with the accounts in the restored data."); ?><?php
+    // Backups never hold notification channels (see DomainMOD\ChangeHistory::RUNTIME_TABLES), so a restore removes them
+    if (DomainMOD\Notify::isAvailable()) echo ' ' . _('A restore also removes every notification channel, so they have to be added again afterwards.'); ?></p>
 </div>
 <div class="domainmod-span-all alert alert-danger d-flex align-items-start gap-2 py-2" id="domainmod-restore-warning">
     <i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>

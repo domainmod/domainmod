@@ -1,0 +1,4 @@
+/* The channel list on Settings -> Notifications has the dense list style (domainmod-dense-table, see css/base.css). A
+   channel's state can carry a long warning (such as why it was paused), and Send Test's answer can be long too, so both
+   wrap within a limited width instead of widening their columns. */
+#settings-notifications-main :is(.domainmod-notify-state, .domainmod-notify-result) { min-width: 5rem; max-width: 16rem; white-space: normal; overflow-wrap: anywhere; }

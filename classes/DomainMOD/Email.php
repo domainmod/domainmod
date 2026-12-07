@@ -58,14 +58,16 @@ class Email
     // Why the last send() through SMTP failed (see Smtp::$last_failure): 'not_allowed', 'local', or ''
     public $last_failure = '';
 
-    public function send($email_title, $to_address, $subject, $message_html, $message_text)
+    // $timeout (seconds) limits the whole SMTP send, for a sender with a deadline (notifications). When it's null,
+    // PHPMailer's own timeout applies.
+    public function send($email_title, $to_address, $subject, $message_html, $message_text, $timeout = null)
     {
         $this->last_failure = '';
 
         if ($this->use_smtp == '1') {
 
-            $smtp = new Smtp();
-            $sent = $smtp->send($email_title, $to_address, $this->from_address, $subject, $message_html, $message_text);
+            $smtp = $this->newSmtp();
+            $sent = $smtp->send($email_title, $to_address, $this->from_address, $subject, $message_html, $message_text, $timeout);
             $this->last_failure = $smtp->last_failure;
             return $sent;
 
@@ -74,6 +76,79 @@ class Email
             return $this->intPhpMail($email_title, $to_address, $subject, $message_html, $message_text);
 
         }
+    }
+
+    // A new Smtp for one email (its own method, so the tests can use one that doesn't send anything)
+    public function newSmtp()
+    {
+        return new Smtp();
+    }
+
+    /*
+     * The notification channels' pause emails (see Notify), sent after the Send Expiration Email task's scheduled run:
+     * each paused channel's saved recipients not yet done, oldest pause first, at most 20 a run, stopping when less than
+     * 20 seconds of the request's time limit is left. A recipient who's been deleted or made inactive, or who is no
+     * longer an administrator for a system channel, is skipped and marked done. Each gets at most two tries: the try is
+     * recorded before the send, and the recipient is marked done once it returns, whether it worked or not. Returns how
+     * many were sent.
+     */
+    public function sendPauseNotices()
+    {
+        $pdo = $this->deeb->cnxx;
+        if (!Notify::isAvailable($pdo)) return 0;
+        $sent = 0;
+        foreach (Notify::pendingPauseNotices($pdo) as $pending) {
+            $limit = (int) ini_get('max_execution_time');
+            if ($limit > 0 && $limit - (microtime(true) - (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true))) < 20) break;
+            list($channel, $user_id) = $pending;
+            $channel_id = (int) $channel['id'];
+            $paused_time = (string) $channel['paused_time'];
+            $state = in_array($user_id . ':try1', explode(',', (string) $channel['pause_notices']), true) ? 'try1' : 'new';
+            $stmt = $pdo->prepare("
+                SELECT u.email_address, u.active, u.admin, COALESCE(us.default_language, '') AS default_language
+                FROM users AS u
+                LEFT JOIN user_settings AS us ON us.user_id = u.id
+                WHERE u.id = :id");
+            $stmt->bindValue('id', $user_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $user = $stmt->fetch(\PDO::FETCH_ASSOC);
+            $stmt->closeCursor();
+            if (!$user || (string) $user['active'] !== '1' || (string) $user['email_address'] === ''
+                || ((int) $channel['user_id'] === 0 && (string) $user['admin'] !== '1')) {
+                Notify::pauseNoticeStep($pdo, $channel_id, $paused_time, $user_id, $state, 'done');
+                continue;
+            }
+            $try = $state === 'new' ? 'try1' : 'try2';
+            if (!Notify::pauseNoticeStep($pdo, $channel_id, $paused_time, $user_id, $state, $try)) continue;
+            $language = (string) $user['default_language'] !== '' ? (string) $user['default_language'] : 'en_US.UTF-8';
+            $full_url = $this->full_url;
+            list($subject, $html, $text) = Notify::inLanguage($language, function () use ($channel, $full_url) {
+                return Email::pauseMessage($channel, $full_url);
+            });
+            if ($this->send(_('Notification Paused'), (string) $user['email_address'], $subject, $html, $text, 10)) $sent++;
+            Notify::pauseNoticeStep($pdo, $channel_id, $paused_time, $user_id, $try, 'done');
+        }
+        return $sent;
+    }
+
+    // A pause email: array(subject, HTML, text) saying which channel was paused, why, and how to fix it
+    public static function pauseMessage(array $channel, $full_url)
+    {
+        $esc = function ($text) { return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); };
+        $name = html_entity_decode((string) $channel['name'], ENT_QUOTES, 'UTF-8');
+        // TRANSLATORS: An email's subject. %s is the notification channel's name.
+        $subject = sprintf(_('Notifications to %s are paused'), $name);
+        $why = (string) $channel['paused_reason'] === 'backlog'
+            ? _('The service kept asking DomainMOD to slow down for 7 days, so alerts to it are paused.')
+            : _('Sending to it failed several times in a row for more than 24 hours, so alerts to it are paused.');
+        $last = (string) $channel['last_result'] !== '' ? NotifyHttp::resultText((string) $channel['last_result']) : '';
+        $fix = _('Check the channel, fix what stopped it, and then click Resume on its Notifications page. Alerts from the last 7 days that are still waiting are sent once you click Resume.');
+        $page = (int) $channel['user_id'] === 0 ? '/admin/notifications/' : '/settings/notifications/';
+        $url = ((string) $full_url === '' || (string) $full_url === 'http://') ? '' : rtrim((string) $full_url, '/') . $page;
+        $html = '<p>' . $esc($why) . '</p>' . ($last !== '' ? '<p>' . $esc($last) . '</p>' : '') . '<p>' . $esc($fix) . '</p>'
+            . ($url !== '' ? '<p><a href="' . $esc($url) . '">' . $esc(_('Open the Notifications page')) . '</a></p>' : '');
+        $text = $why . "\n\n" . ($last !== '' ? $last . "\n\n" : '') . $fix . ($url !== '' ? "\n\n" . $url : '') . "\n";
+        return array($subject, $html, $text);
     }
 
     public function intPhpMail($email_title, $to_address, $subject, $message_html, $message_text)

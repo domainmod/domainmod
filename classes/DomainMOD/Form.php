@@ -228,30 +228,42 @@ class Form
      * leaving the field empty keeps it, and a "Remove the saved value" box under the field (named $name . '_remove')
      * blanks it instead. $remove_checked ticks the box again when the form is shown after a failed submit, and $subtext
      * is the field's own help, shown before the note. $unreadable adds unreadableNote() to the note, for a saved value
-     * this installation's key can't open. The page saves what savedSecretToStore() returns.
+     * this installation's key can't open. The page saves what savedSecretToStore() returns. $removable (default true)
+     * leaves the Remove box out when false, for a required value (a notification channel's token), and $keep (default
+     * true) leaves out the keep note when false, for a value that has to be typed again (a channel whose server
+     * changed). A required value that can't be read gets requiredUnreadableNote() instead of the usual line. $required
+     * ('1') marks the field required, as showInputText() does.
      */
-    public function showSavedPassword($name, $text_to_display, $has_saved_password, $maxlength, $remove_checked = false, $subtext = '', $unreadable = false)
+    public function showSavedPassword($name, $text_to_display, $has_saved_password, $maxlength, $remove_checked = false, $subtext = '', $unreadable = false, $removable = true, $keep = true, $required = '')
     {
         $below = '';
 
         if ($has_saved_password) {
 
-            $keep_note = _('Leave this empty to keep the saved value.');
+            $keep_note = $keep ? _('Leave this empty to keep the saved value.') : '';
             // A saved value this installation's key can't open (see SecretBox) is still saved, so its keep note and
             // Remove box stay, with one more line
-            if ($unreadable) $keep_note .= ' ' . self::unreadableNote();
-            $subtext = $subtext !== '' ? $subtext . ' ' . $keep_note : $keep_note;
+            if ($unreadable) $keep_note = trim($keep_note . ' ' . ($removable ? self::unreadableNote() : self::requiredUnreadableNote()));
+            if ($keep_note !== '') $subtext = $subtext !== '' ? $subtext . ' ' . $keep_note : $keep_note;
 
-            $remove_name = $name . '_remove';
-            $remove_id = $this->fieldId($remove_name);
-            $below = '<div class="form-check mt-2">'
-                . '<input class="form-check-input" type="checkbox" name="' . $remove_name . '" id="' . $remove_id . '" value="1"' . ($remove_checked ? ' checked' : '') . '>'
-                . '<label class="form-check-label" for="' . $remove_id . '">' . _('Remove the saved value') . '</label>'
-                . '</div>';
+            if ($removable) {
+                $remove_name = $name . '_remove';
+                $remove_id = $this->fieldId($remove_name);
+                $below = '<div class="form-check mt-2">'
+                    . '<input class="form-check-input" type="checkbox" name="' . $remove_name . '" id="' . $remove_id . '" value="1"' . ($remove_checked ? ' checked' : '') . '>'
+                    . '<label class="form-check-label" for="' . $remove_id . '">' . _('Remove the saved value') . '</label>'
+                    . '</div>';
+            }
 
         }
 
-        return $this->showInputText($name, $text_to_display, $subtext, '', $maxlength, '1', '', '', '', '', '', $below);
+        return $this->showInputText($name, $text_to_display, $subtext, '', $maxlength, '1', $required, '', '', '', '', $below);
+    }
+
+    // The line under a required saved value that can't be read with this installation's key
+    public static function requiredUnreadableNote()
+    {
+        return _("The saved value can't be read with this installation's key. Enter it again.");
     }
 
     // The line under a saved value that can't be read with this installation's key

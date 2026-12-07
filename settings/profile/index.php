@@ -165,6 +165,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_n
             $stmt->bindValue('timestamp', $timestamp, PDO::PARAM_STR);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
+            // A new address is a new destination for the user's Email to me channel (see DomainMOD\Notify::emailAddressChanged())
+            if ($new_email_address !== $locked_user['email_address']) DomainMOD\Notify::emailAddressChanged($pdo, (int) $_SESSION['s_user_id']);
             $history_op->compare($history_before);
             $history_op->finish();
             $pdo->commit();
@@ -430,7 +432,10 @@ if ($new_expiration_emails !== 0) {
     $temp_expiration_emails = $_SESSION['s_expiration_emails'];
 }
 
-echo $form->showSwitch(_('Subscribe to expiration emails for domains, hosting services, and SSL certificates?'), '', 'new_expiration_emails', $temp_expiration_emails, '', '<BR><BR>');
+// TRANSLATORS: The two %s wrap the link to the Notifications page in Settings and must stay.
+$notify_line = DomainMOD\Notify::isAvailable($pdo) ? sprintf(_('To get reminders and change alerts in a chat service or through a webhook, use %sSettings -> Notifications%s.'),
+    '<a href="' . htmlspecialchars(WEB_ROOT . '/settings/notifications/', ENT_QUOTES, 'UTF-8') . '">', '</a>') : '';
+echo $form->showSwitch(_('Subscribe to expiration emails for domains, hosting services, and SSL certificates?'), $notify_line, 'new_expiration_emails', $temp_expiration_emails, '', '<BR><BR>');
 
 echo $form->showSubmitButton(_('Update Profile'), '', '');
 echo $form->showFormBottom('');

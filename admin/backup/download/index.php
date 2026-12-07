@@ -129,8 +129,8 @@ DomainMOD\SessionLock::release();
 
 try {
 
-    // The runtime tables (the sign-in limits and the calendar feeds) are backed up empty, so a restore never brings back
-    // a lock or a calendar feed's address
+    // The runtime tables (the sign-in limits, the calendar feeds, and the notification tables) are backed up empty, so a
+    // restore never brings back a lock, a calendar feed's address, or a notification channel
     $DumpSettings = array(
         'add-drop-table' => true,
         'no-data' => DomainMOD\ChangeHistory::RUNTIME_TABLES

@@ -414,6 +414,19 @@ class HttpClient
         return $options;
     }
 
+    /*
+     * The same CA choice as caOption(), as Symfony HTTP client options (for the notification channels' guarded client,
+     * see NotifyGuardedClient): nothing for 'none' (curl.cainfo is set, and cURL uses it), cafile for a file, and for
+     * a folder, capath plus composer/ca-bundle's bundled file as cafile, as init() sets them on a cURL handle
+     */
+    public static function caOptions()
+    {
+        list($option, $path) = self::caOption();
+        if ($option === 'file') return array('cafile' => $path);
+        if ($option === 'dir') return array('capath' => $path, 'cafile' => CaBundle::getBundledCaBundlePath());
+        return array();
+    }
+
     // Which CA certificates to point cURL at: none when the administrator has set curl.cainfo (cURL uses it), otherwise
     // the system bundle composer/ca-bundle finds (honouring openssl.cafile and openssl.capath), falling back to its own
     // bundled copy. Returns array('file' | 'dir' | 'none', path), worked out once per request.

@@ -41,16 +41,22 @@ class NoGetActionsTest extends TestCase
     // dropping out of the scans below (a new handler is added to the list)
     const HANDLERS = array('admin/dw/rebuild.php', 'admin/info/remote-ip.php', 'admin/maintenance/clear-log.php',
         'admin/maintenance/clear-queue-processing.php', 'admin/maintenance/clear-queues.php',
-        'admin/maintenance/encrypt-credentials.php', 'admin/maintenance/use-key-again.php', 'admin/scheduler/run.php',
+        'admin/maintenance/encrypt-credentials.php', 'admin/maintenance/use-key-again.php',
+        'admin/notifications/send-test.php', 'admin/scheduler/run.php',
         'admin/scheduler/update.php', 'admin/tools/send-test-email.php', 'admin/users/reset-password.php',
         'admin/users/reset-two-factor.php', 'admin/users/unlock.php', 'install/go.php',
         'maintenance/update-conversions.php', 'maintenance/update-domain-fees.php', 'maintenance/update-hosting-fees.php',
-        'maintenance/update-ssl-fees.php', 'settings/toggles/inactive-assets/index.php');
+        'maintenance/update-ssl-fees.php', 'settings/notifications/send-test.php',
+        'settings/toggles/inactive-assets/index.php');
 
     // The deletes whose refusals each redirect back to the page on their own, so their branch ends with the redirect to
     // their list instead of one back to the page
     const DELETE_ONLY = array('admin/dw/edit-server.php' => "    header(\"Location: servers.php\");\n    exit;\n\n}\n",
         'assets/edit/hosting-fee.php' => "    header(\"Location: ../hosting-fees.php?hosting_id=\" . \$hosting_id);\n    exit;\n\n}\n");
+
+    // The pages where read-only users delete their own things, so in place of the read-only check the delete branch
+    // checks, on its locked row, that the item is the user's own (Settings -> Notifications' channels)
+    const OWN_ITEMS = array('settings/notifications/edit.php' => '$deleted_channel = $actor_problem === \'\' ? DomainMOD\\Notify::ownedChannel($pdo, $ncid, $owner_id, true) : null;');
 
     // Where a POST-only page reads its item's id before its delete branch, on its own (the three fee edit pages read
     // fee_id from the form on a POST and from the address on a GET)
@@ -334,7 +340,7 @@ class NoGetActionsTest extends TestCase
     public function testEveryDangerZoneDeleteIsPostedAndComesFirst()
     {
         $pages = self::dangerZonePages();
-        $this->assertCount(26, $pages);
+        $this->assertCount(28, $pages);
         foreach ($pages as $path) {
             $source = self::source($path);
             $this->assertStringContainsString("\$del = DomainMOD\\Form::postedAction('del') ? 1 : 0;", $source, $path);
@@ -352,9 +358,11 @@ class NoGetActionsTest extends TestCase
                 $this->assertTrue($guard || $id_choice, $path . ' has a POST check before its delete: ' . trim($check[0]));
             }
             // Its checks send a refusal back to the page itself, never to the Referer
-            $start = substr($source, $branch_at, strpos($source, '$system->readOnlyCheck(', $branch_at) - $branch_at + 200);
+            $check = isset(self::OWN_ITEMS[$path]) ? self::OWN_ITEMS[$path] : '$system->readOnlyCheck(';
+            $start = substr($source, $branch_at, strpos($source, $check, $branch_at) - $branch_at + 200);
             $this->assertStringContainsString('$csrf->check($edit_page);', $start, $path);
-            $this->assertStringContainsString('$system->readOnlyCheck($edit_page);', $start, $path);
+            $this->assertStringContainsString(isset(self::OWN_ITEMS[$path]) ? self::OWN_ITEMS[$path] : '$system->readOnlyCheck($edit_page);', $start, $path);
+            if (isset(self::OWN_ITEMS[$path])) $this->assertStringContainsString('$layout->dangerZone(', $source, $path);
             $this->assertStringNotContainsString('HTTP_REFERER', $start, $path);
             // And every outcome that doesn't delete ends with a redirect back to the page
             $end = self::DELETE_ONLY[$path] ?? "    header('Location: ' . \$edit_page);\n    exit;\n\n}\n";
