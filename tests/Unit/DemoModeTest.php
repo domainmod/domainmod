@@ -28,8 +28,9 @@ use PHPUnit\Framework\TestCase;
 /*
  * Demo mode (_includes/config-demo.inc.php). It was turned on only by a request's Host header, so a request that
  * reached the demo with any other Host value skipped every demo guard. It's turned on by the demo's own config.inc.php
- * ($demo_installation = true;) now, which a request can't change, with the old host check kept until the demo has the
- * setting. DEMO_INSTALLATION is a constant, so each test runs in its own process.
+ * ($demo_installation = true;) now, which a request can't change. The old host check stayed until the demo had the
+ * setting, and is gone since 5.01.0, so the demo's host name alone turns nothing on. DEMO_INSTALLATION is a constant,
+ * so each test runs in its own process.
  */
 #[RunTestsInSeparateProcesses]
 class DemoModeTest extends TestCase
@@ -45,7 +46,8 @@ class DemoModeTest extends TestCase
             'set, another host' => array(true, '203.0.113.7', true),
             'set, a look-alike host' => array(true, 'DEMO.domainmod.org:443', true),
             'set, command line' => array(true, null, true),
-            'left out, demo host (until the demo has the setting)' => array(null, 'demo.domainmod.org', true),
+            'left out, demo host' => array(null, 'demo.domainmod.org', false),
+            'false, demo host' => array(false, 'demo.domainmod.org', false),
             'left out, another host' => array(null, 'domains.example.com', false),
             'left out, command line' => array(null, null, false),
             'false, another host' => array(false, 'domains.example.com', false),
@@ -107,6 +109,14 @@ class DemoModeTest extends TestCase
         $this->assertContains('index.php', $files);
         $this->assertContains('cron.php', $files);
         $this->assertContains('assets/registrar-accounts.php', $files);
+    }
+
+    // The setting alone decides: nothing in the file reads the request's host
+    public function testTheHostHeaderIsNoLongerRead()
+    {
+        $source = file_get_contents(DIR_INC . '/config-demo.inc.php');
+        $this->assertStringNotContainsString('HTTP_HOST', $source);
+        $this->assertStringNotContainsString('demo.domainmod.org', $source);
     }
 
 } //@formatter:on
