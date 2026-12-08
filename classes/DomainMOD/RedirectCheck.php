@@ -899,6 +899,16 @@ class RedirectCheck
             'https_hops' => '', 'last_ok_time' => self::UNSET_TIME, 'revision' => 0);
     }
 
+    /*
+     * The revision a saved check gives its row: 1 for a new row, otherwise one more than the stored row's, back to 0 after
+     * the column's largest value. Compared without an int cast or a % 4294967296, which fail on 32-bit PHP.
+     */
+    public static function nextRevision($row)
+    {
+        if ($row === null) return 1;
+        return $row['revision'] >= 4294967295 ? 0 : $row['revision'] + 1;
+    }
+
     // Whether a stored row belongs to the domain's current name and settings (any other counts as no row)
     public static function rowIsCurrent($row, $domain, $redirect_revision)
     {
@@ -1113,7 +1123,7 @@ class RedirectCheck
 
             $current = self::rowIsCurrent($row, $domain['domain'], $domain['redirect_revision']) ? $row : null;
             $next = self::nextRow($current, $domain['domain'], (int) $domain['redirect_revision'], $combined, $starts, time());
-            $next['revision'] = $row === null ? 1 : ((int) $row['revision'] + 1) % 4294967296;
+            $next['revision'] = self::nextRevision($row);
             $this->writeRow((int) $started['id'], $next, $row !== null);
 
             if (!in_array($combined, self::RETRY_CODES, true)) {

@@ -248,10 +248,13 @@ class CombinedRenewalReportTest extends TestCase
     public function testHostingCostsAddUpInHostingRenewalsOrder()
     {
         // Converted amounts with fractions of a cent, listed in an order that isn't their renewal order: added up in
-        // service order, the 90-day total rounds to a different cent than Hosting Renewals shows
+        // service order, the 90-day total rounds to a different cent than Hosting Renewals shows. Before PHP 8.4,
+        // round() pre-rounds, so the two orders round alike there and the totals below agree either way.
         $services = array($this->service($this->day(10), 1, 78.844), $this->service($this->day(5), 1, 28.941));
-        $this->assertNotSame(round(78.844 + 78.844 + 78.844 + 28.941 + 28.941 + 28.941, 2),
-            round(28.941 + 78.844 + 28.941 + 78.844 + 28.941 + 78.844, 2), 'the two orders round differently');
+        if (PHP_VERSION_ID >= 80400) {
+            $this->assertNotSame(round(78.844 + 78.844 + 78.844 + 28.941 + 28.941 + 28.941, 2),
+                round(28.941 + 78.844 + 28.941 + 78.844 + 28.941 + 78.844, 2), 'the two orders round differently');
+        }
         $figures = $this->report(array(), array(), $services)->read(self::TODAY, self::TODAY);
         list($tiles, $lists) = $this->hostingReportFigures($services, self::TODAY);
         foreach (CombinedRenewalReport::WINDOWS as $days) {

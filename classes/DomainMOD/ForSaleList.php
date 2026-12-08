@@ -240,7 +240,13 @@ class ForSaleList
         for ($i = 0; $i < $count - 1; $i++) {
             $address += $numbers[$i] * pow(256, 3 - $i);
         }
-        return long2ip((int) $address);
+        // Built octet by octet, since an address above 127.255.255.255 is a float on 32-bit PHP, where an int cast for
+        // long2ip() wraps it (with a warning since PHP 8.5)
+        $octets = array();
+        for ($i = 3; $i >= 0; $i--) {
+            $octets[] = (int) fmod(floor($address / pow(256, $i)), 256);
+        }
+        return implode('.', $octets);
     }
 
     // Whether a label is one the URL Standard reads as a number ("ends in a number"): all decimal digits, or 0x with hex
@@ -254,21 +260,22 @@ class ForSaleList
     }
 
     // One IPv4 part as a number (decimal, 0x hex, or leading-zero octal), or null when it isn't one. Big values are
-    // kept as floats, since only their comparison with the limits matters.
+    // kept as floats, since only their comparison with the limits matters, and one too long to read becomes 2^32, which
+    // is past every limit (PHP_INT_MAX isn't on 32-bit PHP).
     private static function ipv4Number($label)
     {
         $label = (string) $label;
         if ($label === '') return null;
         if (preg_match('/^0x([0-9a-f]*)$/', $label, $parts)) {
             if ($parts[1] === '') return 0;
-            return strlen(ltrim($parts[1], '0')) > 10 ? (float) PHP_INT_MAX : hexdec($parts[1]);
+            return strlen(ltrim($parts[1], '0')) > 10 ? 4294967296.0 : hexdec($parts[1]);
         }
         if (strlen($label) > 1 && $label[0] === '0') {
             if (!preg_match('/^[0-7]+$/', $label)) return null;
-            return strlen(ltrim($label, '0')) > 12 ? (float) PHP_INT_MAX : octdec($label);
+            return strlen(ltrim($label, '0')) > 12 ? 4294967296.0 : octdec($label);
         }
         if (!preg_match('/^[0-9]+$/', $label)) return null;
-        return strlen($label) > 15 ? (float) PHP_INT_MAX : (int) $label;
+        return strlen($label) > 15 ? 4294967296.0 : (float) $label;
     }
 
     /*

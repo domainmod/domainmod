@@ -144,6 +144,11 @@ class CalendarFeedTest extends TestCase
         $this->assertStringStartsWith('domainmod_calendar_', CalendarFeed::lockName(9));
         $this->assertStringEndsWith('_9', CalendarFeed::lockName(9));
         $this->assertLessThanOrEqual(64, strlen(CalendarFeed::lockName(4294967295)));
+        // The largest ID keeps its own lock, also on 32-bit PHP, where an int cast would wrap it (or clamp it as text),
+        // and leading zeros still name the same lock
+        $this->assertStringEndsWith('_4294967295', CalendarFeed::lockName(4294967295));
+        $this->assertStringEndsWith('_4294967295', CalendarFeed::lockName('4294967295'));
+        $this->assertSame(CalendarFeed::lockName(9), CalendarFeed::lockName('0009'));
     }
 
     // A domain's event: the stored text decoded once, overdue before the owner's today, and left out of the range

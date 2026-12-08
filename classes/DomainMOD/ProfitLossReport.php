@@ -229,7 +229,7 @@ class ProfitLossReport
         $status = self::status($get['status'] ?? '');
         $estimates = ($get['estimates'] ?? '') === '1';
         $segid = filter_var(is_string($get['segid'] ?? null) ? $get['segid'] : '', FILTER_VALIDATE_INT,
-            array('options' => array('min_range' => 1, 'max_range' => 4294967295)));
+            array('options' => array('min_range' => 1, 'max_range' => min(PHP_INT_MAX, 4294967295))));
         $segid = $segid === false ? 0 : $segid;
         $range = is_string($get['daterange'] ?? null) ? trim($get['daterange']) : '';
         $range_error = false;

@@ -439,6 +439,17 @@ class RedirectCheckTest extends TestCase
         $this->assertSame('', RedirectCheck::dropReason($domain, $row, array('row' => $row) + $started));
     }
 
+    // A saved check raises the row's revision, and the column's largest value goes back to 0, also on 32-bit PHP, where
+    // a % 4294967296 divides by zero
+    public function testASavedCheckRaisesTheRowsRevision()
+    {
+        $this->assertSame(1, RedirectCheck::nextRevision(null));
+        $this->assertSame(8, RedirectCheck::nextRevision(array('revision' => 7)));
+        $this->assertSame(8, RedirectCheck::nextRevision(array('revision' => '7')));
+        $this->assertSame(0, RedirectCheck::nextRevision(array('revision' => '4294967295')));
+        $this->assertSame(0, RedirectCheck::nextRevision(array('revision' => 4294967295)));
+    }
+
     // A row another writer holds past the check's deadline drops the result (error 1205), and the wait fits the deadline
     public function testARowHeldPastTheDeadlineDropsTheResult()
     {

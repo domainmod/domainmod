@@ -93,6 +93,12 @@ class ForSaleListTest extends TestCase
             'a hex part inside' => array('127.0x0.0.1', '127.0.0.1'),
             'octal parts' => array('0177.0.0.01', '127.0.0.1'),
             'one decimal number' => array('2130706433', '127.0.0.1'),
+            'one decimal number above 2147483647' => array('2887778305', '172.32.0.1'),
+            'the largest decimal number' => array('4294967295', '255.255.255.255'),
+            'a decimal number too big for an address' => array('4294967296', null),
+            'a decimal number too long to read' => array('9999999999999999', null),
+            'a hex number too long to read' => array('0x10000000000', null),
+            'an octal number too long to read' => array('01777777777777', null),
             'an empty hex part' => array('0x.0x.0x.0x', '0.0.0.0'),
             'a part over 255' => array('1.2.3.256', null),
             'five parts' => array('1.2.3.4.5', null),
@@ -225,7 +231,9 @@ class ForSaleListTest extends TestCase
         foreach (array('https://[::1]/x', 'https://[::ffff:192.168.0.1]/x', 'http://localhost:8080/x', 'http://nas/listing') as $url) {
             $this->assertNotSame('', ForSaleList::linkProblem($url, 'dm.example.net'), $url);
         }
-        foreach (array('https://172.32.0.1/x', 'https://8.8.8.8/x', 'https://local.example/x') as $url) {
+        // public addresses above 127.255.255.255 too, dotted and in hex, whose parsed values are floats on 32-bit PHP
+        foreach (array('https://172.32.0.1/x', 'https://8.8.8.8/x', 'https://local.example/x', 'https://151.101.1.1/x',
+            'https://0x97.0x65.1.1/x') as $url) {
             $this->assertSame('', ForSaleList::linkProblem($url, 'dm.example.net'), $url);
         }
         // the install's own host is still named as such, even when it's a private address

@@ -428,7 +428,11 @@ class CalendarFeed
      */
     public static function lockName($feed_id)
     {
-        return 'domainmod_calendar_' . substr(md5(defined('DB_NAME') ? DB_NAME : ''), 0, 12) . '_' . (int) $feed_id;
+        // The ID as digits without leading zeros, not an int cast, so an ID above 2147483647 keeps its own lock on 32-bit
+        // PHP
+        $id = is_int($feed_id) || ctype_digit((string) $feed_id) ? ltrim((string) $feed_id, '0') : (string) (int) $feed_id;
+        if ($id === '') $id = '0';
+        return 'domainmod_calendar_' . substr(md5(defined('DB_NAME') ? DB_NAME : ''), 0, 12) . '_' . $id;
     }
 
     // Takes the feed's lock without waiting, and says whether it got it
