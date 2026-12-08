@@ -532,7 +532,9 @@ ob_start(); ?>
     <input type="file" class="form-control" name="file" id="domainmod-restore-file" accept=".sql" aria-describedby="domainmod-restore-warning domainmod-restore-help">
     <p class="form-text mb-0" id="domainmod-restore-help"><?php echo _("After restoring a database, you're signed out, and can then sign in with the accounts in the restored data."); ?><?php
     // Backups never hold notification channels (see DomainMOD\ChangeHistory::RUNTIME_TABLES), so a restore removes them
-    if (DomainMOD\Notify::isAvailable()) echo ' ' . _('A restore also removes every notification channel, so they have to be added again afterwards.'); ?></p>
+    if (DomainMOD\Notify::isAvailable()) echo ' ' . _('A restore also removes every notification channel, so they have to be added again afterwards.');
+    // Nor For Sale publishing's settings (see DomainMOD\ForSalePublish), which a restore removes too
+    if (DomainMOD\ForSalePublish::isAvailable()) echo ' ' . _("It also removes For Sale publishing's settings, so publishing has to be set up again afterwards."); ?></p>
 </div>
 <div class="domainmod-span-all alert alert-danger d-flex align-items-start gap-2 py-2" id="domainmod-restore-warning">
     <i class="bi bi-exclamation-triangle-fill domainmod-message-icon" aria-hidden="true"></i>

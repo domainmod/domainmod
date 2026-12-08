@@ -45,6 +45,10 @@ class ForSaleList
     // Stops anything loading from the page, even if a value slipped through
     const CSP = "default-src 'none'; style-src 'unsafe-inline'";
 
+    // The page's first line, which names neither DomainMOD nor the install, so For Sale publishing (ForSalePublish) can
+    // tell its own file from another one at the same path
+    const MARKER = '<!-- domains-for-sale-list -->';
+
     // The download names
     const HTML_FILE = 'for-sale.html';
     const CSV_FILE = 'for-sale';
@@ -502,7 +506,7 @@ class ForSaleList
             return htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8');
         };
 
-        $html = "<!DOCTYPE html>\n<html lang=\"" . $e($lang) . "\" dir=\"" . $dir . "\">\n<head>\n<meta charset=\"utf-8\">\n"
+        $html = self::MARKER . "\n<!DOCTYPE html>\n<html lang=\"" . $e($lang) . "\" dir=\"" . $dir . "\">\n<head>\n<meta charset=\"utf-8\">\n"
             . "<meta http-equiv=\"Content-Security-Policy\" content=\"" . $e(self::CSP) . "\">\n"
             . "<meta name=\"referrer\" content=\"no-referrer\">\n"
             . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"

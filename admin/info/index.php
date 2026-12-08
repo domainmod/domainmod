@@ -181,6 +181,7 @@ if ($outbound['mode'] === 'block') {
     $domainmod_rows[] = array(_('SMTP Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['smtp']))));
     $domainmod_rows[] = array(_('Data Warehouse Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['dw']))));
     $domainmod_rows[] = array(_('Single Sign-On Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['sso']))));
+    $domainmod_rows[] = array(_('For Sale Publishing Exceptions'), $layout->ltr(number_format(count($outbound['exceptions']['publish']))));
 }
 $domainmod_rows[] = array(_('Blocked Ranges'), $layout->ltr(number_format(count($outbound['ranges']))));
 $info_groups = array(

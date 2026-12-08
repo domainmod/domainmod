@@ -450,6 +450,15 @@
                             <p><?php echo _('Notifications') ?></p>
                         </a>
                     </li>
+                    <?php }
+                    // Once the database update adds For Sale publishing (DomainMOD\ForSalePublish)
+                    if (DomainMOD\ForSalePublish::isAvailable()) { ?>
+                    <li class="nav-item">
+                        <a href="<?php echo $web_root; ?>/admin/for-sale-publish/" class="nav-link<?php if ($slug == "admin-for-sale-publish") echo " active"; ?>" aria-label="<?php echo _('For Sale Publishing'); ?>">
+                            <i class="nav-icon bi"></i>
+                            <p><?php echo _('For Sale Publishing') ?></p>
+                        </a>
+                    </li>
                     <?php } ?>
                     <li class="nav-item">
                         <a href="<?php echo $web_root; ?>/admin/sign-in-log/" class="nav-link<?php if ($slug == "admin-sign-in-log") echo " active"; ?>" aria-label="<?php echo _('Sign-In Log'); ?>">

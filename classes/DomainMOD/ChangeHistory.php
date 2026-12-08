@@ -516,10 +516,11 @@ class ChangeHistory
      * Tables that hold only short-lived state, backed up with their structure but none of their rows (the backup's
      * no-data setting), left out of BACKUP_TABLES and the restore's completeness check, and emptied by every restore:
      * the sign-in limits (SignInLimit), the calendar feeds (CalendarFeed), so no feed reset or turned off after a
-     * backup can work again, and from 5.01.0 the notification tables (Notify), so a restore removes every channel
+     * backup can work again, and from 5.01.0 the notification tables (Notify), so a restore removes every channel, and
+     * For Sale publishing's settings (ForSalePublish), so no restore brings back another server's sign-in details
      */
     const RUNTIME_TABLES = array('sign_in_limits', 'calendar_feeds', 'notification_channels', 'notification_outbox',
-        'notification_deliveries', 'notification_tests', 'notification_slow_ops');
+        'notification_deliveries', 'notification_tests', 'notification_slow_ops', 'for_sale_publish');
 
     // Whether the history is on, by connection, worked out once per request (see isAvailable())
     protected static $available = array();

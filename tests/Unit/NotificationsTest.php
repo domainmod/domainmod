@@ -467,7 +467,8 @@ class NotificationsTest extends TestCase
         if (!defined('SOFTWARE_TITLE')) define('SOFTWARE_TITLE', 'DomainMOD');
         $this->assertSame(Notify::TASK_DESCRIPTION, (new NotificationsTask())->description());
         $this->assertSame(array('NotificationsTask', 140), ScheduledTasks::TASKS['notifications']);
-        $this->assertSame(140, max(array_column(ScheduledTasks::TASKS, 1)));
+        // (only For Sale publishing's task, from the same release, sorts after it)
+        $this->assertSame(145, max(array_column(ScheduledTasks::TASKS, 1)));
         $installer = self::source('install/go.php');
         $this->assertStringContainsString("'notifications', '140', '0', '1'", $installer);
         $this->assertStringContainsString('DomainMOD\\Notify::tableSql()', $installer);

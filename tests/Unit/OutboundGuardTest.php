@@ -398,7 +398,7 @@ class OutboundGuardTest extends TestCase
         OutboundGuard::configure('block', $exceptions);
         $settings = OutboundGuard::settings();
         $this->assertFalse($settings['exceptions_valid']);
-        $this->assertSame(array('dw' => array(), 'smtp' => array(), 'sso' => array()), $settings['exceptions']);
+        $this->assertSame(array('dw' => array(), 'smtp' => array(), 'sso' => array(), 'publish' => array()), $settings['exceptions']);
         $this->resolver(array('relay' => array('10.0.0.2')));
         $this->assertFalse(OutboundGuard::check('relay', 587, OutboundGuard::ADMIN_SMTP)->allowed);
     }

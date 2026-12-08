@@ -253,7 +253,7 @@ class ForSaleListTest extends TestCase
         $built = $list->build();
         $html = $built['html'];
 
-        $this->assertStringStartsWith("<!DOCTYPE html>\n<html lang=\"en-US\" dir=\"ltr\">", $html);
+        $this->assertStringStartsWith("<!-- domains-for-sale-list -->\n<!DOCTYPE html>\n<html lang=\"en-US\" dir=\"ltr\">", $html);
         $this->assertStringContainsString('<meta http-equiv="Content-Security-Policy" content="default-src &#039;none&#039;; style-src &#039;unsafe-inline&#039;">', $html);
         $this->assertStringContainsString('<meta name="referrer" content="no-referrer">', $html);
         $this->assertStringContainsString('<title>My &lt;b&gt;domains&lt;/b&gt;</title>', $html);
@@ -303,7 +303,7 @@ class ForSaleListTest extends TestCase
     {
         $list = $this->list(array('language' => 'ar_SA.UTF-8'), array($this->row('example.com', '10.00')));
         $built = $list->build();
-        $this->assertStringStartsWith("<!DOCTYPE html>\n<html lang=\"ar-SA\" dir=\"rtl\">", $built['html']);
+        $this->assertStringStartsWith("<!-- domains-for-sale-list -->\n<!DOCTYPE html>\n<html lang=\"ar-SA\" dir=\"rtl\">", $built['html']);
         $this->assertSame(array('ar_SA.UTF-8'), $list->locale_calls);
         $this->assertSame('ar_SA.UTF-8', $built['language']);
         // The domain stays left to right, and the amount is isolated
@@ -316,7 +316,7 @@ class ForSaleListTest extends TestCase
         $list = $this->list(array('language' => 'ar_SA.UTF-8'), array(), false);
         $built = $list->build();
         $this->assertSame(ForSaleList::FALLBACK_LANGUAGE, $built['language']);
-        $this->assertStringStartsWith("<!DOCTYPE html>\n<html lang=\"en-US\" dir=\"ltr\">", $built['html']);
+        $this->assertStringStartsWith("<!-- domains-for-sale-list -->\n<!DOCTYPE html>\n<html lang=\"en-US\" dir=\"ltr\">", $built['html']);
     }
 
     public function testTheLocaleIsPutBackAfterTheBuild(): void

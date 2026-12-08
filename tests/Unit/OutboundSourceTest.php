@@ -117,6 +117,23 @@ class OutboundSourceTest extends TestCase
                     $this->assertMatchesRegularExpression('/=\s*curl_exec\(/', $this->method('classes/DomainMOD/HttpClient.php', 'exec'));
                     continue;
                 }
+                // For Sale publishing's FTPS requests set the guard's options on every request, and read the
+                // connected-address check's refusal straight after (see ForSalePublishFtps)
+                if (basename($file) === 'ForSalePublishFtps.php') {
+                    $this->assertCount(1, $calls[0], 'ForSalePublishFtps');
+                    $request = $this->method('classes/DomainMOD/ForSalePublishFtps.php', 'request');
+                    $this->assertNotFalse(strpos($request, '$this->guard($handle);'));
+                    $this->assertNotFalse(strpos($request, 'if ($this->pin_refused)'));
+                    // ...which the connected-address check sets, whenever libcurl has it
+                    $guard = $this->method('classes/DomainMOD/ForSalePublishFtps.php', 'guard');
+                    foreach (array('$refused = &$this->pin_refused;', 'curl_setopt($handle, CURLOPT_PREREQFUNCTION,', '$refused = true;',
+                                 'return CURL_PREREQFUNC_ABORT;') as $needle) {
+                        $this->assertStringContainsString($needle, $guard);
+                    }
+                    $this->assertLessThan(strpos($request, 'curl_exec('), strpos($request, '$this->guard($handle);'));
+                    $this->assertLessThan(strpos($request, 'if ($this->pin_refused)'), strpos($request, 'curl_exec('));
+                    continue;
+                }
                 $before = substr($source, max(0, $at - 600), 600);
                 $this->assertStringContainsString('HttpClient::refusal($handle) !== null', $before, basename($file));
                 $after = substr($source, $at, 600);

@@ -101,6 +101,7 @@ $temp_task_scheduler_eleven = _('Refresh SSL Certificates');
 $temp_task_scheduler_twelve = _('Find Missing SSL Certificates');
 $temp_task_scheduler_thirteen = _('Check Redirects');
 $temp_task_scheduler_fourteen = _('Send Notifications');
+$temp_task_scheduler_fifteen = _('Publish the For Sale Page');
 
 // System Settings
 $installation_language = DEFAULT_LANGUAGE ?? '';
@@ -1671,6 +1672,8 @@ try {
     $pdo->query(DomainMOD\CalendarFeed::tableSql());
     // The notification tables (DomainMOD\Notify::tableSql()), empty until someone adds a channel
     foreach (DomainMOD\Notify::tableSql() as $notify_table_sql) $pdo->query($notify_table_sql);
+    // For Sale publishing's settings (DomainMOD\ForSalePublish::tableSql()), empty until an administrator sets it up
+    $pdo->query(DomainMOD\ForSalePublish::tableSql());
 
     // Live DNS: each domain's last live name servers, addresses, and mail servers (DomainMOD\LiveDns::tableSql(), which a
     // unit test compares with this)
@@ -1983,6 +1986,16 @@ try {
     $stmt->bindValue('temp_task_scheduler_fourteen', $temp_task_scheduler_fourteen, PDO::PARAM_STR);
     $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
     $stmt->bindValue('temp_task_description_fourteen', DomainMOD\Notify::TASK_DESCRIPTION, PDO::PARAM_STR);
+    $stmt->execute();
+
+    $stmt = $pdo->prepare("
+        INSERT INTO scheduler
+        (`name`, description, `interval`, expression, slug, sort_order, is_running, active, next_run, insert_time)
+         VALUES
+        (:temp_task_scheduler_fifteen, :temp_task_description_fifteen, 'Every 10 Minutes', '*/10 * * * *', 'publish-for-sale', '145', '0', '1', :next_run, '" . $timestamp . "')");
+    $stmt->bindValue('temp_task_scheduler_fifteen', $temp_task_scheduler_fifteen, PDO::PARAM_STR);
+    $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+    $stmt->bindValue('temp_task_description_fifteen', DomainMOD\ForSalePublish::TASK_DESCRIPTION, PDO::PARAM_STR);
     $stmt->execute();
 
 

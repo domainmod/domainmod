@@ -80,14 +80,14 @@ $dbpassword = 'dbPassword123';
 
 // Outbound Requests (optional)
 // DomainMOD's lookups and the hosts an administrator enters never connect to cloud metadata (169.254.169.254) or the
-// other link-local and special-use addresses. By default ('allow'), the hosts an administrator enters (Data Warehouse servers, the SMTP server, and the single sign-on
-// provider) may also be on a private or loopback address, such as a WHM server on your LAN or a mail relay on the
-// same server. Set $private_hosts to 'block' to allow only public addresses for every outbound request, and only the usual
-// ports for those three features (2087, 2086, or 443 for the Data Warehouse, 25, 465, 587, or 2525 for SMTP, and 443 for
-// single sign-on). With 'block', $private_host_exceptions lists exact host:port pairs that are allowed anyway, each
-// feature in its own list, and an exception's host may be on a private address. $blocked_ranges lists more address
+// other link-local and special-use addresses. By default ('allow'), the hosts an administrator enters (Data Warehouse servers, the SMTP server, the single sign-on
+// provider, and the For Sale publishing server) may also be on a private or loopback address, such as a WHM server on
+// your LAN or a mail relay on the same server. Set $private_hosts to 'block' to allow only public addresses for every outbound request, and only the usual
+// ports for those four features (2087, 2086, or 443 for the Data Warehouse, 25, 465, 587, or 2525 for SMTP, 443 for
+// single sign-on, and 22, 21, or 990 for For Sale publishing). With 'block', $private_host_exceptions lists exact
+// host:port pairs that are allowed anyway, each feature in its own list, and an exception's host may be on a private address. $blocked_ranges lists more address
 // ranges that no request DomainMOD makes itself may reach, in either mode. If DomainMOD can't read $blocked_ranges,
 // every request it makes itself fails until it's fixed, and System Information says why.
 // $private_hosts = 'allow'; // allow (the default, also when it's empty) or block (any other value counts as block)
-// $private_host_exceptions = array('smtp' => array('relay.internal:587'), 'dw' => array(), 'sso' => array());
+// $private_host_exceptions = array('smtp' => array('relay.internal:587'), 'dw' => array(), 'sso' => array(), 'publish' => array());
 // $blocked_ranges = array('203.0.113.0/24');

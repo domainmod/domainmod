@@ -104,6 +104,8 @@ class ChangeHistoryWriteSitesTest extends TestCase
         'classes/DomainMOD/Segment.php' => 'the segment tables',
         // From 5.01.0, the notifications' own tables, and settings' notify_* bookkeeping columns (in NEVER)
         'classes/DomainMOD/Notify.php' => "the notification tables and the settings' notify_* bookkeeping (in NEVER)",
+        // From 5.01.0, For Sale publishing's own runtime table, and its task's scheduler row added back by a restore's cleanup
+        'classes/DomainMOD/ForSalePublish.php' => "for_sale_publish, and the Publish the For Sale Page task's row after a restore",
         // From 5.0.0, the audit trail's bookkeeping in files with no recorded writes (their UPDATE statements are checked
         // against NEVER in testBookkeepingWritesOnlyNeverColumns())
         'index.php' => "the password rehash at sign-in (users.password, in NEVER)",

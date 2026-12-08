@@ -42,7 +42,8 @@ class ScheduledTasks
         'ssl-find' => array('SslFindTask', 128),
         'watch-list' => array('WatchListTask', 130),
         'redirect-check' => array('RedirectCheckTask', 135),
-        'notifications' => array('NotificationsTask', 140));
+        'notifications' => array('NotificationsTask', 140),
+        'publish-for-sale' => array('ForSalePublishTask', 145));
 
     // Every task, by slug, in sort order
     public static function all()

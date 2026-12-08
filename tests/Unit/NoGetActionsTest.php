@@ -39,7 +39,8 @@ class NoGetActionsTest extends TestCase
 
     // Every action handler that refuses a GET with Csrf::checkPost(), so one that loses its check fails here instead of
     // dropping out of the scans below (a new handler is added to the list)
-    const HANDLERS = array('admin/dw/rebuild.php', 'admin/info/remote-ip.php', 'admin/maintenance/clear-log.php',
+    const HANDLERS = array('admin/dw/rebuild.php', 'admin/for-sale-publish/publish.php', 'admin/for-sale-publish/test.php',
+        'admin/info/remote-ip.php', 'admin/maintenance/clear-log.php',
         'admin/maintenance/clear-queue-processing.php', 'admin/maintenance/clear-queues.php',
         'admin/maintenance/encrypt-credentials.php', 'admin/maintenance/use-key-again.php',
         'admin/notifications/send-test.php', 'admin/scheduler/run.php',

@@ -23,13 +23,14 @@ namespace DomainMOD;
 
 /*
  * Where DomainMOD's outbound requests may go. Every request that connects to a host (RDAP, WHOIS, and SSL lookups, the
- * Data Warehouse, SMTP, single sign-on, and the fixed hosts in the code) asks check() first, with the rule for its kind
- * of request, and then connects only to the addresses check() returned, so DNS can't swap them afterward.
+ * Data Warehouse, SMTP, single sign-on, For Sale publishing, and the fixed hosts in the code) asks check() first, with
+ * the rule for its kind of request, and then connects only to the addresses check() returned, so DNS can't swap them
+ * afterward.
  *
  * Rules, chosen by the caller, never from the host:
  * - PUBLIC: lookups whose hosts come from outside (RDAP, WHOIS, and SSL lookups). Public addresses only.
- * - ADMIN_DW, ADMIN_SMTP, and ADMIN_SSO (together, ADMIN): hosts an administrator types. Public addresses always, and
- *   private and loopback ones while $private_hosts is 'allow'. With 'block', only public addresses on the rule's ports,
+ * - ADMIN_DW, ADMIN_SMTP, ADMIN_SSO, and ADMIN_PUBLISH (For Sale publishing), together ADMIN: hosts an administrator
+ *   types. Public addresses always, and private and loopback ones while $private_hosts is 'allow'. With 'block', only public addresses on the rule's ports,
  *   apart from the exact host:port pairs the server's operator lists for that feature in $private_host_exceptions.
  * - ADMIN_NOTIFY: ADMIN for a notification channel with its private network box: never loopback, and with 'block', it's
  *   PUBLIC.
@@ -46,6 +47,7 @@ class OutboundGuard
     const ADMIN_SMTP = 'admin_smtp';
     const ADMIN_SSO = 'admin_sso';
     const ADMIN_NOTIFY = 'admin_notify';
+    const ADMIN_PUBLISH = 'admin_publish';
     const FIXED = 'fixed';
 
     const MIN_RESOLVE_TIME = 5; // PHP's resolver has no timeout of its own, so a lookup only starts with this much left
@@ -54,10 +56,11 @@ class OutboundGuard
 
     // The ports each ADMIN rule may use while private hosts are blocked (an exception's own port replaces the list)
     const BLOCK_PORTS = array(self::ADMIN_DW => array(2087, 2086, 443), self::ADMIN_SMTP => array(25, 465, 587, 2525),
-        self::ADMIN_SSO => array(443));
+        self::ADMIN_SSO => array(443), self::ADMIN_PUBLISH => array(22, 21, 990));
 
     // Each ADMIN rule's key in $private_host_exceptions
-    const EXCEPTION_KEYS = array(self::ADMIN_DW => 'dw', self::ADMIN_SMTP => 'smtp', self::ADMIN_SSO => 'sso');
+    const EXCEPTION_KEYS = array(self::ADMIN_DW => 'dw', self::ADMIN_SMTP => 'smtp', self::ADMIN_SSO => 'sso',
+        self::ADMIN_PUBLISH => 'publish');
 
     // The causes on this server, not the destination: the "problem on this server" messages are for these
     const SERVER_CAUSES = array('bad_config', 'old_curl', 'option', 'pin_mismatch', 'no_stream');
@@ -111,8 +114,8 @@ class OutboundGuard
 
     /*
      * The settings, worked out once: array('mode' => 'allow' or 'block', 'mode_recognized' => whether $private_hosts was
-     * missing, empty, 'allow', or 'block', 'exceptions' => array('dw' => ..., 'smtp' => ..., 'sso' => ...) of
-     * "host|port" keys, 'exceptions_valid' => false when the value wasn't in the expected shape (so none applies),
+     * missing, empty, 'allow', or 'block', 'exceptions' => array('dw' => ..., 'smtp' => ..., 'sso' => ...,
+     * 'publish' => ...) of "host|port" keys, 'exceptions_valid' => false when the value wasn't in the expected shape (so none applies),
      * 'ranges' => the parsed $blocked_ranges, 'ranges_error' => '' or why the list can't be read).
      */
     public static function settings()
@@ -163,17 +166,17 @@ class OutboundGuard
 
     public static function isAdminRule($rule)
     {
-        return in_array($rule, array(self::ADMIN_DW, self::ADMIN_SMTP, self::ADMIN_SSO, self::ADMIN_NOTIFY), true);
+        return in_array($rule, array(self::ADMIN_DW, self::ADMIN_SMTP, self::ADMIN_SSO, self::ADMIN_NOTIFY, self::ADMIN_PUBLISH), true);
     }
 
     /*
      * $private_host_exceptions as array(rule key => array("host|port" => true)), and whether it was in the expected
-     * shape: an array with only the keys dw, smtp, and sso, each a list of "host:port" strings (an IPv6 address in
-     * brackets). Anything else is ignored as a whole, so no exception applies.
+     * shape: an array with only the keys dw, smtp, sso, and publish (each optional), each a list of "host:port" strings
+     * (an IPv6 address in brackets). Anything else is ignored as a whole, so no exception applies.
      */
     public static function parseExceptions($raw)
     {
-        $empty = array('dw' => array(), 'smtp' => array(), 'sso' => array());
+        $empty = array('dw' => array(), 'smtp' => array(), 'sso' => array(), 'publish' => array());
         if ($raw === null || $raw === array()) return array($empty, true);
         if (!is_array($raw)) return array($empty, false);
 
@@ -638,7 +641,8 @@ class OutboundGuard
 
         if ($destination->reason === 'bad_port') {
             $result['port_error'] = $rule === self::ADMIN_SMTP ? _('Use port 25, 465, 587, or 2525.')
-                : ($rule === self::ADMIN_DW ? _('Use port 2087, 2086, or 443.') : _('Use port 443.'));
+                : ($rule === self::ADMIN_DW ? _('Use port 2087, 2086, or 443.')
+                    : ($rule === self::ADMIN_PUBLISH ? _('Use port 22 for SFTP, or 21 or 990 for FTPS.') : _('Use port 443.')));
             // The host is checked on its own too, so a refused address shows beside the port's error
             $host_only = self::saveCheck($host, null, $rule, $max_length);
             $result['host_error'] = $host_only['host_error'];

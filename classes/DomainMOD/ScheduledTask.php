@@ -212,6 +212,9 @@ abstract class ScheduledTask
             case 'dw':
                 return DwBuild::failureMessage($error, false);
 
+            case 'publish':
+                return ForSalePublish::errorText((string) ($error['reason'] ?? ''));
+
         }
 
         return sprintf(_('It stopped with an unexpected error (%s).'), self::className($error['code'] ?? ''));

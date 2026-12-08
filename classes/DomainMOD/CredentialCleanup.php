@@ -383,7 +383,7 @@ class CredentialCleanup
         $columns = array('password' => _('Password'), 'account_id' => _('Account ID'), 'api_key' => _('API Key'),
             'api_secret' => _('API Secret'), 'api_token' => _('API Token'), 'hash' => _('Remote Access Key/Hash'),
             'smtp_password' => _('SMTP Password'), 'two_factor_secret' => _('MFA secret'), 'client_secret' => _('Client Secret'),
-            'secrets' => _('Credentials'));
+            'secrets' => _('Credentials'), 'private_key' => _('Private Key'));
         $column = $columns[$item['column']] ?? $item['column'];
         if ($item['table'] === 'registrar_accounts') return sprintf(_('Registrar account %1$s: %2$s'), $name, $column);
         if ($item['table'] === 'ssl_accounts') return sprintf(_('SSL provider account %1$s: %2$s'), $name, $column);
@@ -392,6 +392,8 @@ class CredentialCleanup
         if ($item['table'] === 'sso_providers') return sprintf(_('Single Sign-On: %s'), $column);
         // TRANSLATORS: %1$s is the channel's name and %2$s what's saved, such as Credentials.
         if ($item['table'] === 'notification_channels') return sprintf(_('Notification channel %1$s: %2$s'), $name, $column);
+        // TRANSLATORS: %s is what's saved, such as Password.
+        if ($item['table'] === 'for_sale_publish') return sprintf(_('For Sale Publishing: %s'), $column);
         return sprintf(_('System Settings: %s'), $column);
     }
 

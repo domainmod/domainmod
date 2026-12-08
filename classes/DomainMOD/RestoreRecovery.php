@@ -725,9 +725,9 @@ class RestoreRecovery
      * The restore's cleanup: the Change History's check, the Watch List's, the Refresh Domains task's, the Refresh SSL
      * Certificates task's, Find Missing SSL Certificates', Live DNS's, domain health's, SSL order dates', the hosting
      * links', the subdomains', domain investing's, single sign-on's, the fees' (see feeCleanup()), the Sign-in Log's, the
-     * sign-in limits', the calendar feeds', the Task Scheduler's result columns, the key state's write-back, then every
-     * user's new two-factor stamp (so sessions opened before the restore end), each safe to run twice. Returns what
-     * administrators should be told.
+     * sign-in limits', the calendar feeds', the notification tables', For Sale publishing's settings, the Task Scheduler's
+     * result columns, the key state's write-back, then every user's new two-factor stamp (so sessions opened before the
+     * restore end), each safe to run twice. Returns what administrators should be told.
      */
     public static function cleanup($restore_id)
     {
@@ -736,6 +736,8 @@ class RestoreRecovery
         ChangeHistory::forgetAvailability();
         // Every notification channel goes with a restore (see Notify::restoreCleanup())
         Notify::restoreCleanup($pdo, self::restoredVersion($pdo));
+        // So do For Sale publishing's settings (see ForSalePublish::restoreCleanup())
+        ForSalePublish::restoreCleanup($pdo, self::restoredVersion($pdo));
         self::watchCleanup($pdo, $restore_id);
         self::refreshCleanup($pdo, $restore_id);
         self::sslRefreshCleanup($pdo, $restore_id);

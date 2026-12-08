@@ -57,6 +57,10 @@ $system->checkAdminUser($_SESSION['s_is_admin'] ?? 0);
     if (DomainMOD\Notify::isAvailable()) {
         echo $layout->landingTile('/admin/notifications/', _('Notifications'), _('Shared channels for reminders and change alerts, such as a team\'s Slack or Teams channel'), 'bi-bell', 'secondary');
     }
+    // Once the database update adds For Sale publishing (DomainMOD\ForSalePublish)
+    if (DomainMOD\ForSalePublish::isAvailable()) {
+        echo $layout->landingTile('/admin/for-sale-publish/', _('For Sale Publishing'), _('Upload the For Sale page to your own website over SFTP or FTPS'), 'bi-cloud-upload', 'secondary');
+    }
     echo $layout->landingTile('/admin/sign-in-log/', _('Sign-In Log'), _('Sign-ins, failed sign-ins, and sign-outs'), 'bi-person-lock', 'secondary');
     echo $layout->landingTile('/admin/defaults/', _('System Defaults'), (DomainMOD\Hosting::isAvailable() ? _('The default assets for new domains, hosting services, and SSL certificates') : _('The default assets for new domains and SSL certificates')), 'bi-ui-checks', 'secondary');
     echo $layout->landingTile('/admin/domain-fields/', _('Custom Domain Fields'), _('Your own fields on domains'), 'bi-input-cursor-text', 'secondary');

@@ -56,7 +56,9 @@ class SecretBox
         // From 5.0.0, single sign-on's client secret (Sso), always row 1
         'sso_providers' => array('client_secret'),
         // From 5.01.0, a notification channel's secrets, sealed as one JSON object (Notify)
-        'notification_channels' => array('secrets'));
+        'notification_channels' => array('secrets'),
+        // From 5.01.0, For Sale publishing's password and SFTP private key (ForSalePublish), always row 1
+        'for_sale_publish' => array('password', 'private_key'));
     // The Account ID's two kinds: sealed as a secret (its registrar's API keeps one there, such as OVH's consumer key)
     // or as a plain account number
     const KIND_SECRET = 'secret';
