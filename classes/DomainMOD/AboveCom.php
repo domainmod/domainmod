@@ -23,6 +23,15 @@ namespace DomainMOD;
 
 class AboveCom
 {
+    /*
+     * The domain list returns at most 1,000 domains a query, so it's read a page at a time, each asked for with the
+     * number of rows returned so far as its offset, until the list has as many different domains as the account's
+     * total (or, when Above.com gives no total, until a page comes back with fewer than this many)
+     */
+    const LIST_PAGE_SIZE = 1000;
+    // The most pages the list is read in (a million domains), so a list whose pages never end fails instead
+    const MAX_PAGES = 1000;
+
     public $deeb;
     public $format;
     public $log;
@@ -34,11 +43,12 @@ class AboveCom
         $this->log = new Log('class.abovecom');
     }
 
-    public function getApiUrl($api_key, $command)
+    // $offset is the number of rows the domain list's page starts after
+    public function getApiUrl($api_key, $command, $offset = 0)
     {
         $base_url = 'https://www.above.com/registrar/api/query.html?key=' . rawurlencode($api_key);
         if ($command == 'domainlist') {
-            return $base_url . '&query=my_domains&limit=1000';
+            return $base_url . '&query=my_domains&limit=' . self::LIST_PAGE_SIZE . '&offset=' . (int) $offset;
         } else {
             return _('Unable to build API URL');
         }
@@ -53,37 +63,114 @@ class AboveCom
 
     public function getDomainList($api_key, $account_id)
     {
-        $api_url = $this->getApiUrl($api_key, 'domainlist');
-        $api_results = $this->apiCall($api_url);
-        $array_results = RegistrarResponse::parseXml($api_results);
+        /*
+         * Read every page, and every record on it, first, so a failed page or an unreadable record fails the whole list
+         * before anything is saved. Only each domain's values for domain_queue_temp are kept between pages, not the
+         * parsed records, so a large account's list takes less memory.
+         */
+        $rows = array();
+        $listed = array();
+        $first_total = null;
+        $offset = 0;
+        $pages = 0;
 
-        // confirm that the api call was successful
-        if (RegistrarResponse::text(RegistrarResponse::get($array_results, 0, '@attributes', 'code')) !== '100'
-            || !RegistrarResponse::isXmlContainer($array_results, 0, 'domains')) {
+        do {
 
-            $log_message = 'Unable to get domain list';
-            $log_extra = array('API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
-            $this->log->error($log_message, $log_extra);
+            $api_url = $this->getApiUrl($api_key, 'domainlist', $offset);
+            $api_results = $this->apiCall($api_url);
+            $array_results = RegistrarResponse::parseXml($api_results);
+            $pages++;
 
-            // a failed call isn't an account with no domains, so the Domain Queue retries the list
-            return array('', '');
+            // confirm that the api call was successful
+            if (RegistrarResponse::text(RegistrarResponse::get($array_results, 0, '@attributes', 'code')) !== '100'
+                || !RegistrarResponse::isXmlContainer($array_results, 0, 'domains')) {
 
-        }
+                $log_message = 'Unable to get domain list';
+                $log_extra = array('Offset' => $offset, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
 
-        // read every record first, so an unreadable one fails the whole list before anything is saved
-        $records = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'domains', 'r'));
-        foreach ($records as $value) {
-
-            if (RegistrarResponse::text(RegistrarResponse::get($value, '@attributes', 'domain')) === '') {
-
-                $this->log->error('Unable to read a domain in the domain list');
-
-                // retried on the next run, rather than finishing with domains missing
+                // a failed call isn't an account with no domains, so the Domain Queue retries the list
                 return array('', '');
 
             }
 
-        }
+            $page = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'domains', 'r'));
+            $new_on_page = 0;
+
+            foreach ($page as $value) {
+
+                $name = RegistrarResponse::text(RegistrarResponse::get($value, '@attributes', 'domain'));
+                if ($name === '') {
+
+                    $this->log->error('Unable to read a domain in the domain list');
+
+                    // retried on the next run, rather than finishing with domains missing
+                    return array('', '');
+
+                }
+
+                // cached under the stored form (münchen.de), which getFullInfo() is later given. A domain that moves
+                // between pages while the list is read, in any spelling, is kept once.
+                $domain = Domain::normalizeOrKeep($name);
+                if (isset($listed[$domain])) continue;
+                $listed[$domain] = true;
+                $new_on_page++;
+
+                // each domain's own name servers (an empty one is saved as empty, not carried over from the last domain)
+                $name_servers = array();
+                for ($i = 1; $i <= 10; $i++) {
+                    $name_servers[] = RegistrarResponse::text(RegistrarResponse::get($value, 'dns' . $i));
+                }
+                $rows[] = array($domain, $this->processExpiry(RegistrarResponse::text(RegistrarResponse::get($value, 'expiry'))),
+                    $name_servers, $this->processAutorenew(RegistrarResponse::text(RegistrarResponse::get($value, 'autorenew'))),
+                    $this->processPrivacy(RegistrarResponse::text(RegistrarResponse::get($value, 'privacy'))));
+
+            }
+
+            $offset += count($page);
+
+            /*
+             * The list ends once it has as many domains as the total Above.com gives for the account (a short page
+             * doesn't end it early), or, with no total, on a page with fewer than LIST_PAGE_SIZE. A total that isn't a
+             * whole number, or that a later page leaves out, can't say when the list ends.
+             */
+            $total = RegistrarResponse::get($array_results, 0, 'domains', '@attributes', 'total');
+            $has_total = $total !== null;
+            if (($has_total || $first_total !== null) && !ctype_digit(RegistrarResponse::text($total))) {
+
+                $log_message = 'Unable to read the domain list\'s total';
+                $log_extra = array('Offset' => $offset - count($page), 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // a total that changes while the list is read means the pages may have shifted, so a domain could be missed
+            if ($first_total !== null && (int) $total !== $first_total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Earlier Total' => $first_total, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            $first_total = $has_total ? (int) $total : null;
+            $more = $has_total ? count($rows) < (int) $total : count($page) >= self::LIST_PAGE_SIZE;
+
+            /*
+             * A page with domains but none new means the offset didn't move the list on, so asking again might never
+             * end. A list that still needs more pages when an empty one comes back, or after MAX_PAGES pages, would end
+             * with domains missing. Either way the list fails (it's retried) instead.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $pages >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Offset' => $offset, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+
+        } while ($more);
 
         $domain_list = array();
         $domain_count = 0;
@@ -97,20 +184,15 @@ class AboveCom
              :autorenew, :privacy)");
         $stmt->bindValue('account_id', $account_id, \PDO::PARAM_INT);
 
-        foreach ($records as $value) {
+        foreach ($rows as $row) {
 
-            // cached under the stored form (münchen.de), which getFullInfo() is later given
-            $domain = Domain::normalizeOrKeep(RegistrarResponse::text(RegistrarResponse::get($value, '@attributes', 'domain')));
+            list($domain, $expiry_date, $name_servers, $autorenew, $privacy) = $row;
             $domain_list[] = $domain;
-            $expiry_date = $this->processExpiry(RegistrarResponse::text(RegistrarResponse::get($value, 'expiry')));
-            $autorenew = $this->processAutorenew(RegistrarResponse::text(RegistrarResponse::get($value, 'autorenew')));
-            $privacy = $this->processPrivacy(RegistrarResponse::text(RegistrarResponse::get($value, 'privacy')));
 
             $stmt->bindValue('domain', $domain, \PDO::PARAM_STR);
             $stmt->bindValue('expiry_date', $expiry_date, \PDO::PARAM_STR);
-            // each domain's own name servers (an empty one is saved as empty, not carried over from the last domain)
             for ($i = 1; $i <= 10; $i++) {
-                $stmt->bindValue('ns' . $i, RegistrarResponse::text(RegistrarResponse::get($value, 'dns' . $i)), \PDO::PARAM_STR);
+                $stmt->bindValue('ns' . $i, $name_servers[$i - 1], \PDO::PARAM_STR);
             }
             $stmt->bindValue('autorenew', $autorenew, \PDO::PARAM_INT);
             $stmt->bindValue('privacy', $privacy, \PDO::PARAM_INT);

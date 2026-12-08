@@ -23,6 +23,15 @@ namespace DomainMOD;
 
 class DnSimple
 {
+    /*
+     * GET /v2/:account/domains is paginated (30 domains a page unless asked for more, and at most 100), so the list is
+     * read a page at a time, until it has as many domains as the pagination object's total_entries (or, when DNSimple
+     * leaves the pagination key out, until a page comes back with fewer than this many)
+     */
+    const LIST_PAGE_SIZE = 100;
+    // The most pages the list is read in (100,000 domains), so a list whose pages never end fails instead
+    const MAX_PAGES = 1000;
+
     public $format;
     public $log;
 
@@ -32,7 +41,8 @@ class DnSimple
         $this->log = new Log('class.dnsimple');
     }
 
-    public function getApiUrl($account_id, $command, $domain)
+    // $page is the page of the domain list to ask for
+    public function getApiUrl($account_id, $command, $domain, $page = 1)
     {
         // registrar APIs take the punycode form of the domain (xn--mnchen-3ya.de for münchen.de)
         $domain = Domain::forApi($domain);
@@ -40,7 +50,7 @@ class DnSimple
         if ($command == 'accountid') {
             return $base_url . 'whoami';
         } elseif ($command == 'domainlist') {
-            return $base_url . $account_id . '/domains';
+            return $base_url . $account_id . '/domains?per_page=' . self::LIST_PAGE_SIZE . '&page=' . (int) $page . '&sort=name:asc';
         } elseif ($command == 'info') {
             return $base_url . $account_id . '/domains/' . $domain;
         } elseif ($command == 'dns') {
@@ -62,42 +72,99 @@ class DnSimple
 
     public function getDomainList($api_key, $account_id)
     {
-        $api_url = $this->getApiUrl($account_id, 'domainlist', '');
-        $api_results = $this->apiCall($api_key, $api_url);
-        $array_results = RegistrarResponse::parseJson($api_results);
-
-        // confirm that the api call was successful
-        if (!(RegistrarResponse::isJsonListAt($api_results, 'data'))) {
-
-            $log_message = 'Unable to get domain list';
-            $log_extra = array('API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
-            $this->log->error($log_message, $log_extra);
-
-            // a failed call isn't an account with no domains, so the Domain Queue retries the list
-            return array('', '');
-
-        }
-
         $domain_list = array();
-        $domain_count = 0;
+        $listed = array();
+        $first_total = null;
+        $page_number = 0;
 
-        foreach (RegistrarResponse::toList(RegistrarResponse::get($array_results, 'data')) as $item) {
+        do {
 
-            $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'name'));
-            if ($domain === '') {
+            $page_number++;
+            $api_url = $this->getApiUrl($account_id, 'domainlist', '', $page_number);
+            $api_results = $this->apiCall($api_key, $api_url);
+            $array_results = RegistrarResponse::parseJson($api_results);
 
-                $this->log->error('Unable to read a domain in the domain list');
+            // confirm that the api call was successful
+            if (!(RegistrarResponse::isJsonListAt($api_results, 'data'))) {
 
-                // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                $log_message = 'Unable to get domain list';
+                $log_extra = array('Page' => $page_number, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+
+                // a failed call isn't an account with no domains, so the Domain Queue retries the list
                 return array('', '');
 
             }
-            $domain_list[] = $domain;
-            $domain_count++;
 
-        }
+            $page = RegistrarResponse::toList(RegistrarResponse::get($array_results, 'data'));
+            $new_on_page = 0;
 
-        return array($domain_count, $domain_list);
+            foreach ($page as $item) {
+
+                $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'name'));
+                if ($domain === '') {
+
+                    $this->log->error('Unable to read a domain in the domain list');
+
+                    // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                    return array('', '');
+
+                }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($domain);
+                if (isset($listed[$key])) continue;
+                $listed[$key] = true;
+                $domain_list[] = $domain;
+                $new_on_page++;
+
+            }
+
+            /*
+             * The list ends once it has as many domains as DNSimple's total_entries (a short page doesn't end it early),
+             * or, with the pagination key left out, on a page with fewer than LIST_PAGE_SIZE. A pagination that's there (even as
+             * null) without a total_entries that's a whole number, or a later page that leaves it out, can't say when the
+             * list ends.
+             */
+            $has_total = is_array($array_results) && array_key_exists('pagination', $array_results);
+            $pagination = $has_total ? $array_results['pagination'] : null;
+            $total = is_array($pagination) && array_key_exists('total_entries', $pagination) ? $pagination['total_entries'] : null;
+            if (($has_total || $first_total !== null) && !(is_int($total) && $total >= 0)) {
+
+                $log_message = 'Unable to read the domain list\'s total';
+                $log_extra = array('Page' => $page_number, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // a total that changes while the list is read means the pages may have shifted, so a domain could be missed
+            if ($first_total !== null && (int) $total !== $first_total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Earlier Total' => $first_total, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            $first_total = $has_total ? (int) $total : null;
+            $more = $has_total ? count($domain_list) < $total : count($page) >= self::LIST_PAGE_SIZE;
+
+            /*
+             * A page with domains but none new means the page number didn't move the list on, so asking again might never
+             * end. A list that still needs more pages when an empty one comes back, or after MAX_PAGES pages, would end
+             * with domains missing. Either way the list fails (it's retried) instead.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $page_number >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Page' => $page_number, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($api_key, $account_id, $domain)

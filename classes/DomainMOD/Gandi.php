@@ -23,6 +23,16 @@ namespace DomainMOD;
 
 class Gandi
 {
+    /*
+     * GET /v5/domain/domains is paginated, and Gandi documents no default or largest page size, only that a page past
+     * the last one comes back as an empty list. So the list is read a page at a time, asking for this many a page,
+     * until a page comes back empty (a short page isn't taken as the end, since Gandi may send fewer than asked for).
+     */
+    const LIST_PAGE_SIZE = 100;
+    // The most pages the list is read in, so a list whose pages never end fails instead. Only an empty page shows the
+    // end, so a list with domains still on its last allowed page fails too (more than 99,900 domains at 100 a page)
+    const MAX_PAGES = 1000;
+
     public $format;
     public $log;
 
@@ -32,13 +42,14 @@ class Gandi
         $this->log = new Log('class.gandi');
     }
 
-    public function getApiUrl($command, $domain)
+    // $page is the page of the domain list to ask for
+    public function getApiUrl($command, $domain, $page = 1)
     {
         // registrar APIs take the punycode form of the domain (xn--mnchen-3ya.de for münchen.de)
         $domain = Domain::forApi($domain);
         $base_url = 'https://api.gandi.net/v5/domain/';
         if ($command == 'domainlist') {
-            return $base_url . 'domains';
+            return $base_url . 'domains?per_page=' . self::LIST_PAGE_SIZE . '&page=' . (int) $page . '&sort_by=fqdn';
         } elseif ($command == 'info') {
             return $base_url . 'domains/' . $domain;
         } else {
@@ -79,42 +90,72 @@ class Gandi
 
     public function getDomainList($api_key)
     {
-        $api_url = $this->getApiUrl('domainlist', '');
-        $api_results = $this->apiCall($api_url, $api_key);
-        $array_results = RegistrarResponse::parseJson($api_results);
-
-        // confirm that the api call was successful
-        if (!(RegistrarResponse::isJsonList($api_results))) {
-
-            $log_message = 'Unable to get domain list';
-            $log_extra = array('API Key' => $this->format->obfusc($api_key));
-            $this->log->error($log_message, $log_extra);
-
-            // a failed call isn't an account with no domains, so the Domain Queue retries the list
-            return array('', '');
-
-        }
-
         $domain_list = array();
-        $domain_count = 0;
+        $listed = array();
+        $page_number = 0;
 
-        foreach (RegistrarResponse::toList($array_results) as $item) {
+        do {
 
-            $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'fqdn'));
-            if ($domain === '') {
+            $page_number++;
+            $api_url = $this->getApiUrl('domainlist', '', $page_number);
+            $api_results = $this->apiCall($api_url, $api_key);
+            $array_results = RegistrarResponse::parseJson($api_results);
 
-                $this->log->error('Unable to read a domain in the domain list');
+            // confirm that the api call was successful
+            if (!(RegistrarResponse::isJsonList($api_results))) {
 
-                // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                $log_message = 'Unable to get domain list';
+                $log_extra = array('Page' => $page_number, 'API Key' => $this->format->obfusc($api_key));
+                $this->log->error($log_message, $log_extra);
+
+                // a failed call isn't an account with no domains, so the Domain Queue retries the list
                 return array('', '');
 
             }
-            $domain_list[] = $domain;
-            $domain_count++;
 
-        }
+            $page = RegistrarResponse::toList($array_results);
+            $new_on_page = 0;
 
-        return array($domain_count, $domain_list);
+            foreach ($page as $item) {
+
+                $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'fqdn'));
+                if ($domain === '') {
+
+                    $this->log->error('Unable to read a domain in the domain list');
+
+                    // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                    return array('', '');
+
+                }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($domain);
+                if (isset($listed[$key])) continue;
+                $listed[$key] = true;
+                $domain_list[] = $domain;
+                $new_on_page++;
+
+            }
+
+            // an empty page is past the last one
+            $more = (bool) $page;
+
+            /*
+             * A page with domains but none new means the page number didn't move the list on, so asking again might never
+             * end, and a list with domains still on its MAX_PAGES-th page might go on too. Either way the list fails (it's
+             * retried), rather than finishing with domains missing.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $page_number >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Page' => $page_number, 'API Key' => $this->format->obfusc($api_key));
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($api_key, $domain)

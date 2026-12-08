@@ -23,6 +23,16 @@ namespace DomainMOD;
 
 class NameBright
 {
+    /*
+     * GET rest/account/domains gives the domain list a page at a time ({ResultsTotal, CurrentPage, Domains}), so it's
+     * read page by page until it has ResultsTotal domains (or, when NameBright gives no ResultsTotal, until a page
+     * comes back empty). This many a page is asked for, but NameBright may send fewer (its current API gives the list
+     * 10 a page by default), so a short page isn't taken as the end.
+     */
+    const LIST_PAGE_SIZE = 100;
+    // The most pages the list is read in (100,000 domains at 10 a page), so a list whose pages never end fails instead
+    const MAX_PAGES = 10000;
+
     public $format;
     public $log;
 
@@ -32,7 +42,8 @@ class NameBright
         $this->log = new Log('class.namebright');
     }
 
-    public function getApiUrl($account_username, $api_app_name, $api_secret, $command, $domain)
+    // $page is the page of the domain list to ask for
+    public function getApiUrl($account_username, $api_app_name, $api_secret, $command, $domain, $page = 1)
     {
         // registrar APIs take the punycode form of the domain (xn--mnchen-3ya.de for münchen.de)
         $domain = Domain::forApi($domain);
@@ -41,7 +52,7 @@ class NameBright
             $full_url = $base_url . "auth/token";
             $post_fields = 'grant_type=client_credentials&client_id=' . urlencode($account_username) . ':' . urlencode($api_app_name) . '&client_secret=' . urlencode($api_secret);
         } elseif ($command == 'domainlist') {
-            $full_url = $base_url . "rest/account/domains?domainsPerPage=100";
+            $full_url = $base_url . 'rest/account/domains?page=' . (int) $page . '&domainsPerPage=' . self::LIST_PAGE_SIZE;
             $post_fields = '';
         } elseif ($command == 'info') {
             $full_url = $base_url . "rest/account/domains/" . $domain;
@@ -99,39 +110,91 @@ class NameBright
 
         }
 
-        list($api_url, $post_fields) = $this->getApiUrl($account_username, $api_app_name, $api_secret, 'domainlist', '');
-        $api_results = $this->apiCall($api_url, '', $access_token, 'domainlist');
-        $array_results = RegistrarResponse::parseJson($api_results);
-
-        if (!RegistrarResponse::isJsonListAt($api_results, 'Domains')) {
-
-            $log_message = 'Unable to get domain list';
-            $this->log->error($log_message, $log_extra);
-
-            return array('', '');
-
-        }
-
         $domain_list = array();
-        $domain_count = 0;
+        $listed = array();
+        $first_total = null;
+        $page_number = 0;
 
-        foreach (RegistrarResponse::toList(RegistrarResponse::get($array_results, 'Domains')) as $domain) {
+        do {
 
-            $name = RegistrarResponse::text(RegistrarResponse::get($domain, 'DomainName'));
-            if ($name === '') {
+            $page_number++;
+            list($api_url, $post_fields) = $this->getApiUrl($account_username, $api_app_name, $api_secret, 'domainlist', '', $page_number);
+            $api_results = $this->apiCall($api_url, '', $access_token, 'domainlist');
+            $array_results = RegistrarResponse::parseJson($api_results);
 
-                $this->log->error('Unable to read a domain in the domain list');
+            if (!RegistrarResponse::isJsonListAt($api_results, 'Domains')) {
 
-                // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                $log_message = 'Unable to get domain list';
+                $this->log->error($log_message, $log_extra + array('Page' => $page_number));
+
                 return array('', '');
 
             }
-            $domain_list[] = $name;
-            $domain_count++;
 
-        }
+            $page = RegistrarResponse::toList(RegistrarResponse::get($array_results, 'Domains'));
+            $new_on_page = 0;
 
-        return array($domain_count, $domain_list);
+            foreach ($page as $domain) {
+
+                $name = RegistrarResponse::text(RegistrarResponse::get($domain, 'DomainName'));
+                if ($name === '') {
+
+                    $this->log->error('Unable to read a domain in the domain list');
+
+                    // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                    return array('', '');
+
+                }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($name);
+                if (isset($listed[$key])) continue;
+                $listed[$key] = true;
+                $domain_list[] = $name;
+                $new_on_page++;
+
+            }
+
+            /*
+             * The list ends once it has as many domains as NameBright says the account has (a short page doesn't end it
+             * early), or, with no ResultsTotal, on an empty page. A ResultsTotal that's there (even as null) but isn't a
+             * whole number, or that a later page leaves out, can't say when the list ends.
+             */
+            $has_total = array_key_exists('ResultsTotal', $array_results);
+            $total = $has_total ? $array_results['ResultsTotal'] : null;
+            if (($has_total || $first_total !== null) && !(is_int($total) && $total >= 0)) {
+
+                $log_message = 'Unable to read the domain list\'s total';
+                $this->log->error($log_message, $log_extra + array('Page' => $page_number));
+                return array('', '');
+
+            }
+            // a total that changes while the list is read means the pages may have shifted, so a domain could be missed
+            if ($first_total !== null && (int) $total !== $first_total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $this->log->error($log_message, $log_extra + array('Total' => (int) $total, 'Earlier Total' => $first_total));
+                return array('', '');
+
+            }
+            $first_total = $has_total ? (int) $total : null;
+            $more = $has_total ? count($domain_list) < $total : (bool) $page;
+
+            /*
+             * A page with domains but none new means the page number didn't move the list on, so asking again might never
+             * end. A list that still needs more pages when an empty one comes back, or after MAX_PAGES pages, would end
+             * with domains missing. Either way the list fails (it's retried) instead.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $page_number >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $this->log->error($log_message, $log_extra + array('Page' => $page_number));
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($account_username, $api_app_name, $api_secret, $domain)

@@ -23,6 +23,15 @@ namespace DomainMOD;
 
 class Porkbun
 {
+    /*
+     * POST /domain/listAll returns up to 1,000 domains a call, so the list is read a page at a time, each asked for with
+     * the number of rows returned so far as its start, until a page comes back empty (Porkbun gives no total, and only
+     * promises at most 1,000 a page, so a short page isn't taken as the end). This is the most pages the list is read
+     * in, so a list whose pages never end fails instead. Only an empty page shows the end, so a list with domains still
+     * on its last allowed page fails too (more than 999,000 domains at 1,000 a page).
+     */
+    const MAX_PAGES = 1000;
+
     public $format;
     public $log;
 
@@ -48,11 +57,10 @@ class Porkbun
 
     }
 
-    public function apiCall($api_key, $api_secret, $full_url)
+    // $fields are sent in the body with the credentials (such as the domain list's start)
+    public function apiCall($api_key, $api_secret, $full_url, $fields = array())
     {
-        $post_data = json_encode(array(
-            'apikey' => $api_key,
-            'secretapikey' => $api_secret));
+        $post_data = $this->requestBody($api_key, $api_secret, $fields);
 
         $handle = HttpClient::init($full_url);
         curl_setopt($handle, CURLOPT_POST, 1);
@@ -61,44 +69,86 @@ class Porkbun
         return $result;
     }
 
+    // A request's JSON body: the credentials, and any other fields
+    public function requestBody($api_key, $api_secret, $fields = array())
+    {
+        return json_encode(array_merge($fields, array(
+            'apikey' => $api_key,
+            'secretapikey' => $api_secret)));
+    }
+
     public function getDomainList($api_key, $api_secret)
     {
-        $api_url = $this->getApiUrl('', 'domainlist');
-        $api_results = $this->apiCall($api_key, $api_secret, $api_url);
-        $array_results = RegistrarResponse::parseJson($api_results);
-
-        // confirm that the api call was successful
-        if (!(RegistrarResponse::get($array_results, 'status') === 'SUCCESS' && RegistrarResponse::isJsonListAt($api_results, 'domains'))) {
-
-            $log_message = 'Unable to get domain list';
-            $log_extra = array('API Key' => $this->format->obfusc($api_key), 'API Secret' => $this->format->obfusc($api_secret));
-            $this->log->error($log_message, $log_extra);
-
-            // a failed call isn't an account with no domains, so the Domain Queue retries the list
-            return array('', '');
-
-        }
-
         $domain_list = array();
-        $domain_count = 0;
+        $listed = array();
+        $start = 0;
+        $pages = 0;
 
-        foreach (RegistrarResponse::toList(RegistrarResponse::get($array_results, 'domains')) as $item) {
+        do {
 
-            $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'domain'));
-            if ($domain === '') {
+            // sorted by name, so the pages don't shift as expiry dates change while the list is read
+            $api_url = $this->getApiUrl('', 'domainlist');
+            $api_results = $this->apiCall($api_key, $api_secret, $api_url, array('start' => $start, 'sortName' => 'domain'));
+            $array_results = RegistrarResponse::parseJson($api_results);
+            $pages++;
 
-                $this->log->error('Unable to read a domain in the domain list');
+            // confirm that the api call was successful
+            if (!(RegistrarResponse::get($array_results, 'status') === 'SUCCESS' && RegistrarResponse::isJsonListAt($api_results, 'domains'))) {
 
-                // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                $log_message = 'Unable to get domain list';
+                $log_extra = array('Start' => $start, 'API Key' => $this->format->obfusc($api_key), 'API Secret' => $this->format->obfusc($api_secret));
+                $this->log->error($log_message, $log_extra);
+
+                // a failed call isn't an account with no domains, so the Domain Queue retries the list
                 return array('', '');
 
             }
-            $domain_list[] = $domain;
-            $domain_count++;
 
-        }
+            $page = RegistrarResponse::toList(RegistrarResponse::get($array_results, 'domains'));
+            $new_on_page = 0;
 
-        return array($domain_count, $domain_list);
+            foreach ($page as $item) {
+
+                $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'domain'));
+                if ($domain === '') {
+
+                    $this->log->error('Unable to read a domain in the domain list');
+
+                    // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
+                    return array('', '');
+
+                }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($domain);
+                if (isset($listed[$key])) continue;
+                $listed[$key] = true;
+                $domain_list[] = $domain;
+                $new_on_page++;
+
+            }
+
+            $start += count($page);
+
+            // an empty page is past the last one
+            $more = (bool) $page;
+
+            /*
+             * A page with domains but none new means the start didn't move the list on, so asking again might never end,
+             * and a list with domains still on its MAX_PAGES-th page might go on too. Either way the list fails (it's
+             * retried), rather than finishing with domains missing.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $pages >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Start' => $start, 'API Key' => $this->format->obfusc($api_key), 'API Secret' => $this->format->obfusc($api_secret));
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($api_key, $api_secret, $domain)
@@ -108,10 +158,10 @@ class Porkbun
         $privacy_status = '';
         $autorenewal_status = '';
 
-        // Porkbun doesn't currently allow you to retrieve the details for a single domain
-        // so we need to get the full list and then match the results against the domain we're looking for
+        // The domain's details come from the domain list, asked for just this domain (the list's exact-match filter),
+        // since the whole list only gives its first 1,000 domains in one call. The match below still checks the name.
         $api_url = $this->getApiUrl('', 'domainlist');
-        $api_results = $this->apiCall($api_key, $api_secret, $api_url);
+        $api_results = $this->apiCall($api_key, $api_secret, $api_url, array('domain' => Domain::forApi($domain)));
         $array_results = $this->convertToArray($api_results);
 
         // confirm that the api call was successful
