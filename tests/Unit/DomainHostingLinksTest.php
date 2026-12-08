@@ -296,10 +296,14 @@ class DomainHostingLinksTest extends TestCase
         $draft = DIR_ROOT . '/.data/release/v5.0.0/v5.0.0-db/update-block.php';
         $updates = (string) file_get_contents(DIR_ROOT . '/_includes/updates/4.24.02-current.inc.php');
         $start = strpos($updates, "if (\$current_db_version === '4.27.0') {");
-        if (is_file($draft)) {
-            $block = file_get_contents($draft);
-        } elseif ($start !== false) {
+        if ($start !== false) {
+            // Only the 4.27.0 block, up to the next version's block if there is one (the dev preview, or a later release),
+            // even if an old local draft is still there
             $block = substr($updates, $start);
+            $next = strpos($block, "if (\$current_db_version === '", 1);
+            if ($next !== false) $block = substr($block, 0, $next);
+        } elseif (is_file($draft)) {
+            $block = file_get_contents($draft);
         } else {
             // Neither yet (a copy without the draft, before the version bump)
             $this->assertFileDoesNotExist($draft);
@@ -310,6 +314,14 @@ class DomainHostingLinksTest extends TestCase
             'INSERT INTO domain_hosting_services', 'JOIN hosting_services AS hs ON hs.id = d.service_id',
             '$goal->upgrade($previous_version);', '$upgrade->database($new_version);', '$pdo->commit();',
             'DomainMOD\DomainHostingLinks::dropLegacyColumn($pdo);', '$upgrade->logFailedUpgrade($old_version, $new_version, $e);');
+        // The goal call is in the newest block only, so once a later block has it, the 4.27.0 block doesn't (and the
+        // newest block, the last one in the file, must)
+        if ($start !== false && strpos(substr($updates, $start), "if (\$current_db_version === '", 1) !== false) {
+            $order = array_values(array_diff($order, array('$goal->upgrade($previous_version);')));
+            $newest = substr($updates, strrpos($updates, "if (\$current_db_version === '"));
+            $this->assertStringContainsString('$goal->upgrade($previous_version);', $newest);
+            $this->assertSame(1, substr_count($updates, '$goal->upgrade($previous_version);'));
+        }
         $at = 0;
         foreach ($order as $step) {
             $found = strpos($block, $step, $at);

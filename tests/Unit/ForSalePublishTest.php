@@ -650,7 +650,20 @@ class ForSalePublishTest extends TestCase
 
         $key = \phpseclib3\Crypt\EC::createKey('Ed25519');
         $this->assertSame(array(), ForSalePublish::validate(array('auth' => 'key', 'private_key' => $key->toString('OpenSSH')) + $base)['errors']);
-        $encrypted = $key->withPassword('passphrase')->toString('OpenSSH');
+        // An encrypted key is refused, since the publisher can't ask for its passphrase. phpseclib can't encrypt a key with
+        // bcrypt on 32-bit PHP, so this one is ready-made: a throwaway Ed25519 key made with ssh-keygen only for this test
+        // (passphrase "passphrase", comment "domainmod-test-only") and never used anywhere else.
+        $encrypted = "-----BEGIN OPENSSH PRIVATE KEY-----\n" . chunk_split(
+            'b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABBdVar+Nh'
+            . '5o8YUa3S2l1HfIAAAAIAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIDhViSFqOhGLQYjp'
+            . 'ip1x/u7XPqMeNioiSbwkKwVsD3n9AAAAoLKZuWE+yYVMAqDaBETvXId8nfqBsIN8U5XmXm'
+            . 'vUJnRAy1kjzRPNdWlMSLHAx/FnCYZQoZqAT6F5t5YSX1sJN+8/2gfLcy9foPbqthkXQ5q8'
+            . '+0hSxqudFcNIOmZrKLTiDYxwk9/26yC9Gz7SmwAw5OyKZvwATPjsxg3q90i22+G5RfZSdi'
+            . '9/JOWNoW3oupiXOlnVB9Iifbeb40nhyAeI7LI=', 70, "\n") . "-----END OPENSSH PRIVATE KEY-----\n";
+        // It really is an encrypted key: it loads with its passphrase (bcrypt needs 64-bit PHP)
+        if (PHP_INT_SIZE === 8) {
+            $this->assertInstanceOf(\phpseclib3\Crypt\Common\PrivateKey::class, \phpseclib3\Crypt\PublicKeyLoader::loadPrivateKey($encrypted, 'passphrase'));
+        }
         $this->assertArrayHasKey('new_private_key', ForSalePublish::validate(array('auth' => 'key', 'private_key' => $encrypted) + $base)['errors']);
     }
 
