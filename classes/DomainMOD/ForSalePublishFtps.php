@@ -197,10 +197,16 @@ class ForSalePublishFtps extends ForSalePublishTransport
         };
     }
 
-    // One ls -l line's state, when it names $name (a link's line ends in "name -> target"), or null
+    /*
+     * One ls -l line's state, when it names $name (a link's line ends in "name -> target"), or null. The line is LIST's
+     * answer for the path itself, so a server that pads its columns (more spaces or tabs before the name, such as
+     * "22:19  domains.html") still names it. A name that starts with a space or a tab is matched only exactly, never by
+     * trimming.
+     */
     public static function listedState($line, $name)
     {
-        if (self::listedName($line) !== $name) return null;
+        $listed = self::listedName($line);
+        if ($listed !== $name && ($listed === null || ltrim($listed, " \t") !== $name || ltrim($name, " \t") !== $name)) return null;
         return array('-' => self::FILE, 'd' => self::FOLDER, 'l' => self::LINK)[substr(ltrim($line), 0, 1)] ?? null;
     }
 

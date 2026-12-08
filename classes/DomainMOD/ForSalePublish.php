@@ -1083,7 +1083,8 @@ class ForSalePublish
             case 'write_refused':
                 return _('The server refused to write the file. Check that the account can write to that folder.');
             case 'upload_failed':
-                return _('The upload stopped part-way. The next run uploads the whole page again.');
+                // (a server that refused part of the upload can leave a file the next run won't replace on its own)
+                return _('The upload stopped part-way. The next run tries the whole page again, and if it says another file is already at the remote path, tick Replace the Existing File and save.');
             case 'changed':
                 return _('The settings changed while publishing, so the next run uses the new ones.');
             case 'demo':

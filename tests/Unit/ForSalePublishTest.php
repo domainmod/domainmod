@@ -223,6 +223,14 @@ class ForSalePublishTest extends TestCase
         $this->assertSame(ForSalePublishTransport::LINK, ForSalePublishFtps::listedState('lrwxrwxrwx    1 0        0              10 Dec 06 22:19 link.html -> index.html', 'link.html'));
         $this->assertNull(ForSalePublishFtps::listedState('-rw-r--r--    1 1001     1001         1234 Dec 06 22:19 other.html', 'domains.html'));
         $this->assertNull(ForSalePublishFtps::listedState('12-06-26  10:19PM                 1234 domains.html', 'domains.html'));
+        // A server that pads its columns before the name still names the path (small fixes batch 4), but a name that
+        // starts with a space is never matched by trimming, and another name stays another name
+        $this->assertSame(ForSalePublishTransport::FILE, ForSalePublishFtps::listedState('-rw-r--r--    1 1001     1001         1234 Dec 06 22:19  domains.html', 'domains.html'));
+        $this->assertSame(ForSalePublishTransport::LINK, ForSalePublishFtps::listedState('lrwxrwxrwx    1 0        0              10 Dec 06 22:19   link.html -> index.html', 'link.html'));
+        $this->assertSame(ForSalePublishTransport::FILE, ForSalePublishFtps::listedState("-rw-r--r--    1 1001     1001         1234 Dec 06 22:19 \tdomains.html", 'domains.html'));
+        $this->assertNull(ForSalePublishFtps::listedState('-rw-r--r--    1 1001     1001         1234 Dec 06 22:19   domains.html', ' domains.html'));
+        $this->assertNull(ForSalePublishFtps::listedState("-rw-r--r--    1 1001     1001         1234 Dec 06 22:19 \t domains.html", "\tdomains.html"));
+        $this->assertNull(ForSalePublishFtps::listedState('-rw-r--r--    1 1001     1001         1234 Dec 06 22:19  other.html', 'domains.html'));
 
         $this->assertSame(ForSalePublishTransport::FILE, ForSalePublishSftp::stateOf(array('type' => 1)));
         $this->assertSame(ForSalePublishTransport::FOLDER, ForSalePublishSftp::stateOf(array('type' => 2)));
@@ -992,6 +1000,16 @@ class ForSalePublishTest extends TestCase
         $this->assertCount(count($reasons), array_unique($texts));
         $this->assertNotContains(ForSalePublish::errorText('something new'), $texts);
         foreach (ForSalePublish::NO_RETRY as $reason) $this->assertContains($reason, $reasons);
+    }
+
+    // An upload that stopped part-way can leave a file whose start is neither the page's marker nor an unfinished copy of
+    // it, which the next run refuses as not_ours, so the message says what to do then (small fixes batch 4)
+    public function testAPartWayUploadSaysWhenReplaceIsNeeded()
+    {
+        $text = ForSalePublish::errorText('upload_failed');
+        $this->assertSame('The upload stopped part-way. The next run tries the whole page again, and if it says another file is already at the remote path, tick Replace the Existing File and save.', $text);
+        $this->assertStringContainsString('is already at the remote path', ForSalePublish::errorText('not_ours'));
+        $this->assertStringContainsString('Replace the Existing File', ForSalePublish::errorText('not_ours'));
     }
 
     public function testFtpsCertificateWordingSaysWhatTheCheckNeeds()
