@@ -166,6 +166,46 @@ class Form
     }
 
     /*
+     * A one-time id for a button that should act only once (such as a password reset's, see newPostOnceId()), or '' for
+     * a form drawn without one.
+     */
+    public static function postOnceId()
+    {
+        $id = $_POST['post_once'] ?? '';
+        return is_string($id) && preg_match('/^[0-9a-f]{32}\z/', $id) === 1 ? $id : '';
+    }
+
+    // A new one-time id for a button's post_once field
+    public static function newPostOnceId()
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    /*
+     * Whether the one-time id $id (see postOnceId()) has already done its action in this session (see markPosted()).
+     * The session is locked while a request runs, so a double click's second post waits for the first and then finds
+     * its id. An empty id (a form drawn without one) is never counted as posted.
+     */
+    public static function alreadyPosted($id)
+    {
+        $posted = $_SESSION['s_posted_once'] ?? array();
+        return $id !== '' && is_array($posted) && in_array($id, $posted, true);
+    }
+
+    /*
+     * Marks the one-time id $id as having done its action, once the action has succeeded, so a post that was refused
+     * (such as one to try again) still acts. The last 20 ids are kept.
+     */
+    public static function markPosted($id)
+    {
+        if ($id === '') return;
+        $posted = $_SESSION['s_posted_once'] ?? array();
+        if (!is_array($posted)) $posted = array();
+        $posted[] = $id;
+        $_SESSION['s_posted_once'] = array_slice($posted, -20);
+    }
+
+    /*
      * The end of a form. The top of the page only says how many fields have mistakes (see addFieldError()), so any
      * mistake whose field wasn't drawn with its message (such as a menu left out because it has nothing to choose
      * from) is spelled out here instead, at the bottom of the form.

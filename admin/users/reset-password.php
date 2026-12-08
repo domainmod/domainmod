@@ -46,6 +46,7 @@ $software_section = 'system';
 
 $new_username = is_string($_POST['new_username'] ?? null) ? $_POST['new_username'] : '';
 $display = is_string($_POST['display'] ?? null) ? $_POST['display'] : '';
+$post_once = DomainMOD\Form::postOnceId();
 $_SESSION['s_message_success'] = $_SESSION['s_message_success'] ?? '';
 $_SESSION['s_message_danger'] = $_SESSION['s_message_danger'] ?? '';
 
@@ -85,6 +86,20 @@ if ($new_username != '') {
         $_SESSION['s_message_danger'] .= _('To change your own password, use the Security page under Settings.') . '<BR>';
 
         header('Location: ' . WEB_ROOT . '/settings/security/');
+        exit;
+
+    } elseif (DomainMOD\Form::alreadyPosted($post_once)) {
+
+        /*
+         * The same button posted again, such as a double click's second post, which waits for the first (the session is
+         * locked while a request runs): nothing is reset, so the user doesn't get two different passwords. The first
+         * reset's message is still waiting to be shown, unless that page was already seen.
+         */
+        if ($_SESSION['s_message_success'] === '' && $_SESSION['s_message_danger'] === '') {
+            $_SESSION['s_message_info'] .= _('That password reset was already done, so it wasn\'t done again.') . '<BR>';
+        }
+
+        header('Location: edit.php?uid=' . $result->id);
         exit;
 
     } else {
@@ -184,6 +199,9 @@ if ($new_username != '') {
             exit;
 
         }
+
+        // The password has changed, so this button's id has done its action (see DomainMOD\Form::alreadyPosted())
+        DomainMOD\Form::markPosted($post_once);
 
         if ($display == '1') {
 

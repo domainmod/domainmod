@@ -216,10 +216,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 
             $_SESSION['s_message_success'] .= sprintf(_('User %s %s (%s / %s) added'), $new_first_name, $new_last_name, $new_username, $new_password) . '<BR><BR>';
 
-            // Emailing them resets the password, so it's a button that posts, with the session's security token
+            // Emailing them resets the password, so it's a button that posts, with the session's security token and a
+            // one-time id, so a double click resets it once (see DomainMOD\Form::alreadyPosted())
             $_SESSION['s_message_success'] .= sprintf(_('You can email the credentials above to the user yourself, or have %s reset the password and email the new one to them.'), SOFTWARE_TITLE)
                 . '<div class="mt-2">' . (new DomainMOD\Layout())->postButton('reset-password.php', _('Reset and Email New Password to User'), 'secondary', '',
-                    array('new_username' => $new_username)) . '</div><BR>';
+                    array('new_username' => $new_username, 'post_once' => DomainMOD\Form::newPostOnceId())) . '</div><BR>';
 
             $_SESSION['s_message_success'] .= _("Use the below form to customize the new user's account.") . '<BR>';
 

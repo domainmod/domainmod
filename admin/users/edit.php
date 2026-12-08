@@ -986,12 +986,13 @@ echo $form->showFormBottom('');
 <?php echo sprintf(_('To change your own password, use the %sSecurity%s page under Settings.'), '<a href="' . WEB_ROOT . '/settings/security/">', '</a>'); ?><BR><BR>
 <?php } else { ?>
 <?php // The two ways to reset the user's password, as outline buttons beside each other, wrapping on phones. Each posts
-      // the reset with the session's security token, since following a link never runs an action. ?>
+      // the reset with the session's security token, since following a link never runs an action, and with its own
+      // one-time id, so a double click resets the password once (see DomainMOD\Form::alreadyPosted()). ?>
 <div class="d-flex flex-wrap gap-2 mb-3"><?php
 echo $layout->postButton('reset-password.php', _('Reset and Display Password'), 'secondary', '',
-    array('new_username' => $new_username, 'display' => '1'));
+    array('new_username' => $new_username, 'display' => '1', 'post_once' => DomainMOD\Form::newPostOnceId()));
 echo $layout->postButton('reset-password.php', _('Reset and Email New Password to User'), 'secondary', '',
-    array('new_username' => $new_username)); ?>
+    array('new_username' => $new_username, 'post_once' => DomainMOD\Form::newPostOnceId())); ?>
 </div>
 <?php
     // The user's two-factor sign-in, and the reset for a user who has it on (never on the demo)
