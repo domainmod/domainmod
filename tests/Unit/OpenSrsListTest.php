@@ -267,4 +267,17 @@ class OpenSrsListTest extends TestCase
         $this->assertSame(array(5, self::names(1, 5)), $opensrs->getDomainList('user', 'key'));
     }
 
+
+    // The list asks for domains expiring up to 19 years from now, a date after 2038 that 32-bit PHP's mktime() couldn't
+    // give (it warned, and the date was wrong)
+    public function testTheListsLastDateIsNineteenYearsAhead()
+    {
+        $before = (int) gmdate('Y');
+        $xml = $this->opensrs(array())->domainList(1);
+        $after = (int) gmdate('Y');
+        $this->assertMatchesRegularExpression('#<item key="exp_to">([0-9]{4}-[0-9]{2}-[0-9]{2})</item>#', $xml);
+        preg_match('#<item key="exp_to">([0-9-]+)</item>#', $xml, $match);
+        // (the year read on either side of the call, in case a year ended during it)
+        $this->assertContains((int) substr($match[1], 0, 4), array($before + 19, $after + 19));
+    }
 } //@formatter:on

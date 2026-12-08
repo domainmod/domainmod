@@ -41,12 +41,21 @@ class OpenSrs
         $this->log = new Log('class.opensrs');
     }
 
+    /*
+     * The domain list's last expiry date, 19 years from now in UTC. DateTime works it out, since mktime() can't give a
+     * date after 2038 on 32-bit PHP (it warns, and the list's dates were wrong there).
+     */
+    protected static function listEndDate()
+    {
+        return (new \DateTime('now', new \DateTimeZone('UTC')))->modify('+19 years')->format('Y-m-d');
+    }
+
     // The domain list's request for one page ($page, the first is 1). Every page of one list is asked for with the same
     // dates, worked out from now when they aren't given, so a list read across midnight doesn't change partway.
     public function domainList($page = 1, $start_date = '', $end_date = '')
     {
         if ($start_date === '') $start_date = gmdate("Y-m-d", mktime(date("H") - 12, date("i"), date("s"), date("m"), date("d"), date("Y")));
-        if ($end_date === '') $end_date = gmdate("Y-m-d", mktime(date("H"), date("i"), date("s"), date("m"), date("d"), date("Y") + 19));
+        if ($end_date === '') $end_date = self::listEndDate();
         $page = (int) $page;
         $limit = self::LIST_PAGE_SIZE;
 
@@ -158,7 +167,7 @@ EOD;
     public function getDomainList($account_username, $api_key)
     {
         $start_date = gmdate("Y-m-d", mktime(date("H") - 12, date("i"), date("s"), date("m"), date("d"), date("Y")));
-        $end_date = gmdate("Y-m-d", mktime(date("H"), date("i"), date("s"), date("m"), date("d"), date("Y") + 19));
+        $end_date = self::listEndDate();
         $domain_list = array();
         $listed = array();
         $first_total = null;
