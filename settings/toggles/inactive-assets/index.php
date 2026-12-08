@@ -36,10 +36,18 @@ $csrf = new DomainMOD\Csrf();
 // last drawn), unchanged, as a refused request does
 $csrf->checkPost($_SESSION['s_redirect'] ?? WEB_ROOT . '/');
 
+/*
+ * A button goes back to the list it was on: each posts its list's address, since the page last drawn in the session can
+ * be another tab's, and it's kept to a path in this installation (see DomainMOD\System::readOnlyTarget()). A button
+ * drawn before 5.01.0 posts none, so it goes back to the page last drawn, as before.
+ */
+$return = is_string($_POST['return'] ?? null) ? $_POST['return'] : '';
+$back = $return !== '' ? $system->readOnlyTarget($return) : ($_SESSION['s_redirect'] ?? WEB_ROOT . '/');
+
 // The state the button asks for, rather than a flip of whatever the session holds, so a Hide Inactive button on a list
 // opened before another tab's change still hides
 $display_inactive = $_POST['display_inactive'] ?? '';
 if ($display_inactive === '0' || $display_inactive === '1') $_SESSION['s_display_inactive_assets'] = $display_inactive;
 
-header('Location: ' . $_SESSION['s_redirect']);
+header('Location: ' . $back);
 exit;

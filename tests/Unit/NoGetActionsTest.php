@@ -525,19 +525,25 @@ class NoGetActionsTest extends TestCase
         }
     }
 
-    // Hide and Show Inactive post the state they ask for, which the handler sets, so a stale tab's button can't flip it
+    // Hide and Show Inactive post the state they ask for, which the handler sets, so a stale tab's button can't flip it,
+    // and the list they're on, which the handler goes back to, so it never lands on another tab's page (5.01.0 small
+    // fixes 5: it went back to the page last drawn in the session)
     public function testTheInactiveToggleSetsWhatItsButtonAsksFor()
     {
         $handler = self::source('settings/toggles/inactive-assets/index.php');
         $this->assertStringContainsString("\$csrf->checkPost(\$_SESSION['s_redirect'] ?? WEB_ROOT . '/');", $handler);
+        $this->assertStringContainsString("\$return = is_string(\$_POST['return'] ?? null) ? \$_POST['return'] : '';\n"
+            . "\$back = \$return !== '' ? \$system->readOnlyTarget(\$return) : (\$_SESSION['s_redirect'] ?? WEB_ROOT . '/');\n", $handler);
+        $this->assertStringContainsString("header('Location: ' . \$back);", $handler);
+        $this->assertStringNotContainsString("header('Location: ' . \$_SESSION['s_redirect']);", $handler);
         $this->assertStringContainsString("if (\$display_inactive === '0' || \$display_inactive === '1') \$_SESSION['s_display_inactive_assets'] = \$display_inactive;", $handler);
         $this->assertStringNotContainsString('== "1"', $handler);
 
         $calls = 0;
         foreach (self::appFiles(array('php')) as $path) {
             $source = self::source($path);
-            $calls += preg_match_all("#addPageAction\(_\('Hide Inactive'\), WEB_ROOT \. '/settings/toggles/inactive-assets/', 'bi-eye-slash',\s+array\('post' => true, 'fields' => array\('display_inactive' => '0'\), 'read_only_ok' => true\)\)#", $source);
-            $calls += preg_match_all("#addPageAction\(_\('Show Inactive'\), WEB_ROOT \. '/settings/toggles/inactive-assets/', 'bi-eye',\s+array\('post' => true, 'fields' => array\('display_inactive' => '1'\), 'read_only_ok' => true\)\)#", $source);
+            $calls += preg_match_all("#addPageAction\(_\('Hide Inactive'\), WEB_ROOT \. '/settings/toggles/inactive-assets/', 'bi-eye-slash',\s+array\('post' => true, 'fields' => array\('display_inactive' => '0', 'return' => \\\$_SERVER\['REQUEST_URI'\] \?\? ''\),\s+'read_only_ok' => true\)\)#", $source);
+            $calls += preg_match_all("#addPageAction\(_\('Show Inactive'\), WEB_ROOT \. '/settings/toggles/inactive-assets/', 'bi-eye',\s+array\('post' => true, 'fields' => array\('display_inactive' => '1', 'return' => \\\$_SERVER\['REQUEST_URI'\] \?\? ''\),\s+'read_only_ok' => true\)\)#", $source);
         }
         $this->assertSame(24, $calls);
     }
