@@ -153,7 +153,8 @@ class EditPageMissingIdTest extends TestCase
         // The message and the way back, before any output
         $back = "        \$_SESSION['s_message_danger'] = (\$_SESSION['s_message_danger'] ?? '') . " . $message . " . '<BR>';\n        "
             . $redirect . "\n        exit;\n\n    }\n";
-        $missing = strpos($source, $back);
+        // The GET branch's (the last, since a save branch before it can go back with the same lines)
+        $missing = strrpos($source, $back);
         $this->assertNotFalse($missing, 'the page goes back to the list with the message');
         $this->assertLessThan($doctype, $missing, 'before any output');
         // In the else of the GET read of the record's row (the last read before it)
@@ -179,6 +180,123 @@ class EditPageMissingIdTest extends TestCase
         // The else is the read's own (no block of the same depth closes in between), with nothing else in it
         $this->assertStringNotContainsString("\n    }\n", substr($source, $if + 1, $else - $if));
         $this->assertStringNotContainsString("\n    }\n", substr($source, $else + 1, $missing - $else));
+    }
+
+    /*
+     * The simple asset edit pages' saves (5.01.0 small fixes 5): a save made after the record was deleted elsewhere said
+     * "updated" and saved nothing. Each save now reads the record's row with a locking read inside its transaction,
+     * before it captures or writes anything, and when there's no row, it rolls back and goes back to the list with the
+     * same message as the page load. The table, the posted ID's name, the message, where it goes, and the save's write.
+     */
+    public static function savePages()
+    {
+        return array(
+            'Edit Owner' => array('assets/edit/account-owner.php', 'owners', 'new_oid', "_('That owner no longer exists.')",
+                'header("Location: ../account-owners.php");', 'UPDATE owners'),
+            'Edit Category' => array('assets/edit/category.php', 'categories', 'new_pcid', "_('That category no longer exists.')",
+                'header("Location: ../categories.php");', 'UPDATE categories'),
+            'Edit DNS Profile' => array('assets/edit/dns.php', 'dns', 'new_dnsid', "_('That DNS profile no longer exists.')",
+                'header("Location: ../dns.php");', 'UPDATE dns'),
+            'Edit Hosting Provider' => array('assets/edit/host.php', 'hosting', 'new_whid', "_('That hosting provider no longer exists.')",
+                'header("Location: ../hosting.php");', 'UPDATE hosting'),
+            'Edit Service Type' => array('assets/edit/hosting-type.php', 'hosting_types', 'new_htid', "_('That service type no longer exists.')",
+                'header("Location: ../hosting-types.php");', 'UPDATE hosting_types'),
+            'Edit IP Address' => array('assets/edit/ip-address.php', 'ip_addresses', 'new_ipid', "_('That IP address no longer exists.')",
+                'header("Location: ../ip-addresses.php");', 'UPDATE ip_addresses'),
+            'Edit Marketplace' => array('assets/edit/marketplace.php', 'marketplaces', 'new_mpid', "_('That marketplace no longer exists.')",
+                'header("Location: ../marketplaces.php");', 'UPDATE marketplaces'),
+            'Edit Registrar' => array('assets/edit/registrar.php', 'registrars', 'rid', "_('That registrar no longer exists.')",
+                'header("Location: ../registrars.php");', 'UPDATE registrars'),
+            'Edit SSL Provider' => array('assets/edit/ssl-provider.php', 'ssl_providers', 'new_sslpid', "_('That SSL provider no longer exists.')",
+                'header("Location: ../ssl-providers.php");', 'UPDATE ssl_providers'),
+            'Edit SSL Type' => array('assets/edit/ssl-type.php', 'ssl_cert_types', 'new_ssltid', "_('That SSL type no longer exists.')",
+                'header("Location: ../ssl-types.php");', 'UPDATE ssl_cert_types'),
+        );
+    }
+
+    // The save branch: from the top-level POST if to the top-level else (or elseif) that ends it
+    private function saveBranch($source)
+    {
+        $post = strpos($source, "\nif (\$_SERVER['REQUEST_METHOD'] == 'POST'");
+        $this->assertNotFalse($post, 'the page has a save branch');
+        $end = strpos($source, "\n} else", $post);
+        $this->assertNotFalse($end);
+        return substr($source, $post, $end - $post);
+    }
+
+    #[DataProvider('savePages')]
+    public function testASaveAfterTheRecordWasDeletedGoesBackToTheList($page, $table, $id, $message, $redirect, $update)
+    {
+        $save = $this->saveBranch($this->source($page));
+        $begin = strpos($save, '$pdo->beginTransaction();');
+        $read = strpos($save, "                SELECT id\n                FROM " . $table . "\n                WHERE id = :" . $id . "\n                FOR UPDATE\");\n"
+            . "            \$stmt->bindValue('" . $id . "', \$" . $id . ", PDO::PARAM_INT);\n            \$stmt->execute();\n"
+            . "            \$record_exists = \$stmt->fetchColumn() !== false;\n            \$stmt->closeCursor();\n\n"
+            . "            if (!\$record_exists) {\n\n                if (\$pdo->InTransaction()) \$pdo->rollback();\n"
+            . "                \$_SESSION['s_message_danger'] = (\$_SESSION['s_message_danger'] ?? '') . " . $message . " . '<BR>';\n"
+            . "                " . $redirect . "\n                exit;\n\n            }\n");
+        $capture = strpos($save, '$history_op->capture(');
+        $write = strpos($save, $update . "\n");
+        $this->assertNotFalse($begin);
+        $this->assertNotFalse($read, 'the save locks the record\'s row and goes back to the list when it has none');
+        $this->assertNotFalse($capture);
+        $this->assertNotFalse($write);
+        // Inside the transaction, after the action has started (as a delete starts its action before it locks the row),
+        // and before anything is captured or written
+        $this->assertLessThan($read, strpos($save, '(new DomainMOD\ChangeHistory($pdo))->start('));
+        $this->assertTrue($begin < $read && $read < $capture && $capture < $write);
+        // The success message comes only after the write
+        $this->assertGreaterThan($write, strpos($save, "\$_SESSION['s_message_success'] .="));
+    }
+
+    public function testTheDwServerSaveGoesBackToTheListWhenTheServerIsGone()
+    {
+        $save = $this->saveBranch($this->source('admin/dw/edit-server.php'));
+        $read = strpos($save, "        FROM dw_servers\n        WHERE id = :new_dwsid\n        FOR UPDATE\");\n"
+            . "    \$stmt->bindValue('new_dwsid', \$new_dwsid, PDO::PARAM_INT);\n    \$stmt->execute();\n    \$saved = \$stmt->fetch();\n");
+        $back = strpos($save, "    \$saved = \$stmt->fetch();\n    \$stmt->closeCursor();\n\n"
+            . "    // The server may have been deleted while the form was open, and then nothing is saved\n    if (!\$saved) {\n\n"
+            . "        if (\$pdo->InTransaction()) \$pdo->rollback();\n"
+            . "        \$_SESSION['s_message_danger'] = (\$_SESSION['s_message_danger'] ?? '') . _('That server no longer exists.') . '<BR>';\n"
+            . "        header(\"Location: servers.php\");\n        exit;\n\n    }\n");
+        $begin = strpos($save, '$pdo->beginTransaction();');
+        $this->assertNotFalse($begin);
+        $this->assertNotFalse($read);
+        $this->assertNotFalse($back);
+        // The read is inside the save's transaction, so the row stays locked until the update
+        $this->assertTrue($begin < $read && $read < $back && $back < strpos($save, 'UPDATE dw_servers'));
+    }
+
+    // The account pages' saves already went back to the list when the account was gone, each with its message
+    public static function earlierSavePages()
+    {
+        return array(
+            'assets/edit/hosting-provider-account.php' => array("_('That hosting account no longer exists.')", 'UPDATE hosting_provider_accounts', 'hosting-accounts.php'),
+            'assets/edit/registrar-account.php' => array("_('That registrar account no longer exists.')", 'UPDATE registrar_accounts', 'registrar-accounts.php'),
+            'assets/edit/ssl-provider-account.php' => array("_('That SSL provider account no longer exists.')", 'UPDATE ssl_accounts', 'ssl-accounts.php'),
+        );
+    }
+
+    public function testTheAccountSavesStillGoBackWhenTheAccountIsGone()
+    {
+        foreach (self::earlierSavePages() as $page => $expected) {
+            $save = $this->saveBranch($this->source($page));
+            $message = strpos($save, $expected[0]);
+            $this->assertNotFalse($message, $page);
+            $this->assertNotFalse(strpos($save, $expected[1]), $page);
+            // Back to the list, leaving there and then, so nothing after it runs
+            $this->assertMatchesRegularExpression('#^' . preg_quote($expected[0], '#') . " \\. '<BR>';\\s+header\\(\"Location: \\.\\./" . preg_quote($expected[2], '#') . "\"\\);\\s+exit;#",
+                substr($save, $message), $page);
+        }
+    }
+
+    // Every page whose GET read is of the record's own row says how its save handles a record deleted meanwhile
+    public function testEverySimpleEditPageSaysHowItsSaveHandlesAMissingRecord()
+    {
+        $saves = array_merge(array_column(self::savePages(), 0), array_keys(self::earlierSavePages()), array('admin/dw/edit-server.php'));
+        foreach (array_column(self::singleReadPages(), 0) as $page) {
+            $this->assertContains($page, $saves, $page . ' has to say how its save handles a record deleted while the form was open');
+        }
     }
 
     public function testTheRegistrarAccountEndsItsSnapshotBeforeGoingBack()

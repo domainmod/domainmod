@@ -178,6 +178,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $saved = $stmt->fetch();
     $stmt->closeCursor();
 
+    // The server may have been deleted while the form was open, and then nothing is saved
+    if (!$saved) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That server no longer exists.') . '<BR>';
+        header("Location: servers.php");
+        exit;
+
+    }
+
     $api_token_to_store = DomainMOD\Form::savedSecretToStore($new_api_token, $new_api_token_remove);
     $hash_to_store = DomainMOD\Form::savedSecretToStore($new_hash, $new_hash_remove);
     $api_token_after_save = $api_token_to_store ?? ($saved ? (string) $saved->api_token : '');

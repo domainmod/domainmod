@@ -257,7 +257,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             /*
              * Whether the accounts keep a secret in their Account ID under the registrar's API, read with the
              * registrar's row locked before the API changes, so the accounts can be cleared if the new API doesn't (see
-             * Api::clearSecretAccountIds())
+             * Api::clearSecretAccountIds()). The registrar may have been deleted while the form was open, and then
+             * nothing is saved: a delete locks the row too, so this save waits for it and then finds nothing.
              */
             $stmt = $pdo->prepare("
                 SELECT id
@@ -266,7 +267,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 FOR UPDATE");
             $stmt->bindValue('rid', $rid, PDO::PARAM_INT);
             $stmt->execute();
+            $record_exists = $stmt->fetchColumn() !== false;
             $stmt->closeCursor();
+
+            if (!$record_exists) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That registrar no longer exists.') . '<BR>';
+                header("Location: ../registrars.php");
+                exit;
+
+            }
+
             $account_id_was_secret = $api->accountIdIsSecret($rid);
 
             // The registrar, and its accounts' Account IDs, captured under the old API before the save, so an API switch

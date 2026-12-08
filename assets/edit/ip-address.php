@@ -213,6 +213,29 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $pdo->beginTransaction();
             // One asset action: the row is captured before the save and compared after it (see DomainMOD\ChangeHistory)
             $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id']);
+
+            // The IP address may have been deleted while the form was open, and then nothing is saved. Its row is locked,
+            // as a delete locks it, so a delete waits for this save, or this save waits for the delete and then finds
+            // nothing
+            $stmt = $pdo->prepare("
+                SELECT id
+                FROM ip_addresses
+                WHERE id = :new_ipid
+                FOR UPDATE");
+            $stmt->bindValue('new_ipid', $new_ipid, PDO::PARAM_INT);
+            $stmt->execute();
+            $record_exists = $stmt->fetchColumn() !== false;
+            $stmt->closeCursor();
+
+            if (!$record_exists) {
+
+                if ($pdo->InTransaction()) $pdo->rollback();
+                $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That IP address no longer exists.') . '<BR>';
+                header("Location: ../ip-addresses.php");
+                exit;
+
+            }
+
             $history_before = $history_op->capture('ip', array($new_ipid));
 
             $stmt = $pdo->prepare("
