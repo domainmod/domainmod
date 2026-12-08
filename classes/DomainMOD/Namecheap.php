@@ -24,6 +24,14 @@ namespace DomainMOD;
 
 class Namecheap
 {
+    /*
+     * namecheap.domains.getList returns at most 100 domains a call, so the list is read a page at a time (Page, the
+     * first is 1), until the list has as many different domains as the TotalItems in its Paging (or, when Namecheap
+     * gives none, until a page comes back with fewer than this many)
+     */
+    const LIST_PAGE_SIZE = 100;
+    // The most pages the list is read in (100,000 domains), so a list whose pages never end fails instead
+    const MAX_PAGES = 1000;
     // The auto renewal search's page size (see getFullInfo()), and the most pages it reads, so an answer that never
     // ends can't keep the queue waiting
     const SEARCH_PAGE_SIZE = 100;
@@ -47,7 +55,7 @@ class Namecheap
         $domain = Domain::forApi($domain);
         $base_url = 'https://api.namecheap.com/xml.response?&ApiUser=' . rawurlencode($account_username) . '&ApiKey=' . rawurlencode($api_key) . '&UserName=' . rawurlencode($account_username);
         if ($command == 'domainlist') {
-            return $base_url . '&Command=namecheap.domains.getList&ClientIp=' . $api_ip_address . '&PageSize=100' . '&Page=' . $page_number;
+            return $base_url . '&Command=namecheap.domains.getList&ClientIp=' . $api_ip_address . '&PageSize=' . self::LIST_PAGE_SIZE . '&Page=' . $page_number;
         } elseif ($command == 'info') {
             return $base_url . '&Command=namecheap.domains.getinfo&ClientIp=' . $api_ip_address . '&DomainName=' . $domain;
         } elseif ($command == 'autorenewal') {
@@ -66,14 +74,15 @@ class Namecheap
 
     public function getDomainList($account_username, $api_key, $api_ip_address)
     {
-        $page_size = 100; // matches PageSize in getApiUrl()
         $domain_list = array();
-        $domain_count = 0;
-        $page_count = 1;
+        $listed = array();
+        $first_total = null;
+        $page_count = 0;
         $this->last_error = '';
 
-        while (true) {
+        do {
 
+            $page_count++;
             $api_url = $this->getApiUrl($api_key, 'domainlist', '', $account_username, $api_ip_address, $page_count);
             $api_results = $this->apiCall($api_url);
             $array_results = RegistrarResponse::parseXml($api_results);
@@ -94,6 +103,8 @@ class Namecheap
             }
 
             $page = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'CommandResponse', 'DomainGetListResult', 'Domain'));
+            $new_on_page = 0;
+            $repeats_on_page = 0;
 
             foreach ($page as $domain) {
 
@@ -106,19 +117,95 @@ class Namecheap
                     return array('', '');
 
                 }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($name);
+                if (isset($listed[$key])) {
+                    $repeats_on_page++;
+                    continue;
+                }
+                $listed[$key] = true;
                 $domain_list[] = $name;
-                $domain_count++;
+                $new_on_page++;
 
             }
 
-            // a short (or empty) page is the last one
-            if (count($page) < $page_size) break;
+            /*
+             * The list ends once it has as many domains as the TotalItems Namecheap gives (a short page doesn't end it
+             * early), or, with no Paging, on a page with fewer than LIST_PAGE_SIZE. A Paging whose CurrentPage isn't
+             * the page asked for can't be counted as that page, and a TotalItems that's missing from the Paging, isn't
+             * a whole number, or that a later page leaves out, can't say when the list ends.
+             */
+            $paging = RegistrarResponse::get($array_results, 0, 'CommandResponse', 'Paging');
+            $has_total = $paging !== null;
+            $current_page = trim(RegistrarResponse::text(RegistrarResponse::get($paging, 'CurrentPage')));
+            if ($has_total && $current_page !== (string) $page_count) {
 
-            $page_count++;
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
 
-        }
+            }
+            $total = trim(RegistrarResponse::text(RegistrarResponse::get($paging, 'TotalItems')));
+            if (($has_total || $first_total !== null) && !ctype_digit($total)) {
 
-        return array($domain_count, $domain_list);
+                $log_message = 'Unable to read the domain list\'s total';
+                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // a total that changes while the list is read means the pages may have shifted, so a domain could be missed
+            if ($first_total !== null && (int) $total !== $first_total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Earlier Total' => $first_total, 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // more different domains than the total means the total is out of date, so the list can't say when it ends
+            if ($has_total && count($domain_list) > (int) $total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Domains' => count($domain_list), 'Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            /*
+             * A domain sent again means the list may have changed while it was read, so another domain may have been
+             * skipped. With a total, the count shows whether one was. Without one, there's no way to tell, so the list
+             * fails (it's retried). A page with nothing new is left to the check below.
+             */
+            if (!$has_total && $repeats_on_page > 0 && $new_on_page > 0) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            $first_total = $has_total ? (int) $total : null;
+            $more = $has_total ? count($domain_list) < (int) $total : count($page) >= self::LIST_PAGE_SIZE;
+
+            /*
+             * A page with domains but none new means the Page didn't move the list on, so asking again might never end.
+             * A list that still needs more pages when an empty one comes back, or after MAX_PAGES pages, would end with
+             * domains missing. Either way the list fails (it's retried) instead.
+             */
+            if (($new_on_page === 0 && ($more || $page)) || ($more && $page_count >= static::MAX_PAGES)) {
+
+                $log_message = 'Unable to get the next page of the domain list';
+                $log_extra = array('Username' => $account_username, 'API Key' => $this->format->obfusc($api_key), 'IP Address' => $api_ip_address, 'Page' => $page_count);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($account_username, $api_key, $api_ip_address, $domain)
