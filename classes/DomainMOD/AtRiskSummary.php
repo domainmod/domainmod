@@ -73,11 +73,15 @@ class AtRiskSummary
         $autorenew = (int) ($reasons['autorenew'] ?? 0);
         $lock = (int) ($reasons['lock'] ?? 0);
         if ($autorenew > 0) {
+            /* TRANSLATORS: A clause in the list that goes into "Of the at-risk domains expiring in the next %1$s days,
+               %2$s.", such as "all have auto-renewal off and 1 has the transfer lock off". */
             $parts[] = $autorenew === $expiring && $expiring > 1 ? _('all have auto-renewal off')
                 // TRANSLATORS: %s is a number of items
                 : sprintf(ngettext('%s has auto-renewal off', '%s have auto-renewal off', $autorenew), number_format($autorenew));
         }
         if ($lock > 0) {
+            /* TRANSLATORS: A clause in the list that goes into "Of the at-risk domains expiring in the next %1$s days,
+               %2$s.", such as "1 has auto-renewal off and all have the transfer lock off". */
             $parts[] = $lock === $expiring && $expiring > 1 ? _('all have the transfer lock off')
                 // TRANSLATORS: %s is a number of items
                 : sprintf(ngettext('%s has the transfer lock off', '%s have the transfer lock off', $lock), number_format($lock));
@@ -85,7 +89,8 @@ class AtRiskSummary
         if (!$parts) return '';
         /* TRANSLATORS: %1$s is a number of days, and %2$s a list such as "all have auto-renewal off and 1 has the
            transfer lock off". */
-        return sprintf(_('Of the at-risk domains expiring in the next %1$s days, %2$s.'), number_format($days), self::joinList($parts));
+        return sprintf(ngettext('Of the at-risk domains expiring in the next %1$s day, %2$s.',
+            'Of the at-risk domains expiring in the next %1$s days, %2$s.', (int) $days), number_format($days), self::joinList($parts));
     }
 
     // At-Risk Domains' line about the domains marked to drop with auto-renewal on, '' when there are none
@@ -121,14 +126,18 @@ class AtRiskSummary
         if ($total <= 0) return '';
         if ($in_window <= 0) {
             // TRANSLATORS: %s is a number of days
-            if ($total === 1) return sprintf(_('It doesn\'t expire in the next %s days.'), number_format($days));
+            if ($total === 1) return sprintf(ngettext('It doesn\'t expire in the next %s day.', 'It doesn\'t expire in the next %s days.',
+                (int) $days), number_format($days));
             // TRANSLATORS: %s is a number of days
-            return sprintf(_('None of them expire in the next %s days.'), number_format($days));
+            return sprintf(ngettext('None of them expire in the next %s day.', 'None of them expire in the next %s days.', (int) $days),
+                number_format($days));
         }
         // TRANSLATORS: %s is a number of days
-        if ($total === 1) return sprintf(_('It expires in the next %s days.'), number_format($days));
+        if ($total === 1) return sprintf(ngettext('It expires in the next %s day.', 'It expires in the next %s days.', (int) $days),
+            number_format($days));
         // TRANSLATORS: %s is a number of days
-        if ($in_window >= $total) return sprintf(_('All of them expire in the next %s days.'), number_format($days));
+        if ($in_window >= $total) return sprintf(ngettext('All of them expire in the next %s day.', 'All of them expire in the next %s days.',
+            (int) $days), number_format($days));
         // TRANSLATORS: %1$s is a number of items and %2$s a number of days
         return sprintf(ngettext('%1$s of them expires in the next %2$s days.', '%1$s of them expire in the next %2$s days.', $in_window),
             number_format($in_window), number_format($days));

@@ -108,8 +108,9 @@ $upcoming_figure = function ($type) use ($upcoming, $money) {
     if (!isset($upcoming[$type])) return null;
     $count = $upcoming[$type]['count'];
     $days = DomainMOD\ReportFigures::UPCOMING_DAYS;
-    if ($count === 0) return array('text' => _('None'), 'spoken' => sprintf(_('no renewals in the next %s days'), $days),
-        'tone' => 'none');
+    if ($count === 0) return array('text' => _('None'),
+        // TRANSLATORS: %s is a number of days
+        'spoken' => sprintf(ngettext('no renewals in the next %s day', 'no renewals in the next %s days', $days), $days), 'tone' => 'none');
     if ($upcoming[$type]['missing'] > 0) return array('text' => number_format($count),
         'spoken' => sprintf(ngettext('%1$s renewal in the next %2$s days', '%1$s renewals in the next %2$s days', $count),
             number_format($count), $days), 'tone' => '');
@@ -185,9 +186,14 @@ if ($attention_clear) { ?>
 } ?>
 <div class="row g-3"><?php
     if ($hosting_available) {
-        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days, and hosting renewals to confirm"), DomainMOD\Reporting::AT_RISK_DAYS);
+        // TRANSLATORS: %s is a number of days
+        $atrisk_description = sprintf(ngettext("What's overdue or needs attention in the next %s day, and hosting renewals to confirm",
+            "What's overdue or needs attention in the next %s days, and hosting renewals to confirm", DomainMOD\Reporting::AT_RISK_DAYS),
+            DomainMOD\Reporting::AT_RISK_DAYS);
     } else {
-        $atrisk_description = sprintf(_("What's overdue or needs attention in the next %s days"), DomainMOD\Reporting::AT_RISK_DAYS);
+        // TRANSLATORS: %s is a number of days
+        $atrisk_description = sprintf(ngettext("What's overdue or needs attention in the next %s day",
+            "What's overdue or needs attention in the next %s days", DomainMOD\Reporting::AT_RISK_DAYS), DomainMOD\Reporting::AT_RISK_DAYS);
     }
     // Red, as the one card that's urgent (Greg's choice, 2026-11-27)
     echo $layout->landingLinks(_('At-Risk Renewals'), $atrisk_description, $with_figures(DomainMOD\ReportTypes::menu('atrisk', $hosting_available),
@@ -203,7 +209,10 @@ if ($attention_clear) { ?>
     // Every report that comes in more than one type is a menu card listing them, with All first where there's a view of
     // every type together, and a single report is a tile (Greg's choice, 2026-11-26). Each report's switch reaches the
     // other types. Upcoming Renewals comes first, since its figures are what to act on (Greg's choice, 2026-11-27).
-    echo $layout->landingLinks(_('Upcoming Renewals'), sprintf(_('What renewals will cost, month by month, and in the next %s days'), DomainMOD\ReportFigures::UPCOMING_DAYS), $with_figures(DomainMOD\ReportTypes::menu('renewals', $hosting_available),
+    // TRANSLATORS: %s is a number of days
+    $renewals_description = sprintf(ngettext('What renewals will cost, month by month, and in the next %s day',
+        'What renewals will cost, month by month, and in the next %s days', DomainMOD\ReportFigures::UPCOMING_DAYS), DomainMOD\ReportFigures::UPCOMING_DAYS);
+    echo $layout->landingLinks(_('Upcoming Renewals'), $renewals_description, $with_figures(DomainMOD\ReportTypes::menu('renewals', $hosting_available),
         DomainMOD\ReportTypes::types('renewals', $hosting_available), $upcoming_figure), 'bi-calendar-event', 'info');
     echo $layout->landingLinks(_('Renewal Calendar'), _('What renews on each day'), DomainMOD\ReportTypes::calendarMenu($hosting_available), 'bi-calendar3', 'info'); ?>
 </div>

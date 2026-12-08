@@ -278,7 +278,9 @@ class Subdomains
             return $full_field ? _('Enter a valid subdomain, such as blog.example.com.') : _('Enter a valid subdomain, such as blog.');
         }
         if ($problem === 'long') {
-            return sprintf(_('A subdomain can be up to %s characters long.'), number_format(self::MAX_LENGTH));
+            // TRANSLATORS: %s is a number of characters
+            return sprintf(ngettext('A subdomain can be up to %s character long.', 'A subdomain can be up to %s characters long.',
+                self::MAX_LENGTH), number_format(self::MAX_LENGTH));
         }
         if (!self::isUnder($full, $parent_name)) {
             return sprintf(_('The subdomain has to be under %s.'), $parent_name);

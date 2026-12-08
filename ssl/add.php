@@ -394,7 +394,7 @@ echo $form->showFormTop('');
 // card with nothing in it is left out rather than drawn empty. Moving a field to another card is a matter of moving its
 // lines between these blocks.
 ob_start();
-echo $form->showInputText('new_name', _('Host') . ' / ' . _('Label') . ' (100)', '', $unsanitize->text($new_name), '100', '', '1', '', '', '1');
+echo $form->showInputText('new_name', _('Host / Label') . ' (100)', '', $unsanitize->text($new_name), '100', '', '1', '', '', '1');
 
 $stmt = $pdo->prepare("
     SELECT id, domain

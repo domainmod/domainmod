@@ -522,7 +522,7 @@ if ($preview !== null) {
         echo '<div class="table-responsive mb-3" tabindex="0" role="region" aria-labelledby="ssl-bulk-preview-caption">'
             . '<table class="table table-sm table-striped mb-0 domainmod-table-start">'
             . '<caption id="ssl-bulk-preview-caption" class="visually-hidden">' . $esc(_('The SSL certificates that matched')) . '</caption>'
-            . '<thead><tr><th scope="col" class="text-nowrap">' . $esc(_('Matched Line')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Host') . ' / ' . _('Label')) . '</th>'
+            . '<thead><tr><th scope="col" class="text-nowrap">' . $esc(_('Matched Line')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Host / Label')) . '</th>'
             . '<th scope="col" class="text-nowrap">' . $esc(_('Domain')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('SSL Provider')) . '</th>'
             . '<th scope="col" class="text-nowrap">' . $esc(_('SSL Provider Account')) . '</th><th scope="col" class="text-nowrap">' . $esc(_('Certificate Type')) . '</th>'
             . '<th scope="col" class="text-nowrap">' . $esc(_('Expiry Date')) . '</th>'

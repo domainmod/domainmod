@@ -402,7 +402,7 @@ class SecretKey
             . ($after_restore
                 ? _('Put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container) before anyone signs in or sets up a new authenticator.')
                 : _('Put the original key back in config.inc.php (or DOMAINMOD_SECRET_KEY for Docker, then recreate the container).'))
-            . ' ' . _("A new key won't open them.") . ' '
+            . ' ' . _("A new key won't open the encrypted MFA secrets.") . ' '
             . _("If the original key is lost, or the secrets were encrypted with more keys than the current and previous ones that can be set, users whose secrets can't be read need a recovery code or an administrator's reset.")
             . ' ' . self::adminSentence();
     }
@@ -459,7 +459,7 @@ class SecretKey
             }
         }
         if ($warn) {
-            $message .= ' ' . _("Don't make a new key, since it won't open them. Credentials it can't read would have to be entered again, and users whose MFA secrets it can't read would need a recovery code or an administrator's reset.");
+            $message .= ' ' . _("Don't make a new key, since it won't open the encrypted values. Credentials it can't read would have to be entered again, and users whose MFA secrets it can't read would need a recovery code or an administrator's reset.");
         }
         return $message . ' ' . _("No one else can reset the account with the username admin. If its MFA secret needs the missing key, only a recovery code or that key can let it back in.");
     }

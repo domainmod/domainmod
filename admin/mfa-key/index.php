@@ -99,8 +99,14 @@ try {
         }
         $keys_state = DomainMOD\KeyState::peek($pdo);
         foreach ($keys_state['history']['keys'] as $keys_entry) {
+            // TRANSLATORS: A key's role in the MFA Key page's key history table, on its own in a table cell.
             $keys_role = hash_equals($keys_state['current'], $keys_entry['fp']) ? _('in use')
-                : ($keys_entry['stopped'] ? _('encryption stopped with it') : ($keys_entry['imported'] ? _('from a restored backup') : _('used before')));
+                // TRANSLATORS: A key's role in the MFA Key page's key history table, on its own in a table cell.
+                : ($keys_entry['stopped'] ? _('encryption stopped with it')
+                    // TRANSLATORS: A key's role in the MFA Key page's key history table, on its own in a table cell.
+                    : ($keys_entry['imported'] ? _('from a restored backup')
+                        // TRANSLATORS: A key's role in the MFA Key page's key history table, on its own in a table cell.
+                        : _('used before')));
             // Stored in UTC, and shown in the user's time zone (a time that can't be read is shown as stored)
             $keys_history[] = array($keys_entry['id'], $keys_role, $keys_time($keys_entry['from']), $keys_time($keys_entry['to']));
         }

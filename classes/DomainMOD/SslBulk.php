@@ -193,11 +193,15 @@ class SslBulk
             return sprintf(_('The list is longer than %s. Please split it and update each part on its own.'), '100 KB');
         }
         if ($error === 'lines') {
-            return sprintf(_('The list has more than %s lines. Please split it and update each part on its own.'),
+            // TRANSLATORS: %s is a number of lines
+            return sprintf(ngettext('The list has more than %s line. Please split it and update each part on its own.',
+                'The list has more than %s lines. Please split it and update each part on its own.', self::MAX_LINES),
                 number_format(self::MAX_LINES));
         }
         if ($error === 'length') {
-            return sprintf(_('A line is longer than %s characters. Please check the list.'), number_format(self::MAX_LINE_CHARS));
+            // TRANSLATORS: %s is a number of characters
+            return sprintf(ngettext('A line is longer than %s character. Please check the list.',
+                'A line is longer than %s characters. Please check the list.', self::MAX_LINE_CHARS), number_format(self::MAX_LINE_CHARS));
         }
         return _('Enter the list of SSL certificates to apply the action to');
     }
@@ -280,7 +284,9 @@ class SslBulk
             return self::rawValueMessage('unstorable');
         }
         if (in_array($type_id, array(2, 6), true) && mb_strlen($value, 'UTF-8') > self::TEXT_FIELD_CHARS) {
-            return sprintf(_('This can be at most %s characters.'), number_format(self::TEXT_FIELD_CHARS));
+            // TRANSLATORS: %s is a number of characters
+            return sprintf(ngettext('This can be at most %s character.', 'This can be at most %s characters.', self::TEXT_FIELD_CHARS),
+                number_format(self::TEXT_FIELD_CHARS));
         }
         return '';
     }
@@ -376,11 +382,15 @@ class SslBulk
     public static function refreshStatusReason($order_dates = false)
     {
         if ($order_dates) {
-            return sprintf(_('Only live certificates, and Expired ones whose expiry date or order expiry date is on or after the date %s days ago, are checked.'),
-                SslRefreshSchedule::NEAR_EXPIRY_DAYS);
+            // TRANSLATORS: %s is a number of days
+            return sprintf(ngettext('Only live certificates, and Expired ones whose expiry date or order expiry date is on or after the date %s day ago, are checked.',
+                'Only live certificates, and Expired ones whose expiry date or order expiry date is on or after the date %s days ago, are checked.',
+                SslRefreshSchedule::NEAR_EXPIRY_DAYS), SslRefreshSchedule::NEAR_EXPIRY_DAYS);
         }
-        return sprintf(_('Only live certificates, and Expired ones with an expiry date on or after the date %s days ago, are checked.'),
-            SslRefreshSchedule::NEAR_EXPIRY_DAYS);
+        // TRANSLATORS: %s is a number of days
+        return sprintf(ngettext('Only live certificates, and Expired ones with an expiry date on or after the date %s day ago, are checked.',
+            'Only live certificates, and Expired ones with an expiry date on or after the date %s days ago, are checked.',
+            SslRefreshSchedule::NEAR_EXPIRY_DAYS), SslRefreshSchedule::NEAR_EXPIRY_DAYS);
     }
 
     /*

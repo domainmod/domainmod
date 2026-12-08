@@ -604,7 +604,7 @@ if ($export_data == 1) {
         $row_contents[$count++] = sprintf(_('Misc Fee (%s)'), _('Fee Currency'));
         $row_contents[$count++] = sprintf(_('Total Yearly Cost (%s)'), _('Fee Currency'));
         $row_contents[$count++] = _('Fee Currency');
-        $row_contents[$count++] = _('Host') . ' / ' . _('Label');
+        $row_contents[$count++] = _('Host / Label');
         $row_contents[$count++] = _('Domain');
         $row_contents[$count++] = _('SSL Provider');
         $row_contents[$count++] = _('SSL Provider Account');

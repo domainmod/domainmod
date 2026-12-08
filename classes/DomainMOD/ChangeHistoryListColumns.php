@@ -432,7 +432,7 @@ class ChangeHistoryListColumns extends ListColumns
                 'services' => _('Hosting Services'), 'active' => _('Status'), 'notes' => _('Notes'));
         }
         if ($type === 'ssl') {
-            return $shared + array('name' => _('Host') . ' / ' . _('Label'), 'domain_id' => _('Domain'), 'subdomain_id' => _('Subdomain'),
+            return $shared + array('name' => _('Host / Label'), 'domain_id' => _('Domain'), 'subdomain_id' => _('Subdomain'),
                 'ssl_provider_id' => _('SSL Provider'), 'type_id' => _('Certificate Type'), 'issuer' => _('Issuer'),
                 'order_expiry_date' => _('Order Expiry Date'));
         }

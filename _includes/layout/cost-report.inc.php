@@ -344,7 +344,7 @@ if ($submission_failed != 1) {
     // that the lists its counts link to also show the items it leaves out
     if ($report_section != 'hosting' && DomainMOD\CostReport::hasShares($cost_grouping)) {
         echo '<p class="domainmod-intro">' . _('Counts and costs include only items with a fee and a conversion rate.')
-            . ($cost_key !== 'month' ? ' ' . _('The lists they link to also show items without them.') : '') . '</p>';
+            . ($cost_key !== 'month' ? ' ' . _('The linked lists also show items without a fee or a conversion rate.') : '') . '</p>';
     }
     if ($report_section == 'hosting') {
         echo '<p class="domainmod-intro">' . ($cost_key === 'month'

@@ -179,7 +179,7 @@ class SecretKeyTest extends TestCase
         $this->assertStringContainsString("\$needs = CredentialCleanup::unreadableCount(\$counts['credentials']) + CredentialCleanup::unreadableCount(\$counts['mfa']);", $source);
         $this->assertSame(2, substr_count($source, '$warn = '), 'set once, and cleared only when nothing needs the missing key');
         $this->assertStringContainsString("            \$warn = false;\n                }\n            } catch (\\Throwable \$e) {", $source);
-        $this->assertStringContainsString("if (\$warn) {\n            \$message .= ' ' . _(\"Don't make a new key, since it won't open them.", $source);
+        $this->assertStringContainsString("if (\$warn) {\n            \$message .= ' ' . _(\"Don't make a new key, since it won't open the encrypted values.", $source);
     }
 
     public function testTheCountLinesFollowTheKeyState()

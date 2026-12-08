@@ -110,13 +110,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, array('save', 'te
     // ===== The form's own checks =====
     if (!in_array($new_client_auth, array('basic', 'post'), true)) $new_client_auth = 'basic';
     if ($new_session_hours < DomainMOD\Sso::SESSION_HOURS_MIN || $new_session_hours > DomainMOD\Sso::SESSION_HOURS_MAX) {
-        $form->addFieldError('new_session_hours', sprintf(_('Choose between %1$s and %2$s hours.'), DomainMOD\Sso::SESSION_HOURS_MIN, DomainMOD\Sso::SESSION_HOURS_MAX));
+        // TRANSLATORS: %1$s and %2$s are the shortest and longest Session Length allowed, in hours (the plural follows %2$s)
+        $form->addFieldError('new_session_hours', sprintf(ngettext('Choose between %1$s and %2$s hour.', 'Choose between %1$s and %2$s hours.',
+            DomainMOD\Sso::SESSION_HOURS_MAX), DomainMOD\Sso::SESSION_HOURS_MIN, DomainMOD\Sso::SESSION_HOURS_MAX));
     }
     foreach (array('name' => 100, 'client_id' => 255, 'scopes' => 255, 'groups_claim' => 100, 'admin_group' => 255,
         'readwrite_group' => 255, 'readonly_group' => 255) as $name => $max) {
         $value = ${'new_' . $name};
         if (mb_strlen($value, 'UTF-8') > $max || $four_byte($value)) {
-            $form->addFieldError('new_' . $name, sprintf(_('This can be at most %s characters, without emoji.'), $max));
+            // TRANSLATORS: %s is a number of characters
+            $form->addFieldError('new_' . $name, sprintf(ngettext('This can be at most %s character, without emoji.',
+                'This can be at most %s characters, without emoji.', $max), $max));
         }
     }
     if ($four_byte($new_allowed_domains) || mb_strlen($new_allowed_domains, 'UTF-8') > 10000) $form->addFieldError('new_allowed_domains', _('Enter domains only, such as example.com.'));

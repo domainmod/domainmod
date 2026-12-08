@@ -443,7 +443,9 @@ class ForSalePublish
             if ($values['enabled'] === 1) $errors['new_username'] = _('Enter the username.');
         } elseif (mb_strlen($values['username'], 'UTF-8') > self::MAX_USERNAME || self::fourByte($values['username'])
             || preg_match('/[\x00-\x1f\x7f]/', $values['username'])) {
-            $errors['new_username'] = sprintf(_('This can be at most %s characters, without emoji.'), self::MAX_USERNAME);
+            // TRANSLATORS: %s is a number of characters
+            $errors['new_username'] = sprintf(ngettext('This can be at most %s character, without emoji.',
+                'This can be at most %s characters, without emoji.', self::MAX_USERNAME), self::MAX_USERNAME);
         }
 
         if ($values['password'] !== '' && (mb_strlen($values['password'], 'UTF-8') > self::MAX_PASSWORD || self::fourByte($values['password'])

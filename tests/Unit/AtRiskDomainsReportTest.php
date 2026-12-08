@@ -80,10 +80,13 @@ class AtRiskDomainsReportTest extends TestCase
         $this->assertStringNotContainsString('without auto-renewal or privacy', $index);
         // The At-Risk Renewals menu card, which opens this report, doesn't call privacy a reason either
         $this->assertSame(1, substr_count($index, "landingLinks(_('At-Risk Renewals'), \$atrisk_description, "));
-        $this->assertStringContainsString("_(\"What's overdue or needs attention in the next %s days, and hosting renewals to confirm\")", $index);
-        $this->assertStringContainsString("_(\"What's overdue or needs attention in the next %s days\")", $index);
+        $this->assertStringContainsString("\"What's overdue or needs attention in the next %s days, and hosting renewals to confirm\", DomainMOD\\Reporting::AT_RISK_DAYS)", $index);
+        $this->assertStringContainsString("\"What's overdue or needs attention in the next %s days\", DomainMOD\\Reporting::AT_RISK_DAYS)", $index);
+        // Both descriptions, from the first through the card that shows them
         $at = strpos($index, '$atrisk_description = ');
-        $this->assertStringNotContainsString('privacy', strtolower(substr($index, $at, 400)));
+        $card = strpos($index, "landingLinks(_('At-Risk Renewals'), ");
+        $this->assertGreaterThan($at, $card);
+        $this->assertStringNotContainsString('privacy', strtolower(substr($index, $at, $card - $at)));
     }
 
 } //@formatter:on
