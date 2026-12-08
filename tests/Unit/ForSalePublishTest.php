@@ -463,7 +463,9 @@ class ForSalePublishTest extends TestCase
     }
 
     // What SFTP's inspect() decides from LSTAT's own reply and what phpseclib's lstat() returns (it asks STAT too when
-    // LSTAT's reply names no type): a link is never a missing file or a file, and a file counts only when LSTAT says so
+    // LSTAT's reply names no type): a link is never a missing file or a file, a file counts only when LSTAT says so, and
+    // a reply that names no type, whose STAT then failed, is a check that couldn't be made (5.01.0 small fixes 5: it was
+    // taken for a link whose target is missing, so a server that refuses STAT showed a plain file as a link)
     public function testSftpInspectionTellsLinksFromFiles()
     {
         $inspect = function ($returned, $reply, $error = 'NET_SFTP_STATUS_NO_SUCH_FILE: No such file') {
@@ -522,8 +524,13 @@ class ForSalePublishTest extends TestCase
         // Nothing there
         $this->assertSame(ForSalePublishTransport::MISSING, $inspect(false, null));
         $this->assertSame('check_failed', $inspect(false, null, 'NET_SFTP_STATUS_PERMISSION_DENIED: Denied'));
-        // A link whose target is missing: LSTAT answered without a type, then STAT failed
-        $this->assertSame(ForSalePublishTransport::LINK, $inspect(false, $untyped));
+        // LSTAT answered without a type, then STAT failed: a link whose target is missing can't be told from a file
+        // whose STAT was refused, whatever the error
+        $this->assertSame('check_failed', $inspect(false, $untyped));
+        $this->assertSame('check_failed', $inspect(false, $untyped, 'NET_SFTP_STATUS_PERMISSION_DENIED: Denied'));
+        $this->assertSame('check_failed', $inspect(false, array('mode' => 0100644, 'size' => 16)));
+        // A link whose target is missing, when LSTAT's reply says it's a link (by its mode) and STAT failed
+        $this->assertSame(ForSalePublishTransport::LINK, $inspect(false, array('mode' => 0120777)));
         // A link LSTAT names as one
         $this->assertSame(ForSalePublishTransport::LINK, $inspect(array('type' => 3), array('type' => 3)));
         // A link LSTAT answered without a type, returned as its target's attributes

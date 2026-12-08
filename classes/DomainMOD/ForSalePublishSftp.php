@@ -129,8 +129,15 @@ class ForSalePublishSftp extends ForSalePublishTransport
         $reply = $this->sftp->lstat_reply;
         if ($attributes === false) {
             if ($this->timedOut()) throw new ForSalePublishException('timeout');
-            // Something is there (LSTAT described it), so it's a link whose target is missing
-            if ($reply !== null) return array('state' => self::LINK, 'head' => '');
+            /*
+             * Something is there (LSTAT described it), and STAT failed. When LSTAT's reply says it's a link, it's a link
+             * (whose target is missing or can't be read). A reply that names no type could be a link or a file whose
+             * STAT the server refused, so the check couldn't be made.
+             */
+            if ($reply !== null) {
+                if (is_array($reply) && self::stateOf($reply) === self::LINK) return array('state' => self::LINK, 'head' => '');
+                throw new ForSalePublishException('check_failed');
+            }
             if (strpos((string) $this->sftp->getLastSFTPError(), 'NET_SFTP_STATUS_NO_SUCH_FILE') === 0) {
                 return array('state' => self::MISSING, 'head' => '');
             }
