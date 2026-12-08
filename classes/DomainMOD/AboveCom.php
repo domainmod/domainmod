@@ -96,6 +96,7 @@ class AboveCom
 
             $page = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'domains', 'r'));
             $new_on_page = 0;
+            $repeats_on_page = 0;
 
             foreach ($page as $value) {
 
@@ -112,7 +113,10 @@ class AboveCom
                 // cached under the stored form (münchen.de), which getFullInfo() is later given. A domain that moves
                 // between pages while the list is read, in any spelling, is kept once.
                 $domain = Domain::normalizeOrKeep($name);
-                if (isset($listed[$domain])) continue;
+                if (isset($listed[$domain])) {
+                    $repeats_on_page++;
+                    continue;
+                }
                 $listed[$domain] = true;
                 $new_on_page++;
 
@@ -149,6 +153,28 @@ class AboveCom
 
                 $log_message = 'The domain list changed while it was read';
                 $log_extra = array('Total' => (int) $total, 'Earlier Total' => $first_total, 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // more different domains than the total means the total is out of date, so the list can't say when it ends
+            if ($has_total && count($rows) > (int) $total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Domains' => count($rows), 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            /*
+             * A domain sent again means the list may have changed while it was read, so another domain may have been
+             * skipped. With a total, the count shows whether one was. Without one, there's no way to tell, so the list
+             * fails (it's retried). A page with nothing new is left to the check below.
+             */
+            if (!$has_total && $repeats_on_page > 0 && $new_on_page > 0) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Offset' => $offset - count($page), 'API Key' => $this->format->obfusc($api_key), 'Account ID' => $account_id);
                 $this->log->error($log_message, $log_extra);
                 return array('', '');
 

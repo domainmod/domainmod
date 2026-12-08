@@ -129,6 +129,26 @@ class NameBrightListTest extends TestCase
         $this->assertCount(3, $namebright->urls);
     }
 
+    // Without ResultsTotal, a repeated domain means the list may have changed and a domain may be missing, with no total
+    // to show it, so the list fails (it's retried)
+    public function testARepeatedDomainWithoutATotalFailsTheList()
+    {
+        $namebright = $this->namebright(array(self::page(1, 100, 1), self::page(100, 150, 2)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $namebright->getDomainList('user', 'app', 'secret'));
+        $this->assertCount(2, $namebright->urls);
+    }
+
+    // More different domains than ResultsTotal means the total is out of date, so the list fails rather than ending
+    // early
+    public function testMoreDomainsThanTheTotalFailsTheList()
+    {
+        $namebright = $this->namebright(array(self::page(1, 100, 1, 99)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $namebright->getDomainList('user', 'app', 'secret'));
+        $this->assertCount(1, $namebright->urls);
+    }
+
     // A ResultsTotal that isn't a whole number of zero or more can't say when the list ends, so the list fails
     public function testATotalThatIsNotANumberFailsTheList()
     {

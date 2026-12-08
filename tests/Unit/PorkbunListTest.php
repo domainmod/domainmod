@@ -103,12 +103,19 @@ class PorkbunListTest extends TestCase
         $this->assertSame(array(0, 1000), self::starts($porkbun));
     }
 
-    // A domain that shows up on two pages (the list changed while it was read) is listed once
-    public function testADomainOnTwoPagesIsListedOnce()
+    // Porkbun's list gives no total, so a domain that shows up again (the list changed while it was read) means another
+    // may have been skipped, with no way to tell, and the list fails (it's retried)
+    public function testARepeatedDomainFailsTheList()
     {
         $porkbun = $this->porkbun(array(self::page(1, 1000), self::page(1000, 1999), self::page(2000, 2500), self::page(1, 0)));
-        $this->assertSame(array(2500, self::names(1, 2500)), $porkbun->getDomainList('key', 'secret'));
-        $this->assertSame(array(0, 1000, 2000, 2501), self::starts($porkbun));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $porkbun->getDomainList('key', 'secret'));
+        $this->assertSame(array(0, 1000), self::starts($porkbun));
+
+        // in any spelling, on the same page
+        $porkbun = $this->porkbun(array(ScriptedPorkbun::listPage(array('Example.com', 'example.COM', 'b.com')), self::page(1, 0)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $porkbun->getDomainList('key', 'secret'));
     }
 
     // A later page that fails fails the whole list (the Domain Queue retries it), rather than importing part of it

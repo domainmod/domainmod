@@ -106,6 +106,7 @@ class Porkbun
 
             $page = RegistrarResponse::toList(RegistrarResponse::get($array_results, 'domains'));
             $new_on_page = 0;
+            $repeats_on_page = 0;
 
             foreach ($page as $item) {
 
@@ -118,9 +119,13 @@ class Porkbun
                     return array('', '');
 
                 }
-                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                // a domain sent again (in any spelling), as when it moves between pages while the list is read, is
+                // listed once and counted as a repeat for the checks below
                 $key = Domain::normalizeOrKeep($domain);
-                if (isset($listed[$key])) continue;
+                if (isset($listed[$key])) {
+                    $repeats_on_page++;
+                    continue;
+                }
                 $listed[$key] = true;
                 $domain_list[] = $domain;
                 $new_on_page++;
@@ -128,6 +133,20 @@ class Porkbun
             }
 
             $start += count($page);
+
+            /*
+             * A domain sent again means the list may have changed while it was read, so another domain may have been
+             * skipped, and with no total there's no way to tell, so the list fails (it's retried). A page with nothing
+             * new is left to the check below.
+             */
+            if ($repeats_on_page > 0 && $new_on_page > 0) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Start' => $start - count($page), 'API Key' => $this->format->obfusc($api_key), 'API Secret' => $this->format->obfusc($api_secret));
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
 
             // an empty page is past the last one
             $more = (bool) $page;

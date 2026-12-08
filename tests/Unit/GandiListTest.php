@@ -86,11 +86,19 @@ class GandiListTest extends TestCase
         $this->assertSame(array(self::url(1)), $gandi->urls);
     }
 
-    // A domain that shows up on two pages (the list changed while it was read) is listed once
-    public function testADomainOnTwoPagesIsListedOnce()
+    // Gandi's list gives no total, so a domain that shows up again (the list changed while it was read) means another
+    // may have been skipped, with no way to tell, and the list fails (it's retried)
+    public function testARepeatedDomainFailsTheList()
     {
         $gandi = $this->gandi(array(self::page(1, 100), self::page(100, 199), '[]'));
-        $this->assertSame(array(199, self::names(1, 199)), $gandi->getDomainList('key'));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $gandi->getDomainList('key'));
+        $this->assertCount(2, $gandi->urls);
+
+        // in any spelling, on the same page
+        $gandi = $this->gandi(array(ScriptedGandi::listPage(array('Example.com', 'example.COM', 'b.com')), '[]'));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $gandi->getDomainList('key'));
     }
 
     // A later page that fails fails the whole list (the Domain Queue retries it), rather than importing part of it

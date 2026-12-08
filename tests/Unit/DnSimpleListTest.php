@@ -119,6 +119,26 @@ class DnSimpleListTest extends TestCase
         $this->assertCount(3, $dnsimple->urls);
     }
 
+    // Without pagination, a repeated domain means the list may have changed and a domain may be missing, with no total
+    // to show it, so the list fails (it's retried)
+    public function testARepeatedDomainWithoutPaginationFailsTheList()
+    {
+        $dnsimple = $this->dnsimple(array(self::page(1, 100, 1, null), self::page(100, 150, 2, null)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $dnsimple->getDomainList('key', '1234'));
+        $this->assertCount(2, $dnsimple->urls);
+    }
+
+    // More different domains than total_entries means the total is out of date, so the list fails rather than ending
+    // early
+    public function testMoreDomainsThanTheTotalFailsTheList()
+    {
+        $dnsimple = $this->dnsimple(array(self::page(1, 100, 1, 99)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $dnsimple->getDomainList('key', '1234'));
+        $this->assertCount(1, $dnsimple->urls);
+    }
+
     // An empty page before the total is reached would leave domains missing, so the list fails
     public function testAnEmptyPageBeforeTheTotalFailsTheList()
     {

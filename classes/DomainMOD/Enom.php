@@ -104,6 +104,7 @@ class Enom
 
             $page = RegistrarResponse::toXmlList(RegistrarResponse::get($array_results, 0, 'DomainSearch', 'Domains', 'Domain'));
             $new_on_page = 0;
+            $repeats_on_page = 0;
 
             foreach ($page as $item) {
 
@@ -120,7 +121,10 @@ class Enom
                 }
                 // a domain that moves between pages while the list is read, in any spelling, is kept once
                 $key = Domain::normalizeOrKeep($domain);
-                if (isset($listed[$key])) continue;
+                if (isset($listed[$key])) {
+                    $repeats_on_page++;
+                    continue;
+                }
                 $listed[$key] = true;
                 $domain_list[] = $domain;
                 $new_on_page++;
@@ -149,6 +153,28 @@ class Enom
 
                 $log_message = 'The domain list changed while it was read';
                 $log_extra = array('Total' => (int) $total, 'Earlier Total' => $first_total, 'Username' => $account_username, 'Password' => $this->format->obfusc($account_password));
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            // more different domains than the total means the total is out of date, so the list can't say when it ends
+            if ($has_total && count($domain_list) > (int) $total) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Total' => (int) $total, 'Domains' => count($domain_list), 'Username' => $account_username, 'Password' => $this->format->obfusc($account_password));
+                $this->log->error($log_message, $log_extra);
+                return array('', '');
+
+            }
+            /*
+             * A domain sent again means the list may have changed while it was read, so another domain may have been
+             * skipped. With a total, the count shows whether one was. Without one, there's no way to tell, so the list
+             * fails (it's retried). A page with nothing new is left to the check below.
+             */
+            if (!$has_total && $repeats_on_page > 0 && $new_on_page > 0) {
+
+                $log_message = 'The domain list changed while it was read';
+                $log_extra = array('Start Position' => $read - count($page) + 1, 'Username' => $account_username, 'Password' => $this->format->obfusc($account_password));
                 $this->log->error($log_message, $log_extra);
                 return array('', '');
 

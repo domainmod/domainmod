@@ -111,12 +111,33 @@ class EnomListTest extends TestCase
         $this->assertSame(array(1, 101), self::starts($enom));
     }
 
-    // A domain that shows up on two pages (the list changed while it was read) is listed once
+    // A domain that shows up on two pages (the list changed while it was read) is listed once, and with TotalResults the
+    // list goes on until it has that many different domains
     public function testADomainOnTwoPagesIsListedOnce()
     {
-        $enom = $this->enom(array(self::page(1, 100), self::page(100, 199), self::page(200, 250)));
+        $enom = $this->enom(array(self::page(1, 100, 250), self::page(100, 199, 250), self::page(200, 250, 250)));
         $this->assertSame(array(250, self::names(1, 250)), $enom->getDomainList('user', 'pass'));
         $this->assertSame(array(1, 101, 201), self::starts($enom));
+    }
+
+    // Without TotalResults, a repeated domain means the list may have changed and a domain may be missing, with no total
+    // to show it, so the list fails (it's retried)
+    public function testARepeatedDomainWithoutATotalFailsTheList()
+    {
+        $enom = $this->enom(array(self::page(1, 100), self::page(100, 150)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $enom->getDomainList('user', 'pass'));
+        $this->assertSame(array(1, 101), self::starts($enom));
+    }
+
+    // More different domains than TotalResults means the total is out of date, so the list fails rather than ending
+    // early
+    public function testMoreDomainsThanTheTotalFailsTheList()
+    {
+        $enom = $this->enom(array(self::page(1, 100, 99)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $enom->getDomainList('user', 'pass'));
+        $this->assertCount(1, $enom->urls);
     }
 
     // A later page that fails fails the whole list (the Domain Queue retries it), rather than importing part of it

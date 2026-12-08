@@ -116,12 +116,39 @@ class AboveComListTest extends TestCase
         $this->assertSame(array(0, 1000), self::offsets($abovecom));
     }
 
-    // A domain that shows up on two pages (the list changed while it was read) is listed and saved once
+    // A domain that shows up on two pages (the list changed while it was read) is listed and saved once, and with a
+    // total the list goes on until it has that many different domains
     public function testADomainOnTwoPagesIsListedOnce()
     {
-        $abovecom = $this->abovecom(array(self::page(1, 1000), self::page(1000, 1999), self::page(2000, 2500)));
+        $abovecom = $this->abovecom(array(self::page(1, 1000, 2500), self::page(1000, 1999, 2500), self::page(2000, 2500, 2500)));
         $this->assertSame(array(2500, self::names(1, 2500)), $abovecom->getDomainList('key', 7));
         $this->assertSame(self::names(1, 2500), $this->saved());
+    }
+
+    // Without a total, a repeated domain means the list may have changed and a domain may be missing, with no total to
+    // show it, so the list fails (it's retried) and nothing is saved
+    public function testARepeatedDomainWithoutATotalFailsTheList()
+    {
+        $abovecom = $this->abovecom(array(self::page(1, 1000), self::page(1000, 1999)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $abovecom->getDomainList('key', 7));
+        $this->assertSame(array(), $this->saved());
+
+        // in any spelling, on the same page
+        $abovecom = $this->abovecom(array(ScriptedAboveCom::listPage(array('Example.com', 'example.COM', 'b.com'), 0)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $abovecom->getDomainList('key', 7));
+        $this->assertSame(array(), $this->saved());
+    }
+
+    // More different domains than the total means the total is out of date, so the list fails rather than ending early
+    public function testMoreDomainsThanTheTotalFailsTheList()
+    {
+        $abovecom = $this->abovecom(array(self::page(1, 1000, 999)));
+        $this->log->expects($this->once())->method('error')->with('The domain list changed while it was read');
+        $this->assertSame(array('', ''), $abovecom->getDomainList('key', 7));
+        $this->assertCount(1, $abovecom->urls);
+        $this->assertSame(array(), $this->saved());
     }
 
     // A later page that fails fails the whole list, and nothing from the earlier pages is saved
