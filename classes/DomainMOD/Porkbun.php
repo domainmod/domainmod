@@ -179,12 +179,21 @@ class Porkbun
                     $dns_servers = $this->processDns($dns_result);
 
                     // get privacy status
-                    $privacy_result = (string) $domain_details['whoisPrivacy'];
+                    $privacy_result = $domain_details['whoisPrivacy'] ?? null;
                     $privacy_status = $this->processPrivacy($privacy_result);
 
                     // get auto renewal status
-                    $autorenewal_result = (string) $domain_details['autoRenew'];
+                    $autorenewal_result = $domain_details['autoRenew'] ?? null;
                     $autorenewal_status = $this->processAutorenew($autorenewal_result);
+
+                    // a flag that can't be read leaves its status unknown, so the domain is looked up again next run
+                    if ($privacy_status === '' || $autorenewal_status === '') {
+
+                        $log_message = 'Unable to read the privacy or auto renewal status';
+                        $log_extra = array('Domain' => $domain, 'API Key' => $this->format->obfusc($api_key), 'API Secret' => $this->format->obfusc($api_secret));
+                        $this->log->error($log_message, $log_extra);
+
+                    }
 
                 }
 
@@ -242,24 +251,30 @@ class Porkbun
         return $dns_servers;
     }
 
+    /*
+     * Porkbun's whoisPrivacy and autoRenew flags are 1 (on) or 0 (off), as integers since API v3.31. Earlier versions
+     * sent the string "1" for on and the number 0 for off. The empty string and false are read as off, and true as on,
+     * as before, and the string "0" is read as off too. Anything else, or a flag that's missing, leaves the status
+     * unknown (''), so the domain is looked up again on the next run rather than imported with the wrong setting.
+     */
+    public function processFlag($flag_result)
+    {
+        if ($flag_result === 1 || $flag_result === '1' || $flag_result === true) {
+            return '1';
+        } elseif ($flag_result === 0 || $flag_result === '0' || $flag_result === false || $flag_result === '') {
+            return '0';
+        }
+        return '';
+    }
+
     public function processPrivacy($privacy_result)
     {
-        if ($privacy_result == '') {
-            $privacy_status = '0';
-        } else {
-            $privacy_status = '1';
-        }
-        return $privacy_status;
+        return $this->processFlag($privacy_result);
     }
 
     public function processAutorenew($autorenewal_result)
     {
-        if ($autorenewal_result == '') {
-            $autorenewal_status = '0';
-        } else {
-            $autorenewal_status = '1';
-        }
-        return $autorenewal_status;
+        return $this->processFlag($autorenewal_result);
     }
 
 } //@formatter:on
