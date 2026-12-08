@@ -32,6 +32,22 @@ ini_set('zlib.output_compression', '0');
 // No database, only DEMO_INSTALLATION, so the demo records nothing in the Sign-in Log
 require_once DIR_INC . '/config-demo.inc.php';
 
+/*
+ * Signing out is a POST with the session's token (the Logout forms and the code step's Cancel), so following a link,
+ * such as a link prefetcher does, never changes the session: not a signed-in one, not a sign-in under way (a code step,
+ * a single sign-on, or a sign-in form's token). A GET ends only a session that DomainMOD has already ended itself and
+ * sent here (one that failed its checks, see DomainMOD\SignInLog::sessionEnded(), or a finished restore). Any other GET
+ * changes nothing and goes back to where the session was (the Dashboard when signed in, the code step while it's
+ * waiting, and otherwise the sign-in page), and a POST without the token does the same with a message (see
+ * DomainMOD\Csrf::checkPost(), which reads nothing from the database here).
+ */
+$logout_signed_in = ($_SESSION['s_is_logged_in'] ?? 0) == 1;
+$logout_code_step = !$logout_signed_in && is_array($_SESSION['s_two_factor_pending'] ?? null);
+$logout_ended = !empty($_SESSION['s_sign_in_log_ended']) || is_array($_SESSION['s_restore_signin'] ?? null);
+if (!$logout_ended) {
+    (new DomainMOD\Csrf())->checkPost(WEB_ROOT . ($logout_signed_in ? '/dashboard/' : ($logout_code_step ? '/two-factor.php' : '/')));
+}
+
 // Signing out never touches the database, so it always works, even during a restore or an upgrade (this file takes no
 // restore lock, see _includes/restore-gate.inc.php)
 // A web restore or Finish Restore that finished leaves its sign-in messages in the session before sending the

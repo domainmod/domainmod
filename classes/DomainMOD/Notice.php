@@ -225,7 +225,7 @@ class Notice
         <p><?php echo sprintf(_('Your %s software was recently updated, so we now need to upgrade your database.'), SOFTWARE_TITLE); ?></p>
         <?php // TRANSLATORS: Shown to users who aren't administrators (or are read-only) while a database upgrade is waiting ?>
         <p><?php echo _('An administrator needs to sign in and run the upgrade before you can continue. Please ask one to do this, and then sign in again.'); ?></p>
-        <div class="mt-4 mb-3"><?php echo $layout->linkButton('logout.php', _('Logout')); ?></div><?php
+        <div class="mt-4 mb-3"><?php echo $layout->postButton('logout.php', _('Logout')); ?></div><?php
         return ob_get_clean();
     }
 

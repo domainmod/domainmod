@@ -1419,6 +1419,39 @@ class TwoFactor
         return $result;
     }
 
+    /*
+     * The sign-in's second look at the remembered device that let it skip the code (index.php), inside its transaction
+     * once the user's row is locked: the device signInDevice() used (the user's own cookie when there is one, otherwise
+     * the old shared one) is read again with a locking read, so a Forget All Devices that finished after the first look
+     * is seen, and the code is asked for after all. Forget All Devices locks the user's row before its delete (see
+     * forgetDevices()), so one still running finishes first. Returns whether the device is still remembered for the user
+     * under $stamp and not expired.
+     */
+    public function deviceHolds($user_id, array $cookies, $stamp, $now)
+    {
+        $token = $cookies[self::deviceCookieName($user_id)] ?? ($cookies[self::oldDeviceCookieName()] ?? null);
+        $token_hash = $this->deviceTokenHash($token);
+        if ($token_hash === false || !is_string($stamp) || $stamp === '') return false;
+
+        $stmt = $this->pdo->prepare("
+            SELECT COUNT(*)
+            FROM user_remembered_devices
+            WHERE token_hash = :token_hash
+              AND user_id = :user_id
+              AND stamp = :stamp
+              AND expires > :now
+            LOCK IN SHARE MODE");
+        $stmt->bindValue('token_hash', $token_hash, \PDO::PARAM_STR);
+        $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+        $stmt->bindValue('stamp', $stamp, \PDO::PARAM_STR);
+        $stmt->bindValue('now', (int) $now, \PDO::PARAM_INT);
+        $stmt->execute();
+        $count = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        return $count > 0;
+    }
+
     // How many remembered devices the user's sign-in would still accept
     public function countDevices($user_id, $stamp, $now)
     {
@@ -1454,6 +1487,18 @@ class TwoFactor
                 $this->pdo->rollBack();
                 return false;
             }
+
+            // The user's row is locked first, as a sign-in locks it before it looks at the device again (see
+            // deviceHolds()), so the two wait for each other in the same order: a sign-in that's already holding it
+            // finishes first, and one that comes after sees the devices gone and asks for the code
+            $stmt = $this->pdo->prepare("
+                SELECT id
+                FROM users
+                WHERE id = :user_id
+                FOR UPDATE");
+            $stmt->bindValue('user_id', (int) $user_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            $stmt->closeCursor();
 
             $history_op = (new ChangeHistory($this->pdo))->start(ChangeHistory::SOURCE_ACCOUNT, (int) $user_id);
             $stmt = $this->pdo->prepare("

@@ -253,6 +253,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_username != "" && $new_password
                     || !hash_equals((string) $locked_user['password'], $stored_hash) || !$stamp_ok)) {
                     $refused = 'failed';
                 }
+                // The remembered device that skips the code is looked at again now that the user's row is locked
+                // (TwoFactor::deviceHolds()), at the time the lock was granted: if Forget All Devices removed it after
+                // the first look, or it expired while the lock was awaited, the code is asked for after all, and its
+                // cookie goes
+                if ($refused === '' && $device_stamp !== false
+                    && !$two_factor->deviceHolds($user_id, $_COOKIE, $device_stamp, time())) {
+                    $device_stamp = false;
+                    $code_step = true;
+                    $finished = false;
+                    setcookie(DomainMOD\TwoFactor::deviceCookieName($user_id), '', array('expires' => 1,
+                        'path' => DomainMOD\TwoFactor::deviceCookiePath(), 'secure' => true, 'httponly' => true, 'samesite' => 'Lax'));
+                }
                 if ($refused === '') {
                     // (both flags are sign-in bookkeeping, in ChangeHistory::NEVER, written wherever their columns exist)
                     $flags = '';

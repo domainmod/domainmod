@@ -78,10 +78,13 @@ class NoticeTest extends TestCase
         $body = (new Notice())->upgradeWaitingBody();
 
         $this->assertStringContainsString('An administrator needs to sign in and run the upgrade', $body);
-        $this->assertStringContainsString('href="logout.php"', $body);
+        // Logout is a POST with the token, as every sign-out is (small fixes batch 4), and nothing else is posted
+        $this->assertStringContainsString('<form method="post" action="logout.php" class="d-inline"><input type="hidden" name="csrf_token"', $body);
+        $this->assertStringNotContainsString('href="logout.php"', $body);
+        $this->assertSame(1, substr_count($body, '<form'));
+        $this->assertSame(1, substr_count($body, 'csrf_token'));
         $this->assertStringNotContainsString('checks.php', $body);
         $this->assertStringNotContainsString('Upgrade Database', $body);
-        $this->assertStringNotContainsString('csrf_token', $body);
     }
 
     #[RunInSeparateProcess]

@@ -138,23 +138,13 @@ $sidebar_search_term = $sidebar_search_term ?? '';
 
                         <li><hr class="dropdown-divider my-1"></li>
 <?php
-                        // An SSO session with "Also Sign Out of" signs out with a POST carrying the session's token (see
-                        // logout.php), so these two are small forms then
-                        if (!empty($_SESSION['s_sso_id_token'])) { ?>
-                        <li><form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0"><?php echo (new DomainMOD\Csrf())->field(); ?><button type="submit" class="dropdown-item d-flex align-items-center"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i><?php echo _('Logout'); ?></button></form></li><?php
-                        } else { ?>
-                        <li><a class="dropdown-item d-flex align-items-center" href="<?php echo $web_root; ?>/logout.php"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i><?php echo _('Logout'); ?></a></li><?php
-                        } ?>
+                        // Signing out is a POST carrying the session's token (see logout.php), so following a link never
+                        // signs anyone out, and these two are small forms ?>
+                        <li><form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0"><?php echo (new DomainMOD\Csrf())->field(); ?><button type="submit" class="dropdown-item d-flex align-items-center"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i><?php echo _('Logout'); ?></button></form></li>
                     </ul>
                 </li>
-                <li class="nav-item"><?php
-                    if (!empty($_SESSION['s_sso_id_token'])) { ?>
-                    <form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0"><?php echo (new DomainMOD\Csrf())->field(); ?><button type="submit" class="nav-link border-0 bg-transparent" aria-label="<?php echo _('Logout'); ?>"><i class="bi bi-box-arrow-right"></i></button></form><?php
-                    } else { ?>
-                    <a class="nav-link" href="<?php echo $web_root; ?>/logout.php" role="button" aria-label="<?php echo _('Logout'); ?>">
-                        <i class="bi bi-box-arrow-right"></i>
-                    </a><?php
-                    } ?>
+                <li class="nav-item">
+                    <form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0"><?php echo (new DomainMOD\Csrf())->field(); ?><button type="submit" class="nav-link border-0 bg-transparent" aria-label="<?php echo _('Logout'); ?>"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button></form>
                 </li>
             </ul>
         </div>

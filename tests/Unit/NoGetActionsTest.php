@@ -98,7 +98,9 @@ class NoGetActionsTest extends TestCase
     {
         $found = array();
         foreach (self::appFiles(array('php')) as $path) {
-            if ($path !== 'classes/DomainMOD/Csrf.php' && strpos(self::source($path), '->checkPost(') !== false) $found[] = $path;
+            // (logout.php is checked on its own, in testSignOutIsAPostForEverySession(), since DomainMOD's own redirects
+            // still end a session there)
+            if ($path !== 'classes/DomainMOD/Csrf.php' && $path !== 'logout.php' && strpos(self::source($path), '->checkPost(') !== false) $found[] = $path;
         }
         return $found;
     }
@@ -448,6 +450,66 @@ class NoGetActionsTest extends TestCase
         $this->assertStringNotContainsString('domainmod_restore_gate()', $branches[1]);
         $this->assertStringContainsString('domainmod_restore_gate();', $branches[2]);
         $this->assertStringNotContainsString('forUpgrade(', $branches[2]);
+    }
+
+    /*
+     * Signing out is a POST with the token for every session (small fixes batch 4), not only an SSO session's, so a
+     * link prefetcher can't sign anyone out: no link names logout.php, and every redirect to it comes after DomainMOD
+     * has ended the session itself (SignInLog::sessionEnded()) or a restore has finished (s_restore_signin), the two
+     * cases logout.php still ends on a GET. logout.php refuses anything else before it reads or clears the session.
+     */
+    public function testSignOutIsAPostForEverySession()
+    {
+        $links = array();
+        $redirects = 0;
+        foreach (self::appFiles() as $path) {
+            $source = self::source($path);
+            foreach (self::linkTargets($path) as $target => $address) {
+                if ($target !== 'logout.php' || $path === 'logout.php') continue;
+                // A redirect is allowed only right after the session was ended or the restore's messages were set
+                $at = strpos($source, $address);
+                while ($at !== false) {
+                    $before = substr($source, max(0, $at - 1500), min($at, 1500));
+                    $line_start = strrpos(substr($source, 0, $at), "\n");
+                    $line = substr($source, $line_start, strpos($source, "\n", $at) - $line_start);
+                    if (strpos($line, 'header(') === false) {
+                        $links[] = $path . ': ' . trim($line);
+                    } elseif (strpos($before, 'SignInLog::sessionEnded(') === false && strpos($before, "\$_SESSION['s_restore_signin'] = ") === false) {
+                        $links[] = $path . ' redirects without ending the session: ' . trim($line);
+                    } else {
+                        $redirects++;
+                    }
+                    $at = strpos($source, $address, $at + 1);
+                }
+            }
+        }
+        $this->assertSame(array(), $links);
+        // (authCheck(), Settings -> Security, Calendar Feed, Notifications, and the two restore endings)
+        $this->assertGreaterThanOrEqual(9, $redirects);
+
+        // The Logout controls are forms posting the token, with no SSO-only branch left
+        foreach (array('_includes/layout/header.inc.php' => 2, '_includes/layout/menu-main.inc.php' => 1) as $path => $forms) {
+            $source = self::source($path);
+            $this->assertSame($forms, substr_count($source, '<form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0">'), $path);
+            $this->assertStringNotContainsString("\$_SESSION['s_sso_id_token']", $source, $path);
+            $this->assertStringNotContainsString('href="<?php echo $web_root; ?>/logout.php"', $source, $path);
+        }
+        $this->assertStringContainsString("\$layout->postButton('logout.php', _('Logout'))", self::source('classes/DomainMOD/Notice.php'));
+
+        // logout.php's gate: every session DomainMOD didn't end goes through checkPost() first, back to where it was, so a
+        // link clears nothing (small fixes batch 4, rounds 3 and 5: a link cleared a single sign-on under way, and a
+        // signed-out session's token, so the provider's answer or the sign-in form in another tab was refused)
+        $logout = self::source('logout.php');
+        $gate = strpos($logout, "if (!\$logout_ended) {\n    (new DomainMOD\\Csrf())->checkPost(WEB_ROOT . (\$logout_signed_in ? '/dashboard/' : (\$logout_code_step ? '/two-factor.php' : '/')));");
+        $this->assertNotFalse($gate);
+        $this->assertStringContainsString("\$logout_signed_in = (\$_SESSION['s_is_logged_in'] ?? 0) == 1;", $logout);
+        $this->assertStringContainsString("\$logout_code_step = !\$logout_signed_in && is_array(\$_SESSION['s_two_factor_pending'] ?? null);", $logout);
+        $this->assertStringContainsString("\$logout_ended = !empty(\$_SESSION['s_sign_in_log_ended']) || is_array(\$_SESSION['s_restore_signin'] ?? null);", $logout);
+        foreach (array('$restore_signin = ', '$provider_logout = ', '$sign_in_log_row = ', '$_SESSION = array();', 'session_destroy();') as $later) {
+            $this->assertGreaterThan($gate, strpos($logout, $later), $later);
+        }
+        // The gate reads nothing from the database: logout.php never loads DEBUG_MODE, which Csrf::check() needs to log
+        $this->assertStringNotContainsString('debug.inc.php', $logout);
     }
 
     // The debugging pages change the setting only for a POST, and a GET just shows it

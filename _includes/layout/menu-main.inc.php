@@ -589,9 +589,8 @@
             </ul>
         </li>
         <li class="nav-item"><?php
-            // An SSO session with "Also Sign Out of" signs out with a POST carrying the session's token, so another site's
-            // link can't sign anyone out of the provider (see logout.php)
-            if (!empty($_SESSION['s_sso_id_token'])) { ?>
+            // Signing out is a POST carrying the session's token, so following a link (or another site's) never signs
+            // anyone out (see logout.php) ?>
             <form method="post" action="<?php echo $web_root; ?>/logout.php" class="m-0">
                 <?php echo (new DomainMOD\Csrf())->field(); ?>
                 <button type="submit" class="nav-link w-100 text-start border-0 bg-transparent" aria-label="<?php echo _('Logout'); ?>">
@@ -600,15 +599,7 @@
                         <?php echo _('Logout'); ?>
                     </p>
                 </button>
-            </form><?php
-            } else { ?>
-            <a href="<?php echo $web_root; ?>/logout.php" class="nav-link" aria-label="<?php echo _('Logout'); ?>">
-                <i class="nav-icon bi bi-box-arrow-right"></i>
-                <p>
-                    <?php echo _('Logout'); ?>
-                </p>
-            </a><?php
-            } ?>
+            </form>
         </li>
     </ul>
 </nav>
