@@ -266,6 +266,17 @@ class SecurityPageTest extends TestCase
         return $links;
     }
 
+    // Recent Sign-In Activity's table scrolls sideways on a phone, so its scroll region takes keyboard focus (axe's
+    // scrollable-region-focusable) and has its own name, apart from its section's (axe's landmark-unique)
+    public function testTheRecentSignInTableIsAFocusableNamedRegion()
+    {
+        $source = self::code('/settings/security/index.php');
+
+        $this->assertNotNull(self::offset('#<div class="domainmod-span-all mb-3"><div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<\?php echo '
+            . 'htmlspecialchars\(_\(\'Recent Sign-Ins\'\), ENT_QUOTES, \'UTF-8\'\); \?>">\n\s*<table class="table table-sm table-striped mb-0">.*?</tbody>\s*</table>\s*</div></div>\s*<p class="domainmod-span-all mb-3">#s', $source));
+        $this->assertNotNull(self::offset('#\$layout->formSection\(_\(\'Recent Sign-In Activity\'\), \'recent-sign-ins\'#', $source));
+    }
+
     // A file's source with each comment replaced by a space, so code that's commented out doesn't count.
     private static function code($path)
     {

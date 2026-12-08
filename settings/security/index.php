@@ -928,9 +928,11 @@ if (!$recent_steps_left && !DomainMOD\SignInLog::isOff() && DomainMOD\SignInLog:
 if ($recent_rows) {
 
     $recent_password = !$no_password && (!is_array($sso_user) || DomainMOD\Sso::passwordAllowed($pdo, $sso_user));
+    // The table's scroll box (as the Offers table's, see DomainOffers::editSection()) takes keyboard focus, to scroll with
+    // the arrow keys, shows the theme's focus ring, and is named apart from its section
     ob_start(); ?>
-    <div class="domainmod-span-all table-responsive">
-        <table class="table table-sm table-striped mb-2">
+    <div class="domainmod-span-all mb-3"><div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(_('Recent Sign-Ins'), ENT_QUOTES, 'UTF-8'); ?>">
+        <table class="table table-sm table-striped mb-0">
             <thead>
             <tr>
                 <th scope="col"><?php echo _('Time'); ?></th>
@@ -953,8 +955,8 @@ if ($recent_rows) {
             <?php } ?>
             </tbody>
         </table>
-    </div>
-    <p class="domainmod-span-all mb-0"><?php echo $recent_password ? _("If you don't recognize one of these, change your password and tell an administrator.") : _("If you don't recognize one of these, tell an administrator."); ?></p><?php
+    </div></div>
+    <p class="domainmod-span-all mb-3"><?php echo $recent_password ? _("If you don't recognize one of these, change your password and tell an administrator.") : _("If you don't recognize one of these, tell an administrator."); ?></p><?php
     echo '<div class="domainmod-form mb-5">' . $layout->formSection(_('Recent Sign-In Activity'), 'recent-sign-ins', ob_get_clean()) . '</div>';
 
 }
