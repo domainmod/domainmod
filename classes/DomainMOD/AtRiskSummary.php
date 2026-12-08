@@ -88,6 +88,16 @@ class AtRiskSummary
         return sprintf(_('Of the at-risk domains expiring in the next %1$s days, %2$s.'), number_format($days), self::joinList($parts));
     }
 
+    // At-Risk Domains' line about the domains marked to drop with auto-renewal on, '' when there are none
+    public static function domainsDropping(array $reasons)
+    {
+        $dropping = (int) ($reasons['dropping'] ?? 0);
+        if ($dropping === 0) return '';
+        // TRANSLATORS: %s is a number of domains marked Drop on Renew or Drop
+        return sprintf(ngettext('%s domain is marked to drop, but auto-renewal is on, so its registrar may renew it.',
+            '%s domains are marked to drop, but auto-renewal is on, so their registrar may renew them.', $dropping), number_format($dropping));
+    }
+
     // At-Risk Domains' line about the registry, '' when no domain is on hold or being deleted or restored
     public static function domainsRegistry(array $reasons)
     {
@@ -192,7 +202,7 @@ class AtRiskSummary
 
     /*
      * The Dashboard's hint under "16 domains are at risk": what they're made of, as "10 overdue, 1 within 3 days, 6 with
-     * auto-renewal off, and 1 with the transfer lock off." The reasons overlap (a domain can have more than one), as
+     * auto-renewal off, 1 with the transfer lock off, and 1 marked to drop with auto-renewal on." The reasons overlap (a domain can have more than one), as
      * on the report, and they're in order of urgency: what's overdue, then what's due within 3 days.
      */
     public static function dashboardDomains(array $reasons)
@@ -213,6 +223,9 @@ class AtRiskSummary
         $count = (int) ($reasons['registry'] ?? 0);
         // TRANSLATORS: %s is a number of domains
         if ($count > 0) $parts[] = sprintf(ngettext('%s on hold, or being deleted or restored, at the registry', '%s on hold, or being deleted or restored, at the registry', $count), number_format($count));
+        $count = (int) ($reasons['dropping'] ?? 0);
+        // TRANSLATORS: %s is a number of domains marked Drop on Renew or Drop whose auto-renewal is still on
+        if ($count > 0) $parts[] = sprintf(ngettext('%s marked to drop with auto-renewal on', '%s marked to drop with auto-renewal on', $count), number_format($count));
         return self::sentence($parts);
     }
 

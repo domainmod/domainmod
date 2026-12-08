@@ -24,6 +24,8 @@
  * - asks first when the user has changed one of those fields and not saved, since the refresh replaces them,
  * - locks those fields, the date picker, and Save while the lookup runs (it can take up to 45 seconds),
  * - updates the fields to the saved values from the result, and highlights the ones that changed,
+ * - updates the Renewal Decision field (Renew or Drop, see DomainMOD\RenewalDecision) to how it would be drawn now, since
+ *   the expiry date it belongs to may have moved, or disables it when the domain's status changed,
  * - and handles the Live DNS section's "Use it" buttons, which pick a suggested DNS profile or IP Address in the form
  *   (the user still saves it).
  * Loaded by domains/edit.php after the date picker's footer. Without JavaScript, Refresh is a normal post.
@@ -45,7 +47,8 @@
         dns_id: edit_form.querySelector('select[name="new_dns_id"]'),
         privacy: edit_form.querySelector('input[name="new_privacy"]'),
         autorenew: edit_form.querySelector('input[name="new_autorenew"]'),
-        notes: edit_form.querySelector('textarea[name="new_notes"]')
+        notes: edit_form.querySelector('textarea[name="new_notes"]'),
+        decision: edit_form.querySelector('select[name="new_renewal_decision"]')
     };
 
     var currentValue = function (field) {
@@ -302,7 +305,7 @@
 
         Object.keys(fields).forEach(function (key) {
             var field = fields[key];
-            if (!field || !(key in values)) return;
+            if (!field || !(key in values) || key === 'decision') return;
             var wanted = key === 'privacy' || key === 'autorenew' ? (values[key] ? '1' : '0') : String(values[key]);
             var differs = currentValue(field) !== wanted;
             if (changed.indexOf(key) === -1 && !differs) return;
@@ -323,9 +326,63 @@
             if (changed.indexOf(key) !== -1) highlight(field);
         });
 
+        if ('decision' in values) updateDecision(values.decision);
+
         if (unsaved_marker) {
             unsaved_marker.remove();
             unsaved_marker = null;
         }
     });
+
+    /*
+     * The Renewal Decision field, updated in place from the Refresh answer: the menu stays (its options, value, and
+     * enabled state are set), its help text, "Last time" note, and warnings are replaced (the server escapes them), and
+     * the hidden values it was drawn with take the new ones, so a choice made after Refresh applies to the date it shows.
+     * When the field would change form (a domain another tab closed, or reopened), the menu is disabled with a note to
+     * reload instead.
+     */
+    var updateDecision = function (data) {
+        var wrapper = edit_form.querySelector('[data-domainmod-decision-field]');
+        if (!wrapper || !data) return;
+        var select = fields.decision;
+        if ((data.form === 'select') !== Boolean(select)) {
+            if (select) select.disabled = true;
+            var status = wrapper.querySelector('[data-domainmod-decision-status]');
+            if (!status) {
+                status = document.createElement('div');
+                status.className = 'small text-body-secondary';
+                status.setAttribute('role', 'status');
+                status.setAttribute('data-domainmod-decision-status', '');
+                wrapper.appendChild(status);
+            }
+            status.textContent = data.status_changed;
+            status.hidden = false;
+            return;
+        }
+        // A notice from an earlier Refresh, when the domain's status changed back since
+        var notice = wrapper.querySelector('[data-domainmod-decision-status]');
+        if (notice) notice.hidden = true;
+        if (!select) return;
+        var differs = select.value !== String(data.value);
+        select.replaceChildren();
+        data.options.forEach(function (option) {
+            // Each option takes its direction from its own text, as the page draws them
+            var element = new Option(option[1], option[0]);
+            element.dir = 'auto';
+            select.add(element);
+        });
+        select.value = String(data.value);
+        select.disabled = Boolean(data.disabled);
+        var note = wrapper.querySelector('[data-domainmod-decision-note]');
+        if (note) note.textContent = data.note;
+        var extra = wrapper.querySelector('[data-domainmod-decision-extra]');
+        if (extra) extra.innerHTML = data.extra;
+        var drawn = edit_form.querySelector('input[name="new_renewal_decision_drawn"]');
+        if (drawn) drawn.value = String(data.value);
+        var drawn_expiry = edit_form.querySelector('input[name="new_renewal_decision_expiry_drawn"]');
+        if (drawn_expiry) drawn_expiry.value = data.expiry;
+        rememberSaved(select);
+        clearError(select);
+        if (differs) highlight(select);
+    };
 })();

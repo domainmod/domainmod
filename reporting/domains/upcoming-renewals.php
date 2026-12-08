@@ -214,7 +214,11 @@ if ($rows) {
         <a href="<?php echo $report_filename; ?>?days=<?php echo $window_days; ?>#domain-list" class="btn btn-sm <?php echo $window_days === $days ? 'btn-danger' : 'btn-outline-secondary'; ?>"<?php echo $window_days === $days ? ' aria-current="true"' : ''; ?>><?php echo sprintf(_('%s Days'), $window_days); ?></a><?php
     } ?>
 </div>
-<a href="<?php echo WEB_ROOT; ?>/reporting/renewal-calendar.php?show=domains" class="ms-2 small"><i class="bi bi-calendar3" aria-hidden="true"></i> <?php echo _('See them on a calendar'); ?></a>
+<a href="<?php echo WEB_ROOT; ?>/reporting/renewal-calendar.php?show=domains" class="ms-2 small"><i class="bi bi-calendar3" aria-hidden="true"></i> <?php echo _('See them on a calendar'); ?></a><?php
+// Renew or Drop, keeping the window (from the 5.01.0 database update, see DomainMOD\RenewOrDropReport)
+if (DomainMOD\RenewalDecision::isAvailable()) { ?>
+<a href="<?php echo WEB_ROOT; ?>/domains/renew-or-drop.php?days=<?php echo $days; ?>#domain-list" class="ms-2 small"><i class="bi bi-signpost-split" aria-hidden="true"></i> <?php echo _('Decide What to Renew or Drop'); ?></a><?php
+} ?>
 </div>
 
 <?php

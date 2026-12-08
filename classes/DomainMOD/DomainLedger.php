@@ -766,6 +766,7 @@ class DomainLedger
 
         return array('closed' => $closed, 'sold' => $sold, 'closing' => $closing, 'acquired' => $acquired,
             'acquired_purchase' => $acquire !== null, 'acquire_id' => $acquire !== null ? (int) $acquire['id'] : 0,
+            'acquire_value' => $acquire !== null ? $acquire['value'] : null,
             'method' => $acquire !== null ? (int) $acquire['method'] : 0, 'after_closing' => $period['after_closing'],
             'purchase' => $sum['purchase'], 'renewals' => $sum['renewals'], 'renewal_count' => $renewal_count,
             'other_costs' => $sum['other_costs'], 'sale_fees' => $sum['sale_fees'], 'sale_price' => $sum['sale_price'],

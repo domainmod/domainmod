@@ -50,6 +50,9 @@ $status_available = DomainMOD\DomainStatus::isAvailable($pdo);
 $show = is_string($_GET['show'] ?? null) ? $_GET['show'] : 'all';
 $show_values = array('all', 'overdue', 'soon', 'autorenew', 'nofee');
 if ($status_available) $show_values = array_merge($show_values, array('lock', 'registry'));
+// Renew or Drop's reason (DomainMOD\RenewalDecision): a domain marked to drop whose auto-renewal is still on
+$decision_available = DomainMOD\RenewalDecision::isAvailable($pdo);
+if ($decision_available) $show_values[] = 'dropping';
 if (!in_array($show, $show_values, true)) $show = 'all';
 
 $expiration_days = (int) $pdo->query("
@@ -131,6 +134,9 @@ if ($status_available) {
     $reasons['lock'] = array(_('Transfer Lock Off'), _('The transfer lock is off'), 'warning');
     $reasons['registry'] = array(_('Registry Hold or Deletion'), _('The registry has it on hold or is deleting or restoring it'), 'danger');
 }
+if ($decision_available) {
+    $reasons['dropping'] = array(_('Marked to Drop'), _('Marked to drop, but auto-renewal is on'), 'warning');
+}
 
 // The list's heading, also written to the export
 $list_heading = $show === 'all' ? _('All At-Risk Domains') : $reasons[$show][0];
@@ -140,6 +146,9 @@ if ($status_available) {
     $intro = sprintf(_('This report lists the live domains that might not renew: those expiring in the next %1$s days that have auto-renewal or the transfer lock turned off, are on hold at the registry, or are being deleted or restored by the registry, and all live domains past their expiry date.'), $risk_days) . ' ' . sprintf(_('This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use.'), $risk_days, $expiration_days_text);
 } else {
     $intro = sprintf(_('Domains that might not renew: those expiring in the next %1$s days with auto-renewal off, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use.'), $risk_days, $expiration_days_text);
+}
+if ($decision_available) {
+    $intro .= ' ' . _('Domains marked to drop on Renew or Drop are listed only when auto-renewal is on, or for a transfer lock or registry problem.');
 }
 
 // Domains with auto-renewal off that expire later aren't listed here either, so a line links to all of them on the
@@ -233,11 +242,15 @@ if ($list) $layout->addPageAction(_('Export Report'), $report_filename . '?expor
 <?php
 // The tiles count reasons, and a domain can have more than one, so a line first gives the number of domains behind them
 $total_at_risk = count($at_risk);
-$expiring_at_risk = $total_at_risk - $counts['overdue'];
-echo '<p class="domainmod-intro">' . sprintf(ngettext('%1$s at-risk domain: %2$s overdue and %3$s expiring in the next %4$s days.', '%1$s at-risk domains: %2$s overdue and %3$s expiring in the next %4$s days.', $total_at_risk), number_format($total_at_risk), number_format($counts['overdue']), number_format($expiring_at_risk), number_format($risk_days));
+// Counted by their expiry dates, never by the overdue reason, which a domain marked to drop doesn't have
+$expiring_at_risk = count(array_filter($at_risk, function ($row) use ($today) {
+    return $row->expiry_date >= $today;
+}));
+echo '<p class="domainmod-intro">' . sprintf(ngettext('%1$s at-risk domain: %2$s overdue and %3$s expiring in the next %4$s days.', '%1$s at-risk domains: %2$s overdue and %3$s expiring in the next %4$s days.', $total_at_risk), number_format($total_at_risk), number_format($total_at_risk - $expiring_at_risk), number_format($expiring_at_risk), number_format($risk_days));
 // Then how the tiles overlap: which of the domains still to renew have auto-renewal or the transfer lock off, and which
 // the registry has on hold or is deleting (Greg's choice, 2026-11-27, so every tile's number explains itself)
-foreach (array(DomainMOD\AtRiskSummary::domainsExpiring($counts, $expiring_at_risk, $risk_days), DomainMOD\AtRiskSummary::domainsRegistry($counts)) as $sentence) {
+foreach (array(DomainMOD\AtRiskSummary::domainsExpiring($counts, $expiring_at_risk, $risk_days), DomainMOD\AtRiskSummary::domainsRegistry($counts),
+    DomainMOD\AtRiskSummary::domainsDropping($counts)) as $sentence) {
     if ($sentence !== '') echo ' ' . htmlspecialchars($sentence, ENT_QUOTES, 'UTF-8');
 }
 if (array_sum($counts) > $total_at_risk) echo ' ' . _('A domain can have more than one reason, so the tiles can add up to more.');
@@ -250,6 +263,9 @@ echo '</p>'; ?>
     if ($status_available) {
         echo $dashboard->displayPanel(sprintf(_('Transfer Lock Off (%s days)'), $risk_days), $counts['lock'], 'warning', 'bi-unlock', '/reporting/domains/at-risk.php?show=lock#domain-list', _('At-Risk Domains'));
         echo $dashboard->displayPanel(_('Registry Hold or Deletion'), $counts['registry'], 'danger', 'bi-slash-circle', '/reporting/domains/at-risk.php?show=registry#domain-list', _('At-Risk Domains'));
+    }
+    if ($decision_available) {
+        echo $dashboard->displayPanel(_('Marked to Drop, Auto-Renewal On'), $counts['dropping'], 'warning', 'bi-signpost-split', '/reporting/domains/at-risk.php?show=dropping#domain-list', _('At-Risk Domains'));
     } ?>
 </div><?php
 // The lines under the cards sit together, so only the first has the gap above it and only the last the usual gap
@@ -264,8 +280,13 @@ $in_list = function ($key) use ($at_risk, $row_reasons) {
         return in_array($key, $row_reasons($row), true);
     }));
 };
+// The live domains with auto-renewal off that expire in the window, by their expiry dates, so one marked to drop (which
+// has no auto-renewal reason) is still counted
+$autorenew_in_window = count(array_filter($renewal_rows, function ($row) use ($today, $risk_end) {
+    return $row->autorenew != '1' && $row->expiry_date >= $today && $row->expiry_date <= $risk_end;
+}));
 if ($manual_count > 0) {
-    $in_window = DomainMOD\AtRiskSummary::inWindow($manual_count, $in_list('autorenew'), $risk_days);
+    $in_window = DomainMOD\AtRiskSummary::inWindow($manual_count, $autorenew_in_window, $risk_days);
     $under_tiles[] = htmlspecialchars(sprintf(ngettext('%s live domain has auto-renewal off.', '%s live domains have auto-renewal off.', $manual_count), number_format($manual_count)) . ($in_window !== '' ? ' ' . $in_window : ''), ENT_QUOTES, 'UTF-8')
         . ' <a href="' . WEB_ROOT . '/domains/?autorenew=off">' . _('View on the Domains list') . '</a>';
 }

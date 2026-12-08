@@ -111,6 +111,10 @@ if ($action == '') {
         echo $form->showDropdownOption('MFS', _('Mark as For Sale'), $action);
         echo $form->showDropdownOption('RFS', _('Remove from Sale'), $action);
     }
+    // Renew or Drop's action needs its database update's columns
+    if (DomainMOD\RenewalDecision::isAvailable()) {
+        echo $form->showDropdownOption('SRD', _('Set Renewal Decision'), $action);
+    }
     echo $form->showDropdownOption('AURNE', _('Mark as Auto-Renewal'), $action);
     echo $form->showDropdownOption('AURND', _('Mark as Manual Renewal'), $action);
     echo $form->showDropdownOption('PRVE', _('Mark as Private WHOIS'), $action);

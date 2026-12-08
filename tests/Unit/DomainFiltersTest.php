@@ -66,7 +66,7 @@ class DomainFiltersTest extends TestCase
                 $this->assertStringNotContainsString(':', str_replace(DomainRefreshSchedule::UNSET_TIME, '', DomainFilters::condition($key, $value)));
             }
         }
-        $this->assertCount(6, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
+        $this->assertCount(7, array_unique(array_map(array(DomainFilters::class, 'name'), array_keys(DomainFilters::FILTERS))));
         // Each choice's label, so the menu, the chips, and Export say what the filter does
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('autorenew'));
         $this->assertSame(array('on' => 'On', 'off' => 'Off'), DomainFilters::filterChoices('privacy'));
@@ -75,6 +75,23 @@ class DomainFiltersTest extends TestCase
         $this->assertSame(array('yes' => 'For Sale', 'no' => 'Not for Sale'), DomainFilters::filterChoices('forsale'));
         $this->assertSame(array('any' => 'Any Offers or Inquiries', 'open' => 'Open Offers or Inquiries',
             'none' => 'No Offers or Inquiries'), DomainFilters::filterChoices('offers'));
+        $this->assertSame(array('renew' => 'Renew', 'drop' => 'Drop', 'undecided' => 'Undecided',
+            'moved' => 'Date Moved Since Drop'), DomainFilters::filterChoices('decision'));
+    }
+
+    // The Renewal Decision filter compares the shared rule's state (RenewalDecision::currentSql()), so a Sold or Expired
+    // domain, whose state is a closed one, matches no choice
+    public function testTheRenewalDecisionConditions()
+    {
+        foreach (array('renew', 'drop', 'undecided', 'moved') as $value) {
+            $this->assertSame(" AND " . \DomainMOD\RenewalDecision::currentSql('d') . " = '" . $value . "' ",
+                DomainFilters::condition('decision', $value));
+        }
+        foreach (array('closed', 'closed_drop', 'all', array('drop'), '') as $value) {
+            $this->assertSame('', DomainFilters::condition('decision', $value));
+        }
+        // Without a database Renew or Drop's columns aren't there, so even a valid choice is dropped
+        $this->assertSame('', DomainFilters::normalize('decision', 'drop'));
     }
 
     // The Offers filter reads the offers log on the domain alone: any row, an Open or Countered one, or none

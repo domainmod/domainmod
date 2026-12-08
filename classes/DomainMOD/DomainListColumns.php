@@ -61,7 +61,9 @@ class DomainListColumns extends ListColumns
         // offers sorting first ascending)
         'offers' => array('s_display_domain_offers', array(DomainOffers::COUNT_SQL)),
         'highest_offer' => array('s_display_domain_highest_offer', array()),
-        'latest_offer' => array('s_display_domain_latest_offer', array(DomainOffers::LATEST_SQL)));
+        'latest_offer' => array('s_display_domain_latest_offer', array(DomainOffers::LATEST_SQL)),
+        // Renew or Drop's current decision (see RenewalDecision), sorted by its state's name
+        'renewal_decision' => array('s_display_domain_renewal_decision', array()));
 
     // The session values the columns and cells read, copied by sessionCopy()
     const SESSION_KEYS = array('s_display_domain_expiry_date', 's_display_domain_fee', 's_display_domain_tld',
@@ -69,7 +71,7 @@ class DomainListColumns extends ListColumns
         's_display_domain_host', 's_display_domain_category', 's_display_domain_owner', 's_display_domain_lock',
         's_display_domain_live_dns', 's_display_domain_health', 's_display_domain_for_sale', 's_display_domain_asking_price',
         's_display_domain_min_offer', 's_display_domain_listed_on', 's_display_domain_offers', 's_display_domain_highest_offer',
-        's_display_domain_latest_offer', 's_cdf_data',
+        's_display_domain_latest_offer', 's_display_domain_renewal_decision', 's_cdf_data',
         's_default_currency', 's_default_currency_symbol', 's_default_currency_symbol_order',
         's_default_currency_symbol_space', 's_read_only');
 
@@ -114,7 +116,7 @@ class DomainListColumns extends ListColumns
             'min_offer' => _('Minimum Offer') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
             'listed_on' => _('Listed On'), 'offers' => _('Offers'),
             'highest_offer' => _('Highest Offer') . ' (' . ($settings['s_default_currency'] ?? '') . ')',
-            'latest_offer' => _('Latest Offer'));
+            'latest_offer' => _('Latest Offer'), 'renewal_decision' => _('Renewal Decision'));
         foreach (self::OPTIONAL as $key => $optional) {
             if (($settings[$optional[0]] ?? '') == '1') {
                 // The Transfer Lock column's columns come with the 4.27.0 database update, whatever the session says
@@ -142,6 +144,11 @@ class DomainListColumns extends ListColumns
                     if (!self::offersAvailable()) continue;
                     // Written for no user's rates until useSortUser() names the user (only the list's endpoint sorts)
                     if ($key === 'highest_offer') $optional[1] = DomainOffers::highestSort(0);
+                }
+                // The Renewal Decision column comes with Renew or Drop's columns
+                if ($key === 'renewal_decision') {
+                    if (!self::decisionAvailable()) continue;
+                    $optional[1] = array(RenewalDecision::currentSql('d'));
                 }
                 $columns[] = array('key' => $key, 'title' => $titles[$key], 'sort' => $optional[1]);
             }
@@ -178,6 +185,16 @@ class DomainListColumns extends ListColumns
     {
         try {
             return DomainOffers::isAvailable();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    // Whether the shared database has Renew or Drop's columns (a database that can't be asked counts as no)
+    protected static function decisionAvailable()
+    {
+        try {
+            return RenewalDecision::isAvailable();
         } catch (\Throwable $e) {
             return false;
         }
@@ -384,6 +401,10 @@ class DomainListColumns extends ListColumns
 
             case 'latest_offer':
                 return htmlspecialchars((string) ($row->offer_latest ?? ''), ENT_QUOTES, 'UTF-8');
+
+            // The current decision as a badge (blank for Undecided), and a Sold or Expired domain's stored one, closed
+            case 'renewal_decision':
+                return RenewalDecision::badge((string) ($row->renewal_state ?? ''));
 
             default:
                 return $this->customFieldCell($column['field'], $row);

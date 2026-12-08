@@ -123,11 +123,14 @@ class Reporting
         $pdo = Database::getInstance()->cnxx;
         $status_columns = $with_status ? ", d.transfer_lock, (" . DomainStatus::findInSet(array_merge(DomainStatus::HOLD_CODES,
             DomainStatus::DELETION_CODES), 'd.epp_status') . ") AS registry_problem" : "";
+        // Renew or Drop's decision and the status it's read with (see RenewalDecision), once its columns are there, so the
+        // at-risk rules can leave a domain the user means to drop alone
+        $decision_columns = RenewalDecision::isAvailable($pdo) ? ", d.active, d.renewal_decision, d.renewal_decision_expiry" : "";
 
         $stmt = $pdo->prepare("
             SELECT d.id, d.domain, d.expiry_date, d.autorenew, d.privacy, r.name AS registrar_name,
                 o.name AS owner_name, ra.username, (f.id IS NOT NULL) AS has_fee, (cc.id IS NOT NULL) AS has_rate,
-                d.total_cost * cc.conversion AS converted_cost" . $status_columns . "
+                d.total_cost * cc.conversion AS converted_cost" . $status_columns . $decision_columns . "
             FROM domains AS d
             LEFT JOIN registrars AS r ON d.registrar_id = r.id
             LEFT JOIN registrar_accounts AS ra ON d.account_id = ra.id
@@ -452,11 +455,21 @@ class Reporting
      * The At-Risk Domains from renewalDomains() rows, the domains that might not renew: every overdue domain, and every
      * domain expiring from $today through $risk_end (the next 30 days) with auto-renewal off. With
      * renewalDomainsWithStatus() rows, a domain in that window without a transfer lock, or that the registry has on
-     * hold or is deleting or restoring, is at risk too (an overdue one is listed anyway).
+     * hold or is deleting or restoring, is at risk too (an overdue one is listed anyway). A domain marked to drop (see
+     * isDropping()) is listed only within the window, while auto-renewal is on, or for a transfer lock that's off while
+     * it's still to renew, or a registry problem.
      */
     public function atRiskDomains($rows, $today, $risk_end)
     {
         return array_values(array_filter($rows, function ($row) use ($today, $risk_end) {
+            // A domain the user means to drop (see RenewalDecision) isn't at risk of lapsing: within the window, it's
+            // listed only while auto-renewal is on (it may renew), or for a transfer lock that's off or a registry problem
+            if (self::isDropping($row)) {
+                if ($row->expiry_date > $risk_end) return false;
+                if ($row->autorenew == '1') return true;
+                return isset($row->transfer_lock) && (($row->expiry_date >= $today
+                    && (int) $row->transfer_lock === DomainStatus::LOCK_OFF) || (int) $row->registry_problem === 1);
+            }
             if ($row->expiry_date < $today) return true;
             if ($row->expiry_date > $risk_end) return false;
             if ($row->autorenew != '1') return true;
@@ -469,13 +482,25 @@ class Reporting
      * Why an At-Risk Domains row is listed, as the report's reason keys, in the report's order: overdue (past its expiry
      * date), soon (due from $today through $soon_end, the next DUE_SOON_DAYS days, when it's given), autorenew (auto-renewal off, only while it's still to renew), nofee (no fee, or no conversion rate for its
      * currency), and with renewalDomainsWithStatus() rows, lock (no transfer lock, only while it's still to renew) and
-     * registry (on hold, or being deleted or restored by the registry, whether overdue or not). The report's tiles, its
-     * badges, and the Dashboard's line all count these, so they always agree.
+     * registry (on hold, or being deleted or restored by the registry, whether overdue or not). A domain marked to drop
+     * has dropping (auto-renewal on, so its registrar may renew it) instead of overdue, soon, and autorenew. The
+     * report's tiles, its badges, and the Dashboard's line all count these, so they always agree.
      */
     public static function atRiskDomainReasons($row, $today, $soon_end = null)
     {
         $overdue = $row->expiry_date < $today;
         $keys = array();
+        // A domain marked to drop (see isDropping()) has none of the lapse reasons (overdue, soon, and auto-renewal off),
+        // and dropping instead while auto-renewal is on, overdue or not
+        if (self::isDropping($row)) {
+            if ($row->autorenew == '1') $keys[] = 'dropping';
+            if (!$row->has_fee || !$row->has_rate) $keys[] = 'nofee';
+            if (isset($row->transfer_lock)) {
+                if (!$overdue && (int) $row->transfer_lock === DomainStatus::LOCK_OFF) $keys[] = 'lock';
+                if ((int) $row->registry_problem === 1) $keys[] = 'registry';
+            }
+            return $keys;
+        }
         if ($overdue) $keys[] = 'overdue';
         if (!$overdue && $soon_end !== null && $row->expiry_date <= $soon_end) $keys[] = 'soon';
         if (!$overdue && $row->autorenew != '1') $keys[] = 'autorenew';
@@ -485,6 +510,17 @@ class Reporting
             if ((int) $row->registry_problem === 1) $keys[] = 'registry';
         }
         return $keys;
+    }
+
+    /*
+     * Whether a renewalDomains() row is a live domain whose current decision is Drop (RenewalDecision::current()), read
+     * once Renew or Drop's columns are there. A row without them never is.
+     */
+    public static function isDropping($row)
+    {
+        if (!isset($row->renewal_decision)) return false;
+        return RenewalDecision::current($row->renewal_decision, $row->renewal_decision_expiry, $row->expiry_date,
+            $row->active) === RenewalDecision::STATE_DROP;
     }
 
     /*

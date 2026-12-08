@@ -1014,12 +1014,15 @@ class RestoreRecovery
     }
 
     /*
-     * Domain investing (part 1, the for-sale details, part 2, the offers log, and part 3, Profit and Loss's ledger, see
-     * DomainInvesting) after a restore of a 5.01.0 or later database.
+     * Domain investing (part 1, the for-sale details, part 2, the offers log, part 3, Profit and Loss's ledger, and part 4,
+     * Renew or Drop's decision columns, see DomainInvesting) after a restore of a 5.01.0 or later database.
      * An older one is left alone: the next Upgrade Database drops and creates the tables as leftovers, and
      * DomainInvesting::isAvailable() is false until then, so no stale row is ever read.
      * - Each new column (DomainInvesting::COLUMN_DEFINITIONS) is repaired as healthCleanup() repairs its own: added when
-     *   missing, and changed back to its shape, step by step, only when every saved value fits.
+     *   missing, and changed back to its shape, step by step, only when every saved value fits. A part whose version
+     *   (DomainInvesting::PART_VERSIONS) is later than the restored database's is left alone. A renewal decision
+     *   without its expiry date or the day it was set (restored from a dump missing that column) is cleared to
+     *   Undecided, with a notice, since it can't be matched to a renewal.
      * - Each table (marketplaces, domain_listings, domain_offers, and domain_transactions) is decided as hostingLinksCleanup() decides its own: with a saved
      *   result, its rows are kept only when the import succeeded, the dump created the table, the table has its columns
      *   (those DomainInvesting::COLUMN_SHAPES lists in their expected shapes) and unique key, is one inserts can rely on
@@ -1061,6 +1064,9 @@ class RestoreRecovery
         $pdo->exec("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'");
         try {
             foreach (DomainInvesting::COLUMN_DEFINITIONS as $part => $part_tables) foreach ($part_tables as $table => $columns) {
+                // A part that comes with a later version than the restored one (DomainInvesting::PART_VERSIONS) is left
+                // out, so its columns are never added to an older database, and it stays off until Upgrade Database
+                if (version_compare($version, DomainInvesting::PART_VERSIONS[$part] ?? DomainInvesting::AVAILABLE_FROM, '<')) continue;
                 if (!in_array($table, $tables, true)) continue;
                 foreach ($columns as $column => $definition) {
                     list($type_sql, $default_sql, , $fits) = $definition;
@@ -1099,6 +1105,25 @@ class RestoreRecovery
             $stmt = $pdo->prepare("SET SESSION sql_mode = :mode");
             $stmt->bindValue('mode', $mode, \PDO::PARAM_STR);
             $stmt->execute();
+        }
+        /*
+         * A Renew or Drop decision restored without its expiry date or the day it was set (a dump missing one of those
+         * columns, which was just added empty) can't be matched to a renewal, so it's cleared to Undecided rather than
+         * shown for the wrong date. It's worked out from the rows, never from what this run added, so a retry after an
+         * interrupted restore clears the same rows. Every decision the app saves has both dates.
+         */
+        $decisions_cleared = 0;
+        // Only once the three columns are in their shape (one left as it was, with values that don't fit, can't take the
+        // write, and the part stays off until it's repaired)
+        $decision_left = array_filter($left, function ($column) {
+            return strpos($column, 'domains.renewal_decision') === 0;
+        });
+        if (in_array('domains', $tables, true) && !$decision_left
+            && !version_compare($version, DomainInvesting::PART_VERSIONS[DomainInvesting::DECISION], '<')) {
+            $decisions_cleared = (int) $pdo->exec("UPDATE `domains` SET `renewal_decision` = '" . RenewalDecision::UNDECIDED
+                . "', `renewal_decision_expiry` = '" . DomainInvesting::NOT_SET . "', `renewal_decision_date` = '" . DomainInvesting::NOT_SET
+                . "' WHERE `renewal_decision` <> '" . RenewalDecision::UNDECIDED . "' AND (`renewal_decision_expiry` <= '"
+                . DomainInvesting::NOT_SET . "' OR `renewal_decision_date` <= '" . DomainInvesting::NOT_SET . "')");
         }
         if ($added > 0 || $left) {
             (new Log('restore'))->warning('Domain investing columns repaired after a restore', array('Added' => $added,
@@ -1183,6 +1208,11 @@ class RestoreRecovery
         }
 
         $notices = array();
+        if ($decisions_cleared > 0) {
+            $notices[] = sprintf(ngettext("%s domain's renewal decision couldn't be restored with its expiry date, so it's Undecided. Choose again on Renew or Drop.",
+                "%s domains' renewal decisions couldn't be restored with their expiry dates, so they're Undecided. Choose again on Renew or Drop.",
+                $decisions_cleared), number_format($decisions_cleared));
+        }
         foreach (array_keys(self::INVESTING_TABLE_SHAPES) as $table) {
             if (!$shape_ok[$table]) {
                 $pdo->exec("DROP TABLE IF EXISTS `" . $table . "`");

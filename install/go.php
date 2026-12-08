@@ -293,6 +293,7 @@ try {
             `display_domain_offers` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_highest_offer` TINYINT(1) NOT NULL DEFAULT '0',
             `display_domain_latest_offer` TINYINT(1) NOT NULL DEFAULT '0',
+            `display_domain_renewal_decision` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_owner` TINYINT(1) NOT NULL DEFAULT '1',
             `display_ssl_provider` TINYINT(1) NOT NULL DEFAULT '0',
             `display_ssl_account` TINYINT(1) NOT NULL DEFAULT '1',
@@ -683,6 +684,9 @@ try {
             `for_sale_date` DATE NOT NULL DEFAULT '1970-01-01',
             `status_date` DATE NOT NULL DEFAULT '1970-01-01',
             `status_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
+            `renewal_decision` TINYINT(1) NOT NULL DEFAULT '0',
+            `renewal_decision_expiry` DATE NOT NULL DEFAULT '1970-01-01',
+            `renewal_decision_date` DATE NOT NULL DEFAULT '1970-01-01',
             `redirect_url` VARCHAR(2048) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '',
             `redirect_type` TINYINT(1) UNSIGNED NOT NULL DEFAULT '0',
             `redirect_revision` INT(10) UNSIGNED NOT NULL DEFAULT '0',
@@ -702,7 +706,8 @@ try {
             KEY `registrar_id` (`registrar_id`, `tld`),
             KEY `fee_id` (`fee_id`),
             KEY `account_id` (`account_id`),
-            KEY `for_sale` (`for_sale`, `domain`)
+            KEY `for_sale` (`for_sale`, `domain`),
+            KEY `renewal_decision` (`renewal_decision`, `renewal_decision_expiry`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
     // Domain investing: the Marketplaces list, seeded with Afternic and Sedo, each domain's listings, the offers log, and

@@ -48,6 +48,9 @@ class ChangeHistoryWriteSitesTest extends TestCase
         // Profit and Loss (5.01.0): the entry page's closing date, and DomainLedger's status_revision raise and imported
         // closing dates, each inside its caller's recorded action (status_revision itself isn't a recorded field)
         'domains/ledger.php', 'classes/DomainMOD/DomainLedger.php',
+        // Renew or Drop (5.01.0): a domain's renewal decision, and its Mark as Expired through Domain::writeExpired(), each
+        // captured and compared inside the page's own recorded action
+        'domains/renew-or-drop.php',
         'assets/zero-out-domain-fees.php', 'assets/zero-out-ssl-fees.php', 'bulk/cf/step-two/index.php',
         'bulk/main/index.php', 'classes/DomainMOD/CustomFieldSchema.php', 'classes/DomainMOD/Domain.php',
         'classes/DomainMOD/DomainQueue.php', 'classes/DomainMOD/DomainRefresh.php', 'classes/DomainMOD/Maintenance.php',

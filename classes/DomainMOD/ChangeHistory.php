@@ -200,7 +200,8 @@ class ChangeHistory
             'function' => 'text', 'notes' => 'long', 'autorenew' => 'int', 'privacy' => 'int', 'active' => 'int',
             'total_cost' => 'cost', 'redirect_url' => 'raw', 'redirect_type' => 'int', 'for_sale' => 'int',
             'asking_price' => 'text', 'min_offer' => 'text', 'sale_currency_id' => 'id', 'for_sale_date' => 'date',
-            'status_date' => 'date'),
+            'status_date' => 'date', 'renewal_decision' => 'int', 'renewal_decision_expiry' => 'date',
+            'renewal_decision_date' => 'date'),
         'ssl' => array('name' => 'text', 'domain_id' => 'id', 'subdomain_id' => 'id', 'account_id' => 'id', 'owner_id' => 'id',
             'ssl_provider_id' => 'id', 'type_id' => 'id', 'ip_id' => 'id', 'cat_id' => 'id', 'expiry_date' => 'date',
             'order_expiry_date' => 'date', 'notes' => 'long', 'active' => 'int', 'total_cost' => 'cost'),
@@ -275,6 +276,7 @@ class ChangeHistory
             'display_domain_health' => 'int', 'display_domain_for_sale' => 'int', 'display_domain_asking_price' => 'int',
             'display_domain_min_offer' => 'int', 'display_domain_listed_on' => 'int', 'display_domain_offers' => 'int',
             'display_domain_highest_offer' => 'int', 'display_domain_latest_offer' => 'int',
+            'display_domain_renewal_decision' => 'int',
             'display_ssl_owner' => 'int', 'display_ssl_provider' => 'int', 'display_ssl_account' => 'int',
             'display_ssl_domain' => 'int', 'display_ssl_type' => 'int', 'display_ssl_expiry_date' => 'int',
             'display_ssl_order_expiry_date' => 'int',
@@ -650,6 +652,12 @@ class ChangeHistory
         // The offers log's three Display Settings come with it (DomainOffers)
         if ($type === 'user_set' && !DomainOffers::isAvailable()) {
             unset($fields['display_domain_offers'], $fields['display_domain_highest_offer'], $fields['display_domain_latest_offer']);
+        }
+        // A domain's renewal decision and the Renewal Decision column's Display Setting come with Renew or Drop's columns
+        // (DomainInvesting's 'decision' part, see RenewalDecision)
+        if (in_array($type, array('domain', 'user_set'), true) && !RenewalDecision::isAvailable()) {
+            unset($fields['renewal_decision'], $fields['renewal_decision_expiry'], $fields['renewal_decision_date'],
+                $fields['display_domain_renewal_decision']);
         }
         // A certificate's subdomain comes with the 5.0.0 update's subdomains (Subdomains)
         if ($type === 'ssl' && !Subdomains::isAvailable()) unset($fields['subdomain_id']);

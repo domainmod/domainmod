@@ -237,7 +237,8 @@ class ReportFigures
                     if ($this->reporting->atRiskDomains(array($row), $today, $end)) {
                         $tally['at_risk']++;
                         $add_reasons(Reporting::atRiskDomainReasons($row, $today, $soon_end));
-                    } elseif ($row->expiry_date >= $today && $row->expiry_date <= $end) {
+                    } elseif ($row->expiry_date >= $today && $row->expiry_date <= $end && !Reporting::isDropping($row)) {
+                        // A domain marked to drop (Renew or Drop) isn't renewing, so it isn't counted
                         $tally['normal']++;
                     }
                 } else {
@@ -400,6 +401,19 @@ class ReportFigures
             $report = new ProfitLossReport($pdo, $user_id, $viewer, $today, false);
             return $report->yearFigures(substr($today, 0, 4)) + array('report' => $report);
         });
+    }
+
+    /*
+     * How many live domains due in the next UPCOMING_DAYS days (overdue ones included) are still Undecided on Renew or
+     * Drop (see RenewOrDropReport::undecidedCount()), leaving out the ones with no expiry date set, which can't be decided
+     * yet, for its Reporting tile, or null before the database update adds the decision columns
+     */
+    public function undecidedRenewals()
+    {
+        if (!RenewalDecision::isAvailable($this->pdo)) return null;
+        $today = $this->today('user');
+        $report = new RenewOrDropReport($this->pdo, $this->user_id, $today);
+        return $report->undecidedCount($this->time->userTodayPlusDays(self::UPCOMING_DAYS, $today));
     }
 
     // TLD Price Comparison's or SSL Price Comparison's potential yearly saving from Reporting::tldSavings() or

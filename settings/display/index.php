@@ -79,6 +79,10 @@ $domain_offers_offered = $domain_offers_available && ($_POST['domain_offers_offe
 $offer_columns = array('offers' => 'display_domain_offers', 'highest_offer' => 'display_domain_highest_offer',
     'latest_offer' => 'display_domain_latest_offer');
 $new_display_offers = array_fill_keys(array_values($offer_columns), '0');
+// Renew or Drop's Renewal Decision column (DomainMOD\RenewalDecision) the same way, once the database update adds it
+$domain_decision_available = DomainMOD\RenewalDecision::isAvailable($pdo);
+$domain_decision_offered = $domain_decision_available && ($_POST['domain_decision_offered'] ?? '') === '1';
+$new_display_domain_renewal_decision = '0';
 // The SSL list's Order Expiry column (DomainMOD\SslOrderDate) the same way, once the 5.01.0 database update is done
 $ssl_order_expiry_available = DomainMOD\SslOrderDate::isAvailable($pdo);
 $ssl_order_expiry_offered = $ssl_order_expiry_available && ($_POST['ssl_order_expiry_offered'] ?? '') === '1';
@@ -127,6 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     foreach ($offer_columns as $option => $column) {
         $new_display_offers[$column] = in_array($option, $domain_column_options, true) ? '1' : '0';
     }
+    $new_display_domain_renewal_decision = in_array('renewal_decision', $domain_column_options, true) ? '1' : '0';
 
     if (in_array("expiry", $ssl_column_options)) { $new_display_ssl_expiry_date = '1'; } else { $new_display_ssl_expiry_date = '0'; }
     if (in_array("order_expiry", $ssl_column_options)) { $new_display_ssl_order_expiry_date = '1'; } else { $new_display_ssl_order_expiry_date = '0'; }
@@ -200,6 +205,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
         if ($domain_health_offered) $history_columns[] = 'display_domain_health';
         if ($domain_for_sale_offered) $history_columns = array_merge($history_columns, array_values($for_sale_columns));
         if ($domain_offers_offered) $history_columns = array_merge($history_columns, array_values($offer_columns));
+        if ($domain_decision_offered) $history_columns[] = 'display_domain_renewal_decision';
         if ($ssl_order_expiry_offered) $history_columns[] = 'display_ssl_order_expiry_date';
         if ($hosting_offered) $history_columns = array_merge($history_columns, array_values($hosting_columns), array('number_of_hosting_services'));
         if ($getting_started_offered && $user->canHideGettingStarted()) $history_columns[] = 'display_getting_started';
@@ -329,6 +335,18 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
             foreach ($new_display_offers as $column => $value) {
                 $stmt->bindValue($column, $value, PDO::PARAM_INT);
             }
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+
+        }
+
+        if ($domain_decision_offered) {
+
+            $stmt = $pdo->prepare("
+                UPDATE user_settings
+                SET display_domain_renewal_decision = :display_domain_renewal_decision
+                WHERE user_id = :user_id");
+            $stmt->bindValue('display_domain_renewal_decision', $new_display_domain_renewal_decision, PDO::PARAM_INT);
             $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
             $stmt->execute();
 
@@ -472,6 +490,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
     if ($domain_offers_offered) {
         foreach ($new_display_offers as $column => $value) $_SESSION['s_' . $column] = $value;
     }
+    if ($domain_decision_offered) $_SESSION['s_display_domain_renewal_decision'] = $new_display_domain_renewal_decision;
     if ($ssl_order_expiry_offered) $_SESSION['s_display_ssl_order_expiry_date'] = $new_display_ssl_order_expiry_date;
     if ($hosting_offered) {
         $_SESSION['s_number_of_hosting_services'] = $new_number_of_hosting_services;
@@ -614,6 +633,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_number_of_domains !== 0 && $new
 
         }
 
+        if ($domain_decision_available) {
+
+            $stmt = $pdo->prepare("
+                SELECT display_domain_renewal_decision
+                FROM user_settings
+                WHERE user_id = :user_id");
+            $stmt->bindValue('user_id', $_SESSION['s_user_id'], PDO::PARAM_INT);
+            $stmt->execute();
+            $new_display_domain_renewal_decision = (string) ($stmt->fetchColumn() ?: '0');
+            $stmt->closeCursor();
+
+        }
+
         if ($ssl_order_expiry_available) {
 
             $stmt = $pdo->prepare("
@@ -700,12 +732,16 @@ if ($domain_offers_available) {
     echo $form->showMultipleSelectOption(_('Highest Offer'), 'highest_offer', $new_display_offers['display_domain_highest_offer']);
     echo $form->showMultipleSelectOption(_('Latest Offer'), 'latest_offer', $new_display_offers['display_domain_latest_offer']);
 }
+if ($domain_decision_available) {
+    echo $form->showMultipleSelectOption(_('Renewal Decision'), 'renewal_decision', $new_display_domain_renewal_decision);
+}
 echo $form->showMultipleSelectBottom('');
 if ($domain_lock_available) echo $form->showInputHidden('domain_lock_offered', '1');
 if ($domain_live_dns_available) echo $form->showInputHidden('domain_live_dns_offered', '1');
 if ($domain_health_available) echo $form->showInputHidden('domain_health_offered', '1');
 if ($domain_for_sale_available) echo $form->showInputHidden('domain_for_sale_offered', '1');
 if ($domain_offers_available) echo $form->showInputHidden('domain_offers_offered', '1');
+if ($domain_decision_available) echo $form->showInputHidden('domain_decision_offered', '1');
 
 $display_fields_shown = array();
 echo $form->showMultipleSelectTop('custom_domain_fields', _('Custom Domain Fields to Display'), '');

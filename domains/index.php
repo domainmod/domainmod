@@ -101,6 +101,9 @@ $investing_available = DomainMOD\DomainInvesting::isAvailable($pdo);
 // The Offers filter (DomainMOD\DomainOffers), only once the 5.01.0 database update has added the offers log
 $offers = DomainMOD\DomainFilters::normalize('offers', $_REQUEST['offers'] ?? '');
 $offers_available = DomainMOD\DomainOffers::isAvailable($pdo);
+// The Renewal Decision filter (DomainMOD\RenewalDecision), only once the database update has added Renew or Drop's columns
+$decision = DomainMOD\DomainFilters::normalize('decision', $_REQUEST['decision'] ?? '');
+$decision_available = DomainMOD\RenewalDecision::isAvailable($pdo);
 
 list($new_start_date, $new_end_date) = $date->splitAndCheckRange($daterange);
 
@@ -252,6 +255,15 @@ if ($export_data === 1 && !$offers_available && is_string($_GET['offers'] ?? nul
 
 }
 
+// The same for an export with a Renewal Decision filter once Renew or Drop's columns are gone
+if ($export_data === 1 && !$decision_available && is_string($_GET['decision'] ?? null) && $_GET['decision'] !== '') {
+
+    $_SESSION['s_message_danger'] .= htmlspecialchars(_("The Renewal Decision filter isn't available until the database is upgraded, so the export wasn't made. Check the list and export it again."), ENT_QUOTES, 'UTF-8') . '<BR>';
+    header('Location: index.php?' . http_build_query(array_diff_key($back_filters, array('decision' => true))));
+    exit;
+
+}
+
 // A segment that no longer exists (a link or tab from before it was deleted) is dropped, as if none were chosen. Its
 // stored domain list is read once, here, and handed to the filters, so it can't change between this check and them.
 $segment_list = null;
@@ -333,7 +345,7 @@ $domain_list->withHealth($export_data === 1 || ($_SESSION['s_display_domain_heal
 $list_state = array('pcid' => $pcid, 'oid' => $oid, 'dnsid' => $dnsid, 'ipid' => $ipid, 'hsid' => $hsid, 'rid' => $rid,
     'raid' => $raid, 'segid' => $segid, 'tld' => $tld, 'is_active' => $is_active, 'lock' => $lock, 'livedns' => $livedns,
     'health' => $health, 'redirect' => $redirect, 'autorenew' => $autorenew, 'privacy' => $privacy, 'sslcert' => $sslcert, 'refresh' => $refresh,
-    'forsale' => $forsale, 'mpid' => $mpid, 'offers' => $offers);
+    'forsale' => $forsale, 'mpid' => $mpid, 'offers' => $offers, 'decision' => $decision);
 $filter_parts = $domain_list->filterParts($list_state, $filter_search_for, $filter_start_date, $filter_end_date,
     $segment_list);
 
@@ -713,6 +725,15 @@ if ($export_data == 1) {
 
         }
 
+        if ($decision !== '') {
+
+            $search_filter_rows[] = array(
+                DomainMOD\DomainFilters::name('decision') . ':',
+                DomainMOD\DomainFilters::filterChoices('decision')[$decision]
+            );
+
+        }
+
         if ($filter_start_date != '' && $filter_start_date != 'YYYY-MM-DD') {
 
             $row_contents = array(
@@ -1066,6 +1087,8 @@ if ($export_data == 1) {
             $row_contents[$count++] = _('Highest Offer Currency');
             $row_contents[$count++] = _('Latest Offer');
         }
+        // Renew or Drop's current decision (DomainMOD\RenewalDecision), whatever the list shows, closed domains included
+        if ($decision_available) $row_contents[$count++] = _('Renewal Decision');
         $row_contents[$count++] = _('Category');
         $row_contents[$count++] = _('Category Stakeholder');
         $row_contents[$count++] = _('Owner');
@@ -1191,6 +1214,9 @@ if ($export_data == 1) {
                     $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['highest_amount'];
                     $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['highest_currency'];
                     $row_contents[$count++] = $offer_summary === null ? '' : (string) $offer_summary['latest'];
+                }
+                if ($decision_available) {
+                    $row_contents[$count++] = DomainMOD\RenewalDecision::label((string) ($row->renewal_state ?? ''));
                 }
                 $row_contents[$count++] = $row->category_name;
                 $row_contents[$count++] = $row->stakeholder;
@@ -1393,6 +1419,7 @@ if ($refresh !== '') $filter_toolbar->addFilter('refresh', $refresh, '', DomainM
 if ($forsale !== '') $filter_toolbar->addFilter('forsale', $forsale, '', DomainMOD\DomainFilters::filterChoices('forsale')[$forsale], DomainMOD\DomainFilters::name('forsale'));
 if ($mpid !== 0) $filter_toolbar->addFilter('mpid', $mpid, 0, $filter_name("SELECT `name` FROM marketplaces WHERE id = :id", $mpid), _('Listed On'));
 if ($offers !== '') $filter_toolbar->addFilter('offers', $offers, '', DomainMOD\DomainFilters::filterChoices('offers')[$offers], DomainMOD\DomainFilters::name('offers'));
+if ($decision !== '') $filter_toolbar->addFilter('decision', $decision, '', DomainMOD\DomainFilters::filterChoices('decision')[$decision], DomainMOD\DomainFilters::name('decision'));
 // The custom field filters' chips, and the keys that let the next request check their fields: the field set's (cff)
 // on every address, and the filters' own (cfk) on the state and export addresses
 $cf->addChips($filter_toolbar, $cf_state);
@@ -1863,6 +1890,22 @@ if ($_SESSION['s_has_domain'] == '1' && $_SESSION['s_has_registrar'] == '1' && $
                 }
 
 
+                // RENEWAL DECISION (DomainMOD\DomainFilters and DomainMOD\RenewalDecision), once the database update has
+                // added Renew or Drop's columns
+                if ($decision_available) {
+
+                    echo $form->showDropdownTop('decision', DomainMOD\DomainFilters::name('decision'), '', '', '');
+                    echo $form->showDropdownOption('', DomainMOD\DomainFilters::name('decision') . ' - ' . DomainMOD\Format::toUpper(_('All')), 'null');
+                    foreach (DomainMOD\DomainFilters::filterChoices('decision') as $decision_value => $decision_label) {
+
+                        echo $form->showDropdownOption($decision_value, $decision_label, $decision);
+
+                    }
+                    echo $form->showDropdownBottom('');
+
+                }
+
+
                 // CUSTOM FIELDS
                 echo $cf->panelHtml($form, $cf_state); ?>
 
@@ -2068,7 +2111,7 @@ if ($result) {
         $domain_filters_active = $segid !== 0 || $pcid !== 0 || $oid !== 0 || $dnsid !== 0 || $ipid !== 0 || $hsid !== 0
             || $rid !== 0 || $raid !== 0 || $tld != '' || $list_has_range || $list_has_search || $is_active != 'LIVE'
             || $cf_state !== array() || $lock !== '' || $livedns !== '' || $health !== '' || $redirect !== '' || $autorenew !== '' || $privacy !== '' || $sslcert !== ''
-            || $refresh !== '' || $forsale !== '' || $mpid !== 0 || $offers !== '';
+            || $refresh !== '' || $forsale !== '' || $mpid !== 0 || $offers !== '' || $decision !== '';
 
         // The list shows every domain, with or without a fee, so a domain the filters match that doesn't show was dropped
         // by one of the list's other joins (such as missing custom field data). This count reads
@@ -2129,6 +2172,10 @@ if ($result) {
 // whatever the filters are. Like the Changes button, it stays when the filters leave the list empty.
 if ($investing_available && DomainMOD\DomainInvesting::forSaleCount($pdo) > 0) {
     $layout->addPageAction(_('For Sale'), $web_root . '/domains/for-sale.php', 'bi-tag');
+}
+// Renew or Drop, once the database update adds its decision columns (see DomainMOD\RenewOrDropReport)
+if (DomainMOD\RenewalDecision::isAvailable($pdo)) {
+    $layout->addPageAction(_('Renew or Drop'), $web_root . '/domains/renew-or-drop.php', 'bi-signpost-split');
 } ?>
 <?php require_once DIR_INC . '/layout/footer.inc.php';  //@formatter:on ?>
 <?php require_once DIR_INC . '/layout/date-range-picker-footer.inc.php'; ?>

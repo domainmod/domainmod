@@ -209,9 +209,10 @@ if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' 
     }
 }
 
-// The same for a list saved with a For Sale, Listed On, or Offers filter or a for-sale column (5.01.0, see
-// DomainMOD\DomainInvesting), when a restore of an older backup has removed what it reads: each domain investing part
-// the saved SQL names is checked, the offers log only through DomainMOD\DomainOffers::isAvailable() (it needs both parts)
+// The same for a list saved with a For Sale, Listed On, Offers, or Renewal Decision filter or a for-sale column (5.01.0,
+// see DomainMOD\DomainInvesting), when a restore of an older backup has removed what it reads: each domain investing
+// part the saved SQL names is checked, the offers log only through DomainMOD\DomainOffers::isAvailable() (it needs both
+// parts)
 if ($raw_list_message === '' && $raw_list_known && $raw_list_type === 'domains' && is_string($raw_list_from_sql)) {
 
     foreach (DomainMOD\DomainInvesting::sqlUsesInvesting($raw_list_from_sql) as $raw_list_part) {

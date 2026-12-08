@@ -471,8 +471,10 @@ class Email
         $date = $this->time->timeBasicPlusDays($this->number_of_days);
         $pdo = $this->deeb->cnxx;
 
+        // With Renew or Drop's columns (see RenewalDecision), each domain's decision, so one marked to drop is marked so
         $stmt = $pdo->prepare("
-            SELECT id, expiry_date, domain
+            SELECT id, expiry_date, domain" . (RenewalDecision::isAvailable($pdo)
+                ? ", active, renewal_decision, renewal_decision_expiry" : "") . "
             FROM domains
             WHERE active NOT IN ('0', '10')
               AND expiry_date <= :date
@@ -639,6 +641,24 @@ class Email
         return $message;
     }
 
+    /*
+     * Whether an expiry email row is a domain whose current decision is Drop (see RenewalDecision::current()), marked
+     * "*DROPPING*" in both versions. A row read without the decision columns never is.
+     */
+    public static function isDropping($row_domains)
+    {
+        if (!isset($row_domains->renewal_decision)) return false;
+        return RenewalDecision::current($row_domains->renewal_decision, $row_domains->renewal_decision_expiry,
+            $row_domains->expiry_date, $row_domains->active) === RenewalDecision::STATE_DROP;
+    }
+
+    // The "*DROPPING*" mark for a domain marked to drop, as the overdue mark is written
+    public static function droppingMark()
+    {
+        // TRANSLATORS: Shown in capitals in the expiry email beside a domain marked Drop on Renew or Drop
+        return '*' . Format::toUpper(_('Dropping')) . '*';
+    }
+
     public function showDomainsHtml($result_domains, $timestamp_basic)
     {
         ob_start();
@@ -650,12 +670,14 @@ class Email
                     <font color="#CC0000"><?php echo $row_domains->expiry_date; ?></font>&nbsp;&nbsp;<a
                         href="<?php echo $this->full_url; ?>/domains/edit.php?did=<?php echo $row_domains->id;
                         ?>"><?php echo $row_domains->domain; ?></a>&nbsp;&nbsp;<font
-                        color="#CC0000">*<?php echo Format::toUpper(_('Expired')); ?>*</font><BR><?php
+                        color="#CC0000">*<?php echo Format::toUpper(_('Expired')); ?>*</font><?php
+                    if (self::isDropping($row_domains)) { ?>&nbsp;&nbsp;<?php echo self::droppingMark(); } ?><BR><?php
                 } else { ?>
 
                     <?php echo $row_domains->expiry_date; ?>&nbsp;&nbsp;<a href="<?php echo $this->full_url;
                     ?>/domains/edit.php?did=<?php echo $row_domains->id; ?>"><?php echo $row_domains->domain;
-                        ?></a><BR><?php
+                        ?></a><?php
+                    if (self::isDropping($row_domains)) { ?>&nbsp;&nbsp;<?php echo self::droppingMark(); } ?><BR><?php
                 }
             }
         }
@@ -669,9 +691,11 @@ class Email
             $message .= "[" . Format::toUpper(_('Domains')) . "]\n";
             foreach ($result_domains as $row_domains) {
                 if ($row_domains->expiry_date < $timestamp_basic) {
-                    $message .= $row_domains->expiry_date . " - " . $row_domains->domain . " *" . Format::toUpper(_('Expired')) . "*\n";
+                    $message .= $row_domains->expiry_date . " - " . $row_domains->domain . " *" . Format::toUpper(_('Expired')) . "*"
+                        . (self::isDropping($row_domains) ? " " . self::droppingMark() : "") . "\n";
                 } else {
-                    $message .= $row_domains->expiry_date . " - " . $row_domains->domain . "\n";
+                    $message .= $row_domains->expiry_date . " - " . $row_domains->domain
+                        . (self::isDropping($row_domains) ? " " . self::droppingMark() : "") . "\n";
                 }
             }
             $message .= "\n";

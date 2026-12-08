@@ -23,6 +23,7 @@ namespace DomainMOD\Tests\Unit;
 use DomainMOD\DomainInvesting;
 use DomainMOD\RestoreRecovery;
 use DomainMOD\Tests\Support\RecordingPdo;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 /*
@@ -56,7 +57,7 @@ class RestoreInvestingTest extends TestCase
     // AUTO_INCREMENT apart from the one $no_auto names (whose id has a default of 0 instead when $id_default), and no unique
     // index beyond each table's own apart from one more on the table $extra_unique names
     private function database($version, $broken = '', $count = 3, $mistyped = '', $myisam = '', $no_auto = '', $extra_unique = '',
-        $id_default = false)
+        $id_default = false, $missing_column = '')
     {
         // Every part's expected column shapes, by table
         $shapes = array();
@@ -94,7 +95,9 @@ class RestoreInvestingTest extends TestCase
             "TABLE_NAME IN ('domains', 'settings', 'user_settings', 'marketplaces', 'domain_listings', 'domain_offers', 'domain_transactions')" => array(array(
                 array('t' => 'domains'), array('t' => 'settings'), array('t' => 'user_settings'), array('t' => 'marketplaces'),
                 array('t' => 'domain_listings'), array('t' => 'domain_offers'), array('t' => 'domain_transactions'))),
-            'COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT' => function ($sql, $params) use ($shapes) {
+            'COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT' => function ($sql, $params) use ($shapes, $missing_column) {
+                // $missing_column ('table.column') is one the restored dump didn't have
+                if ($params['table_name'] . '.' . $params['column_name'] === $missing_column) return array();
                 $shape = $shapes[$params['table_name']][$params['column_name']] ?? null;
                 return $shape === null ? array() : array(array('t' => $shape[0], 'n' => $shape[1], 'd' => $shape[2]));
             },
@@ -125,6 +128,50 @@ class RestoreInvestingTest extends TestCase
             }
         }
         return $kinds;
+    }
+
+    // A renewal decision restored without its expiry date or the day it was set can't be matched to a renewal, so it's
+    // cleared to Undecided, with a notice, worked out from the rows (so a retry clears the same ones), and a missing
+    // column is added first
+    #[RunInSeparateProcess]
+    public function testADecisionWithoutItsDatesIsCleared(): void
+    {
+        if (!defined('DEBUG_MODE')) define('DEBUG_MODE', 0);
+        $clear = "UPDATE `domains` SET `renewal_decision` = '0', `renewal_decision_expiry` = '1970-01-01', `renewal_decision_date` = '1970-01-01'"
+            . " WHERE `renewal_decision` <> '0' AND (`renewal_decision_expiry` <= '1970-01-01' OR `renewal_decision_date` <= '1970-01-01')";
+        $pdo = $this->database('5.01.0', '', 3, '', '', '', '', false, 'domains.renewal_decision_expiry');
+        RestoreRecovery::investingCleanup($pdo, 'r1');
+        $sql = array_column($pdo->log, 'sql');
+        $added = array_search("ALTER TABLE `domains` ADD `renewal_decision_expiry` DATE NOT NULL DEFAULT '1970-01-01'", $sql, true);
+        $cleared = array_search($clear, $sql, true);
+        $this->assertNotFalse($added);
+        $this->assertNotFalse($cleared);
+        $this->assertGreaterThan($added, $cleared, 'the column is added before the rows are cleared');
+        // A restore with every column runs the same statement, which clears only rows without their dates
+        $pdo = $this->database('5.01.0');
+        RestoreRecovery::investingCleanup($pdo, 'r1');
+        $this->assertContains($clear, array_column($pdo->log, 'sql'));
+        // A database older than the part is left alone
+        $pdo = $this->database('5.0.0');
+        RestoreRecovery::investingCleanup($pdo, 'r1');
+        $this->assertNotContains($clear, array_column($pdo->log, 'sql'));
+    }
+
+    // The clean-up's statement, run on rows, clears only decisions without both dates
+    public function testTheClearOutClearsOnlyDecisionsWithoutTheirDates(): void
+    {
+        if (!extension_loaded('pdo_sqlite')) $this->markTestSkipped('pdo_sqlite is not loaded');
+        $source = file_get_contents(DIR_ROOT . '/classes/DomainMOD/RestoreRecovery.php');
+        $this->assertSame(1, preg_match('/WHERE `renewal_decision` <> \'" \. RenewalDecision::UNDECIDED \. "\' AND \(`renewal_decision_expiry` <= \'"/', $source));
+        $pdo = new \PDO('sqlite::memory:');
+        $pdo->exec("CREATE TABLE domains (id, renewal_decision, renewal_decision_expiry, renewal_decision_date)");
+        $pdo->exec("INSERT INTO domains VALUES (1, '2', '2026-12-20', '2026-12-01'), (2, '1', '1970-01-01', '2026-12-01'),
+            (3, '2', '2026-12-20', '1970-01-01'), (4, '0', '1970-01-01', '1970-01-01'), (5, '1', '2027-01-05', '2026-11-30')");
+        $count = $pdo->exec("UPDATE `domains` SET `renewal_decision` = '0', `renewal_decision_expiry` = '1970-01-01', `renewal_decision_date` = '1970-01-01'"
+            . " WHERE `renewal_decision` <> '0' AND (`renewal_decision_expiry` <= '1970-01-01' OR `renewal_decision_date` <= '1970-01-01')");
+        $this->assertSame(2, $count);
+        $this->assertSame(array('1' => '2', '2' => '0', '3' => '0', '4' => '0', '5' => '1'),
+            array_map('strval', $pdo->query("SELECT id, renewal_decision FROM domains ORDER BY id")->fetchAll(\PDO::FETCH_KEY_PAIR)));
     }
 
     // Below 5.01.0 nothing is touched: the next Upgrade Database drops and creates the tables as leftovers

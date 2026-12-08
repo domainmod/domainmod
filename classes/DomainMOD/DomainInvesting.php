@@ -29,17 +29,28 @@ namespace DomainMOD;
  * (domain_listings), the for-sale columns on domains, the For Sale List's four settings, and the four Domains list
  * Display Settings. Part 2, 'offers', is the offers log (domain_offers, see DomainOffers) and its three Domains list
  * Display Settings. Part 3, 'ledger', is Profit and Loss (domain_transactions, see DomainLedger), each domain's
- * status_date and status_revision, and settings.record_renewals.
+ * status_date and status_revision, and settings.record_renewals. Part 4, 'decision', is Renew or Drop (see
+ * RenewalDecision): each domain's renewal decision, the expiry date it was made for, and the day it was set, and the
+ * Domains list's Renewal Decision Display Setting.
  */
 class DomainInvesting
 {
-    // The database version that adds the parts (see isAvailable())
+    // The database version that adds the first parts (see tableExists())
     const AVAILABLE_FROM = '5.01.0';
 
     // The parts
     const FOR_SALE = 'for_sale';
     const OFFERS = 'offers';
     const LEDGER = 'ledger';
+    const DECISION = 'decision';
+
+    // The database version each part comes with (see isAvailable() and RestoreRecovery::investingCleanup()), so a
+    // database restored from a version before a part's never has that part's columns repaired into it
+    const PART_VERSIONS = array(self::FOR_SALE => '5.01.0', self::OFFERS => '5.01.0', self::LEDGER => '5.01.0',
+        self::DECISION => '5.01.0');
+
+    // The Renewal Decision filter's key on domains (see DomainFilters), added with the decision part's columns
+    const DECISION_KEY_SQL = "KEY `renewal_decision` (`renewal_decision`, `renewal_decision_expiry`)";
 
     // The empty date, as the other date columns use it
     const NOT_SET = '1970-01-01';
@@ -132,7 +143,14 @@ class DomainInvesting
                 'revision' => array('int unsigned', 'NO', '0'),
                 'created_by' => array('int unsigned', 'NO', '0'),
                 'insert_time' => array('datetime', 'NO', '1970-01-01 00:00:00'),
-                'update_time' => array('datetime', 'NO', '1970-01-01 00:00:00'))));
+                'update_time' => array('datetime', 'NO', '1970-01-01 00:00:00'))),
+        self::DECISION => array(
+            'domains' => array(
+                'renewal_decision' => array('tinyint', 'NO', '0'),
+                'renewal_decision_expiry' => array('date', 'NO', self::NOT_SET),
+                'renewal_decision_date' => array('date', 'NO', self::NOT_SET)),
+            'user_settings' => array(
+                'display_domain_renewal_decision' => array('tinyint', 'NO', '0'))));
 
     /*
      * The new columns' definitions, by part, for the update block and the restore recovery's repair (see
@@ -186,7 +204,18 @@ class DomainInvesting
                     "CONCAT('', `status_revision`) REGEXP '^[0-9]{1,10}$' AND `status_revision` <= 4294967295")),
             'settings' => array(
                 'record_renewals' => array('TINYINT(1)', "'1'", 'for_sale_language',
-                    "CONCAT('', `record_renewals`) REGEXP '^-?[0-9]{1,3}$' AND `record_renewals` BETWEEN -128 AND 127"))));
+                    "CONCAT('', `record_renewals`) REGEXP '^-?[0-9]{1,3}$' AND `record_renewals` BETWEEN -128 AND 127"))),
+        self::DECISION => array(
+            'domains' => array(
+                'renewal_decision' => array('TINYINT(1)', "'0'", 'status_revision',
+                    "CONCAT('', `renewal_decision`) REGEXP '^-?[0-9]{1,3}$' AND `renewal_decision` BETWEEN -128 AND 127"),
+                'renewal_decision_expiry' => array('DATE', "'" . self::NOT_SET . "'", 'renewal_decision',
+                    "CAST(`renewal_decision_expiry` AS CHAR) REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"),
+                'renewal_decision_date' => array('DATE', "'" . self::NOT_SET . "'", 'renewal_decision_expiry',
+                    "CAST(`renewal_decision_date` AS CHAR) REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'")),
+            'user_settings' => array(
+                'display_domain_renewal_decision' => array('TINYINT(1)', "'0'", 'display_domain_latest_offer',
+                    "CONCAT('', `display_domain_renewal_decision`) REGEXP '^-?[0-9]{1,3}$' AND `display_domain_renewal_decision` BETWEEN -128 AND 127"))));
 
     // Each part's new tables (see tableSql()), in the order they're created
     const TABLES = array(self::FOR_SALE => array('marketplaces', 'domain_listings'), self::OFFERS => array('domain_offers'),
@@ -213,8 +242,8 @@ class DomainInvesting
     protected static $unsound = array();
 
     /*
-     * Whether the database has a part ($part, FOR_SALE by default): version AVAILABLE_FROM or later, every one of the
-     * part's new columns and tables in its expected shape, and its SOUND_TABLES sound. Worked out once per request for
+     * Whether the database has a part ($part, FOR_SALE by default): the part's version (PART_VERSIONS) or later, every one
+     * of the part's new columns and tables in its expected shape, and its SOUND_TABLES sound. Worked out once per request for
      * each connection, and false if it can't be read.
      */
     public static function isAvailable($pdo = null, $part = self::FOR_SALE)
@@ -234,7 +263,7 @@ class DomainInvesting
             $version = (string) $pdo->query("
                 SELECT db_version
                 FROM settings")->fetchColumn();
-            $available = $version !== '' && version_compare($version, self::AVAILABLE_FROM, '>=')
+            $available = $version !== '' && version_compare($version, self::PART_VERSIONS[$part] ?? self::AVAILABLE_FROM, '>=')
                 && DomainHealth::shapeProblems($pdo, self::COLUMN_SHAPES[$part]) === array();
             foreach (self::SOUND_TABLES[$part] ?? array() as $table) {
                 if (!$available) break;
@@ -846,10 +875,11 @@ class DomainInvesting
 
     /*
      * The domain investing parts a saved list's SQL reads (FOR_SALE for the for-sale columns or domain_listings, OFFERS
-     * for domain_offers), so Raw List can tell a list saved before a restore of an older backup (see raw.php). Quoted
-     * values, such as a keyword, are left out first, so a keyword that names a column isn't taken for one, and
-     * domain_offers counts only as a table (after FROM or JOIN), so a custom field named domain_offers, which the SQL
-     * names as a column, isn't taken for it.
+     * for domain_offers, and DECISION for the renewal decision columns), so Raw List can tell a list saved before a
+     * restore of an older backup (see raw.php). Quoted values, such as a keyword, are left out first, so a keyword that
+     * names a column isn't taken for one, domain_offers counts only as a table (after FROM or JOIN), so a custom field
+     * named domain_offers, which the SQL names as a column, isn't taken for it, and the decision columns count only on
+     * the domains table (d.), never a custom field of the same name.
      */
     public static function sqlUsesInvesting($sql)
     {
@@ -859,6 +889,7 @@ class DomainInvesting
             $parts[] = self::FOR_SALE;
         }
         if (preg_match('/\b(FROM|JOIN)\s+`?domain_offers\b/i', $sql) === 1) $parts[] = self::OFFERS;
+        if (preg_match('/\bd\.renewal_decision(_expiry|_date)?\b/', $sql) === 1) $parts[] = self::DECISION;
         return $parts;
     }
 

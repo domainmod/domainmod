@@ -144,6 +144,10 @@ $for_sale_count = $figures->forSaleCount();
 // ReportFigures::profitLossThisYear()), or null before the ledger is there (the 5.01.0 database update)
 $profit_loss = $figures->profitLossThisYear();
 
+// How many domains overdue or due in the next 30 days are still Undecided on Renew or Drop (see
+// ReportFigures::undecidedRenewals()), or null before the 5.01.0 database update adds the decision columns
+$undecided_count = $figures->undecidedRenewals();
+
 // Profit and Loss's figure: this year's profit or loss in the user's currency, shown as the report shows it (exact, in
 // the currency it was worked out in), "Broke even this year" when it nets to zero, "Nothing recorded this year" (as the
 // report says "Nothing Recorded Yet") with no entries this year, or no figure when every entry this year is left out
@@ -222,9 +226,9 @@ if ($attention_clear) { ?>
             $ssl_saving !== null && round($ssl_saving['total'], 2) > 0 ? array('text' => sprintf(_('Save %s a year'), $money($ssl_saving['total'])),
                 'spoken' => sprintf(_('save %s a year'), $money($ssl_saving['total'])), 'tone' => '') : array())), 'bi-tags'); ?>
 </div><?php
-// Domain Investing (Greg's choice, 2026-12-06): the domains for sale and Profit and Loss side by side, after Costs,
-// shown once either is there
-if ($for_sale_count !== null || $profit_loss !== null) { ?>
+// Domain Investing (Greg's choice, 2026-12-06): the domains for sale, Profit and Loss, and Renew or Drop side by side,
+// after Costs, shown once any of them is there
+if ($for_sale_count !== null || $profit_loss !== null || $undecided_count !== null) { ?>
 <h2 class="h5 mt-4 mb-3"><?php echo _('Domain Investing'); ?></h2>
 <div class="row g-3"><?php
     // The domains for sale, a tile that opens the Domains for Sale page with its downloads
@@ -237,6 +241,13 @@ if ($for_sale_count !== null || $profit_loss !== null) { ?>
     if ($profit_loss !== null) {
         echo $layout->landingTile('/reporting/domains/profit-loss.php', _('Profit and Loss'), _('What each domain cost and earned, by domain, period, or group'), 'bi-graph-up-arrow', 'secondary',
             $profit_loss_figure($profit_loss));
+    }
+
+    // Renew or Drop (from the 5.01.0 database update, see DomainMOD\RenewOrDropReport), with how many domains overdue or
+    // due in the next 30 days are still Undecided
+    if ($undecided_count !== null) {
+        echo $layout->landingTile('/domains/renew-or-drop.php?days=' . DomainMOD\ReportFigures::UPCOMING_DAYS, _('Renew or Drop'), _('Decide which domains to renew and which to let go before each renewal'), 'bi-signpost-split', 'secondary',
+            sprintf(ngettext('%1$s undecided domain, overdue or due in the next %2$s days', '%1$s undecided domains, overdue or due in the next %2$s days', $undecided_count), number_format($undecided_count), DomainMOD\ReportFigures::UPCOMING_DAYS));
     } ?>
 </div><?php
 } ?>

@@ -1858,6 +1858,11 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     text-align: start;
     font-weight: inherit;
 }
+/* Renew or Drop's Renew and Drop buttons (js/renew-or-drop.js) share a minimum width of 5.5rem, so the pair lines up
+   from row to row. A longer translated label makes its button wider. */
+.domainmod-decision-toggle .btn {
+    min-width: 5.5rem;
+}
 
 /* On paper (printing, or saving as a PDF) nothing scrolls, so the box lets the table fit the page instead: every value
    may wrap, and the first column is no longer pinned */
@@ -2398,6 +2403,25 @@ main > a:not([class]) {
     --bs-btn-hover-border-color: #565e64;
     --bs-btn-active-bg: #565e64;
     --bs-btn-active-border-color: #565e64;
+}
+/* Light mode: the outline success and danger buttons in Bootstrap's next shades down, since its green (#198754) and red
+   (#dc3545) text fall just short of 4.5:1 on a list's striped rows (WCAG 1.4.3). Hovered or pressed, they fill with
+   the same darker shade, with white text. */
+[data-bs-theme="light"] .btn-outline-success {
+    --bs-btn-color: #146c43;
+    --bs-btn-border-color: #146c43;
+    --bs-btn-hover-bg: #146c43;
+    --bs-btn-hover-border-color: #146c43;
+    --bs-btn-active-bg: #146c43;
+    --bs-btn-active-border-color: #146c43;
+}
+[data-bs-theme="light"] .btn-outline-danger {
+    --bs-btn-color: #b02a37;
+    --bs-btn-border-color: #b02a37;
+    --bs-btn-hover-bg: #b02a37;
+    --bs-btn-hover-border-color: #b02a37;
+    --bs-btn-active-bg: #b02a37;
+    --bs-btn-active-border-color: #b02a37;
 }
 
 /* The main content area (header.inc.php) can take focus: AdminLTE lets it scroll, so Chromium makes it focusable, and

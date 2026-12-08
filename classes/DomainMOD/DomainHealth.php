@@ -411,7 +411,11 @@ class DomainHealth
 
         switch ($check) {
             case 'renewal':
-                return "(CASE WHEN " . $o . ".expiry_date < " . $today . " THEN 2 WHEN " . $o . ".expiry_date <= " . $soon
+                // A domain whose current decision is Drop (Renew or Drop, see RenewalDecision) is meant to lapse, so it's
+                // OK, or a warning while auto-renewal is on (its registrar may renew it), once the decision columns are there
+                $drop = RenewalDecision::isAvailable() ? " WHEN " . RenewalDecision::currentSql($o) . " = '"
+                    . RenewalDecision::STATE_DROP . "' THEN (CASE WHEN " . $o . ".autorenew = 1 THEN 1 ELSE 0 END)" : "";
+                return "(CASE" . $drop . " WHEN " . $o . ".expiry_date < " . $today . " THEN 2 WHEN " . $o . ".expiry_date <= " . $soon
                     . " AND " . $o . ".autorenew <> 1 THEN 1 ELSE 0 END " . self::SQL_MARKER . ")";
             case 'lock':
                 return "(CASE WHEN " . $o . ".epp_status_time = " . $unset . " THEN NULL WHEN " . $o . ".transfer_lock = "
@@ -525,15 +529,17 @@ class DomainHealth
     }
 
     /*
-     * The health signature: the user's date and time zone, the turned-on checks, and the checks that are built, which
-     * are all written into the health SQL. A saved or drawn list with a Health or Redirect filter is only used again
+     * The health signature: the user's date and time zone, the turned-on checks, the checks that are built, and whether
+     * the Renewal check reads Renew or Drop's decisions, which are all written into the health SQL. A saved or drawn list with a Health or Redirect filter is only used again
      * while it matches.
      */
     public static function signature()
     {
         $dates = self::dates();
         return substr(hash('sha256', implode('|', array($dates['today'], (string) ($_SESSION['s_default_timezone'] ?? 'UTC'),
-            implode(',', self::enabledChecks()), implode(',', self::availableChecks())))), 0, 16);
+            implode(',', self::enabledChecks()), implode(',', self::availableChecks()),
+            // Whether the Renewal check knows about Renew or Drop's decisions (RenewalDecision::isAvailable())
+            RenewalDecision::isAvailable() ? 'decision' : ''))), 0, 16);
     }
 
     // Whether a list's SQL holds health or redirect SQL
@@ -570,6 +576,10 @@ class DomainHealth
         if ($overall !== null) {
             $sql .= ', ' . $overall . ' AS health_overall';
             foreach ($checks as $check) $sql .= ', ' . self::checkSql($check, 'd', $dates ?? self::dates()) . ' AS health_' . $check;
+            // The current renewal decision, for the Renewal check's sentence (see shortSentence())
+            if (in_array('renewal', $checks, true) && RenewalDecision::isAvailable()) {
+                $sql .= ', ' . RenewalDecision::currentSql('d') . ' AS health_decision';
+            }
         }
         // The Export's redirect columns: Redirects To and Redirect Type, and the latest saved result for the current name
         // and settings (only while the table is there)
@@ -601,12 +611,18 @@ class DomainHealth
         }
     }
 
-    // A check's short sentence for the list's tooltip, for a value that isn't OK
-    public static function shortSentence($check, $value)
+    /*
+     * A check's short sentence for the list's tooltip, for a value that isn't OK. $decision is the domain's current
+     * renewal decision (RenewalDecision::current()), since the Renewal check's warning means something else for a domain
+     * marked Drop.
+     */
+    public static function shortSentence($check, $value, $decision = '')
     {
         $value = (int) $value;
         switch ($check) {
-            case 'renewal': return $value === 2 ? _('The expiry date has passed.') : _('It expires within 30 days and auto-renewal is off.');
+            case 'renewal':
+                if ($value === 1 && $decision === RenewalDecision::STATE_DROP) return self::droppingSentence();
+                return $value === 2 ? _('The expiry date has passed.') : _('It expires within 30 days and auto-renewal is off.');
             case 'lock': return DomainStatus::shortSentence('unlocked');
             case 'registry': return _('The registry reports it on hold or being deleted.');
             case 'dns': return $value === 2 ? _('The domain has no live name servers or IP addresses.') : _('The live DNS differs from the DNS Profile or IP Address.');
@@ -629,7 +645,7 @@ class DomainHealth
                 $sentences[] = RedirectCheck::resultHint('wrong_type');
                 continue;
             }
-            $sentences[] = self::shortSentence($check, $value);
+            $sentences[] = self::shortSentence($check, $value, (string) ($row->health_decision ?? ''));
         }
         return $sentences;
     }
@@ -673,6 +689,8 @@ class DomainHealth
         $dates = self::dates();
         $available = self::availableChecks($pdo);
         $select = array('d.id', 'd.active', 'd.expiry_date', 'd.autorenew');
+        // The current renewal decision, for the Renewal check's sentence (see sentence())
+        if (RenewalDecision::isAvailable($pdo)) $select[] = RenewalDecision::currentSql('d') . ' AS health_decision';
         foreach ($available as $check) $select[] = self::checkSql($check, 'd', $dates, $available) . ' AS health_' . $check;
         if (in_array('lock', $available, true)) $select[] = 'd.epp_status';
         if (in_array('dns', $available, true)) {
@@ -703,6 +721,15 @@ class DomainHealth
         $esc_date = (string) ($row['expiry_date'] ?? '');
         switch ($check) {
             case 'renewal':
+                // A domain marked Drop is meant to lapse: a warning only while auto-renewal is on, and otherwise its date,
+                // saying so
+                if ((string) ($row['health_decision'] ?? '') === RenewalDecision::STATE_DROP) {
+                    if ($value === 1) return self::droppingSentence();
+                    if ($value === 0 && (string) ($row['expiry_date'] ?? '') < self::dates()['today']) {
+                        return sprintf(_('This domain expired on %s, and you chose to drop it.'), $esc_date);
+                    }
+                    if ($value === 0) return sprintf(_('This domain expires on %s, and you chose to drop it.'), $esc_date);
+                }
                 if ($value === 2) return sprintf(_('This domain expired on %s.'), $esc_date);
                 if ($value === 1) return sprintf(_('This domain expires on %s, and auto-renewal is off.'), $esc_date);
                 return sprintf(_('This domain expires on %s.'), $esc_date);
@@ -745,6 +772,12 @@ class DomainHealth
                 return _("This redirect hasn't been checked yet.");
         }
         return '';
+    }
+
+    // The Renewal check's warning for a domain marked Drop on Renew or Drop whose auto-renewal is still on
+    public static function droppingSentence()
+    {
+        return _('You chose to drop this domain, but auto-renewal is on.');
     }
 
     // Where each check's details are on the edit page (or the SSL list), for its link. Refresh's are in the status line at

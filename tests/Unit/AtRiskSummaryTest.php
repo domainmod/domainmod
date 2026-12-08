@@ -118,7 +118,9 @@ class AtRiskSummaryTest extends TestCase
         $domains = file_get_contents($root . '/reporting/domains/at-risk.php');
         $this->assertStringContainsString('DomainMOD\AtRiskSummary::domainsExpiring($counts, $expiring_at_risk, $risk_days)', $domains);
         $this->assertStringContainsString('DomainMOD\AtRiskSummary::domainsRegistry($counts)', $domains);
-        $this->assertStringContainsString("DomainMOD\AtRiskSummary::inWindow(\$manual_count, \$in_list('autorenew'), \$risk_days)", $domains);
+        // The auto-renewal line's window count comes from expiry dates, so a domain marked to drop is still counted
+        $this->assertStringContainsString('DomainMOD\AtRiskSummary::inWindow($manual_count, $autorenew_in_window, $risk_days)', $domains);
+        $this->assertStringContainsString('DomainMOD\AtRiskSummary::domainsDropping($counts)', $domains);
         $this->assertStringContainsString("DomainMOD\AtRiskSummary::inWindow(\$unlocked_count, \$in_list('lock'), \$risk_days)", $domains);
         // Like the Domains list they link to, the lines' window counts include domains with no fee or rate (Greg's choices,
         // 2026-11-27: the list shows every domain)

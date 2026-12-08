@@ -295,6 +295,36 @@ class Domain
         $stmt->execute();
     }
 
+    /*
+     * Marks domains Expired, by id (never by name, since two records can share a name), inside the caller's transaction,
+     * after it has locked them: the one status write the Bulk Updater's Mark as Expired and Renew or Drop's Mark as
+     * Expired share, so the two can't drift. The redirect checks of a domain moving out of a live status are dropped
+     * first (RedirectCheck::bumpForStatus()), then Profit and Loss's status_date (the user's $today) and status_revision
+     * change only on a domain whose status really changes (DomainLedger::statusSql(), while the two status columns are
+     * there), the domain comes off sale (while the for-sale columns are there), and $notes, when given, goes before the
+     * domain's notes. The caller records the Change History and updates the segments.
+     */
+    public static function writeExpired(\PDO $pdo, array $domain_ids, $timestamp, $today, $notes = '')
+    {
+        $domain_ids = array_values(array_unique(array_map('intval', $domain_ids)));
+        if (!$domain_ids) return;
+
+        RedirectCheck::bumpForStatus($pdo, $domain_ids, '0', 'id');
+
+        $stmt = $pdo->prepare("
+            UPDATE domains
+            SET " . DomainLedger::statusSql($pdo) . "active = '0',
+                " . (DomainInvesting::isAvailable($pdo) ? "for_sale = '0',
+                " : "") . ($notes != '' ? "notes = CONCAT(:new_notes, '\r\n\r\n', notes),
+                " : "") . "update_time = :timestamp
+            WHERE id = :domain_id");
+        if ($notes != '') $stmt->bindValue('new_notes', (string) $notes, \PDO::PARAM_LOB);
+        $stmt->bindValue('timestamp', (string) $timestamp, \PDO::PARAM_STR);
+        DomainLedger::bindStatus($stmt, 0, (string) $today, $pdo);
+        $stmt->bindParam('domain_id', $bind_domain_id, \PDO::PARAM_INT);
+        foreach ($domain_ids as $bind_domain_id) $stmt->execute();
+    }
+
     public function getDomain($domain_id)
     {
         $pdo = $this->deeb->cnxx;

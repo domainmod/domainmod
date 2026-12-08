@@ -132,6 +132,11 @@ try {
     if (is_string($_GET['offers'] ?? null) && $_GET['offers'] !== '' && !DomainMOD\DomainOffers::isAvailable($pdo)) {
         $respond(409, array('error' => DomainMOD\DomainOffers::filtersGoneMessage(), 'reload' => true, 'reason' => 'health'));
     }
+    // The same for a Renewal Decision filter once Renew or Drop's columns (DomainMOD\RenewalDecision) are gone, rather than
+    // listing every domain under its chip
+    if (is_string($_GET['decision'] ?? null) && $_GET['decision'] !== '' && !DomainMOD\RenewalDecision::isAvailable($pdo)) {
+        $respond(409, array('error' => _("The Renewal Decision filter isn't available until the database is upgraded. Reload the page to see the list without it."), 'reload' => true, 'reason' => 'health'));
+    }
     $columns = (new DomainMOD\DomainListColumns($settings, $dfd_fields))->useSortUser($user_id);
 
     $sort_map = $columns->sortMap();

@@ -445,7 +445,9 @@ class ChangeHistoryListColumns extends ListColumns
             'redirect_found_https' => _('Redirect Found (HTTPS)'), 'for_sale' => _('For Sale'),
             'asking_price' => _('Asking Price'), 'min_offer' => _('Minimum Offer'), 'sale_currency_id' => _('Sale Currency'),
             'for_sale_date' => _('For Sale Since'), 'listings' => _('Listed On'), 'offers' => _('Offers'),
-            'status_date' => _('Status Date'), 'ledger' => _('Profit and Loss Entries'));
+            'status_date' => _('Status Date'), 'ledger' => _('Profit and Loss Entries'),
+            'renewal_decision' => _('Renewal Decision'), 'renewal_decision_expiry' => _('Expiry Date at Decision'),
+            'renewal_decision_date' => _('Renewal Decision Date'));
     }
 
     protected function fieldCell($row)
@@ -633,6 +635,8 @@ class ChangeHistoryListColumns extends ListColumns
             return (float) $value == 0.0 ? _('None') : $this->plain($value);
         }
         if ($type === 'domain' && $field === 'listings') return $value === '' ? _('None') : $this->plain($value);
+        // A domain's renewal decision (from 5.01.0, see RenewalDecision) as its label, never its number
+        if ($type === 'domain' && $field === 'renewal_decision') return RenewalDecision::historyLabel($value);
         if ($type === 'hosting' && $field === 'billing_term') return Hosting::termLabel((int) $value);
         if ($kind === 'id') {
             if ($display !== '') return $this->plain($display);
@@ -1037,6 +1041,7 @@ class ChangeHistoryListColumns extends ListColumns
             'bulk_AN' => _('Add a Note'),
             'bulk_MFS' => _('Mark as For Sale'),
             'bulk_RFS' => _('Remove from Sale'),
+            'bulk_SRD' => _('Set Renewal Decision'),
             'bulk_CF' => _('Update Custom Domain Field'),
             'bulk_ssl_AN' => _('Add a Note'),
             'bulk_ssl_FR' => _('Renew SSL Certificates (Update Expiry Date, Mark as Active, Add Note)'),

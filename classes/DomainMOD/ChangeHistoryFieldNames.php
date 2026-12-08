@@ -176,6 +176,7 @@ class ChangeHistoryFieldNames
                     'display_domain_offers' => $column(_('Offers'), $domain_page),
                     'display_domain_highest_offer' => $column(_('Highest Offer'), $domain_page),
                     'display_domain_latest_offer' => $column(_('Latest Offer'), $domain_page),
+                    'display_domain_renewal_decision' => $column(_('Renewal Decision'), $domain_page),
                     'display_ssl_owner' => $column(_('Owner'), $ssl_page),
                     'display_ssl_provider' => $column(_('SSL Provider'), $ssl_page),
                     'display_ssl_account' => $column(_('Account'), $ssl_page),

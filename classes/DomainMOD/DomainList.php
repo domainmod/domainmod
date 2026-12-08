@@ -528,7 +528,7 @@ class DomainList extends ListQuery
             . ($parts['autorenew_string'] ?? '') . ($parts['privacy_string'] ?? '') . ($parts['sslcert_string'] ?? '')
             . ($parts['refresh_string'] ?? '') . ($parts['lock_string'] ?? '') . ($parts['livedns_string'] ?? '')
             . ($parts['health_string'] ?? '') . ($parts['redirect_string'] ?? '') . ($parts['forsale_string'] ?? '')
-            . ($parts['mpid_string'] ?? '') . ($parts['offers_string'] ?? '');
+            . ($parts['mpid_string'] ?? '') . ($parts['offers_string'] ?? '') . ($parts['decision_string'] ?? '');
     }
 
     /*
@@ -644,7 +644,8 @@ class DomainList extends ListQuery
             . ($this->hasLiveDns() ? LiveDns::LIST_SELECT : '')
             . ($this->with_health ? DomainHealth::listSelect() : '')
             . ($this->forSaleAvailable() ? DomainInvesting::listSelect($this->user_id) : '')
-            . ($this->with_offers ? DomainOffers::listSelect($this->user_id) : '') . $this->field_columns;
+            . ($this->with_offers ? DomainOffers::listSelect($this->user_id) : '')
+            . ($this->decisionAvailable() ? ", " . RenewalDecision::currentSql('d') . " AS renewal_state" : '') . $this->field_columns;
     }
 
     /*
@@ -658,6 +659,13 @@ class DomainList extends ListQuery
     {
         $this->with_offers = $with && DomainOffers::isAvailable($this->pdo);
         return $this;
+    }
+
+    // Whether the database has Renew or Drop's decision columns (see RenewalDecision::isAvailable()), so every row has its
+    // current decision (renewal_state) for the Renewal Decision column and the export
+    public function decisionAvailable()
+    {
+        return RenewalDecision::isAvailable($this->pdo);
     }
 
     // Whether the database has the 5.01.0 update's for-sale columns and listings (see DomainInvesting::isAvailable())
@@ -686,7 +694,7 @@ class DomainList extends ListQuery
     {
         return array_merge(parent::builtInColumnNames(), array('service_id', 'service_name', 'service_names', 'for_sale',
             'asking_price', 'min_offer', 'sale_currency_id', 'sale_currency', 'sale_conversion', 'listing_names', 'offer_count',
-            'offer_rows', 'offer_highest', 'offer_latest', 'offer_summary'));
+            'offer_rows', 'offer_highest', 'offer_latest', 'offer_summary', 'renewal_state', 'health_decision'));
     }
 
     /*

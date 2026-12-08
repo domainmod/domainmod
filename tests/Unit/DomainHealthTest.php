@@ -340,6 +340,10 @@ class DomainHealthTest extends TestCase
             $this->assertStringContainsString("DomainMOD\\RedirectCheck::bumpForStatus(\$pdo, \$domain_array, '" . $status . "');", $bulk, $status);
         }
         $this->assertStringContainsString("DomainMOD\\RedirectCheck::bumpForStatus(\$pdo, array((int) \$row->id), '1', 'id');", $bulk);
+        // Mark as Expired's write is shared with Renew or Drop's, and raises it by id
+        $this->assertStringContainsString('DomainMOD\\Domain::writeExpired($pdo, $bulk_lock_ids($domain_array)', $bulk);
+        $shared = (string) file_get_contents(DIR_ROOT . '/classes/DomainMOD/Domain.php');
+        $this->assertStringContainsString("RedirectCheck::bumpForStatus(\$pdo, \$domain_ids, '0', 'id');", $shared);
         $edit = (string) file_get_contents(DIR_ROOT . '/domains/edit.php');
         $this->assertStringContainsString('DomainMOD\\RedirectCheck::statusCrossesLive($redirect_saved->active, $new_active)', $edit);
         // No other page sets a domain's status
@@ -351,7 +355,7 @@ class DomainHealthTest extends TestCase
             if (preg_match('/UPDATE\s+domains\b[^;]*?\bSET\b[^;]*?(?<![a-z_])active\s*=/is', $source)) $found[] = $path;
         }
         sort($found);
-        $this->assertSame(array('bulk/main/index.php', 'domains/edit.php'), $found);
+        $this->assertSame(array('bulk/main/index.php', 'classes/DomainMOD/Domain.php', 'domains/edit.php'), $found);
     }
 
 } //@formatter:on

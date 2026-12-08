@@ -382,6 +382,24 @@ $sale_booked_currency = $ledger_available ? DomainMOD\DomainLedger::defaultCurre
 $renewal_offer = null;
 $renewal_note = '';
 
+/*
+ * Renew or Drop's Renewal Decision field (DomainMOD\RenewalDecision), once its columns are there. The form carries the
+ * menu's value, the expiry date, and the restore generation it was drawn with, so a Save that leaves the menu as drawn
+ * never writes the decision (a Renew from last year doesn't quietly become this year's), and one that changes it is
+ * checked against the domain as it is now. A disabled menu (an expiry date that isn't set) posts nothing, so it changes
+ * nothing.
+ */
+$decision_available = DomainMOD\RenewalDecision::isAvailable($pdo);
+$decision_form = isset($_POST['new_renewal_decision_drawn']);
+$decision_drawn = $posted_string('new_renewal_decision_drawn');
+$decision_expiry_drawn = $posted_string('new_renewal_decision_expiry_drawn');
+$decision_generation = $posted_string('new_renewal_decision_generation');
+$decision_posted = isset($_POST['new_renewal_decision']) ? (is_string($_POST['new_renewal_decision']) ? $_POST['new_renewal_decision'] : '') : null;
+$decision_change = $decision_form && $decision_posted !== null && $decision_posted !== $decision_drawn;
+$decision_valid = true;
+$decision_row_drawn = null; // the GET's own read of the decision columns, when the form is drawn from the database
+$decision_restamp = false; // whether a Save was refused because the expiry date moved, so the field is drawn afresh
+
 // Custom Fields. Their values are kept in their own array, keyed by field name, so a field named like one of the
 // settings above (such as notes) can't overwrite it (see DomainMOD\CustomField::inputName()).
 $custom_field = new DomainMOD\CustomField();
@@ -414,9 +432,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
     // update them in the form. Without JavaScript it's a normal post, handled below.
     if ($system->isHtmxRequest()) {
 
-        $refresh_values = function ($pdo, $did) {
+        // With Renew or Drop's columns, the decision is read in the same row as the expiry date, so the field is never
+        // drawn for a date the form doesn't show (DomainMOD\RenewalDecision)
+        $refresh_decision = DomainMOD\RenewalDecision::isAvailable($pdo);
+        $refresh_values = function ($pdo, $did) use ($refresh_decision) {
             $stmt = $pdo->prepare("
-                SELECT d.expiry_date, d.dns_id, dns.name AS dns_name, d.privacy, d.autorenew, d.notes
+                SELECT d.expiry_date, d.dns_id, dns.name AS dns_name, d.privacy, d.autorenew, d.notes" . ($refresh_decision
+                    ? ", d.active, d.renewal_decision, d.renewal_decision_expiry" . (DomainMOD\DomainInvesting::isAvailable($pdo) ? ", d.for_sale" : "") : "") . "
                 FROM domains AS d
                 LEFT JOIN dns ON d.dns_id = dns.id
                 WHERE d.id = :did");
@@ -468,6 +490,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['refresh_domain'] ?? '') ===
                     if (!$before || (string) $before->$field !== (string) $after->$field) $changed[] = $field;
                 }
                 $values['changed'] = $changed;
+                // The Renewal Decision field as it would be drawn now (DomainMOD\RenewalDecision), always, since the
+                // expiry date it belongs to may have moved while the page was open, whatever this lookup changed
+                if ($refresh_decision) {
+                    $values['decision'] = DomainMOD\RenewalDecision::refreshData(DomainMOD\RenewalDecision::fieldState((array) $after, $time->userToday()));
+                }
 
                 $json = json_encode($values, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
                 echo '<div id="domainmod-refresh-data" hidden data-values="' . htmlspecialchars($json, ENT_QUOTES, 'UTF-8') . '"></div>';
@@ -519,6 +546,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     // A custom Date or Time Stamp that isn't a real date or time is marked under its field, and nothing is saved
     $custom_fields_valid = DomainMOD\CustomField::markInvalidValues($form, $custom_field_types, $new_custom_fields);
+
+    // A Renewal Decision outside the menu's values (or the Date Moved Since Drop choice, on a form not drawn with it) is
+    // refused. A changed one on a form drawn before a restore, or after a restore of an older backup removed the
+    // decision columns, refuses the whole Save rather than saving the rest without it.
+    if ($decision_posted !== null && (!in_array($decision_posted, DomainMOD\RenewalDecision::FIELD_VALUES, true)
+            || ($decision_posted === DomainMOD\RenewalDecision::MOVED_VALUE && $decision_drawn !== DomainMOD\RenewalDecision::MOVED_VALUE))) {
+        $form->addFieldError('new_renewal_decision', _('Choose the Renewal Decision'));
+        $decision_valid = false;
+    } elseif ($decision_change && (!$decision_available || !DomainMOD\DomainInvesting::generationHolds($decision_generation))) {
+        $_SESSION['s_message_danger'] .= DomainMOD\RestoreGeneration::changedMessage() . '<BR>';
+        header('Location: edit.php?did=' . $did);
+        exit;
+    }
 
     if ($for_sale_shown) {
 
@@ -626,7 +666,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if ($date->checkDateFormat($new_expiry_date) && $new_cat_id !== 0 && $new_dns_id !== 0 && $new_ip_id !== 0 &&
         $services_valid && $new_account_id !== 0 && $custom_fields_valid && $redirect_valid && $for_sale_valid &&
-        $status_valid && $sale_valid
+        $status_valid && $sale_valid && $decision_valid
     ) {
 
         /*
@@ -755,6 +795,50 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                  * can leave a domain redirecting to itself. Changing them, or moving the status into or out of Expired or
                  * Sold, raises redirect_revision below, so an earlier check's result is never shown for the new settings.
                  */
+                /*
+                 * The renewal decision, read under the domain's lock (DomainMOD\RenewalDecision). A Save from a tab drawn
+                 * before the expiry date moved (by Refresh or another tab), which would put an old date back, is refused
+                 * as a whole when the domain has a Renew or Drop decision or the Save changes the decision, so a decision
+                 * never lands on the wrong renewal. A Save that changes the decision is checked with the stored values
+                 * and the ones it leaves: the domain must be live now and after the Save, with an expiry date set. The
+                 * decision is stored for the expiry date the Save leaves the domain with.
+                 */
+                $decision_write = false;
+                if ($decision_available) {
+                    $decision_stored = DomainMOD\RenewalDecision::storedRow($pdo, $did, true);
+                    if ($decision_change && !DomainMOD\DomainInvesting::generationHolds($decision_generation)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\RenewalDecisionRefused(DomainMOD\RestoreGeneration::changedMessage());
+                    }
+                    if ($decision_form && $decision_expiry_drawn !== '' && (string) $decision_stored['expiry_date'] !== $decision_expiry_drawn
+                        && $new_expiry_date !== (string) $decision_stored['expiry_date']
+                        && (DomainMOD\RenewalDecision::stored($decision_stored['renewal_decision']) !== DomainMOD\RenewalDecision::UNDECIDED
+                            || $decision_change)) {
+                        $pdo->rollback();
+                        throw new DomainMOD\RenewalDecisionRefused(DomainMOD\RenewalDecision::saveExpiryChangedMessage($decision_stored['expiry_date']), 'datepick');
+                    }
+                    if ($decision_change) {
+                        if (!DomainMOD\RenewalDecision::isLive($decision_stored['active']) || !DomainMOD\RenewalDecision::isLive($new_active)) {
+                            $pdo->rollback();
+                            throw new DomainMOD\RenewalDecisionRefused(DomainMOD\RenewalDecision::closedMessage(), 'new_renewal_decision');
+                        }
+                        if (!DomainMOD\RenewalDecision::isSetDate($new_expiry_date)) {
+                            $pdo->rollback();
+                            throw new DomainMOD\RenewalDecisionRefused(DomainMOD\RenewalDecision::chooseUnsetMessage(), 'new_renewal_decision');
+                        }
+                        $decision_write = true;
+                    } elseif ($decision_posted === '0' && $new_expiry_date !== (string) $decision_stored['expiry_date']
+                        && DomainMOD\RenewalDecision::isLive($new_active)
+                        && DomainMOD\RenewalDecision::isSetDate($new_expiry_date)
+                        && in_array(DomainMOD\RenewalDecision::current($decision_stored['renewal_decision'], $decision_stored['renewal_decision_expiry'],
+                            $new_expiry_date, $new_active), array(DomainMOD\RenewalDecision::STATE_RENEW, DomainMOD\RenewalDecision::STATE_DROP), true)) {
+                        // A menu left at Undecided never brings back an older Renew or Drop: a Save that moves the expiry
+                        // date back to the one an old decision was made for stores Undecided for it, as the form showed (a
+                        // Save that leaves the date as it is never touches a decision another tab made for it)
+                        $decision_write = true;
+                    }
+                }
+
                 $redirect_write = false;
                 $redirect_bump = false;
                 if ($redirect_available) {
@@ -929,6 +1013,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->bindValue('did', $did, PDO::PARAM_INT);
                 $stmt->execute();
 
+                // The renewal decision (see above), for the expiry date this Save leaves the domain with
+                if ($decision_write) {
+                    $stmt = $pdo->prepare("
+                        UPDATE domains
+                        SET renewal_decision = :renewal_decision,
+                            renewal_decision_expiry = :renewal_decision_expiry,
+                            renewal_decision_date = :renewal_decision_date
+                        WHERE id = :did");
+                    $stmt->bindValue('renewal_decision', (int) $decision_posted, PDO::PARAM_INT);
+                    $stmt->bindValue('renewal_decision_expiry', $new_expiry_date, PDO::PARAM_STR);
+                    $stmt->bindValue('renewal_decision_date', $time->userToday(), PDO::PARAM_STR);
+                    $stmt->bindValue('did', $did, PDO::PARAM_INT);
+                    $stmt->execute();
+                }
+
                 // The redirect settings (see above), and its revision raised, which also drops its saved check
                 if ($redirect_write) {
                     $stmt = $pdo->prepare("
@@ -1093,6 +1192,19 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $marketplaces = DomainMOD\DomainInvesting::marketplaces($pdo);
                 $form->addFieldError('new_listed', $e->getMessage());
 
+            } catch (DomainMOD\RenewalDecisionRefused $e) {
+
+                // The decision can't be saved (or the expiry date changed since the form was opened): nothing was written,
+                // and the form shows again with what was typed, with the message under its field
+                if ($pdo->InTransaction()) $pdo->rollback();
+                // When the expiry date moved, the field is drawn for the domain as it is now (see below)
+                if ($e->field === 'datepick') $decision_restamp = true;
+                if ($e->field !== '') {
+                    $form->addFieldError($e->field, $e->getMessage());
+                } else {
+                    $_SESSION['s_message_danger'] .= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . '<BR>';
+                }
+
             } catch (DomainMOD\RedirectSettingsChanged $e) {
 
                 // The redirect changed since the form was opened, or would point at the domain itself: the form shows again
@@ -1189,7 +1301,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     $stmt = $pdo->prepare("
         SELECT d.domain, d.tld, d.expiry_date, d.cat_id, d.dns_id, d.ip_id, d.function, d.notes, d.autorenew, d.privacy, d.active, ra.id AS account_id" .
-            ($status_columns ? ", d.status_date, d.status_revision" : "") . "
+            ($status_columns ? ", d.status_date, d.status_revision" : "") .
+            // Renew or Drop's decision, in the same read as the expiry date the form shows (see the field, below)
+            ($decision_available ? ", d.renewal_decision, d.renewal_decision_expiry" . ($investing_available ? ", d.for_sale" : "") : "") . "
         FROM domains AS d, registrar_accounts AS ra
         WHERE d.account_id = ra.id
           AND d.id = :did");
@@ -1219,6 +1333,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 'status_revision' => $result->status_revision);
         }
         $new_account_id = $result->account_id;
+        if ($decision_available) $decision_row_drawn = (array) $result;
 
     } else {
 
@@ -1507,6 +1622,21 @@ echo $layout->formSection(_('Details'), 'details', ob_get_clean());
 // The domain's health (DomainMOD\DomainHealth), read-only, from what's saved, in a wrapper Refresh and Check Now replace
 echo DomainMOD\DomainHealth::editCard($pdo, $did);
 
+/*
+ * A Save that failed for another reason, on a form drawn before the expiry date moved, gets the same warning under the
+ * expiry date as one that reached the Renewal Decision check (see above), since the Renewal Decision field below is
+ * drawn afresh for the date the domain has now and a retry would no longer be checked against the old one
+ */
+$decision_now = null; // the decision columns as saved now, read once for this warning and the field below
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $decision_available) $decision_now = DomainMOD\RenewalDecision::storedRow($pdo, $did);
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && $decision_available && $decision_form && !$decision_restamp && $decision_expiry_drawn !== '') {
+    if ($decision_now && (string) $decision_now['expiry_date'] !== $decision_expiry_drawn
+        && $new_expiry_date !== (string) $decision_now['expiry_date']
+        && (DomainMOD\RenewalDecision::stored($decision_now['renewal_decision']) !== DomainMOD\RenewalDecision::UNDECIDED || $decision_change)) {
+        $form->addFieldError('datepick', DomainMOD\RenewalDecision::saveExpiryChangedMessage($decision_now['expiry_date']));
+    }
+}
+
 ob_start();
 echo $form->showInputText('datepick', _('Expiry Date') . ' (YYYY-MM-DD)', '', $new_expiry_date, '10', '', '1', '', '');
 
@@ -1533,6 +1663,58 @@ if ($result) {
 
 // Each switch is one grid item, with the same spacing as the other fields
 echo $form->showSwitch(_('Auto-Renewal') . '?', '', 'new_autorenew', $new_autorenew, '<div class="mb-3">', '</div>');
+// Renew or Drop's Renewal Decision (DomainMOD\RenewalDecision), beside Auto-Renewal, drawn from what's saved. A failed Save
+// shows the posted choice and carries the drawn values unchanged, so a choice made before the error still counts.
+// A form drawn from the database uses its own read (so the field belongs to the expiry date the form shows), and a
+// failed Save's form reads what's saved now
+$decision_saved = !$decision_available ? null : ($decision_row_drawn ?? $decision_now ?? DomainMOD\RenewalDecision::storedRow($pdo, $did));
+if ($decision_saved !== null) {
+    $decision_field = DomainMOD\RenewalDecision::fieldState($decision_saved, $time->userToday());
+    // A Save refused because the expiry date moved draws the field afresh from what's saved now, keeping only a new
+    // choice. So does any failed Save whose form was drawn before the decision or the expiry date changed (in another
+    // tab, or by Refresh), so the menu never shows a decision beside a note and a date it isn't saved for.
+    if ($_SERVER['REQUEST_METHOD'] == 'POST' && $decision_form && $decision_expiry_drawn !== ''
+        && ($decision_field['expiry'] !== $decision_expiry_drawn || $decision_field['value'] !== $decision_drawn)) {
+        $decision_restamp = true;
+    }
+    // Drawn afresh, the field shows the decision as it would stand for the expiry date the form would save (a valid one,
+    // or else the saved one), which is what a retry that leaves the menu alone leaves the domain with, so a choice is
+    // pending, and saved by the retry, whenever it differs from that. The hidden drawn date stays the saved one, for the
+    // check that refuses a Save from a form drawn before the expiry date moved.
+    if ($decision_restamp && DomainMOD\RenewalDecision::isSetDate($new_expiry_date)
+        && (new DomainMOD\Date())->checkDateFormat($new_expiry_date)) {
+        $decision_field = DomainMOD\RenewalDecision::fieldState(array('expiry_date' => $new_expiry_date) + $decision_saved, $time->userToday());
+        $decision_field['expiry'] = (string) $decision_saved['expiry_date'];
+    }
+    $decision_redraw = $_SERVER['REQUEST_METHOD'] == 'POST' && $decision_form && !$decision_restamp;
+    // A choice still waiting to be saved: one that differs from the menu as drawn, or when drawn afresh, from the
+    // decision the menu shows (a choice that matches it is simply that decision, with its own note)
+    $decision_pending = $decision_redraw ? $decision_change
+        : ($decision_restamp && $decision_change && $decision_posted !== $decision_field['value']);
+    if ($decision_restamp && $decision_pending) $decision_field['value_shown'] = $decision_posted;
+    if ($decision_redraw && $decision_drawn === DomainMOD\RenewalDecision::MOVED_VALUE && !isset($decision_field['options'][DomainMOD\RenewalDecision::MOVED_VALUE])) {
+        $decision_field['options'][DomainMOD\RenewalDecision::MOVED_VALUE] = DomainMOD\RenewalDecision::movedOptionLabel();
+    }
+    // A choice that wasn't saved stays in a menu that can post it, even if the saved expiry date is unset now, so the next
+    // Save never drops it without a word (the Save checks the date it leaves the domain with)
+    if ($decision_pending) $decision_field['unset'] = false;
+    // A form drawn again with a new choice names the expiry date it would save, which is the one the choice applies to
+    // (a choice left as drawn isn't saved, so it stays with the date the domain has now)
+    if ($decision_pending && DomainMOD\RenewalDecision::isSetDate($new_expiry_date)) {
+        $decision_field['note'] = DomainMOD\RenewalDecision::renewalNote($new_expiry_date);
+    }
+    // and the saved decision's note and warnings don't describe a new choice, so they're left out beside one
+    if ($decision_pending) {
+        $decision_field['last_time'] = '';
+        $decision_field['warnings'] = array();
+    }
+    echo DomainMOD\RenewalDecision::editField($form, $decision_field,
+        $decision_redraw ? ($decision_posted ?? $decision_drawn) : ($decision_field['value_shown'] ?? $decision_field['value']),
+        $decision_redraw ? $decision_drawn : $decision_field['value'],
+        $decision_redraw ? $decision_expiry_drawn : $decision_field['expiry'],
+        $decision_redraw ? $decision_generation : (string) DomainMOD\RestoreGeneration::current(),
+        ($_SESSION['s_read_only'] ?? '') == '1');
+}
 echo $form->showSwitch(_('Privacy Enabled') . '?', '', 'new_privacy', $new_privacy, '<div class="mb-3">', '</div>');
 echo $layout->formSection(_('Registration'), 'registration', ob_get_clean());
 
