@@ -448,7 +448,7 @@ if ($export_data === 1) {
 
 if ($really_clear === 1) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     $queue->clearFinished();
@@ -481,7 +481,7 @@ $posted_list_id = (int) ($_POST['list_id'] ?? 0);
 
 if ($really_dell === 1 && $posted_list_id !== 0) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     $stmt = $pdo->prepare("
@@ -509,7 +509,7 @@ $posted_domain_id = (int) ($_POST['domain_id'] ?? 0);
 
 if ($really_deld === 1 && $posted_domain_id !== 0) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     $stmt = $pdo->prepare("

@@ -60,7 +60,7 @@ $export_data = (int) ($_GET['export_data'] ?? 0);
 // The actions change the queue, so they wait for the database update like the rest of the page
 if ($ssl_queue_available && $really_clear === 1) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     if ($ssl_queue->clearFinished() === false) {
@@ -80,7 +80,7 @@ if ($ssl_queue_available && $really_clear === 1) {
 
 if ($ssl_queue_available && $really_retry === 1) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     $retried = $ssl_queue->retryFailed();
@@ -146,7 +146,7 @@ $posted_id = (int) ($_POST['id'] ?? 0);
 
 if ($ssl_queue_available && $really_del === 1 && $posted_id !== 0) {
 
-    $csrf->check($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/');
+    $csrf->check(WEB_ROOT . '/queue/'); // a refused request goes back to the queue, as each action does
     $system->readOnlyCheck($_SERVER['HTTP_REFERER'] ?? WEB_ROOT . '/'); // read-only users can't delete or change data
 
     $deleted = $ssl_queue->deleteRow($posted_id);
