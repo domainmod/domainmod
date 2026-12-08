@@ -172,4 +172,22 @@ class PorkbunListTest extends TestCase
         $this->assertSame(self::LIST_URL, $porkbun->urls[0]);
     }
 
+    /*
+     * With the paging, Porkbun's API notes no longer give the 1,000 domain limit: a new install has no note, and the
+     * 5.01.0 database update takes the same sentence out of an older install's (the note it was given when the row was
+     * added), leaving the note a new install gets
+     */
+    public function testTheNotesNoLongerGiveTheOldLimit()
+    {
+        $old_limit = 'When retrieving your list of domains from Porkbun, the current limit is 1,000 domains. If you have more than this you should export the full list of domains from Porkbun and paste it into the <strong>Domains to add</strong> field when adding domains via the Domain Queue.';
+        $root = dirname(__DIR__, 2);
+
+        $this->assertSame(1, preg_match("/\\('Porkbun', (?:'[^']*', ){13}'([^']*)'/", (string) file_get_contents($root . '/install/go.php'), $match));
+        $this->assertSame('', $match[1]);
+
+        $this->assertSame(1, preg_match("/\\('Porkbun', (?:'[^']*', ){12}'([^']*)'/", (string) file_get_contents($root . '/_includes/updates/4.06.00-4.24.02.inc.php'), $added));
+        $this->assertSame($old_limit, $added[1]);
+        $this->assertSame($match[1], trim(str_replace($old_limit, '', $added[1])));
+    }
+
 } //@formatter:on
