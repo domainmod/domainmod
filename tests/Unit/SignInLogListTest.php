@@ -120,6 +120,49 @@ class SignInLogListTest extends TestCase
             'detail' => 'wrong_password', 'attempts' => 2, 'logged_time' => '2026-12-01 13:58:00', 'last_time' => '2026-12-01 14:02:00'))));
     }
 
+    /*
+     * The Time column shows UTC offsets on a day with a repeated hour (small fixes batch 4): 05:20 and 06:10 UTC on
+     * 2026-11-01 are 01:20 EDT and 01:10 EST in New York, so the newer row would read as earlier. Every time that day
+     * gets its offset, a day without a repeated hour (the start of daylight saving time included) gets none, and the
+     * export's Time column matches the page's
+     */
+    public function testTheTimeColumnShowsOffsetsOnADayWithARepeatedHour()
+    {
+        if (!defined('WEB_ROOT')) define('WEB_ROOT', '');
+        $pdo = new RecordingPdo();
+        $list = new SignInLogList($pdo, 'America/New_York');
+        $time = function ($utc) use ($list) {
+            return $list->cells(self::row(array('logged_time' => $utc, 'last_time' => $utc)))[0];
+        };
+        $this->assertSame('<bdi dir="ltr" class="text-nowrap">2026-11-01 01:20 UTC-04:00</bdi>', $time('2026-11-01 05:20:00'));
+        $this->assertSame('<bdi dir="ltr" class="text-nowrap">2026-11-01 01:10 UTC-05:00</bdi>', $time('2026-11-01 06:10:00'));
+        // The rest of that day too, from just after midnight to just before the next one
+        $this->assertStringContainsString('2026-11-01 00:05 UTC-04:00', $time('2026-11-01 04:05:00'));
+        $this->assertStringContainsString('2026-11-01 23:55 UTC-05:00', $time('2026-11-02 04:55:00'));
+        // The days either side, and the start of daylight saving time (an hour skipped, none repeated), get none
+        $this->assertStringContainsString('2026-10-31 23:55</bdi>', $time('2026-11-01 03:55:00'));
+        $this->assertStringContainsString('2026-11-02 00:05</bdi>', $time('2026-11-02 05:05:00'));
+        $this->assertStringContainsString('2026-03-08 03:10</bdi>', $time('2026-03-08 07:10:00'));
+        // A zone without daylight saving time never does
+        $this->assertStringContainsString('2026-11-01 14:10</bdi>', (new SignInLogList($pdo, 'Asia/Tokyo'))->cells(self::row(array('last_time' => '2026-11-01 05:10:00')))[0]);
+        // A zone with a half-hour offset (Adelaide, 2026-04-05, back an hour), and the export
+        $adelaide = new SignInLogList($pdo, 'Australia/Adelaide');
+        $this->assertSame('2026-04-05 02:20 UTC+09:30', $adelaide->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2026-04-04 16:50:00')))[0]);
+        $this->assertSame('2026-11-01 01:10 UTC-05:00', $list->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2026-11-01 06:10:00')))[0]);
+        // A change of half an hour (Lord Howe Island, 2026-04-05, 02:00 back to 01:30)
+        $lord_howe = new SignInLogList($pdo, 'Australia/Lord_Howe');
+        $this->assertSame('2026-04-05 01:40 UTC+11:00', $lord_howe->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2026-04-04 14:40:00')))[0]);
+        $this->assertSame('2026-04-05 01:40 UTC+10:30', $lord_howe->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2026-04-04 15:10:00')))[0]);
+        // A repeated midnight (Havana, 2025-11-02, 01:00 back to 00:00): both 00:10s get their offsets, and the day
+        // before doesn't
+        $havana = new SignInLogList($pdo, 'America/Havana');
+        $this->assertSame('2025-11-02 00:10 UTC-04:00', $havana->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2025-11-02 04:10:00')))[0]);
+        $this->assertSame('2025-11-02 00:10 UTC-05:00', $havana->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2025-11-02 05:10:00')))[0]);
+        $this->assertSame('2025-11-01 23:50', $havana->exportCells(new RecordingExport($pdo), self::row(array('last_time' => '2025-11-02 03:50:00')))[0]);
+        // An unset time stays empty
+        $this->assertFalse($list->dayRepeatsAnHour('1970-01-01 00:00:00'));
+    }
+
     public function testExportCellsAreProtected()
     {
         $pdo = new RecordingPdo();

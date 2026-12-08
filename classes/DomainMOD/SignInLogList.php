@@ -211,6 +211,41 @@ class SignInLogList extends ListQuery
         return $date->getOffset();
     }
 
+    /*
+     * Whether a stored UTC time's day, in the viewer's time zone, has a repeated hour (daylight saving time ends that
+     * day, so the clock goes back). The Time column shows that day's times with their UTC offsets, so 01:10 UTC-08:00
+     * listed above 01:20 UTC-07:00 (newest first) doesn't look backward.
+     */
+    public function dayRepeatsAnHour($time)
+    {
+        if (Time::isUnset($time)) return false;
+        $zone = Time::zone($this->zone);
+        $date = new \DateTime((string) $time, new \DateTimeZone('UTC'));
+        $date->setTimezone($zone);
+        $day = $date->format('Y-m-d');
+        $at = $date->getTimestamp();
+        // The changes in the two days either side (the first entry is the zone's state at the start, and each one after
+        // it is a change). A change that sets the clock back repeats the local times from its new offset up to its old
+        // one, so it counts on the day, or days, those repeated times fall on. Working from the change rather than from
+        // the day's midnight still finds it when midnight itself is repeated (as in Havana).
+        $changes = $zone->getTransitions($at - 2 * 86400, $at + 2 * 86400);
+        if (!is_array($changes)) return false;
+        for ($i = 1; $i < count($changes); $i++) {
+            $back = $changes[$i - 1]['offset'] - $changes[$i]['offset'];
+            if ($back <= 0) continue;
+            $first = gmdate('Y-m-d', $changes[$i]['ts'] + $changes[$i]['offset']);
+            $last = gmdate('Y-m-d', $changes[$i]['ts'] + $changes[$i - 1]['offset'] - 1);
+            if ($day === $first || $day === $last) return true;
+        }
+        return false;
+    }
+
+    // The Time column's text: the stored time with its date, and with its UTC offset on a day with a repeated hour
+    public function timeText($time)
+    {
+        return $this->when($time, true, $this->dayRepeatsAnHour($time));
+    }
+
     // Stored text as plain text (decoded once)
     public function plain($text)
     {
@@ -272,7 +307,7 @@ class SignInLogList extends ListQuery
             $user = '<a href="' . $esc(WEB_ROOT . '/admin/users/edit.php?uid=' . (int) $row->user_id) . '">' . $user . '</a>';
         }
         return array(
-            '<bdi dir="ltr" class="text-nowrap">' . $esc($this->when($row->last_time)) . '</bdi>',
+            '<bdi dir="ltr" class="text-nowrap">' . $esc($this->timeText($row->last_time)) . '</bdi>',
             $esc(SignInLog::eventLabel((string) $row->event, (string) $row->detail)),
             $user,
             '<bdi dir="ltr">' . $esc($row->ip) . '</bdi>',
@@ -284,7 +319,7 @@ class SignInLogList extends ListQuery
     public function exportCells(Export $export, $row)
     {
         return array(
-            $this->when($row->last_time),
+            $this->timeText($row->last_time),
             SignInLog::eventLabel((string) $row->event, (string) $row->detail),
             $export->protectFormula($this->userText($row)),
             $export->protectFormula((string) $row->ip),
