@@ -1986,6 +1986,14 @@ table.dataTable.domainmod-table-start > :is(thead, tfoot) > tr > :is(th, td):not
     }
 }
 
+/* The For Sale section's fields while its switch is off (DomainInvesting::editFields(), js/for-sale-section.js): the
+   boxes are greyed, as a field that isn't in use, but the labels and help text keep their full contrast, since the
+   fields can still be filled in and are saved */
+.domainmod-for-sale-off .form-control,
+.domainmod-for-sale-off .form-select {
+    background-color: var(--bs-secondary-bg);
+}
+
 /* Edit Domain's Redirect result (RedirectCheck::resultPart()): a saved address or a found one can be up to 2,048
    characters with no break in it, so it wraps anywhere instead of running past the card's edge on a phone */
 #domainmod-redirect-result {

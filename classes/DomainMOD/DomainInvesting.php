@@ -1035,7 +1035,7 @@ class DomainInvesting
             'new_for_sale', $state['on'] ? '1' : '0', '<div class="mb-3" data-domainmod-for-sale-toggle>', '</div>');
         $html .= '<p class="text-body-secondary" data-domainmod-for-sale-note' . ($state['on'] ? ' hidden' : '') . '>'
             . htmlspecialchars(_('Not for sale. The prices and listings are kept.'), ENT_QUOTES, 'UTF-8') . '</p>';
-        $html .= '<div data-domainmod-for-sale-fields' . ($state['on'] ? '' : ' class="opacity-50"') . '>';
+        $html .= '<div data-domainmod-for-sale-fields' . ($state['on'] ? '' : ' class="domainmod-for-sale-off"') . '>';
         $html .= $form->showInputText('new_asking_price', _('Asking Price'),
             htmlspecialchars(_('Optional. Leave it blank for "Make an offer".'), ENT_QUOTES, 'UTF-8'),
             $state['asking'], '14', '', '', '', '', '', 'ltr');

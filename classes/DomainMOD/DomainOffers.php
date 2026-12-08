@@ -336,8 +336,9 @@ class DomainOffers
                 if (!$sold) $sale_offer_ids = array_flip(DomainLedger::saleOfferIds($pdo, $domain_id, $rows));
             }
             $unsanitize = new Unsanitize();
+            // The scroll region is named apart from its section (Offers), so the two landmarks don't share a name
             $html .= '<div class="domainmod-span-all mb-3"><div class="domainmod-list-scroll" tabindex="0" role="region" aria-label="'
-                . $esc(_('Offers')) . '"><table class="table domainmod-dense-table domainmod-table-start"><thead><tr>'
+                . $esc(_('Offers and Inquiries')) . '"><table class="table domainmod-dense-table domainmod-table-start"><thead><tr>'
                 . '<th scope="col">' . $esc(_('Date')) . '</th><th scope="col">' . $esc(_('Kind')) . '</th>'
                 . '<th scope="col">' . $esc(_('Amount')) . '</th><th scope="col">' . $esc(_('Marketplace')) . '</th>'
                 . '<th scope="col">' . $esc(_('Outcome')) . '</th></tr></thead><tbody>';

@@ -589,6 +589,10 @@ class DomainOffersTest extends TestCase
     // while the outcome isn't Open), and a read-only user sees the edit page's table without links
     public function testTheOfferPageAndSection(): void
     {
+        // The table's scroll region has its own name, not its section's (axe's landmark-unique, small fixes batch 4)
+        $section = self::source('classes/DomainMOD/DomainOffers.php');
+        $this->assertStringContainsString("role=\"region\" aria-label=\"'\n                . \$esc(_('Offers and Inquiries')) . '\"><table", $section);
+        $this->assertStringNotContainsString("aria-label=\"'\n                . \$esc(_('Offers')) . '\"", $section);
         $this->assertSame("Don't add a buyer's contact details here.", DomainOffers::notesHint());
         $this->assertSame('The date the offer or inquiry reached this outcome.', DomainOffers::outcomeDateHint());
         $this->assertStringContainsString("_('Outcome Date') . ' (YYYY-MM-DD)', \$esc(DomainMOD\\DomainOffers::outcomeDateHint()),", self::source('domains/offer.php'));

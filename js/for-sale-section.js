@@ -37,7 +37,7 @@
         var fields = section.querySelector('[data-domainmod-for-sale-fields]');
         var note = section.querySelector('[data-domainmod-for-sale-note]');
         if (!toggle || !fields) return;
-        fields.classList.toggle('opacity-50', !toggle.checked);
+        fields.classList.toggle('domainmod-for-sale-off', !toggle.checked);
         if (note) note.hidden = toggle.checked;
     }
 

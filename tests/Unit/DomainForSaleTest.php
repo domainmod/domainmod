@@ -256,6 +256,27 @@ class DomainForSaleTest extends TestCase
     }
 
     /*
+     * While the switch is off, the fields are greyed without dimming their text (small fixes batch 4: opacity-50 took
+     * the labels to 3.12:1 and the help text to 2.24:1, under WCAG's 4.5:1, and the fields aren't disabled): the server,
+     * the script, and the stylesheet use the same class, and nothing uses opacity-50 any more
+     */
+    public function testTheFieldsAreGreyedWithoutDimmingTheirText(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $class = (string) file_get_contents($root . '/classes/DomainMOD/DomainInvesting.php');
+        $script = (string) file_get_contents($root . '/js/for-sale-section.js');
+        $css = (string) file_get_contents($root . '/css/base.css');
+        $this->assertStringContainsString("\$html .= '<div data-domainmod-for-sale-fields' . (\$state['on'] ? '' : ' class=\"domainmod-for-sale-off\"') . '>';", $class);
+        $this->assertStringContainsString("fields.classList.toggle('domainmod-for-sale-off', !toggle.checked);", $script);
+        $this->assertStringNotContainsString('opacity-50', $class . $script);
+        $rule = substr($css, strpos($css, '.domainmod-for-sale-off .form-control,'));
+        $rule = substr($rule, 0, strpos($rule, '}'));
+        $this->assertStringContainsString('background-color: var(--bs-secondary-bg);', $rule);
+        $this->assertStringNotContainsString('opacity', $rule);
+        $this->assertStringNotContainsString('color: var(--bs-secondary-color)', $rule);
+    }
+
+    /*
      * A Save sends only the ticked marketplaces' Listing URLs that aren't blank (5.01.0 small fixes): every
      * marketplace's field was posted, so a site with very many marketplaces and a low max_input_vars could lose the
      * form's end marker and refuse every save. The server reads only the ticked ones anyway (postedListings()).
