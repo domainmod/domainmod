@@ -212,7 +212,8 @@ class CombinedRenewalReport
     {
         $figure['count']++;
         if ($row->has_fee && $row->has_rate) {
-            $figure['cost'] += (float) $row->converted_cost;
+            // To the cent, as the row shows it, so the figures match the lists' rows
+            $figure['cost'] += round((float) $row->converted_cost, 2);
         } else {
             $figure['missing']++;
             if (isset($figure['no_fee']) && !$row->has_fee) $figure['no_fee']++;

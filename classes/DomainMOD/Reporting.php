@@ -314,7 +314,8 @@ class Reporting
             }
             $bucket['count']++;
             if ($row->has_fee && $row->has_rate) {
-                $bucket['cost'] += (float) $row->converted_cost;
+                // To the cent, as the row shows it, so the bars add up to the list's rows
+                $bucket['cost'] += round((float) $row->converted_cost, 2);
             } else {
                 $bucket['missing']++;
                 if (!$row->has_fee) $bucket['no_fee']++;
@@ -374,7 +375,7 @@ class Reporting
             if (!isset($months[$key])) $months[$key] = array('count' => 0, 'cost' => 0.0, 'missing' => 0, 'no_fee' => 0);
             $months[$key]['count']++;
             if ($has_cost) {
-                $months[$key]['cost'] += (float) $cost;
+                $months[$key]['cost'] += round((float) $cost, 2);
             } else {
                 $months[$key]['missing']++;
                 if (!$has_fee) $months[$key]['no_fee']++;

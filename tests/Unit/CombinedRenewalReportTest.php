@@ -120,7 +120,8 @@ class CombinedRenewalReportTest extends TestCase
             if ($row->{$field} > $end) continue;
             $figure['count']++;
             if ($row->has_fee && $row->has_rate) {
-                $figure['cost'] += (float) $row->converted_cost;
+                // To the cent, as the list pages add up their rows
+                $figure['cost'] += round((float) $row->converted_cost, 2);
             } else {
                 $figure['missing']++;
             }

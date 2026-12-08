@@ -93,7 +93,8 @@ class HostingRenewalsMemoryTest extends TestCase
                 if ($row->renewal_date < self::TODAY || $row->renewal_date > $end) continue;
                 $totals[$days]['count']++;
                 if ($row->has_fee && $row->has_rate) {
-                    $totals[$days]['cost'] += (float) $row->converted_cost;
+                    // To the cent, as each row shows it (small fixes batch 4)
+                    $totals[$days]['cost'] += round((float) $row->converted_cost, 2);
                 } else {
                     $totals[$days]['missing']++;
                 }

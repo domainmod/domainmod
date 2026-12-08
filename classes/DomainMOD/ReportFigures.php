@@ -317,7 +317,8 @@ class ReportFigures
                 if ($date < $today || $date > $end) continue;
                 $totals[$days]['count']++;
                 if ($row->has_fee && $row->has_rate) {
-                    $totals[$days]['cost'] += (float) $row->converted_cost;
+                    // To the cent, as the row shows it, so a tile matches the list's rows
+                    $totals[$days]['cost'] += round((float) $row->converted_cost, 2);
                 } else {
                     $totals[$days]['missing']++;
                 }

@@ -226,7 +226,7 @@ class HostingReport
         $add = function (&$bucket, $service) {
             $bucket['count']++;
             if ($service->has_fee && $service->has_rate) {
-                $bucket['cost'] += (float) $service->converted_cost;
+                $bucket['cost'] += round((float) $service->converted_cost, 2);
             } else {
                 $bucket['missing']++;
                 if (!$service->has_fee) $bucket['no_fee']++;
@@ -329,7 +329,7 @@ class HostingReport
                 if ($row->renewal_date < $today || $row->renewal_date > $end) continue;
                 $totals[$days]['count']++;
                 if ($row->has_fee && $row->has_rate) {
-                    $totals[$days]['cost'] += (float) $row->converted_cost;
+                    $totals[$days]['cost'] += round((float) $row->converted_cost, 2);
                 } else {
                     $totals[$days]['missing']++;
                 }

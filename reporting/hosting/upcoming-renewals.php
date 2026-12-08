@@ -90,7 +90,8 @@ $list_missing = 0;
 foreach ($list() as $row) {
     $list_count++;
     if ($row->has_fee && $row->has_rate) {
-        $list_cost += (float) $row->converted_cost;
+        // Each row's cost as its cell shows it (to the cent), so the total matches the rows
+        $list_cost += round((float) $row->converted_cost, 2);
     } else {
         $list_missing++;
     }
