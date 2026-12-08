@@ -295,6 +295,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_verify_ssl = (int) $result->verify_ssl;
         $new_notes = $result->notes;
 
+    } else {
+
+        // A server that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a message,
+        // rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That server no longer exists.') . '<BR>';
+        header("Location: servers.php");
+        exit;
+
     }
 
 }

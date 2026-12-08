@@ -803,6 +803,24 @@ if ($_SERVER['REQUEST_METHOD'] != 'POST') {
         $base_password_sign_in = (string) $new_password_sign_in;
         $base_sso_allowed = (string) $new_sso_allowed;
 
+    } else {
+
+        // A user that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a message,
+        // rather than an empty form
+        $stmt = $pdo->prepare("SELECT id FROM users WHERE id = :user_id");
+        $stmt->bindValue('user_id', $uid, PDO::PARAM_INT);
+        $stmt->execute();
+        $user_exists = $stmt->fetchColumn() !== false;
+        $stmt->closeCursor();
+
+        if (!$user_exists) {
+
+            $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That user no longer exists.') . '<BR>';
+            header("Location: index.php");
+            exit;
+
+        }
+
     }
 
 }

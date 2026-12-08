@@ -294,6 +294,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $available) {
         $new_url = $result->url;
         $new_notes = $result->notes;
 
+    } else {
+
+        // A marketplace that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That marketplace no longer exists.') . '<BR>';
+        header("Location: ../marketplaces.php");
+        exit;
+
     }
 
 }

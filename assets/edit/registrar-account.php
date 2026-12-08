@@ -547,6 +547,15 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_api_ip_id = $result->api_ip_id;
         $new_notes = $result->notes;
 
+    } else {
+
+        // A registrar account that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        if ($draw_snapshot) $pdo->exec("COMMIT");
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That registrar account no longer exists.') . '<BR>';
+        header("Location: ../registrar-accounts.php");
+        exit;
+
     }
 
 }

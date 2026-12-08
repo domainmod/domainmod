@@ -302,6 +302,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_ip10 = $result->ip10;
         $new_notes = $result->notes;
 
+    } else {
+
+        // A DNS profile that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That DNS profile no longer exists.') . '<BR>';
+        header("Location: ../dns.php");
+        exit;
+
     }
 
 }

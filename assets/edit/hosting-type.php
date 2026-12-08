@@ -282,6 +282,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_type = $result->type;
         $new_notes = $result->notes;
 
+    } else {
+
+        // A service type that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That service type no longer exists.') . '<BR>';
+        header("Location: ../hosting-types.php");
+        exit;
+
     }
 
 }

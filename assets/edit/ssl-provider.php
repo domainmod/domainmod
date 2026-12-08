@@ -313,6 +313,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_url = $result->url;
         $new_notes = $result->notes;
 
+    } else {
+
+        // An SSL provider that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a
+        // message, rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That SSL provider no longer exists.') . '<BR>';
+        header("Location: ../ssl-providers.php");
+        exit;
+
     }
 
 }

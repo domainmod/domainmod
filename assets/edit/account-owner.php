@@ -332,6 +332,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $new_owner = $result->name;
         $new_notes = $result->notes;
 
+    } else {
+
+        // An owner that doesn't exist (deleted, or a mistyped or made-up link) goes back to the list with a message,
+        // rather than an empty form
+        $_SESSION['s_message_danger'] = ($_SESSION['s_message_danger'] ?? '') . _('That owner no longer exists.') . '<BR>';
+        header("Location: ../account-owners.php");
+        exit;
+
     }
 
 }
