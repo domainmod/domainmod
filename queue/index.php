@@ -127,9 +127,12 @@ if ($export_data === 1) {
 
             foreach ($result_lists as $row_lists) {
 
+                // A list finished without its domains (Freenom's, whose API has shut down) gives its reason instead
+                $finished_reason = $queue->getFinishedListReason($row_lists->last_error ?? '');
+
                 if ($row_lists->finished == '1') {
 
-                    $export_processing = _('Domains Added To Queue');
+                    $export_processing = $finished_reason != '' ? $finished_reason : _('Domains Added To Queue');
 
                 } else {
 
@@ -659,7 +662,10 @@ if ($result_lists) { ?>
         </thead>
         <tbody><?php
 
-        foreach ($result_lists as $row_lists) { ?>
+        foreach ($result_lists as $row_lists) {
+
+            // A list finished without its domains (Freenom's, whose API has shut down) gives its reason instead
+            $finished_reason = $queue->getFinishedListReason($row_lists->last_error ?? ''); ?>
 
             <tr>
             <td>
@@ -669,7 +675,7 @@ if ($result_lists) { ?>
             <td><div class="domainmod-queue-status"><?php
                 if ($row_lists->finished == '1') {
 
-                    echo _('Domains Added To Queue');
+                    echo $finished_reason != '' ? htmlspecialchars($finished_reason, ENT_QUOTES, 'UTF-8') : _('Domains Added To Queue');
 
                 } else {
 
@@ -688,7 +694,7 @@ if ($result_lists) { ?>
             </td>
             <td>
                 <?php
-                if ($row_lists->domain_count == '0') {
+                if ($row_lists->domain_count == '0' && $finished_reason == '') {
 
                     $to_display = _('Pending');
 

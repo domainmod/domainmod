@@ -267,6 +267,67 @@ class DomainQueueLastErrorTest extends TestCase
         $this->assertStringContainsString("DomainMOD\\Export::decoded(\$export_processing . ': ' . \$queue->getLastErrorMessage(\$row_domains->last_error))", $page);
     }
 
+    // Freenom's API has shut down (see Freenom::isShutDown()), so its list is finished with nothing added, and its
+    // queued domain fails with that reason, without asking the API, rather than either being retried
+    public function testAFreenomListAndDomainEndWithoutAskingTheApi()
+    {
+        $pdo = $this->database(array('FROM domain_queue_list AS dql' => array($this->row(5, 'Freenom'))));
+        $queue = $this->queue($pdo, true);
+        $queue->list_result = function () { throw new \LogicException('Freenom\'s API was asked for a list'); };
+
+        $queue->processQueueList();
+
+        // The list is finished with why it has no domains, in one update, for the Import Queue page, and no other list
+        // gets a finished reason
+        $finished = $pdo->ran("UPDATE domain_queue_list SET processing = '0', ready_to_import = '2', finished = '1', last_error = :last_error WHERE id = :list_id");
+        $this->assertCount(1, $finished);
+        $this->assertSame('registrar_shut_down', $finished[0][1]['last_error']);
+        $this->assertSame(array(), $pdo->ran("UPDATE domain_queue_list SET processing = '0', ready_to_import = '2', finished = '1' WHERE id = :list_id"));
+        $this->assertSame(array(), $this->saved($pdo, self::SAVE_LIST));
+        $this->assertSame(array(), $pdo->queriesWith('START TRANSACTION'));
+        $this->assertSame("Freenom's API has shut down", $queue->getFinishedListReason('registrar_shut_down'));
+        $this->assertSame('', $queue->getFinishedListReason(''));
+        $this->assertSame('', $queue->getFinishedListReason('no_domain_list'));
+
+        // Before the database update adds the column, the list is still finished, without the reason
+        $this->setUp();
+        $pdo = $this->database(array('FROM domain_queue_list AS dql' => array($this->row(5, 'Freenom'))));
+        $queue = $this->queue($pdo, false);
+        $queue->list_result = function () { throw new \LogicException('Freenom\'s API was asked for a list'); };
+
+        $queue->processQueueList();
+
+        $this->assertCount(1, $pdo->ran("UPDATE domain_queue_list SET processing = '0', ready_to_import = '2', finished = '1' WHERE id = :list_id"));
+        $this->assertSame(array(), $pdo->ran('last_error = :last_error'));
+
+        // A log that can't be written comes after the list is finished, so it can't send the list back to be retried
+        $this->setUp();
+        $pdo = $this->database(array('FROM domain_queue_list AS dql' => array($this->row(5, 'Freenom'))));
+        $queue = $this->queue($pdo, true);
+        $queue->log = $this->createStub(Log::class);
+        $queue->log->method('warning')->willThrowException(new \RuntimeException('no log'));
+        $queue->list_result = function () { throw new \LogicException('Freenom\'s API was asked for a list'); };
+
+        $queue->processQueueList();
+
+        $this->assertCount(1, $pdo->ran("finished = '1', last_error = :last_error WHERE id = :list_id"));
+        $this->assertSame(array(), $pdo->ran("UPDATE domain_queue_list SET processing = '0' WHERE id = :list_id"));
+
+        $this->setUp();
+        $pdo = $this->database(array('FROM domain_queue AS dq' => array($this->row(1, 'Freenom'))));
+        $queue = $this->queue($pdo, true);
+        $queue->registrar_info = function () { throw new \LogicException('Freenom\'s API was asked for details'); };
+
+        $queue->processQueueDomain();
+
+        $invalid = $pdo->ran("UPDATE domain_queue SET finished = '1', invalid_domain = '1', processing = '0', message = :message WHERE id = :queue_domain_id");
+        $this->assertCount(1, $invalid);
+        $this->assertSame('registrar_shut_down', $invalid[0][1]['message']);
+        $this->assertSame("Freenom's API has shut down", $queue->getRdapMessage('registrar_shut_down'));
+        $this->assertSame('Freenom&#039;s API has shut down', $queue->getRdapMessageHtml('registrar_shut_down'));
+        $this->assertSame(array(), $pdo->ran('SET last_error'), 'a finished domain has no reason to wait');
+    }
+
     /*
      * A DomainQueue on the fake database whose registrar calls are callables, given the queue ($registrar_info for
      * details, $list_result for lists), with the last_error columns there or not ($available)

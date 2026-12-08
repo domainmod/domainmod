@@ -230,6 +230,11 @@ class DomainRefresh
 
                 $fallback_lines[] = sprintf(_("Refreshing through the %s API isn't supported yet, so public RDAP and WHOIS data was used instead."), $this->html($api_name));
 
+            } elseif (Freenom::isShutDown($api_name)) {
+
+                // Freenom's API has shut down, so it isn't asked (see Freenom::isShutDown())
+                $fallback_lines[] = Freenom::refreshLine();
+
             } elseif ($this->hasUnreadableCredentials($row, $api_name)) {
 
                 // A credential this installation's key can't read is unusable (see SecretBox), so no registrar is asked
@@ -639,6 +644,7 @@ class DomainRefresh
 
         $api_name = (string) $row->api_registrar_name;
         if ($api_name === '' || $api_name === 'RDAP' || in_array($api_name, self::$unsupported_apis, true)
+            || Freenom::isShutDown($api_name)
             || $this->hasUnreadableCredentials($row, $api_name) || !$this->hasCredentials($row, $api_name)) return '';
 
         return $api_name;

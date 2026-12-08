@@ -142,7 +142,9 @@ echo $form->showDropdownOption('0', 'n/a', '0');
 
 foreach ($result as $row) {
 
-    echo $form->showDropdownOption($row->id, $row->name, $new_api_registrar_id);
+    // TRANSLATORS: The API Support menu's choice for a registrar API that has shut down. %s is its name, such as Freenom.
+    $api_option_name = DomainMOD\Freenom::isShutDown($row->name) ? sprintf(_('%s (unavailable)'), $row->name) : $row->name;
+    echo $form->showDropdownOption($row->id, $api_option_name, $new_api_registrar_id);
 
 }
 echo $form->showDropdownBottom('');

@@ -724,7 +724,14 @@ if ($has_api_support >= 1) {
 
     if ($uses_dynadot_legacy_api) {
         echo '<div class="domainmod-span-all">' . $system->showMessageWarning(htmlspecialchars(DomainMOD\DynadotSecretSuggestion::editNotice(), ENT_QUOTES, 'UTF-8')) . '</div>';
-    } ?>
+    }
+    // Freenom's API has shut down, so its accounts' API Credentials start with a notice saying so (see DomainMOD\Freenom),
+    // in place of the API's requirements and notes, while the fields stay to edit
+    $freenom_shut_down = DomainMOD\Freenom::isShutDown($api_registrar_name);
+    if ($freenom_shut_down) {
+        echo '<div class="domainmod-span-all">' . $system->showMessageWarning(htmlspecialchars(DomainMOD\Freenom::shutDownNote(), ENT_QUOTES, 'UTF-8')) . '</div>';
+    }
+    if (!$freenom_shut_down) { ?>
 
     <div class="domainmod-span-all">
         <h3 class="h6"><?php echo _('API Requirements'); ?></h3>
@@ -766,6 +773,8 @@ if ($has_api_support >= 1) {
 
         } ?>
     </div><?php
+
+    }
 
     echo $form->showInputText('new_api_app_name', _('API App Name'), '', $unsanitize->text($new_api_app_name), '255', '', '', '', '');
     echo $form->showSavedPassword('new_api_key', _('API Key'), $has_saved_api_key, '255', $new_api_key_remove, '', $saved_values['api_key']->isUnreadable());

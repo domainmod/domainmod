@@ -21,8 +21,21 @@
 //@formatter:off
 namespace DomainMOD;
 
+/*
+ * Freenom's API has shut down: its calls time out and its documentation redirects elsewhere. From 5.01.0, nothing calls
+ * it. Freenom registrars and accounts stay, and so do their domains, but the Domain Queue finishes their lists and
+ * domains instead of retrying them, Refresh uses public data, and the pages that show a registrar's API say why. The
+ * integration itself is removed in a later release.
+ */
 class Freenom
 {
+    const API_NAME = 'Freenom'; // api_registrars.name
+    // The reason saved for a Freenom list or domain the Domain Queue ended without asking the API (see DomainQueue)
+    const QUEUE_CODE = 'registrar_shut_down';
+
+    // The log line for a call that's skipped (see isShutDown())
+    const SHUT_DOWN_LOG = 'Freenom\'s API has shut down, so it was not called';
+
     public $format;
     public $log;
 
@@ -30,6 +43,36 @@ class Freenom
     {
         $this->format = new Format();
         $this->log = new Log('class.freenom');
+    }
+
+    // Whether a registrar API (an api_registrars.name) is Freenom's, which has shut down
+    public static function isShutDown($api_registrar_name)
+    {
+        return (string) $api_registrar_name === self::API_NAME;
+    }
+
+    // The note on the pages that show a registrar's API (the registrar and registrar account pages)
+    public static function shutDownNote()
+    {
+        return _("Freenom's API has shut down, so Freenom domains can't be imported through it, and their details are updated from public RDAP and WHOIS data only.");
+    }
+
+    // Why the Domain Queue didn't queue a Freenom account's domains (Add to Queue's second step)
+    public static function queueRefusal()
+    {
+        return _("Freenom's API has shut down, so nothing was added to the queue.");
+    }
+
+    // Why a Freenom domain in the Domain Queue wasn't imported (see DomainQueue::getRdapMessage())
+    public static function queueReason()
+    {
+        return _("Freenom's API has shut down");
+    }
+
+    // Refresh's line for a Freenom domain, which it looks up in public data instead
+    public static function refreshLine()
+    {
+        return _("Freenom's API has shut down, so public RDAP and WHOIS data was used instead.");
     }
 
     public function getApiUrl($account_username, $account_password, $domain, $command)
@@ -46,89 +89,28 @@ class Freenom
         }
     }
 
+    // The API has shut down, so nothing is sent: a call would only wait for its time limit
     public function apiCall($full_url)
     {
-        $handle = HttpClient::init($full_url);
-        $result = HttpClient::exec($handle, 'Freenom API');
-        return $result;
+        $this->log->warning(self::SHUT_DOWN_LOG);
+        return '';
     }
 
+    /*
+     * The Domain Queue finishes a Freenom list or domain before it gets here, and Refresh uses public data instead (see
+     * isShutDown()), so these are only a backstop: each fails without asking the API, as a list or domain the API
+     * didn't answer for
+     */
     public function getDomainList($account_username, $account_password)
     {
-        $api_url = $this->getApiUrl($account_username, $account_password, '', 'domainlist');
-        $api_results = $this->apiCall($api_url);
-        $array_results = RegistrarResponse::parseJson($api_results);
-
-        // confirm that the api call was successful
-        if (!(RegistrarResponse::get($array_results, 'status') === 'OK' && RegistrarResponse::isJsonListAt($api_results, 'domain'))) {
-
-            $log_message = 'Unable to get domain list';
-            $log_extra = array('Username' => $account_username, 'Password' => $this->format->obfusc($account_password));
-            $this->log->error($log_message, $log_extra);
-
-            // a failed call isn't an account with no domains, so the Domain Queue retries the list
-            return array('', '');
-
-        }
-
-        $domain_list = array();
-        $domain_count = 0;
-
-        foreach (RegistrarResponse::toList(RegistrarResponse::get($array_results, 'domain')) as $item) {
-
-            $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'domainname'));
-            if ($domain === '') {
-
-                $this->log->error('Unable to read a domain in the domain list');
-
-                // one unreadable record fails the whole list (it's retried), rather than finishing with domains missing
-                return array('', '');
-
-            }
-            $domain_list[] = $domain;
-            $domain_count++;
-
-        }
-
-        return array($domain_count, $domain_list);
+        $this->log->warning(self::SHUT_DOWN_LOG);
+        return array('', '');
     }
 
     public function getFullInfo($account_username, $account_password, $domain)
     {
-        $expiration_date = '';
-        $dns_servers = array();
-        $privacy_status = '';
-        $autorenewal_status = '';
-
-        $api_url = $this->getApiUrl($account_username, $account_password, $domain, 'info');
-        $api_results = $this->apiCall($api_url);
-        $array_results = $this->convertToArray($api_results);
-
-        // confirm that the api call was successful
-        if ($array_results['status'] == 'OK') {
-
-            // get expiration date
-            $expiration_date = $this->processExpiry($array_results['domain'][0]['expirationdate']);
-
-            // get dns servers
-            $dns_result = $array_results['domain'][0]['nameserver'];
-            $dns_servers = $this->processDns($dns_result);
-
-            // get privacy status
-            $privacy_status = $this->processPrivacy($array_results['domain'][0]['idshield']);
-
-            // get auto renewal status
-            $autorenewal_status = $this->processAutorenew($array_results['domain'][0]['autorenew']);
-
-        } else {
-
-            $log_message = 'Unable to get domain details';
-            $log_extra = array('Domain' => $domain, 'Username' => $account_username, 'Password' => $this->format->obfusc($account_password));
-            $this->log->error($log_message, $log_extra);
-
-        }
-
-        return array($expiration_date, $dns_servers, $privacy_status, $autorenewal_status);
+        $this->log->warning(self::SHUT_DOWN_LOG, array('Domain' => $domain));
+        return array('', array(), '', '');
     }
 
     public function convertToArray($api_result)

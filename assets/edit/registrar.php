@@ -430,13 +430,21 @@ if ($result) {
     if ($api->accountIdIsSecret($rid)) {
         $api_support_help .= ' ' . _("Saving a change away from OVH clears the Account IDs saved in this registrar's accounts, where OVH keeps its consumer keys. If you switch back to OVH, you'll need to enter the keys again.");
     }
+    // A registrar that uses Freenom's API, which has shut down, says so (see DomainMOD\Freenom)
+    foreach ($result as $row) {
+        if ((int) $row->id === (int) $new_api_registrar_id && DomainMOD\Freenom::isShutDown($row->name)) {
+            $api_support_help .= ' ' . htmlspecialchars(DomainMOD\Freenom::shutDownNote(), ENT_QUOTES, 'UTF-8');
+        }
+    }
     echo $form->showDropdownTop('new_api_registrar_id', _('API Support'), $api_support_help, '', '');
 
     echo $form->showDropdownOption('0', 'n/a', '0');
 
     foreach ($result as $row) {
 
-        echo $form->showDropdownOption($row->id, $row->name, $new_api_registrar_id);
+        // TRANSLATORS: The API Support menu's choice for a registrar API that has shut down. %s is its name, such as Freenom.
+        $api_option_name = DomainMOD\Freenom::isShutDown($row->name) ? sprintf(_('%s (unavailable)'), $row->name) : $row->name;
+        echo $form->showDropdownOption($row->id, $api_option_name, $new_api_registrar_id);
 
     }
 

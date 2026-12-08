@@ -140,7 +140,12 @@ if ($new_raid !== 0) {
 
 }
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST' && $unreadable_credentials) {
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && DomainMOD\Freenom::isShutDown($api_registrar_name)) {
+
+    // Refused: Freenom's API has shut down, so nothing it would need to answer is queued
+    $_SESSION['s_message_danger'] .= htmlspecialchars(DomainMOD\Freenom::queueRefusal(), ENT_QUOTES, 'UTF-8') . '<BR>';
+
+} elseif ($_SERVER['REQUEST_METHOD'] == 'POST' && $unreadable_credentials) {
 
     // Refused, not only warned: nothing is queued for an account whose credentials can't be read
     $_SESSION['s_message_danger'] .= htmlspecialchars(_("The registrar account's saved API credentials can't be read with this installation's key, so nothing was added to the queue. Enter them again on the account's edit page, then try again."), ENT_QUOTES, 'UTF-8') . '<BR>';
@@ -469,7 +474,13 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $unreadable_credentials) {
 <?php require_once DIR_INC . '/layout/header.inc.php'; ?>
 <?php echo $layout->stepIndicator(array(_('Registrar Account'), _('Domains')), 2, _('Domain Queue steps')); ?>
 <?php
-if ($new_raid !== 0) {
+// Freenom's API has shut down, so a Freenom account gets the notice and Go Back only: no API requirements, registrar
+// notes, or form fields that would only lead to the refusal above
+$freenom_shut_down = DomainMOD\Freenom::isShutDown($api_registrar_name);
+if ($freenom_shut_down) {
+    echo $system->showMessageWarning(htmlspecialchars(DomainMOD\Freenom::shutDownNote(), ENT_QUOTES, 'UTF-8'));
+}
+if ($new_raid !== 0 && !$freenom_shut_down) {
 
     $account_url = $web_root . '/assets/edit/registrar-account.php?raid=' . $new_raid; ?>
 
@@ -515,7 +526,7 @@ if ($new_raid !== 0) {
 }
 
 $registrar_notes = $registrar_notes ?? '';
-if ($registrar_notes != '') {
+if ($registrar_notes != '' && !$freenom_shut_down) {
 
     echo '<h2 class="h5 mt-4">' . _('Registrar Notes') . '</h2>';
     echo '<p>' . $registrar_notes . '</p>';
@@ -523,7 +534,7 @@ if ($registrar_notes != '') {
 }
 echo $form->showFormTop('');
 
-if ($new_raid !== 0) {
+if ($new_raid !== 0 && !$freenom_shut_down) {
 
     if ($lists_domains == '1') {
 
@@ -548,7 +559,7 @@ if ($new_raid !== 0) {
 } ?>
 <?php // Go Back and the main button in one row, Back on the start side (css/base.css) ?>
 <div class="domainmod-back-next"><?php echo $layout->linkButton('../step-one/', _('Go Back'), 'secondary', 'bi-arrow-left');
-if ($new_raid !== 0) {
+if ($new_raid !== 0 && !$freenom_shut_down) {
 
     echo $form->showSubmitButton(_('Add Domains'), '', '');
 

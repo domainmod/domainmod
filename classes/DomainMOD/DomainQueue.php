@@ -162,6 +162,16 @@ class DomainQueue
 
         try {
 
+            // Freenom's API has shut down (see Freenom::isShutDown()), so its list is finished with nothing added, rather
+            // than retried, and the API isn't asked. The reason is saved with it, so the Import Queue page shows why.
+            if (Freenom::isShutDown($row->api_registrar_name)) {
+
+                $this->markFinishedList($row->id, Freenom::QUEUE_CODE);
+                $this->logShutDown(array('List ID' => $row->id));
+                return;
+
+            }
+
             $pdo->beginTransaction();
 
             $this->registrar_error = '';
@@ -454,6 +464,16 @@ class DomainQueue
     }
 
     /*
+     * Why a finished list has no domains, for the Import Queue page, translated for the viewing user (escape it when
+     * printing): Freenom's reason for a Freenom list, finished without asking its API (see processQueueListRow()), and ''
+     * for any other list
+     */
+    public function getFinishedListReason($last_error)
+    {
+        return (string) $last_error === Freenom::QUEUE_CODE ? Freenom::queueReason() : '';
+    }
+
+    /*
      * A pending list's or domain's saved reason as HTML for the Import Queue page's Status cell, escaped: a line break,
      * the reason, then when it was last tried, in the user's time zone ('' when there's no reason). The registrar's
      * message is isolated (<bdi>, which takes its direction from its own text), and the time is kept left to right, so
@@ -681,6 +701,15 @@ class DomainQueue
             if (Subdomains::storedNames($pdo, array((string) $row->domain))) {
                 $this->markInvalidDomain($row->id, 'is_subdomain');
                 $this->markNotProcessingDomain($row->id);
+                return;
+            }
+
+            // Freenom's API has shut down (see Freenom::isShutDown()), so the domain is marked failed with that reason,
+            // rather than retried, and the API isn't asked
+            if (Freenom::isShutDown($row->api_registrar_name)) {
+                $this->markInvalidDomain($row->id, Freenom::QUEUE_CODE);
+                $this->markNotProcessingDomain($row->id);
+                $this->logShutDown(array('Queue Domain ID' => $row->id, 'Domain' => $row->domain));
                 return;
             }
 
@@ -1595,6 +1624,8 @@ class DomainQueue
             $message = CredentialUnreadableException::queueMessage();
         } elseif ($code_parts[0] === 'is_subdomain') {
             $message = sprintf(_('Already in %s as a subdomain'), SOFTWARE_TITLE);
+        } elseif ($code_parts[0] === Freenom::QUEUE_CODE) {
+            $message = Freenom::queueReason();
         } elseif ($code_parts[0] === 'no_server') {
             $message = sprintf(_('No RDAP server for .%s domains'), $code_parts[1] ?? '');
         } elseif ($code_parts[0] === 'no_expiry') {
@@ -2517,9 +2548,37 @@ class DomainQueue
         $stmt->execute();
     }
 
-    public function markFinishedList($list_id)
+    // Logs a Freenom list or domain ended without asking the API, once it's saved, so a log that can't be written never
+    // sends it back to be retried
+    protected function logShutDown(array $log_extra)
+    {
+        try {
+            $this->log->warning(Freenom::SHUT_DOWN_LOG, $log_extra);
+        } catch (\Throwable $log_error) {
+        }
+    }
+
+    // Finishes a list, saving why it has no domains ($last_error, see getFinishedListReason()) in the same update when
+    // it's given and the database has the column, so the list is never finished without it
+    public function markFinishedList($list_id, $last_error = null)
     {
         $pdo = $this->deeb->cnxx;
+
+        if ($last_error !== null && self::lastErrorAvailable($pdo)) {
+
+            $stmt = $pdo->prepare("
+                UPDATE domain_queue_list
+                SET processing = '0',
+                    ready_to_import = '2',
+                    finished = '1',
+                    last_error = :last_error
+                WHERE id = :list_id");
+            $stmt->bindValue('last_error', (string) $last_error, \PDO::PARAM_STR);
+            $stmt->bindValue('list_id', $list_id, \PDO::PARAM_INT);
+            $stmt->execute();
+            return;
+
+        }
 
         $stmt = $pdo->prepare("
             UPDATE domain_queue_list
