@@ -29,6 +29,11 @@
  * - and handles the Live DNS section's "Use it" buttons, which pick a suggested DNS profile or IP Address in the form
  *   (the user still saves it).
  * Loaded by domains/edit.php after the date picker's footer. Without JavaScript, Refresh is a normal post.
+ *
+ * The second part, which runs with or without Refresh, keeps the Renewal Decision's help text ("For the renewal due
+ * ...") on the date the choice applies to. A Save stores a new choice for the expiry date it saves, so once the menu
+ * differs from how it was drawn, the note names a valid date typed in the Expiry Date field, as the page does when it's
+ * drawn again after a failed Save. Otherwise it shows the note the page (or the last Refresh) drew.
  */
 (function () {
     'use strict';
@@ -357,6 +362,8 @@
             }
             status.textContent = data.status_changed;
             status.hidden = false;
+            // The disabled menu's note goes back to the drawn choice's (see the second part, below)
+            wrapper.dispatchEvent(new CustomEvent('domainmod:decision-updated'));
             return;
         }
         // A notice from an earlier Refresh, when the domain's status changed back since
@@ -384,5 +391,62 @@
         rememberSaved(select);
         clearError(select);
         if (differs) highlight(select);
+        // The note the Refresh drew is the one to fall back on now (see the second part, below)
+        wrapper.dispatchEvent(new CustomEvent('domainmod:decision-updated', {detail: {note: data.note}}));
     };
+})();
+
+(function () {
+    'use strict';
+
+    var date_field = document.querySelector('input[name="datepick"]');
+    var edit_form = date_field ? date_field.form : null;
+    var select = edit_form ? edit_form.querySelector('select[name="new_renewal_decision"]') : null;
+    var note = edit_form ? edit_form.querySelector('[data-domainmod-decision-note-template]') : null;
+    var drawn = edit_form ? edit_form.querySelector('input[name="new_renewal_decision_drawn"]') : null;
+    if (!select || !note || !drawn) return;
+    var wrapper = note.closest('[data-domainmod-decision-field]');
+
+    var template = note.getAttribute('data-domainmod-decision-note-template');
+    var marker = note.getAttribute('data-domainmod-decision-note-date');
+    var not_set = note.getAttribute('data-domainmod-decision-not-set');
+    // The note for the choice as drawn, which differs from the note shown when a failed Save drew a new choice's note
+    var drawn_note = note.hasAttribute('data-domainmod-decision-drawn-note')
+        ? note.getAttribute('data-domainmod-decision-drawn-note') : note.textContent;
+
+    // A real date in YYYY-MM-DD form after the empty date, as the Save accepts one for a decision
+    var setDate = function (value) {
+        var parts = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(value);
+        if (!parts || value <= not_set) return false;
+        var date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+        return date.getUTCFullYear() === Number(parts[1]) && date.getUTCMonth() === Number(parts[2]) - 1
+            && date.getUTCDate() === Number(parts[3]);
+    };
+
+    var update = function () {
+        var typed = date_field.value.trim();
+        var pending = select.value !== drawn.value && !select.disabled && setDate(typed);
+        var text = pending ? template.split(marker).join(typed) : drawn_note;
+        if (note.textContent !== text) note.textContent = text;
+        // The saved decision's "Last time" note and warnings don't describe a new choice, so they're hidden beside one,
+        // as the page leaves them out when it's drawn again with one (a Refresh redraws them, so they're found each time)
+        var extra = wrapper ? wrapper.querySelector('[data-domainmod-decision-extra]') : null;
+        if (extra) extra.hidden = pending;
+    };
+
+    // Flatpickr sends change when a date is picked, and typing sends input
+    date_field.addEventListener('input', update);
+    date_field.addEventListener('change', update);
+    select.addEventListener('change', update);
+    if (wrapper) {
+        // A Refresh that redrew the menu sends its note, and one that disabled it sends none, so the note it was drawn
+        // with shows
+        wrapper.addEventListener('domainmod:decision-updated', function (event) {
+            if (event.detail && typeof event.detail.note === 'string') drawn_note = event.detail.note;
+            update();
+        });
+    }
+    // Once now too, since Flatpickr (started just before this) can change the date it was drawn with, such as an
+    // impossible 2027-02-30 a failed Save kept, which it turns into 2027-03-02, so the note names the date Save would send
+    update();
 })();

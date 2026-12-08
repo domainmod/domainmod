@@ -53,6 +53,7 @@ class RenewalDecision
 
     // The empty date, as the other date columns use it
     const NOT_SET = DomainInvesting::NOT_SET;
+    const NOTE_DATE = '{date}'; // renewalNoteTemplate()'s stand-in for the date
 
     // How many days before its expiry date a Renew domain with auto-renewal off is warned about
     const WARN_DAYS = 30;
@@ -283,6 +284,15 @@ class RenewalDecision
         return sprintf(_('For the renewal due %s'), (string) $expiry_date);
     }
 
+    /*
+     * renewalNote() with NOTE_DATE in place of the date, for js/domain-refresh.js, which names the date typed in the
+     * Expiry Date field once a new choice is made, since the Save stores that choice for the date it saves
+     */
+    public static function renewalNoteTemplate()
+    {
+        return self::renewalNote(self::NOTE_DATE);
+    }
+
     // The menu's fourth choice, shown only in the Date Moved Since Drop state
     public static function movedOptionLabel()
     {
@@ -324,8 +334,12 @@ class RenewalDecision
                     . $esc($label) . '</option>';
             }
             $html .= '</select>'
-                . '<div class="form-text" id="new_renewal_decision_help" data-domainmod-decision-note>' . $esc($field['note']) . '</div>'
-                . '<div data-domainmod-decision-extra>' . ($field['last_time'] !== ''
+                . '<div class="form-text" id="new_renewal_decision_help" data-domainmod-decision-note'
+                . ' data-domainmod-decision-note-template="' . $esc(self::renewalNoteTemplate()) . '"'
+                . ' data-domainmod-decision-note-date="' . $esc(self::NOTE_DATE) . '"'
+                . ' data-domainmod-decision-not-set="' . $esc(self::NOT_SET) . '"'
+                . ' data-domainmod-decision-drawn-note="' . $esc($field['drawn_note'] ?? $field['note']) . '">' . $esc($field['note']) . '</div>'
+                . '<div data-domainmod-decision-extra' . (!empty($field['extra_hidden']) ? ' hidden' : '') . '>' . ($field['last_time'] !== ''
                     ? '<div class="small text-body-secondary">' . $esc($field['last_time']) . '</div>' : '')
                 . self::warningsHtml($field['warnings']) . '</div>'
                 . '<div class="small text-body-secondary" role="status" data-domainmod-decision-status hidden></div>'

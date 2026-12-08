@@ -1699,14 +1699,16 @@ if ($decision_saved !== null) {
     // Save never drops it without a word (the Save checks the date it leaves the domain with)
     if ($decision_pending) $decision_field['unset'] = false;
     // A form drawn again with a new choice names the expiry date it would save, which is the one the choice applies to
-    // (a choice left as drawn isn't saved, so it stays with the date the domain has now)
-    if ($decision_pending && DomainMOD\RenewalDecision::isSetDate($new_expiry_date)) {
+    // (a choice left as drawn isn't saved, so it stays with the date the domain has now). The drawn choice's own note is
+    // kept for the page's script, which shows it if the menu is set back.
+    $decision_field['drawn_note'] = $decision_field['note'];
+    // The saved decision's "Last time" note and warnings don't describe a new choice, so they're hidden beside its note,
+    // and kept for the page's script, which shows them again if the menu is set back
+    $decision_field['extra_hidden'] = false;
+    if ($decision_pending && DomainMOD\RenewalDecision::isSetDate($new_expiry_date)
+        && (new DomainMOD\Date())->checkDateFormat($new_expiry_date)) {
         $decision_field['note'] = DomainMOD\RenewalDecision::renewalNote($new_expiry_date);
-    }
-    // and the saved decision's note and warnings don't describe a new choice, so they're left out beside one
-    if ($decision_pending) {
-        $decision_field['last_time'] = '';
-        $decision_field['warnings'] = array();
+        $decision_field['extra_hidden'] = true;
     }
     echo DomainMOD\RenewalDecision::editField($form, $decision_field,
         $decision_redraw ? ($decision_posted ?? $decision_drawn) : ($decision_field['value_shown'] ?? $decision_field['value']),
