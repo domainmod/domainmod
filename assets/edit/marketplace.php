@@ -337,7 +337,7 @@ if (!$available) {
 
     // Its Change History, read-only and outside the form, at the form's width (see ChangeHistoryListColumns::editSection())
     echo '<div class="domainmod-form">' . DomainMOD\ChangeHistoryListColumns::editSection($pdo, 'market', (int) $mpid, (int) ($system->authFlags()['admin'] ?? 0) === 1) . '</div>';
-    $layout->dangerZone(_('Marketplace'), $new_marketplace, 'marketplace.php?mpid=' . $mpid, _('Delete this marketplace'), sprintf(_('This removes %s. It can only be deleted when no domains are listed on it and no offers or inquiries came from it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_marketplace, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
+    $layout->dangerZone(_('Marketplace'), $new_marketplace, 'marketplace.php?mpid=' . $mpid, _('Delete this marketplace'), sprintf(_('This removes %s. It can only be deleted when no domains are listed on it, no offers or inquiries came from it, and no Profit and Loss entries use it. It can\'t be undone.'), '<strong>' . htmlentities(html_entity_decode($new_marketplace, ENT_QUOTES, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</strong>'), 2,
         array('new_generation' => (string) DomainMOD\RestoreGeneration::current()));
 
 } ?>

@@ -213,6 +213,23 @@ class ChangeHistoryListTest extends TestCase
             'op_note' => '', 'op_note_code' => '', 'op_action' => '', 'last_delete_id' => null), $values);
     }
 
+    // A fee page's note says what happened to the fee: added, deleted (small fixes batch 4, it read "was changed"), or
+    // changed, for each of the three fee pages' actions
+    public function testAFeeNoteSaysWhetherTheFeeWasAddedDeletedOrChanged()
+    {
+        $columns = new ChangeHistoryListColumns(array('s_default_timezone' => 'UTC'));
+        $note = function ($action) use ($columns) {
+            return $columns->noteText($this->row(array('op_note_code' => 'fee', 'op_note' => 'Example Registrar (.net)', 'op_action' => $action)));
+        };
+        foreach (array('registrar', 'ssl', 'hosting') as $kind) {
+            $this->assertSame('The fee for Example Registrar (.net) was added.', $note($kind . '_fee_add'), $kind);
+            $this->assertSame('The fee for Example Registrar (.net) was deleted.', $note($kind . '_fee_delete'), $kind);
+            $this->assertSame('The fee for Example Registrar (.net) was changed.', $note($kind . '_fee_edit'), $kind);
+        }
+        // A note that isn't a fee page's is shown as it is
+        $this->assertSame('Bulk note', $columns->noteText($this->row(array('op_note' => 'Bulk note', 'op_action' => 'registrar_fee_delete'))));
+    }
+
     public function testCellsDecodeStoredTextAndEscapeItOnce()
     {
         $columns = new ChangeHistoryListColumns(array('s_default_timezone' => 'Pacific/Honolulu'));

@@ -1156,8 +1156,14 @@ class ChangeHistoryListColumns extends ListColumns
         $code = (string) ($row->op_note_code ?? '');
         $note = $this->plain($row->op_note ?? '');
         if ($code === 'fee') {
-            $added = substr((string) ($row->op_action ?? ''), -4) === '_add';
-            $parts[] = sprintf($added ? _('The fee for %s was added.') : _('The fee for %s was changed.'), $note);
+            $action = (string) ($row->op_action ?? '');
+            if (substr($action, -4) === '_add') {
+                $parts[] = sprintf(_('The fee for %s was added.'), $note);
+            } elseif (substr($action, -7) === '_delete') {
+                $parts[] = sprintf(_('The fee for %s was deleted.'), $note);
+            } else {
+                $parts[] = sprintf(_('The fee for %s was changed.'), $note);
+            }
         } elseif ($note !== '') {
             $parts[] = $note;
         }

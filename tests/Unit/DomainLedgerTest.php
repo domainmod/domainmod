@@ -343,6 +343,8 @@ class DomainLedgerTest extends TestCase
         $this->assertGreaterThan(strpos($source, '} elseif ($offers > 0) {'), $refusal);
         $this->assertGreaterThan($refusal, strpos($source, "\$history_op->deleting('market', array(\$mpid));"));
         $this->assertGreaterThan($count, $refusal);
+        // And its Danger Zone says so before the delete is tried (small fixes batch 4), as the User Guide does
+        $this->assertStringContainsString("It can only be deleted when no domains are listed on it, no offers or inquiries came from it, and no Profit and Loss entries use it. It can\\'t be undone.", $source);
     }
 
     // The Offers table's Record the Sale links: accepted Offers (never Inquiries or other outcomes) not used by a ledger
