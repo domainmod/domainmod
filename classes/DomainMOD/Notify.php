@@ -523,15 +523,24 @@ class Notify
     {
         $before_lang = getenv('LANG');
         $before_all = getenv('LC_ALL');
+        $before_language = getenv('LANGUAGE');
         $before_locale = setlocale(LC_ALL, 0);
         try {
             putenv('LANG=' . $language);
             putenv('LC_ALL=' . $language);
+            // GNU gettext reads LANGUAGE ahead of the locale, so an inherited one (a cron service's, say) is cleared
+            // while the channel's language is in use, as ForSaleList does. The locale goes through C first, since
+            // gettext keeps the translations it has looked up until the locale changes, and the channel's language can be
+            // the one already set.
+            putenv('LANGUAGE');
+            setlocale(LC_ALL, 'C');
             setlocale(LC_ALL, $language);
             return $work();
         } finally {
             putenv($before_lang === false ? 'LANG' : 'LANG=' . $before_lang);
             putenv($before_all === false ? 'LC_ALL' : 'LC_ALL=' . $before_all);
+            putenv($before_language === false ? 'LANGUAGE' : 'LANGUAGE=' . $before_language);
+            setlocale(LC_ALL, 'C');
             if (is_string($before_locale)) setlocale(LC_ALL, $before_locale);
         }
     }
@@ -959,7 +968,9 @@ class Notify
                 $this->pdo->commit();
                 return false;
             }
-            if ((string) $channel['reminder_scan_date'] !== $today) {
+            // A new scan, with an id of its own, whenever none is in progress: on a new date, and also for a rescan (see
+            // rescan()) after today's scan finished, so grouping never takes its first batch for that finished scan's
+            if (!$scanning) {
                 // An unfinished scan from an earlier date is abandoned, its ungrouped rows deleted
                 if ((int) $channel['reminder_scan_id'] > (int) $channel['last_finished_scan_id']) {
                     $stmt = $this->pdo->prepare("
@@ -1176,13 +1187,14 @@ class Notify
         $mark_summary = false;
         $capped = false;
         foreach ($events as $pair) {
-            // Out of time (the run's own check): the rest waits for a later pass
+            list($event, $scan_id) = $pair;
+            $is_change = in_array($event, array('domain.changed', 'ssl.changed'), true);
+            // Out of time (the run's own check): the rest waits for a later pass. Only a stop before a change event
+            // leaves the summary open, so one that comes once both have been grouped doesn't hold it for the reminders.
             if ($stop !== null && $stop()) {
-                $capped = true;
+                if ($is_change) $capped = true;
                 break;
             }
-            list($event, $scan_id) = $pair;
-            $is_change = $scan_id === 0;
             if ($is_change && (string) $channel['change_delivery'] === 'daily' && !$daily_due) continue;
             if (!$is_change && $scan_id === 0) continue;
             // A daily summary takes every waiting change, a group of GROUP_MAX rows at a time (at most DAILY_GROUPS
@@ -1261,6 +1273,33 @@ class Notify
                 $this->pdo->commit();
                 return false;
             }
+            // A reminder group holds one finished scan's rows, the oldest scan's first, so two days' scans finished
+            // before a pass groups them never share one digest
+            if ($scan_id > 0) {
+                $stmt = $this->pdo->prepare("
+                    SELECT MIN(scan_id)
+                    FROM notification_outbox
+                    WHERE channel_id = :channel_id
+                      AND revision = :revision
+                      AND status = 'pending'
+                      AND group_id = ''
+                      AND event = :event
+                      AND scan_id BETWEEN 1 AND :scan_id
+                      AND insert_time >= :drop_before");
+                $stmt->bindValue('channel_id', $channel_id, \PDO::PARAM_INT);
+                $stmt->bindValue('revision', (int) $channel['revision'], \PDO::PARAM_INT);
+                $stmt->bindValue('event', $event, \PDO::PARAM_STR);
+                $stmt->bindValue('scan_id', $scan_id, \PDO::PARAM_INT);
+                $stmt->bindValue('drop_before', (string) $channel['resume_drop_before'], \PDO::PARAM_STR);
+                $stmt->execute();
+                $oldest_scan = $stmt->fetchColumn();
+                $stmt->closeCursor();
+                if ($oldest_scan === null || $oldest_scan === false) {
+                    $this->pdo->commit();
+                    return false;
+                }
+                $scan_id = (int) $oldest_scan;
+            }
             $stmt = $this->pdo->prepare("
                 SELECT id, insert_time
                 FROM notification_outbox
@@ -1269,7 +1308,7 @@ class Notify
                   AND status = 'pending'
                   AND group_id = ''
                   AND event = :event
-                  AND " . ($scan_id === 0 ? "scan_id = :scan_id" : "scan_id BETWEEN 1 AND :scan_id") . "
+                  AND scan_id = :scan_id
                   AND insert_time >= :drop_before
                 ORDER BY id
                 LIMIT " . self::GROUP_MAX . "
@@ -1772,6 +1811,20 @@ class Notify
             // A freed key can only be queued again by a scan, and today's may already be done, so the next one is due
             if ($release) $this->rescan((int) $channel['id']);
             if (!$webhook) $valid = array_slice($valid, 0, NotifyMessage::SUMMARY_ITEMS);
+            // The types of every item the summary counts, not only the ones it names, so its title never calls a mixed
+            // group all domains (see NotifyMessage::summary())
+            $group_types = array();
+            if (!$webhook) {
+                $stmt = $this->pdo->prepare("
+                    SELECT DISTINCT item_type
+                    FROM notification_outbox
+                    WHERE delivery_id = :delivery_id
+                      AND status = 'pending'");
+                $stmt->bindValue('delivery_id', (string) $delivery['delivery_id'], \PDO::PARAM_STR);
+                $stmt->execute();
+                $group_types = array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+                $stmt->closeCursor();
+            }
             $item_count = max(0, (int) $delivery['item_count'] - count($drop));
 
             if (!$valid) {
@@ -1819,7 +1872,9 @@ class Notify
                 $this->pdo->commit();
                 return null;
             }
-            $undo = array('hour_start' => (string) $hour_start,
+            // The count's kind goes with it, so a slot given back after the channel's type changed returns to the
+            // count it came from (see undoClaim())
+            $undo = array('hour_start' => (string) $hour_start, 'hour_kind' => (string) $channel['kind'],
                 'last_attempt_time' => (string) $channel['last_attempt_time'],
                 'previous_attempt_time' => (string) $channel['previous_attempt_time'],
                 'last_attempt' => (string) $delivery['last_attempt']);
@@ -1861,12 +1916,12 @@ class Notify
                 $full_url = $this->full_url;
                 $event = (string) $delivery['event'];
                 $type = (string) $channel['type'];
-                $built = self::inLanguage($language, function () use ($webhook, $event, $delivery, $items, $full_url, $type, $item_count) {
+                $built = self::inLanguage($language, function () use ($webhook, $event, $delivery, $items, $full_url, $type, $item_count, $group_types) {
                     if ($webhook) {
                         return array('body' => NotifyMessage::webhookPayload($event, (string) $delivery['delivery_id'],
                             (int) $delivery['part'], (int) $delivery['parts'], $items, $full_url));
                     }
-                    $summary = NotifyMessage::summary($type, $event, $items, $item_count, $full_url);
+                    $summary = NotifyMessage::summary($type, $event, $items, $item_count, $full_url, $group_types);
                     return array('summary' => $summary, 'email' => $type === 'email' ? NotifyMessage::email($summary) : null);
                 });
                 $payload = array_merge($payload, $built);
@@ -1896,9 +1951,11 @@ class Notify
     {
         $undo = json_decode((string) $delivery['claim_undo'], true);
         if (is_array($undo)) {
-            // The slot comes back only while the count is still the hour the claim used
-            list($start, $count) = $this->hourCount($channel);
-            if ($count > 0 && (string) $start === (string) ($undo['hour_start'] ?? '')) $this->setHourCount($channel, $start, $count - 1);
+            // The slot comes back only while the count is still the hour the claim used, to the count the claim took it
+            // from (the owner's Email to me count, or the channel's own), even if the channel's type changed since
+            $counted = isset($undo['hour_kind']) ? array('kind' => (string) $undo['hour_kind']) + $channel : $channel;
+            list($start, $count) = $this->hourCount($counted);
+            if ($count > 0 && (string) $start === (string) ($undo['hour_start'] ?? '')) $this->setHourCount($counted, $start, $count - 1);
             $stmt = $this->pdo->prepare("
                 UPDATE notification_channels
                 SET last_attempt_time = :last_time,
@@ -2308,9 +2365,11 @@ class Notify
                     // finishes all its rows), or time runs short, and what's left is handled by the next batch
                     $more = count($deliveries) >= self::RESUME_BATCH;
                     $rows = 0;
+                    $out_of_time = false;
                     foreach ($deliveries as $delivery) {
                         if ($rows >= self::HOUSEKEEPING_BATCH || $this->left() < 2) {
                             $more = true;
+                            $out_of_time = $this->left() < 2;
                             break;
                         }
                         if ((string) $delivery['status'] === 'sending' && (int) $delivery['request_started'] === 0) {
@@ -2333,6 +2392,13 @@ class Notify
                             $this->finish($delivery, 'dropped', '');
                             $rows += max(1, (int) $delivery['item_count']);
                         }
+                    }
+                    // A batch stopped for time, or whose deliveries (or their query) used up the time, commits what it did
+                    // and leaves the ungrouped rows' drop (up to RESUME_BATCH rows) to a later run, so it never runs past
+                    // the deadline
+                    if ($out_of_time || $this->left() < 2) {
+                        $this->pdo->commit();
+                        continue;
                     }
                     $stmt = $this->pdo->prepare("
                         UPDATE notification_outbox
@@ -2383,15 +2449,32 @@ class Notify
         $old = self::utc(self::now() - self::CLEANUP_DAYS * 86400);
         $tidied = 0;
 
+        // Only channels with something left to drop, so ones already cleaned up don't use the time on every pass and
+        // keep the rest (and the pruning below) waiting
+        $keep_from = self::utc(self::now() - self::RESUME_DAYS * 86400);
         $paused = $this->pdo->prepare("
-            SELECT id
-            FROM notification_channels
-            WHERE active = '0'
-              AND paused_reason IN ('failing', 'backlog')
-              AND cleanup_from < :old_time");
+            SELECT c.id
+            FROM notification_channels c
+            WHERE c.active = '0'
+              AND c.paused_reason IN ('failing', 'backlog')
+              AND c.cleanup_from < :old_time
+              AND (EXISTS (SELECT 1
+                           FROM notification_outbox o
+                           WHERE o.channel_id = c.id
+                             AND o.status = 'pending'
+                             AND (o.group_id <> '' OR o.insert_time < :keep_from))
+                   OR EXISTS (SELECT 1
+                              FROM notification_deliveries d
+                              WHERE d.channel_id = c.id
+                                AND d.status IN ('building', 'pending')))
+            ORDER BY c.id");
         $paused->bindValue('old_time', $old, \PDO::PARAM_STR);
+        $paused->bindValue('keep_from', $keep_from, \PDO::PARAM_STR);
         $paused->execute();
         foreach ($paused->fetchAll(\PDO::FETCH_COLUMN) as $id) {
+            // The time is checked before each channel, so many paused channels after a long outage can't overrun the
+            // run (the rest wait for the next day's pass)
+            if ($this->left() < 2) break;
             $this->pdo->beginTransaction();
             try {
                 $channel = $this->channel((int) $id, true);
@@ -2407,7 +2490,7 @@ class Notify
                           AND (group_id <> '' OR insert_time < :keep_from)
                         LIMIT " . $batch);
                     $stmt->bindValue('channel_id', (int) $id, \PDO::PARAM_INT);
-                    $stmt->bindValue('keep_from', self::utc(self::now() - self::RESUME_DAYS * 86400), \PDO::PARAM_STR);
+                    $stmt->bindValue('keep_from', $keep_from, \PDO::PARAM_STR);
                     $stmt->execute();
                     $dropped = $stmt->rowCount();
                     $tidied += $dropped;
@@ -2480,19 +2563,25 @@ class Notify
             $tidied += $stmt->rowCount();
         }
 
-        foreach (array('domain' => "domains AS i ON i.id = o.item_id AND i.expiry_date = o.expiry_date",
-                     'hosting' => "hosting_services AS i ON i.id = o.item_id AND i.expiry_date = o.expiry_date",
-                     'ssl' => "ssl_certs AS i ON i.id = o.item_id AND " . SslOrderDate::nextSql('i') . " = o.expiry_date") as $type => $join) {
+        // An expired or Confirm renewal row goes once its item is gone or its date has moved. The DELETE checks that
+        // again, so an item whose date moves and moves back between the SELECT and the DELETE keeps its row's key.
+        foreach (array('domain' => "domains AS i WHERE i.id = {o}.item_id AND i.expiry_date = {o}.expiry_date",
+                     'hosting' => "hosting_services AS i WHERE i.id = {o}.item_id AND i.expiry_date = {o}.expiry_date",
+                     'ssl' => "ssl_certs AS i WHERE i.id = {o}.item_id AND " . SslOrderDate::nextSql('i') . " = {o}.expiry_date") as $type => $match) {
             if ($type === 'hosting' && !Hosting::isAvailable($this->pdo)) continue;
             if ($this->left() < 2) break;
+            $gone = function ($outbox) use ($match) {
+                return "NOT EXISTS (SELECT 1
+                                    FROM " . str_replace('{o}', $outbox, $match) . "
+                                      AND i.insert_time = " . $outbox . ".item_insert_time)";
+            };
             $stmt = $this->pdo->prepare("
                 SELECT o.id
                 FROM notification_outbox AS o
-                LEFT JOIN " . $join . " AND i.insert_time = o.item_insert_time
                 WHERE o.status IN ('sent', 'failed', 'dropped')
                   AND o.event IN ('expiry.expired', 'expiry.confirm')
                   AND o.item_type = :item_type
-                  AND i.id IS NULL
+                  AND " . $gone('o') . "
                 ORDER BY o.id
                 LIMIT " . $batch);
             $stmt->bindValue('item_type', $type, \PDO::PARAM_STR);
@@ -2504,7 +2593,8 @@ class Notify
                 DELETE FROM notification_outbox
                 WHERE id IN (" . implode(',', $ids) . ")
                   AND status IN ('sent', 'failed', 'dropped')
-                  AND event IN ('expiry.expired', 'expiry.confirm')");
+                  AND event IN ('expiry.expired', 'expiry.confirm')
+                  AND " . $gone('notification_outbox'));
             $stmt->execute();
             $tidied += $stmt->rowCount();
         }

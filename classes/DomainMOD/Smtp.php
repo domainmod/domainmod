@@ -178,7 +178,11 @@ class Smtp
                                 $mail->Timeout = $left();
                             }
                             try {
+                                // A relay whose greeting was cut off (SmtpDeadline closes a connection that sends far too
+                                // much) isn't connected, though PHPMailer counts a failed greeting as success without
+                                // encryption or a sign-in, so the next address is tried
                                 $connected = $mail->smtpConnect($mail->SMTPOptions);
+                                if ($connected && $mail->getSMTPInstance() instanceof SmtpDeadline && $mail->getSMTPInstance()->cut_off) $connected = false;
                             } catch (\Throwable $e) {
                                 $error = $e->getMessage();
                                 $connected = false;
@@ -261,7 +265,7 @@ class Smtp
      * up, 'not_allowed' when the guard refused every entry, or '' for an ordinary failure: nothing to try (every entry of
      * a saved list malformed by PHPMailer's own test, which are skipped as they are today), or, with private hosts
      * allowed, a name that didn't resolve, which is a DNS problem rather than a refusal, and wins over a refused entry as
-     * an entry that was tried does. With $deadline, no lookup starts once it has passed. With $first_only, it stops at
+     * an entry that was tried does. A lookup that ran out of time counts the same way whatever the setting. With $deadline, no lookup starts once it has passed. With $first_only, it stops at
      * the first allowed entry and sets next_entry, so a later call from $start checks the rest.
      */
     public function destinations($deadline = null, $first_only = false, $start = 0)
@@ -294,7 +298,9 @@ class Smtp
             if (!$destination->allowed) {
                 if ($destination->isServerProblem()) {
                     $local = $destination->reason;
-                } elseif (in_array($destination->reason, array('no_dns', 'timeout'), true) && !OutboundGuard::blocksPrivate()) {
+                } elseif ($destination->reason === 'timeout'
+                    || ($destination->reason === 'no_dns' && !OutboundGuard::blocksPrivate())) {
+                    // A lookup that ran out of time is never a refusal, even with private hosts blocked
                     $unresolved = true;
                 } else {
                     $refused = true;

@@ -149,7 +149,8 @@ class NotifyTransports
                 $transport = new PushoverTransport((string) $secrets['user_key'], (string) $secrets['app_token'], $client);
                 $short = mb_strlen($title) > NotifyMessage::PUSHOVER_TITLE ? mb_substr($title, 0, NotifyMessage::PUSHOVER_TITLE - 1) . '…' : $title;
                 $options = (new PushoverOptions())->title($short)->priority($urgent ? 1 : 0);
-                if ($url !== '') $options->url($url)->urlTitle(_('Open DomainMOD'));
+                // The label comes with the summary, built in the channel's language (see NotifyMessage::linkTitle())
+                if ($url !== '') $options->url($url)->urlTitle((string) ($summary['link_title'] ?? NotifyMessage::linkTitle()));
                 return array($transport, new PushMessage($short, $body, $options));
         }
         throw new \InvalidArgumentException('type');

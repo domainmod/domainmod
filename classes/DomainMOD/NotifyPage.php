@@ -236,10 +236,15 @@ class NotifyPage
                 list($old_config, $old_secrets, $old_state) = Notify::channelValues($channel);
                 $old_key = NotifyServices::destinationKey((string) $channel['type'], $old_config, $old_secrets, (int) $channel['allow_private']);
                 $new_key = NotifyServices::destinationKey($type, $config, $secrets, (int) $choices['allow_private']);
+                // A system channel's time zone change alone keeps its reminder scan's progress. The scan carries on
+                // whenever its date is today in the new zone, and like any scan from an earlier date, it's replaced
+                // once the new zone has moved past it (see Notify::scanBatch()). A scan dated after today in the new
+                // zone (a move west across a date) starts again instead, since its date would skip that day there.
+                $zone_ahead = $page === 'admin' && (string) $channel['timezone'] !== $choices['timezone']
+                    && self::scanAheadOf($channel, $choices['timezone']);
                 if ($old_state !== '' || $old_key !== $new_key) Notify::destinationEdited($pdo, $channel_id);
                 elseif ((string) $channel['reminder_days'] !== $choices['reminder_days'] || (int) $channel['send_reminders'] !== (int) $choices['send_reminders']
-                    || (int) $channel['remind_expired'] !== (int) $choices['remind_expired']
-                    || ($page === 'admin' && (string) $channel['timezone'] !== $choices['timezone'])) {
+                    || (int) $channel['remind_expired'] !== (int) $choices['remind_expired'] || $zone_ahead) {
                     Notify::remindersChanged($pdo, $channel);
                 }
                 $sets = array();
@@ -289,6 +294,14 @@ class NotifyPage
             return sprintf(_('Please wait %s seconds, and then save again.'), number_format(Notify::TEST_SECONDS));
         }
         return NotifyHttp::saveMessage($destination[0], $destination[1], $destination[2], NotifyHttp::rule($owner_id, $choices['allow_private'], $type));
+    }
+
+    // Whether a channel's reminder scan is dated after today in $zone (a time zone a date behind), so keeping it would skip
+    // that day's scan there
+    public static function scanAheadOf(array $channel, $zone)
+    {
+        $today = Notify::local($zone !== '' ? $zone : 'UTC')->format('Y-m-d');
+        return (string) $channel['reminder_scan_date'] > $today || (string) $channel['last_reminder_date'] > $today;
     }
 
     // The saved destination's key for destinationProblem(): '' when there's none to compare (secrets that can't be read)
@@ -392,7 +405,10 @@ class NotifyPage
                 }
                 if ($field['name'] === 'server' && $value === '' && $type === 'ntfy') $value = NotifyServices::DEFAULT_NTFY_SERVER;
                 if ($field['name'] === 'topic' && $value === '' && $type === 'ntfy') $value = NotifyServices::randomTopic();
-                echo $form->showInputText($name, $esc($field['label']), $esc($field['help']), is_string($value) ? $value : '', (string) NotifyServices::MAX_FIELD, '', $required, '', '');
+                // A server address can carry a reverse proxy's path, so it takes as much as a URL does (see
+                // NotifyServices::serverParts())
+                $max = $field['name'] === 'server' ? NotifyServices::MAX_URL : NotifyServices::MAX_FIELD;
+                echo $form->showInputText($name, $esc($field['label']), $esc($field['help']), is_string($value) ? $value : '', (string) $max, '', $required, '', '');
             }
         }
         if ($type !== 'email') {
@@ -470,7 +486,11 @@ class NotifyPage
         $failed = Notify::failedCount($pdo, (int) $channel['id']);
         // TRANSLATORS: %s is a number.
         if ($failed > 0) $lines[] = sprintf(ngettext("%s alert couldn't be sent.", "%s alerts couldn't be sent.", $failed), number_format($failed));
-        if ((string) $channel['last_result'] !== '' && (string) $channel['last_result'] !== 'ok' && ($lines || (int) $channel['failures'] > 0)) {
+        // A service's request to slow down shows on its own too while the channel waits it out, so a channel waiting out
+        // a long Retry-After says why its alerts are late (and once the wait is over or cleared, it doesn't)
+        $waiting = (string) $channel['last_result'] === 'rate_limited' && (string) ($channel['wait_until'] ?? '') > Notify::utc();
+        if ((string) $channel['last_result'] !== '' && (string) $channel['last_result'] !== 'ok'
+            && ($lines || (int) $channel['failures'] > 0 || $waiting)) {
             $lines[] = NotifyHttp::resultText((string) $channel['last_result']);
         }
         return implode(' ', array_map(function ($line) { return htmlspecialchars($line, ENT_QUOTES, 'UTF-8'); }, $lines));

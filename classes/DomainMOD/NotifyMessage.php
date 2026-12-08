@@ -288,15 +288,17 @@ class NotifyMessage
      * Slack, Mattermost, Rocket.Chat, Google Chat, Matrix, and Zulip, the title is its first line), 'shown' => item lines
      * included, 'url' => the link, 'urgent' => bool). $items are the rows checked at the claim (at most SUMMARY_ITEMS
      * are named), $total the summary's count, so "and N more" counts every valid item left out, for space too.
+     * $all_types are the types of every item $total counts, so the title of a group whose named items are all one type
+     * still counts a mixed group as items.
      */
-    public static function summary($type, $event, array $items, $total, $full_url)
+    public static function summary($type, $event, array $items, $total, $full_url, array $all_types = array())
     {
         list($format, $limit, $bytes) = self::FORMATS[$type] ?? array('plain', 0, false);
         $total = max((int) $total, count($items));
         $types = array_values(array_unique(array_map(function ($item) { return (string) $item['type']; }, $items)));
         $mixed = count($types) > 1;
         $urgent = self::isUrgent($event, $items);
-        $title = self::title($event, $total, $types);
+        $title = self::title($event, $total, array_values(array_unique(array_merge($types, array_map('strval', $all_types)))));
         if ($urgent && $type !== 'email' && $type !== 'ntfy' && $type !== 'pushover') $title = '⚠️ ' . $title;
         $url = self::linkFor($full_url, $event, $items, $total);
 
@@ -322,7 +324,7 @@ class NotifyMessage
         $body .= $link_line;
 
         return array('title' => $title, 'body' => $body, 'shown' => count($lines), 'url' => $url, 'urgent' => $urgent,
-            'format' => $format);
+            'format' => $format, 'link_title' => self::linkTitle());
     }
 
     // The test message's summary
@@ -335,7 +337,15 @@ class NotifyMessage
         $title_in_body = !in_array($type, array('teams', 'ntfy', 'pushover', 'email'), true);
         $body = ($title_in_body ? self::bold(self::escape($title, $format), $format) . "\n" : '')
             . self::escape($text, $format) . ($url === '' ? '' : "\n" . self::escape($url, in_array($format, array('markdown', 'slack'), true) ? 'plain' : $format));
-        return array('title' => $title, 'body' => $body, 'shown' => 0, 'url' => $url, 'urgent' => false, 'format' => $format);
+        return array('title' => $title, 'body' => $body, 'shown' => 0, 'url' => $url, 'urgent' => false, 'format' => $format,
+            'link_title' => self::linkTitle());
+    }
+
+    // The link's label where a service shows one (Pushover), translated with the rest of the summary, so it's in the
+    // channel's language rather than the language of the run that sends it
+    public static function linkTitle()
+    {
+        return _('Open DomainMOD');
     }
 
     // An item as the webhook payload lists it (fixed English codes, raw values, the name decoded once)

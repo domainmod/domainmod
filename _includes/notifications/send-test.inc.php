@@ -29,9 +29,14 @@ $ncid = (int) ($_POST['ncid'] ?? 0);
 $result_type = 'danger';
 $result_text = '';
 
-if (!DomainMOD\Notify::isAvailable($pdo) || DEMO_INSTALLATION == true) {
+if (DEMO_INSTALLATION == true) {
 
     $result_text = _('Notifications are turned off on the demo.');
+
+} elseif (!DomainMOD\Notify::isAvailable($pdo)) {
+
+    // A tab left open while an older database was restored, say (the list page's own message)
+    $result_text = _('Notifications become available after the next database update.');
 
 } else {
 

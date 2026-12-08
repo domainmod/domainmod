@@ -320,6 +320,47 @@ class OutboundRequestsTest extends TestCase
         }
     }
 
+    // A send with a deadline (a notification's) reads each reply without blocking (DomainMOD\SmtpDeadline), over STARTTLS
+    // and SMTPS as well as a plain connection, and still delivers
+    public function testASendWithADeadlineDeliversOverTls()
+    {
+        $files = $this->certificates();
+        $this->resolve(array('mail.test' => array('127.0.0.1')));
+        foreach (array('starttls' => 'tls', 'smtps' => 'ssl') as $mode => $protocol) {
+            $good = $this->server('smtp', array('tls' => $mode, 'cert' => $files['mail']));
+            list($smtp) = $this->smtp('mail.test', $good->port, $protocol, $files['ca']);
+            $this->assertTrue($smtp->send('Test', 'to@example.invalid', 'reply@example.invalid', 'Subject', '<p>Hi</p>', 'Hi', 10), $mode);
+            $this->assertStringContainsString('delivered', $good->log(), $mode);
+        }
+    }
+
+    // A relay whose reply to EHLO is far too long has its connection closed (DomainMOD\\SmtpDeadline), and that isn't a
+    // connection, though PHPMailer counts a failed greeting as one without encryption or a sign-in: the next relay in
+    // the list is tried, and its own good greeting counts (the flag is cleared for each connection), so the message goes
+    // there, and the first relay gets just one connection (it counts them), not a second to send the message
+    public function testARelayWhoseGreetingIsFarTooLongIsNotConnected()
+    {
+        $count_file = $this->temp . '/connections';
+        $code = '$server = stream_socket_server("tcp://127.0.0.1:0"); echo stream_socket_get_name($server, false), "\\n"; fflush(STDOUT); $n = 0;'
+            . ' while ($c = @stream_socket_accept($server, 3)) { file_put_contents(' . var_export($count_file, true) . ', (string) ++$n);'
+            . ' fwrite($c, "220 hi\\r\\n"); fgets($c); fwrite($c, str_repeat("250-" . str_repeat("x", 500) . "\\r\\n", 140) . "250 OK\\r\\n");'
+            . ' stream_set_timeout($c, 1); while (($l = fgets($c)) !== false) fwrite($c, "550 refused\\r\\n"); fclose($c); }';
+        $relay = proc_open(array(PHP_BINARY, '-r', $code), array(1 => array('pipe', 'w')), $pipes);
+        $this->assertIsResource($relay);
+        try {
+            $port = (int) substr(strrchr(trim((string) fgets($pipes[1])), ':'), 1);
+            $good = $this->server('smtp');
+            $this->resolve(array('bad.test' => array('127.0.0.1'), 'good.test' => array('127.0.0.1')));
+            list($smtp) = $this->smtp('bad.test:' . $port . ';good.test:' . $good->port, $port, '', '');
+            $this->assertTrue($smtp->send('Test', 'to@example.invalid', 'reply@example.invalid', 'Subject', '<p>Hi</p>', 'Hi', 10));
+            $this->assertStringContainsString('delivered', $good->log());
+            $this->assertSame('1', (string) @file_get_contents($count_file));
+        } finally {
+            proc_terminate($relay);
+            proc_close($relay);
+        }
+    }
+
     // A relay entered as localhost is pinned to 127.0.0.1 with opportunistic STARTTLS off, as PHPMailer decides for
     // localhost, so a local relay that sends today still sends
     public function testALocalhostRelayStillSendsWithoutStartTls()
