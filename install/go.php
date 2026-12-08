@@ -319,7 +319,8 @@ try {
             `dark_mode` TINYINT(1) NOT NULL DEFAULT '2',
             `insert_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
             `update_time` DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
-            PRIMARY KEY  (`id`)
+            PRIMARY KEY  (`id`),
+            KEY `user_id` (`user_id`)
         ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci AUTO_INCREMENT=1");
 
    $stmt = $pdo->prepare("

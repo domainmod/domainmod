@@ -468,12 +468,12 @@ class Conversion
      * row while holding that lock, where two clashing saves (or a clashing save and a fee page's) would each wait for
      * the other's lock and deadlock. A save that's still chosen as a deadlock's victim is tried again once the same way.
      *
-     * Inside a caller's transaction (a fee page's, which locks its fee rows first), the settings row is read once,
-     * without a lock, since taking it there could deadlock with a Profile save waiting for those fee rows, and the rates
-     * are saved in the caller's transaction. The Profile save's locked read of the fees waits for that transaction, so a
-     * change still in progress writes its own rates after these. A change saved before the transaction's first read is
-     * seen, so a page drawn in the old currency (in another browser, say) saves nothing. One saved in the moment between
-     * that read and the fee page's locks isn't seen, since the read gives the transaction's snapshot.
+     * Inside a caller's transaction (a fee page's), the settings row is read once, with a shared lock, and the rates are
+     * saved in the caller's transaction. The fee page took that lock at its start (see lockUserCurrency()), before any
+     * fee row, so a currency change on Settings -> User Profile or Administration -> Users waits for the fee page, or
+     * the fee page waits for the change and then sees the new currency and saves nothing (logged). A locked read gives
+     * the row as it's saved now, not the transaction's snapshot, so a change saved just before the fee page's lock is
+     * seen too.
      */
     protected function writeInCurrency($user_id, $default_currency, array $rates, callable $write_one)
     {
@@ -481,7 +481,7 @@ class Conversion
         ksort($rates);
 
         if ($pdo->inTransaction()) {
-            if (!$this->stillInCurrency($user_id, $default_currency, false)) {
+            if (!$this->stillInCurrency($user_id, $default_currency, $this->lockingReads())) {
                 $this->logCurrencyChange($user_id, $default_currency);
                 return 0;
             }
@@ -526,6 +526,19 @@ class Conversion
     {
         $info = is_array($e->errorInfo) ? $e->errorInfo : array();
         return (string) $e->getCode() === '40001' && (int) ($info[1] ?? 0) === 1213;
+    }
+
+    /*
+     * Takes a shared lock on the user's settings row for the rest of the caller's transaction, for a fee page to call
+     * right after its fee-change lock and before it locks any other row, so it locks rows in the same order as a default
+     * currency change (the settings row, then the fees), and the rates it saves through updateRates() can never land in
+     * a currency the user has just left (see writeInCurrency()). Without it, a fee page that held its fee rows while it
+     * read the settings row could deadlock with a Profile save, which holds the settings row while it waits for them.
+     */
+    public function lockUserCurrency($user_id)
+    {
+        if (!$this->lockingReads()) return;
+        $this->stillInCurrency($user_id, '', true);
     }
 
     // Whether the user's default currency is still $default_currency (see writeInCurrency()), read with a shared lock

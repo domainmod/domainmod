@@ -276,10 +276,9 @@ class ConversionCurrencyChangeTest extends TestCase
         $this->assertFalse($pdo->inTransaction());
     }
 
-    // Inside a caller's transaction (a fee page's, which holds its fee rows), the currency is read without the settings
-    // lock, which could deadlock with a Profile save waiting for those fee rows, and the caller's transaction is left
-    // to the caller
-    public function testInsideACallersTransactionTheCurrencyIsReadWithoutALock()
+    // Inside a caller's transaction (a fee page's, which took the settings lock first, see ConversionFeePageLockTest),
+    // the currency is read with the settings lock, and the caller's transaction is left to the caller
+    public function testInsideACallersTransactionTheCurrencyIsReadWithTheLock()
     {
         $pdo = new RecordingPdo(array('FROM user_settings' => array(array(array('default_currency' => 'USD'))),
             'SELECT id' => array(array(array('id' => 9)))));
@@ -287,7 +286,7 @@ class ConversionCurrencyChangeTest extends TestCase
         $this->conversion($pdo, array('CAD' => 0.71))->updateRates('USD', 5, true, false);
         $settings = $pdo->statementsWith('user_settings');
         $this->assertCount(1, $settings);
-        $this->assertStringNotContainsString('LOCK IN SHARE MODE', $settings[0]['sql']);
+        $this->assertStringContainsString('LOCK IN SHARE MODE', $settings[0]['sql']);
         $this->assertCount(2, $pdo->statementsWith('UPDATE currency_conversions'));
         $this->assertCount(1, $pdo->statementsWith('START TRANSACTION'));
         $this->assertSame(array(), $pdo->statementsWith('COMMIT'));

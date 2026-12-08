@@ -80,6 +80,9 @@ try {
     $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET, $_SESSION['s_user_id'], 'zero_out_domain_fees');
     // One fee change at a time, so two fee pages never deadlock over items in each other's groups
     $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+    // The user's settings row next, before any other row, so a default currency change waits for this save, and
+    // the rates it saves are never in a currency the user has just left (see DomainMOD\Conversion::lockUserCurrency())
+    $conversion->lockUserCurrency($_SESSION['s_user_id']);
     $history_costs = $history_op->captureCosts('domain');
 
     /*

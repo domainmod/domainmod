@@ -268,6 +268,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && ($_POST['attach_fee'] ?? '') === '1'
                 $history_op = (new DomainMOD\ChangeHistory($pdo))->start(DomainMOD\ChangeHistory::SOURCE_ASSET,
                     $_SESSION['s_user_id'], 'registrar_fee_add', DomainMOD\ChangeHistory::feeNote($pdo, 'domain', $rid, $new_tld), 'fee');
                 $history_op->holdNamedLock('domainmod_fee_changes_' . substr(md5(DB_NAME), 0, 12));
+                // The user's settings row next, before any other row, so a default currency change waits for this save, and
+                // the rates it saves are never in a currency the user has just left (see DomainMOD\Conversion::lockUserCurrency())
+                $conversion->lockUserCurrency($_SESSION['s_user_id']);
 
                 // Checked again under the lock (the check above is a plain read), so two adds of the same fee can't both
                 // insert one. A shared lock is enough, since every fee writer holds the fee-change lock, and it waits for
