@@ -26,10 +26,13 @@ class SiteHost
     public $format;
     public $log;
 
-    // SiteHost returns its domain list in pages, so this is how many domains to ask for at a time, and a cap on how many
-    // pages to read (10,000 domains) in case the list of pages never ends
+    // SiteHost returns its domain list in pages, so this is how many domains to ask for at a time
     const PAGE_SIZE = 100;
-    const MAX_PAGES = 100;
+    // The most pages the list is read in (100,000 domains), so a list whose pages never end fails instead
+    const MAX_PAGES = 1000;
+    // The most pages getFullInfo() searches for one domain (10,000 matches), so an answer that never ends can't keep the
+    // queue waiting
+    const SEARCH_MAX_PAGES = 100;
 
     public function __construct()
     {
@@ -73,19 +76,14 @@ class SiteHost
     public function getDomainList($api_key, $client_id)
     {
         $domain_list = array();
-        $domain_count = 0;
-        $page_number = 1;
-        $total_pages = 1;
+        $listed = array();
+        $first_total_pages = null;
+        $first_total_items = null;
+        $page_number = 0;
 
-        while ($page_number <= $total_pages) {
+        do {
 
-            if ($page_number > self::MAX_PAGES) {
-
-                $this->logFailure('Unable to get domain list (the list of pages did not end)', null, $api_key, $client_id);
-                return array('', '');
-
-            }
-
+            $page_number++;
             $api_url = $this->getApiUrl($api_key, $client_id, 'domainlist', '', $page_number);
             $api_results = $this->apiCall($api_url);
             $array_results = RegistrarResponse::parseJson($api_results);
@@ -100,7 +98,11 @@ class SiteHost
 
             }
 
-            foreach (RegistrarResponse::toList(RegistrarResponse::get($array_results, 'return', 'data')) as $item) {
+            $page = RegistrarResponse::toList(RegistrarResponse::get($array_results, 'return', 'data'));
+            $new_on_page = 0;
+            $repeats_on_page = 0;
+
+            foreach ($page as $item) {
 
                 $domain = RegistrarResponse::text(RegistrarResponse::get($item, 'domain'));
                 if ($domain === '') {
@@ -111,12 +113,24 @@ class SiteHost
                     return array('', '');
 
                 }
+                // a domain that moves between pages while the list is read, in any spelling, is kept once
+                $key = Domain::normalizeOrKeep($domain);
+                if (isset($listed[$key])) {
+                    $repeats_on_page++;
+                    continue;
+                }
+                $listed[$key] = true;
                 $domain_list[] = $domain;
-                $domain_count++;
+                $new_on_page++;
 
             }
 
-            // without the page count, a list that's only partly read could look complete
+            /*
+             * The list ends after the total_pages SiteHost gives (without it, a list that's only partly read could look
+             * complete), so a page with domains must be one of them. A current_page that isn't the page asked for can't
+             * be counted as that page, and a current_items that isn't the number of domains on the page means some
+             * were left out of it.
+             */
             $total_pages = $this->readCount(RegistrarResponse::get($array_results, 'return', 'total_pages'));
             if ($total_pages === null) {
 
@@ -124,11 +138,77 @@ class SiteHost
                 return array('', '');
 
             }
-            $page_number++;
+            // A field that's there but null is checked like any other value, so it fails (see hasReturnField())
+            $has_current_page = $this->hasReturnField($array_results, 'current_page');
+            $has_current_items = $this->hasReturnField($array_results, 'current_items');
+            if (($has_current_page && $this->readCount($array_results['return']['current_page']) !== $page_number)
+                || ($has_current_items && $this->readCount($array_results['return']['current_items']) !== count($page))
+                || ($page && $page_number > $total_pages)) {
+
+                $this->logFailure('Unable to get the next page of the domain list', null, $api_key, $client_id, '', $page_number);
+                return array('', '');
+
+            }
+
+            /*
+             * total_items, when SiteHost gives it, is the number of domains the list must end with. One that isn't a whole
+             * number, or that a later page leaves out, can't say that.
+             */
+            $has_total = $this->hasReturnField($array_results, 'total_items');
+            $total_items = $this->readCount(RegistrarResponse::get($array_results, 'return', 'total_items'));
+            if (($has_total || $first_total_items !== null) && $total_items === null) {
+
+                $this->logFailure('Unable to read the domain list\'s total', null, $api_key, $client_id, '', $page_number);
+                return array('', '');
+
+            }
+
+            /*
+             * A page or domain count that changes while the list is read means the pages may have shifted, so a domain
+             * could be missed, and more different domains than the total means the total is out of date. A domain sent
+             * again means the same: with a total, the count at the end shows whether another was skipped, and without
+             * one there's no way to tell, so the list fails (it's retried). A page with nothing new is left to the check
+             * below.
+             */
+            if (($first_total_pages !== null && $total_pages !== $first_total_pages)
+                || ($first_total_items !== null && $total_items !== $first_total_items)
+                || ($has_total && count($domain_list) > $total_items)
+                || (!$has_total && $repeats_on_page > 0 && $new_on_page > 0)) {
+
+                $this->logFailure('The domain list changed while it was read', null, $api_key, $client_id, '', $page_number);
+                return array('', '');
+
+            }
+            $first_total_pages = $total_pages;
+            $first_total_items = $has_total ? $total_items : null;
+            $more = $page_number < $total_pages;
+
+            /*
+             * A page with domains but none new means the page number didn't move the list on, so asking again might never
+             * end. A list that still needs more pages when an empty one comes back, or whose last page comes back empty
+             * after the first, would end with domains missing, and
+             * one of more than MAX_PAGES pages can't be read in a run. Either way the list fails (it's retried) instead,
+             * on the first page for a page count over MAX_PAGES, without asking for pages it could never finish (the page
+             * count can't change after that, see above).
+             */
+            if (($new_on_page === 0 && ($more || $page || $page_number > 1)) || $total_pages > static::MAX_PAGES) {
+
+                $this->logFailure('Unable to get the next page of the domain list', null, $api_key, $client_id, '', $page_number);
+                return array('', '');
+
+            }
+
+        } while ($more);
+
+        // fewer different domains than the total means one was skipped as the pages shifted
+        if ($first_total_items !== null && count($domain_list) !== $first_total_items) {
+
+            $this->logFailure('The domain list changed while it was read', null, $api_key, $client_id, '', $page_number);
+            return array('', '');
 
         }
 
-        return array($domain_count, $domain_list);
+        return array(count($domain_list), $domain_list);
     }
 
     public function getFullInfo($api_key, $client_id, $domain)
@@ -144,7 +224,7 @@ class SiteHost
         $page_number = 1;
         $total_pages = 1;
 
-        while ($domain_details === null && $page_number <= $total_pages && $page_number <= self::MAX_PAGES) {
+        while ($domain_details === null && $page_number <= $total_pages && $page_number <= self::SEARCH_MAX_PAGES) {
 
             $api_url = $this->getApiUrl($api_key, $client_id, 'info', $domain, $page_number);
             $api_results = $this->apiCall($api_url);
@@ -297,6 +377,12 @@ class SiteHost
         return $autorenewal_status;
     }
 
+    // Whether SiteHost's answer has $field under return, even as null (RegistrarResponse::get() gives null either way)
+    protected function hasReturnField($array_results, $field)
+    {
+        return is_array($array_results['return'] ?? null) && array_key_exists($field, $array_results['return']);
+    }
+
     // A whole number from the API (SiteHost returns them as strings), or null if it isn't one
     protected function readCount($value)
     {
@@ -304,10 +390,11 @@ class SiteHost
         return preg_match('/^[0-9]+$/', $value) ? (int) $value : null;
     }
 
-    protected function logFailure($log_message, $array_results, $api_key, $client_id, $domain = '')
+    protected function logFailure($log_message, $array_results, $api_key, $client_id, $domain = '', $page_number = null)
     {
         $log_extra = array();
         if ($domain !== '') $log_extra['Domain'] = $domain;
+        if ($page_number !== null) $log_extra['Page'] = $page_number;
         $log_extra['API Key'] = $this->format->obfusc($api_key);
         $log_extra['Client ID'] = $client_id;
         $api_message = RegistrarResponse::text(RegistrarResponse::get($array_results, 'msg'));
