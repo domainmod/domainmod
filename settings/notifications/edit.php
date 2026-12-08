@@ -146,8 +146,10 @@ if (DomainMOD\Form::postedAction('resume')) {
     }
 
     if ($resumed) {
-        // TRANSLATORS: %s is the notification channel's name.
-        $_SESSION['s_message_success'] .= sprintf(_('Notification channel %s is resuming. Alerts from the last 7 days that are still waiting go out on the next runs.'), $channel['name']) . '<BR>';
+        // TRANSLATORS: %1$s is the notification channel's name, and %2$s is a number of days.
+        $_SESSION['s_message_success'] .= sprintf(ngettext('Notification channel %1$s is resuming. Alerts from the last %2$s day that are still waiting go out on the next runs.',
+            'Notification channel %1$s is resuming. Alerts from the last %2$s days that are still waiting go out on the next runs.', DomainMOD\Notify::RESUME_DAYS),
+            $channel['name'], DomainMOD\Notify::RESUME_DAYS) . '<BR>';
     } else {
         $_SESSION['s_message_warning'] .= _("That channel isn't paused, so there was nothing to resume.") . '<BR>';
     }

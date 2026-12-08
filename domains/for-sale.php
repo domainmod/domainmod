@@ -110,7 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $available) {
     foreach (array('new_title' => array($new_title, DomainMOD\ForSaleList::MAX_TITLE), 'new_intro' => array($new_intro, DomainMOD\ForSaleList::MAX_INTRO),
         'new_contact' => array($new_contact, DomainMOD\ForSaleList::MAX_CONTACT)) as $field => $check) {
         if (mb_strlen($check[0], 'UTF-8') > $check[1]) {
-            $form->addFieldError($field, sprintf(_('This can be up to %s characters long.'), number_format($check[1])));
+            $limit = (int) $check[1];
+            // TRANSLATORS: %s is a number of characters
+            $form->addFieldError($field, sprintf(ngettext('This can be up to %s character long.', 'This can be up to %s characters long.', $limit),
+                number_format($limit)));
             $valid = false;
         }
     }

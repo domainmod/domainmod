@@ -67,8 +67,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
      * connection's non-strict SQL mode would cut it after the check. The duplicate checks are made again under the
      * settings lock, inside the save's transaction (see below).
      */
-    if ($too_long($new_username, 30)) $form->addFieldError('new_username', _('The username can be at most 30 characters'));
-    if ($too_long($new_email_address, 100)) $form->addFieldError('new_email_address', _('The email address can be at most 100 characters'));
+    if ($too_long($new_username, DomainMOD\User::MAX_USERNAME)) {
+        // TRANSLATORS: %s is a number of characters
+        $form->addFieldError('new_username', sprintf(ngettext('The username can be at most %s character.', 'The username can be at most %s characters.',
+            DomainMOD\User::MAX_USERNAME), DomainMOD\User::MAX_USERNAME));
+    }
+    if ($too_long($new_email_address, DomainMOD\User::MAX_EMAIL)) {
+        // TRANSLATORS: %s is a number of characters
+        $form->addFieldError('new_email_address', sprintf(ngettext('The email address can be at most %s character.', 'The email address can be at most %s characters.',
+            DomainMOD\User::MAX_EMAIL), DomainMOD\User::MAX_EMAIL));
+    }
 
     if (DomainMOD\Form::$field_errors !== array()) {
 
@@ -276,8 +284,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_n
 echo $form->showFormTop('');
 echo $form->showInputText('new_first_name', _('First Name') . ' (50)', '', $unsanitize->text($new_first_name), '50', '', '1', '', '', '1');
 echo $form->showInputText('new_last_name', _('Last Name') . ' (50)', '', $sanitize->text($new_last_name), '50', '', '1', '', '');
-echo $form->showInputText('new_username', _('Username') . ' (30)', '', $sanitize->text($new_username), '30', '', '1', '', '');
-echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $sanitize->text($new_email_address), '100', '', '1', '', '');
+echo $form->showInputText('new_username', _('Username') . ' (' . DomainMOD\User::MAX_USERNAME . ')', '', $sanitize->text($new_username), (string) DomainMOD\User::MAX_USERNAME, '', '1', '', '');
+echo $form->showInputText('new_email_address', _('Email Address') . ' (' . DomainMOD\User::MAX_EMAIL . ')', '', $sanitize->text($new_email_address), (string) DomainMOD\User::MAX_EMAIL, '', '1', '', '');
 echo $form->showSubmitButton(_('Add User'), '', '');
 echo $form->showFormBottom('');
 ?>

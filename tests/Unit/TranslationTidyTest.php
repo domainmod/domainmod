@@ -52,6 +52,27 @@ class TranslationTidyTest extends TestCase
             array('reporting/index.php', "What's overdue or needs attention in the next %s days"),
             array('reporting/index.php', 'What renewals will cost, month by month, and in the next %s days'),
             array('classes/DomainMOD/SslBulk.php', 'The list has more than %s lines. Please split it and update each part on its own.'),
+            // Counts before a plural noun in messages added for 5.01.0, moved to ngettext before translation
+            array('_includes/notifications/send-test.inc.php', 'Please wait %s seconds between tests.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Please wait %s seconds, and then save again.'),
+            array('classes/DomainMOD/RedirectCheck.php', 'The site redirected %s times without leaving its own names.'),
+            array('classes/DomainMOD/RedirectCheck.php', 'The address is longer than %s characters.'),
+            array('reporting/domains/profit-loss.php', 'The chart covers at most %s months. Choose By Year or a shorter date range to see it.'),
+            array('admin/settings/index.php', 'Enter a host name of at most %d characters.'),
+            array('classes/DomainMOD/OutboundGuard.php', 'Enter a host name of at most %d characters.'),
+            array('classes/DomainMOD/DomainInvesting.php', 'The name can be up to %s characters long.'),
+            array('classes/DomainMOD/DomainInvesting.php', 'The URL can be up to %s characters long.'),
+            array('classes/DomainMOD/SubdomainBulk.php', 'The list has more than %s lines. Please split it and add each part on its own.'),
+            array('domains/for-sale.php', 'This can be up to %s characters long.'),
+            array('search/index.php', 'Search for %s characters or fewer.'),
+            array('classes/DomainMOD/CombinedRenewalReport.php', 'Renewals that have passed or are due in the next %s days'),
+            array('reporting/ssl/at-risk.php', 'Its order has ended or ends within %s days'),
+            array('reporting/ssl/at-risk.php', 'Expires in the next %s days'),
+            array('reporting/ssl/upcoming-renewals.php', 'Overdue SSL certificates and SSL certificates expiring in the next %s days'),
+            array('reporting/ssl/upcoming-renewals.php', 'No live SSL certificates are overdue or expire in the next %s days.'),
+            array('reporting/ssl/upcoming-renewals.php', 'Show the next %s days'),
+            array('reporting/ssl/upcoming-renewals.php', 'Overdue SSL certificates and SSL certificates due for renewal in the next %s days'),
+            array('reporting/ssl/upcoming-renewals.php', 'No live SSL certificates are overdue or due for renewal in the next %s days.'),
             array('classes/DomainMOD/SslBulk.php', 'A line is longer than %s characters. Please check the list.'),
             array('classes/DomainMOD/SslBulk.php', 'This can be at most %s characters.'),
             array('classes/DomainMOD/SslBulk.php', 'Only live certificates, and Expired ones whose expiry date or order expiry date is on or after the date %s days ago, are checked.'),
@@ -69,6 +90,27 @@ class TranslationTidyTest extends TestCase
             array('admin/users/edit.php', "Give this address to the user yourself, such as by email or chat. It works once, for %s hours, and links the provider account they sign in with. It won\\'t be shown again."),
             array('classes/DomainMOD/SecretKey.php', 'Set (key ID %1$s), shorter than %2$s characters'),
             array('classes/DomainMOD/ForSalePublish.php', "The password can be at most %1\\\$s characters, without emoji or line breaks, and can't start with %2\\\$s."),
+            // The other numbers written into messages (5.01.0 small fixes 7)
+            array('admin/notifications/edit.php', 'Notification channel %1$s is resuming. Alerts from the last %2$s days that are still waiting go out on the next runs.'),
+            array('settings/notifications/edit.php', 'Notification channel %1$s is resuming. Alerts from the last %2$s days that are still waiting go out on the next runs.'),
+            array('classes/DomainMOD/Email.php', 'The service kept asking DomainMOD to slow down for %s days, so alerts to it are paused.'),
+            array('classes/DomainMOD/Email.php', 'Sending to it failed several times in a row for more than %s hours, so alerts to it are paused.'),
+            array('classes/DomainMOD/Email.php', 'Check the channel, fix what stopped it, and then click Resume on its Notifications page. Alerts from the last %s days that are still waiting go out on the next runs after you click Resume.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Paused: the service kept asking DomainMOD to slow down for %s days.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Paused: sending failed several times in a row for more than %s hours.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Enter a name of up to %s characters.'),
+            array('classes/DomainMOD/NotifyServices.php', 'Enter a channel name of up to %s characters.'),
+            array('classes/DomainMOD/NotifyServices.php', 'Enter a topic of up to %s characters.'),
+            array('settings/security/index.php', 'Devices you chose to remember skip the code step for %s days. This makes every one of them ask for a code again.'),
+            array('classes/DomainMOD/DomainHealth.php', 'It expires within %s days and auto-renewal is off.'),
+            array('classes/DomainMOD/DomainHealth.php', "A linked SSL certificate expires within %s days, or isn't trusted."),
+            array('classes/DomainMOD/WatchCheck.php', "A change was found. It will be checked again in %s minutes before it\\'s recorded."),
+            array('classes/DomainMOD/DomainLedger.php', 'Please choose a term of 1 to %s years.'),
+            array('classes/DomainMOD/DomainLedger.php', "A renewal was entered in the last %s days. If this is a second payment, use Add Entry on the domain's page."),
+            array('classes/DomainMOD/SslQueue.php', "This hostname is longer than the %s characters an SSL certificate\\'s Host / Label can hold."),
+            array('admin/users/add.php', 'The username can be at most %s characters.'),
+            array('admin/users/add.php', 'The email address can be at most %s characters.'),
+            array('settings/profile/index.php', 'The email address can be at most %s characters.'),
         );
     }
 
@@ -83,6 +125,29 @@ class TranslationTidyTest extends TestCase
             array('admin/users/edit.php', 'for 24 hours'),
             array('classes/DomainMOD/SecretKey.php', 'shorter than 32 characters'),
             array('classes/DomainMOD/ForSalePublish.php', 'at most 1,000 characters'),
+            array('admin/notifications/edit.php', 'the last 7 days'),
+            array('settings/notifications/edit.php', 'the last 7 days'),
+            array('classes/DomainMOD/Email.php', 'for 7 days'),
+            array('classes/DomainMOD/Email.php', 'more than 24 hours'),
+            array('classes/DomainMOD/Email.php', 'the last 7 days'),
+            array('classes/DomainMOD/NotifyPage.php', 'for 7 days'),
+            array('classes/DomainMOD/NotifyPage.php', 'more than 24 hours'),
+            array('classes/DomainMOD/NotifyPage.php', 'up to 100 characters'),
+            array('classes/DomainMOD/NotifyServices.php', 'up to 60 characters'),
+            array('settings/security/index.php', 'for 30 days'),
+            array('classes/DomainMOD/DomainHealth.php', 'within 30 days and auto-renewal'),
+            array('classes/DomainMOD/DomainHealth.php', '"A linked SSL certificate expires within 30 days'),
+            array('classes/DomainMOD/WatchCheck.php', 'in 15 minutes'),
+            array('classes/DomainMOD/LiveDns.php', 'more than 100 entries'),
+            array('classes/DomainMOD/DomainLedger.php', '1 to 10 years'),
+            array('classes/DomainMOD/DomainLedger.php', 'the last 60 days'),
+            array('classes/DomainMOD/SslQueue.php', 'the 100 characters'),
+            array('reporting/costs.php', 'shows the 12 months'),
+            array('reporting/costs.php', 'at most 36 months'),
+            array('reporting/hosting/costs.php', 'shows the 12 months'),
+            array('admin/users/add.php', 'at most 30 characters'),
+            array('admin/users/add.php', 'at most 100 characters'),
+            array('settings/profile/index.php', 'at most 100 characters'),
         );
     }
 
@@ -131,6 +196,30 @@ class TranslationTidyTest extends TestCase
             // As text and as HTML
             array('classes/DomainMOD/SecretKey.php', 'Set (key ID %1$s), shorter than %2$s character', 2),
             array('classes/DomainMOD/ForSalePublish.php', 'The password can be at most %1\\$s character'),
+            array('admin/notifications/edit.php', 'Notification channel %1$s is resuming. Alerts from the last %2$s day '),
+            array('settings/notifications/edit.php', 'Notification channel %1$s is resuming. Alerts from the last %2$s day '),
+            array('classes/DomainMOD/Email.php', 'The service kept asking DomainMOD to slow down for %s day,'),
+            array('classes/DomainMOD/Email.php', 'Sending to it failed several times in a row for more than %s hour,'),
+            array('classes/DomainMOD/Email.php', 'Alerts from the last %s day that'),
+            array('classes/DomainMOD/NotifyPage.php', 'Paused: the service kept asking DomainMOD to slow down for %s day.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Paused: sending failed several times in a row for more than %s hour.'),
+            array('classes/DomainMOD/NotifyPage.php', 'Enter a name of up to %s character.'),
+            array('classes/DomainMOD/NotifyServices.php', 'Enter a channel name of up to %s character.'),
+            array('classes/DomainMOD/NotifyServices.php', 'Enter a topic of up to %s character.'),
+            array('settings/security/index.php', 'Devices you chose to remember skip the code step for %s day.'),
+            array('classes/DomainMOD/DomainHealth.php', 'It expires within %s day and'),
+            array('classes/DomainMOD/DomainHealth.php', 'A linked SSL certificate expires within %s day,'),
+            array('classes/DomainMOD/WatchCheck.php', 'It will be checked again in %s minute before'),
+            array('classes/DomainMOD/LiveDns.php', 'The answer had more than %1$s entry,'),
+            array('classes/DomainMOD/DomainLedger.php', 'Please choose a term of 1 to %s year.'),
+            array('classes/DomainMOD/DomainLedger.php', 'A renewal was entered in the last %s day.'),
+            array('classes/DomainMOD/SslQueue.php', 'This hostname is longer than the %s character '),
+            array('reporting/costs.php', 'The date range can be at most %s month.'),
+            array('reporting/costs.php', 'The report shows the %s month starting this month instead.'),
+            array('reporting/hosting/costs.php', 'The date range can be at most %s month.'),
+            array('reporting/hosting/costs.php', 'The report shows the %s month starting this month instead.'),
+            array('reporting/costs.php', 'The range is at most %s month.'),
+            array('reporting/costs.php', 'The report shows the %s month starting this month by default.'),
         );
         foreach ($messages as $message) {
             list($file, $text) = $message;
@@ -169,6 +258,21 @@ class TranslationTidyTest extends TestCase
         $this->assertStringContainsString("number_format(self::MAX_PASSWORD), '&lt;enc1&gt;');", $this->source('classes/DomainMOD/ForSalePublish.php'));
         $this->assertSame(24, intdiv(Sso::CACHE_MAX_AGE, 3600));
         $this->assertSame(24, intdiv(Sso::LINK_CODE_SECONDS, 3600));
+        // 5.01.0 small fixes 7: the other numbers, each from the constant its check uses, which still reads as before
+        $this->assertSame(array(7, 24, 7), array(\DomainMOD\Notify::BACKLOG_DAYS, \DomainMOD\Notify::PAUSE_HOURS, \DomainMOD\Notify::RESUME_DAYS));
+        $this->assertSame(array(30, 30, 15, 100, 10, 60, 100), array(\DomainMOD\TwoFactor::REMEMBER_DAYS, \DomainMOD\Reporting::AT_RISK_DAYS,
+            intdiv(\DomainMOD\WatchCheck::CONFIRM_GAP, 60), \DomainMOD\LiveDns::SET_CAP, \DomainMOD\DomainLedger::MAX_YEARS,
+            \DomainMOD\DomainLedger::RECENT_DAYS, \DomainMOD\SslQueue::MAX_NAME_LENGTH));
+        $this->assertSame(array(60, 100, 30, 100), array(\DomainMOD\NotifyServices::ZULIP_NAME_MAX, \DomainMOD\NotifyPage::MAX_NAME,
+            \DomainMOD\User::MAX_USERNAME, \DomainMOD\User::MAX_EMAIL));
+        $this->assertSame(array(36, 12), array(\DomainMOD\HostingReport::MAX_RANGE_MONTHS, \DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS));
+        foreach (array('$too_long($new_username, DomainMOD\\User::MAX_USERNAME)', '$too_long($new_email_address, DomainMOD\\User::MAX_EMAIL)') as $check) {
+            $this->assertStringContainsString($check, $this->source('admin/users/add.php'));
+            $this->assertStringContainsString($check, $this->source('admin/users/edit.php'));
+        }
+        $this->assertStringContainsString("mb_strlen(\$new_email_address, 'UTF-8') > DomainMOD\\User::MAX_EMAIL", $this->source('settings/profile/index.php'));
+        $this->assertStringContainsString("'UTF-8') > self::MAX_NAME", $this->source('classes/DomainMOD/NotifyPage.php'));
+        $this->assertSame(2, substr_count($this->source('classes/DomainMOD/NotifyServices.php'), '> self::ZULIP_NAME_MAX'));
         // The MFA key's status, as text and as HTML, still reads as it did, with the id isolated in the HTML
         $counts = array('encrypted' => 0, 'raw' => 0, 'unreadable' => 0, 'damaged' => 0, 'fine' => 1);
         $this->assertSame('Set (key ID ' . SecretKey::idOf('short') . '), shorter than ' . SecretKey::MIN_LENGTH . ' characters',
@@ -201,9 +305,53 @@ class TranslationTidyTest extends TestCase
         $this->assertMatchesRegularExpression('#TRANSLATORS: [^\n]*(number of|in hours)#', substr($source, max(0, $call - 300), 300));
     }
 
+    // Messages with the number's word in them twice, whose singular changes only the first (see plurals() for the rest),
+    // and the report range's messages, whose two numbers are in sentences of their own
+    public function testTheTwoNumberMessagesGoThroughNgettext()
+    {
+        $messages = array(
+            array('classes/DomainMOD/LiveDns.php', 'The answer had more than %1$s entry, so only the first %1$s was kept.',
+                'The answer had more than %1$s entries, so only the first %1$s were kept.', 'self::SET_CAP'),
+            array('reporting/ssl/at-risk.php', "SSL certificates whose installed certificate expires, or whose order ends, in the next %1\$s day, plus any past either date. This report always looks %1\$s day ahead, separately from the Expiration Days setting (currently %2\$s) that the Dashboard and the reminder emails use. DomainMOD doesn\\'t record whether a certificate renews itself, so every certificate in the window is listed.",
+                "SSL certificates whose installed certificate expires, or whose order ends, in the next %1\$s days, plus any past either date. This report always looks %1\$s days ahead, separately from the Expiration Days setting (currently %2\$s) that the Dashboard and the reminder emails use. DomainMOD doesn\\'t record whether a certificate renews itself, so every certificate in the window is listed.",
+                '$risk_days'),
+            array('reporting/ssl/at-risk.php', "SSL certificates expiring in the next %1\$s day, plus any past their expiry date. This report always looks %1\$s day ahead, separately from the Expiration Days setting (currently %2\$s) that the Dashboard and the reminder emails use. DomainMOD doesn\\'t record whether a certificate renews itself, so every certificate in the window is listed.",
+                "SSL certificates expiring in the next %1\$s days, plus any past their expiry date. This report always looks %1\$s days ahead, separately from the Expiration Days setting (currently %2\$s) that the Dashboard and the reminder emails use. DomainMOD doesn\\'t record whether a certificate renews itself, so every certificate in the window is listed.",
+                '$risk_days'),
+            // Each count gets its own sentence, so each picks its own plural form
+            array('reporting/costs.php', 'The date range can be at most %s month.', 'The date range can be at most %s months.',
+                'DomainMOD\\HostingReport::MAX_RANGE_MONTHS'),
+            array('reporting/costs.php', 'The report shows the %s month starting this month instead.',
+                'The report shows the %s months starting this month instead.', 'DomainMOD\\HostingReport::DEFAULT_RANGE_MONTHS'),
+            array('reporting/hosting/costs.php', 'The date range can be at most %s month.', 'The date range can be at most %s months.',
+                'DomainMOD\\HostingReport::MAX_RANGE_MONTHS'),
+            array('reporting/hosting/costs.php', 'The report shows the %s month starting this month instead.',
+                'The report shows the %s months starting this month instead.', 'DomainMOD\\HostingReport::DEFAULT_RANGE_MONTHS'),
+            array('reporting/costs.php', 'The range is at most %s month.', 'The range is at most %s months.',
+                'DomainMOD\\HostingReport::MAX_RANGE_MONTHS'),
+            array('reporting/costs.php', 'The report shows the %s month starting this month by default.',
+                'The report shows the %s months starting this month by default.',
+                'DomainMOD\\HostingReport::DEFAULT_RANGE_MONTHS'),
+        );
+        foreach ($messages as $message) {
+            list($file, $singular, $plural, $count) = $message;
+            $this->assertMatchesRegularExpression('/ngettext\(' . preg_quote("'" . $singular . "'", '/') . ',\s*' . preg_quote("'" . $plural . "'", '/')
+                . ',\s*' . preg_quote($count, '/') . '\)/', $this->source($file), $file);
+        }
+    }
+
+    // A channel's reminder days in the list: one day goes through ngettext with its number, and a list of days, which
+    // has no single count, keeps its own message
+    public function testTheRemindersLabelCountsOneDay()
+    {
+        $source = $this->source('classes/DomainMOD/NotifyPage.php');
+        $this->assertStringContainsString("// TRANSLATORS: %s is a number of days, such as 30\n                \$parts[] = sprintf(ngettext('Reminders (%s day)', 'Reminders (%s days)', \$offset), \$offset);", $source);
+        $this->assertStringContainsString("// TRANSLATORS: %s is a list of numbers of days, such as 30, 7, 1.\n                \$parts[] = sprintf(_('Reminders (%s days)'), implode(', ', \$offsets));", $source);
+    }
+
     private function lastUnit($text)
     {
-        preg_match_all('/days|characters|lines|hours/', $text, $m);
+        preg_match_all('/days|characters|lines|hours|minutes|entries|years|months|seconds|times/', $text, $m);
         return end($m[0]);
     }
 

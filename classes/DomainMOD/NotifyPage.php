@@ -29,6 +29,8 @@ namespace DomainMOD;
  */
 class NotifyPage
 {
+    const MAX_NAME = 100; // characters a channel's name can have, counted as it's stored (HTML-escaped)
+
     // The owner's id the page works with: the signed-in user's, or 0 for the system channels
     public static function ownerId($page, array $session)
     {
@@ -112,8 +114,9 @@ class NotifyPage
         foreach (array_keys(NotifyFields::SOURCE_GROUPS) as $group) {
             if ($ticked('new_source_' . $group)) $choices['change_sources'][] = $group;
         }
-        if ($choices['name'] === '' || mb_strlen(htmlspecialchars($choices['name'], ENT_QUOTES, 'UTF-8'), 'UTF-8') > 100 || preg_match('/[\x00-\x1f\x7f]/', $choices['name'])) {
-            $errors['new_name'] = _('Enter a name of up to 100 characters.');
+        if ($choices['name'] === '' || mb_strlen(htmlspecialchars($choices['name'], ENT_QUOTES, 'UTF-8'), 'UTF-8') > self::MAX_NAME || preg_match('/[\x00-\x1f\x7f]/', $choices['name'])) {
+            // TRANSLATORS: %s is a number of characters
+            $errors['new_name'] = sprintf(ngettext('Enter a name of up to %s character.', 'Enter a name of up to %s characters.', self::MAX_NAME), self::MAX_NAME);
         } elseif (preg_match('/[\x{10000}-\x{10FFFF}]/u', $choices['name'])) {
             // The database's utf8 columns can't hold four-byte characters
             $errors['new_name'] = _("The name can't include emoji or other symbols outside the basic character set.");
@@ -290,8 +293,9 @@ class NotifyPage
             return '';
         }
         if (!Notify::takeTestAllowance($pdo, $owner_id === 0 ? (int) $actor_id : (int) $owner_id, false)) {
-            // TRANSLATORS: %s is a number.
-            return sprintf(_('Please wait %s seconds, and then save again.'), number_format(Notify::TEST_SECONDS));
+            // TRANSLATORS: %s is a number of seconds.
+            return sprintf(ngettext('Please wait %s second, and then save again.', 'Please wait %s seconds, and then save again.', Notify::TEST_SECONDS),
+                number_format(Notify::TEST_SECONDS));
         }
         return NotifyHttp::saveMessage($destination[0], $destination[1], $destination[2], NotifyHttp::rule($owner_id, $choices['allow_private'], $type));
     }
@@ -376,7 +380,7 @@ class NotifyPage
 
         // The service's fields
         ob_start();
-        echo $form->showInputText('new_name', _('Name') . ' (100)', _('Your own name for this channel, such as "Team Slack".'), (string) $choices['name'], '100', '', '1', '', '');
+        echo $form->showInputText('new_name', _('Name') . ' (' . self::MAX_NAME . ')', _('Your own name for this channel, such as "Team Slack".'), (string) $choices['name'], (string) self::MAX_NAME, '', '1', '', '');
         if ($type === 'email') {
             echo '<p class="domainmod-span-all">' . _('Alerts go to the email address in your User Profile.') . '</p>';
         }
@@ -479,9 +483,15 @@ class NotifyPage
     {
         $lines = array();
         if ((int) $channel['active'] !== 1 && (string) $channel['paused_reason'] !== 'resuming') {
-            $lines[] = (string) $channel['paused_reason'] === 'backlog'
-                ? _('Paused: the service kept asking DomainMOD to slow down for 7 days.')
-                : _('Paused: sending failed several times in a row for more than 24 hours.');
+            if ((string) $channel['paused_reason'] === 'backlog') {
+                // TRANSLATORS: %s is a number of days
+                $lines[] = sprintf(ngettext('Paused: the service kept asking DomainMOD to slow down for %s day.',
+                    'Paused: the service kept asking DomainMOD to slow down for %s days.', Notify::BACKLOG_DAYS), Notify::BACKLOG_DAYS);
+            } else {
+                // TRANSLATORS: %s is a number of hours
+                $lines[] = sprintf(ngettext('Paused: sending failed several times in a row for more than %s hour.',
+                    'Paused: sending failed several times in a row for more than %s hours.', Notify::PAUSE_HOURS), Notify::PAUSE_HOURS);
+            }
         }
         $failed = Notify::failedCount($pdo, (int) $channel['id']);
         // TRANSLATORS: %s is a number.
@@ -509,8 +519,17 @@ class NotifyPage
     public static function sendsText(array $channel)
     {
         $parts = array();
-        // TRANSLATORS: %s is a list of numbers of days, such as 30, 7, 1.
-        if ((int) $channel['send_reminders'] === 1) $parts[] = sprintf(_('Reminders (%s days)'), implode(', ', array_reverse(Notify::offsets($channel['reminder_days']))));
+        if ((int) $channel['send_reminders'] === 1) {
+            $offsets = array_reverse(Notify::offsets($channel['reminder_days']));
+            if (count($offsets) === 1) {
+                $offset = (int) $offsets[0];
+                // TRANSLATORS: %s is a number of days, such as 30
+                $parts[] = sprintf(ngettext('Reminders (%s day)', 'Reminders (%s days)', $offset), $offset);
+            } else {
+                // TRANSLATORS: %s is a list of numbers of days, such as 30, 7, 1.
+                $parts[] = sprintf(_('Reminders (%s days)'), implode(', ', $offsets));
+            }
+        }
         if ((int) $channel['send_reminders'] !== 1 && (int) $channel['remind_expired'] === 1) $parts[] = _('Expired items');
         if (NotifyFields::listOf($channel['change_fields'], NotifyFields::allFieldCodes()) !== array()
             && NotifyFields::listOf($channel['change_sources'], array_keys(NotifyFields::SOURCE_GROUPS)) !== array()) {

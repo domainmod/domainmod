@@ -1464,7 +1464,9 @@ class LiveDns
         }
 
         if (in_array($set, self::setList($row['truncated_sets']), true)) {
-            $html .= '<p class="mb-2 small text-body-secondary">' . $esc(_('The answer had more than 100 entries, so only the first 100 were kept.')) . '</p>';
+            // TRANSLATORS: %s is a number of entries, used twice
+            $html .= '<p class="mb-2 small text-body-secondary">' . $esc(sprintf(ngettext('The answer had more than %1$s entry, so only the first %1$s was kept.',
+                'The answer had more than %1$s entries, so only the first %1$s were kept.', self::SET_CAP), number_format(self::SET_CAP))) . '</p>';
         }
         if (in_array($set, $stale, true)) {
             $html .= '<p class="mb-2 small text-body-secondary">' . $esc(_("This record set couldn't be checked this time, so this is the answer from an earlier check.")) . '</p>';

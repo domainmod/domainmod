@@ -622,7 +622,10 @@ class DomainHealth
         switch ($check) {
             case 'renewal':
                 if ($value === 1 && $decision === RenewalDecision::STATE_DROP) return self::droppingSentence();
-                return $value === 2 ? _('The expiry date has passed.') : _('It expires within 30 days and auto-renewal is off.');
+                if ($value === 2) return _('The expiry date has passed.');
+                // TRANSLATORS: %s is a number of days
+                return sprintf(ngettext('It expires within %s day and auto-renewal is off.',
+                    'It expires within %s days and auto-renewal is off.', Reporting::AT_RISK_DAYS), Reporting::AT_RISK_DAYS);
             case 'lock': return DomainStatus::shortSentence('unlocked');
             case 'registry': return _('The registry reports it on hold or being deleted.');
             case 'dns': return $value === 2 ? _('The domain has no live name servers or IP addresses.') : _('The live DNS differs from the DNS Profile or IP Address.');
@@ -754,7 +757,9 @@ class DomainHealth
                 return _("Live DNS hasn't been checked for this domain's current name, or its last check didn't finish.");
             case 'ssl':
                 if ($value === 2) return _('A linked SSL certificate has expired, or its site is serving a certificate for the wrong name, one not yet valid, or one that can\'t be read.');
-                if ($value === 1) return _("A linked SSL certificate expires within 30 days, or isn't trusted.");
+                // TRANSLATORS: %s is a number of days
+                if ($value === 1) return sprintf(ngettext("A linked SSL certificate expires within %s day, or isn't trusted.",
+                    "A linked SSL certificate expires within %s days, or isn't trusted.", Reporting::AT_RISK_DAYS), Reporting::AT_RISK_DAYS);
                 if ($value === 0) return _('The linked live SSL certificates are in date.');
                 return _('No linked SSL certificate is counted.');
             case 'refresh':

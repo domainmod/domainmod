@@ -81,8 +81,10 @@ $asks_password = $sso_session && (int) ($profile_row['password_sign_in'] ?? 1) =
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != "" && $new_last_name != "" && $new_email_address != "") {
 
     // A value stored longer than its column (counted on the sanitized value), or with a four-byte character, is refused
-    if (mb_strlen($new_email_address, 'UTF-8') > 100 || preg_match('/[\x{10000}-\x{10FFFF}]/u', $new_email_address) === 1) {
-        $form->addFieldError('new_email_address', _('The email address can be at most 100 characters'));
+    if (mb_strlen($new_email_address, 'UTF-8') > DomainMOD\User::MAX_EMAIL || preg_match('/[\x{10000}-\x{10FFFF}]/u', $new_email_address) === 1) {
+        // TRANSLATORS: %s is a number of characters
+        $form->addFieldError('new_email_address', sprintf(ngettext('The email address can be at most %s character.', 'The email address can be at most %s characters.',
+            DomainMOD\User::MAX_EMAIL), DomainMOD\User::MAX_EMAIL));
     }
 
     // The rates for a new currency, looked up first, with no lock held (see Conversion::lookupRates())
@@ -374,7 +376,7 @@ if ($new_email_address != "") {
 } else {
     $temp_email_address = $base_email_address;
 }
-echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($temp_email_address), '100', '', '1', '', '');
+echo $form->showInputText('new_email_address', _('Email Address') . ' (' . DomainMOD\User::MAX_EMAIL . ')', '', $unsanitize->text($temp_email_address), (string) DomainMOD\User::MAX_EMAIL, '', '1', '', '');
 if ($asks_password) {
     echo $form->showInputText('current_password', _('Current Password'), _('Needed to change your email address, since password resets are sent to it.'), '', '72', 'current', '', '', '');
 }

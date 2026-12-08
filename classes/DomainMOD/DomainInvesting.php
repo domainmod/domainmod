@@ -518,7 +518,9 @@ class DomainInvesting
         $name = is_scalar($name) ? trim((string) $name) : '';
         if (mb_strlen($name, 'UTF-8') < 2 || ctype_space($name)) return _('Enter the Marketplace name');
         if (mb_strlen(htmlspecialchars($name, ENT_QUOTES, 'UTF-8'), 'UTF-8') > self::MAX_NAME) {
-            return sprintf(_('The name can be up to %s characters long.'), number_format(self::MAX_NAME));
+            // TRANSLATORS: %s is a number of characters
+            return sprintf(ngettext('The name can be up to %s character long.', 'The name can be up to %s characters long.', self::MAX_NAME),
+                number_format(self::MAX_NAME));
         }
         if (strpos($name, '|') !== false) return _('The name can\'t contain a | character.');
         return '';
@@ -534,7 +536,10 @@ class DomainInvesting
     {
         $url = is_scalar($url) ? trim((string) $url) : '';
         if ($url === '') return '';
-        if (mb_strlen($escaped ? htmlspecialchars($url, ENT_QUOTES, 'UTF-8') : $url, 'UTF-8') > (int) $max) return sprintf(_('The URL can be up to %s characters long.'), number_format((int) $max));
+        if (mb_strlen($escaped ? htmlspecialchars($url, ENT_QUOTES, 'UTF-8') : $url, 'UTF-8') > (int) $max) {
+            // TRANSLATORS: %s is a number of characters
+            return sprintf(ngettext('The URL can be up to %s character long.', 'The URL can be up to %s characters long.', (int) $max), number_format((int) $max));
+        }
         if (preg_match('/[\x00-\x20\x7f]/', $url)) return _('Enter a URL that starts with http:// or https://.');
         // Checked without its #fragment, which the Redirect check's parser doesn't take (a marketplace's listing link can
         // have one), and saved as typed

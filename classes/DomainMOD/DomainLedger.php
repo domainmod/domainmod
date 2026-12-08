@@ -1810,7 +1810,8 @@ class DomainLedger
 
     public static function bulkTermMessage()
     {
-        return _('Please choose a term of 1 to 10 years.');
+        // TRANSLATORS: %s is a number of years
+        return sprintf(ngettext('Please choose a term of 1 to %s year.', 'Please choose a term of 1 to %s years.', self::MAX_YEARS), self::MAX_YEARS);
     }
 
     public static function bulkUsedMessage()
@@ -1912,7 +1913,9 @@ class DomainLedger
             return _('A renewal to this expiry date was already recorded.');
         }
         if (self::recentRenewal($rows, $today, array(self::TYPE_RENEWAL, self::TYPE_TRANSFER), true) !== null) {
-            return _("A renewal was entered in the last 60 days. If this is a second payment, use Add Entry on the domain's page.");
+            // TRANSLATORS: %s is a number of days
+            return sprintf(ngettext("A renewal was entered in the last %s day. If this is a second payment, use Add Entry on the domain's page.",
+                "A renewal was entered in the last %s days. If this is a second payment, use Add Entry on the domain's page.", self::RECENT_DAYS), self::RECENT_DAYS);
         }
 
         list($booked_id, $booked_code) = $booked;

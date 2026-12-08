@@ -546,7 +546,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $form->addFieldError('new_smtp_server', _('Enter a single host name or IP address. Use the separate fields for the protocol and port.'));
             $smtp_ok = false;
         } elseif (strlen($smtp_host) > 255) {
-            $form->addFieldError('new_smtp_server', sprintf(_('Enter a host name of at most %d characters.'), 255));
+            $smtp_host_max = 255;
+            // TRANSLATORS: %d is a number of characters
+            $form->addFieldError('new_smtp_server', sprintf(ngettext('Enter a host name of at most %d character.', 'Enter a host name of at most %d characters.', $smtp_host_max),
+                $smtp_host_max));
             $smtp_ok = false;
         } else {
             $new_smtp_server = $smtp_host;

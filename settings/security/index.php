@@ -885,7 +885,11 @@ if ($no_password) {
 
         echo $form->showFormTop('<div class="domainmod-form mb-5">');
         ob_start();
-        echo '<p class="domainmod-span-all">' . _('Devices you chose to remember skip the code step for 30 days. This makes every one of them ask for a code again.') . '</p>';
+        echo '<p class="domainmod-span-all">'
+            // TRANSLATORS: %s is a number of days
+            . sprintf(ngettext('Devices you chose to remember skip the code step for %s day. This makes every one of them ask for a code again.',
+                'Devices you chose to remember skip the code step for %s days. This makes every one of them ask for a code again.', DomainMOD\TwoFactor::REMEMBER_DAYS),
+                DomainMOD\TwoFactor::REMEMBER_DAYS) . '</p>';
         echo $form->showInputHidden('action', 'forget_devices');
         echo $layout->formSection(_('Remembered Devices'), 'devices', ob_get_clean());
         echo $form->showSubmitButton(_('Forget All Devices'), '', '');

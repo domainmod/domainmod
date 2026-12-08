@@ -307,7 +307,8 @@ class CombinedRenewalReport
     public static function windowTitle($days)
     {
         // TRANSLATORS: The heading of the All Renewals report's table by type. %s is the number of days (30, 60, or 90).
-        return sprintf(_('Renewals that have passed or are due in the next %s days'), $days);
+        return sprintf(ngettext('Renewals that have passed or are due in the next %s day', 'Renewals that have passed or are due in the next %s days', $days),
+            $days);
     }
 
     // The address of a type's own Upcoming Renewals report, relative to WEB_ROOT, showing its list for the window of $days

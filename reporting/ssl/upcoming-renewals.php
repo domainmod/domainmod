@@ -108,8 +108,12 @@ $days_left_text = function ($row) use ($days_left) {
     return $left < 0 ? _('Overdue') : number_format($left);
 };
 
-$window_title = $order_dates ? sprintf(_('Overdue SSL certificates and SSL certificates due for renewal in the next %s days'), $days)
-    : sprintf(_('Overdue SSL certificates and SSL certificates expiring in the next %s days'), $days);
+// TRANSLATORS: %s is the number of days (30, 60, or 90)
+$window_title = $order_dates ? sprintf(ngettext('Overdue SSL certificates and SSL certificates due for renewal in the next %s day',
+    'Overdue SSL certificates and SSL certificates due for renewal in the next %s days', $days), $days)
+    // TRANSLATORS: %s is the number of days (30, 60, or 90)
+    : sprintf(ngettext('Overdue SSL certificates and SSL certificates expiring in the next %s day',
+        'Overdue SSL certificates and SSL certificates expiring in the next %s days', $days), $days);
 
 if ($export_data === 1 && $list) {
 
@@ -282,12 +286,16 @@ if ($list) { ?>
 } else {
 
     // Nothing in the chosen window, with a link to the 90-day window when it has SSL certificates
-    $longer_url = $days < 90 && $windows[90]['count'] > 0 ? '/reporting/ssl/' . $report_filename . '?days=90#cert-list' : '';
+    $longest_days = 90;
+    $longer_url = $days < $longest_days && $windows[$longest_days]['count'] > 0 ? '/reporting/ssl/' . $report_filename . '?days=' . $longest_days . '#cert-list' : '';
     // TRANSLATORS: Shown under the SSL Renewals report's list when it's empty. %s is the number of days (30, 60, or 90).
-    $empty_text = $order_dates ? sprintf(_('No live SSL certificates are overdue or due for renewal in the next %s days.'), $days)
-        : sprintf(_('No live SSL certificates are overdue or expire in the next %s days.'), $days);
-    // TRANSLATORS: A link under an empty SSL Renewals list. %s is 90, the longest window.
-    $longer_label = sprintf(_('Show the next %s days'), 90);
+    $empty_text = $order_dates ? sprintf(ngettext('No live SSL certificates are overdue or due for renewal in the next %s day.',
+        'No live SSL certificates are overdue or due for renewal in the next %s days.', $days), $days)
+        // TRANSLATORS: Shown under the SSL Renewals report's list when it's empty. %s is the number of days (30, 60, or 90).
+        : sprintf(ngettext('No live SSL certificates are overdue or expire in the next %s day.',
+            'No live SSL certificates are overdue or expire in the next %s days.', $days), $days);
+    // TRANSLATORS: A link under an empty SSL Renewals list. %s is 90, the longest window (the number of days).
+    $longer_label = sprintf(ngettext('Show the next %s day', 'Show the next %s days', $longest_days), $longest_days);
     echo $layout->emptyState('bi-calendar-check', _('No SSL certificates to renew'), $empty_text, '', '', $longer_url, $longer_label, 3);
 
 }

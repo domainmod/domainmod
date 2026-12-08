@@ -67,7 +67,12 @@ if ($cost_grouping['key'] === 'month') {
     $cost_range_is_default = $cost_resolved_range === DomainMOD\HostingReport::defaultMonthRange($hosting_today);
 
     if ($month_problem === 'too_long' && !DomainMOD\CostReport::exportRequested($_GET)) {
-        $_SESSION['s_message_danger'] .= sprintf(_('The date range can be at most %s months, so the report shows the 12 months starting this month.'), DomainMOD\HostingReport::MAX_RANGE_MONTHS) . '<BR>';
+        // TRANSLATORS: %s is the most months the date range can cover. The next sentence says what the report shows instead.
+        $_SESSION['s_message_danger'] .= sprintf(ngettext('The date range can be at most %s month.', 'The date range can be at most %s months.',
+            DomainMOD\HostingReport::MAX_RANGE_MONTHS), DomainMOD\HostingReport::MAX_RANGE_MONTHS) . ' '
+            // TRANSLATORS: %s is the number of months the report shows when the date range asked for is too long
+            . sprintf(ngettext('The report shows the %s month starting this month instead.', 'The report shows the %s months starting this month instead.',
+            DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS), DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS) . '<BR>';
     }
 
 }

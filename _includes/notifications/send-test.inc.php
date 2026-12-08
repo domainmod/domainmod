@@ -69,7 +69,8 @@ if (DEMO_INSTALLATION == true) {
         $result_text = (string) $test_channel['kind'] === 'email'
             ? _('An Email to me test can be sent once an hour. Please try again later.')
             // TRANSLATORS: %s is a number of seconds.
-            : sprintf(_('Please wait %s seconds between tests.'), number_format(DomainMOD\Notify::TEST_SECONDS));
+            : sprintf(ngettext('Please wait %s second between tests.', 'Please wait %s seconds between tests.', DomainMOD\Notify::TEST_SECONDS),
+                number_format(DomainMOD\Notify::TEST_SECONDS));
 
     } else {
 

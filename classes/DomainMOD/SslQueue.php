@@ -176,7 +176,9 @@ class SslQueue
         } elseif ($code === 'local_error') {
             $message = _("DomainMOD couldn't write a temporary file to check this certificate. Check that PHP's temporary folder is writable.");
         } elseif ($code === 'name_too_long') {
-            $message = _('This hostname is longer than the 100 characters an SSL certificate\'s Host / Label can hold.');
+            // TRANSLATORS: %s is a number of characters
+            $message = sprintf(ngettext('This hostname is longer than the %s character an SSL certificate\'s Host / Label can hold.',
+                'This hostname is longer than the %s characters an SSL certificate\'s Host / Label can hold.', self::MAX_NAME_LENGTH), self::MAX_NAME_LENGTH);
         } elseif ($code === 'bad_certificate') {
             $message = _("A date in this certificate can't be stored.");
         } elseif ($code === 'save_failed') {

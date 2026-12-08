@@ -90,6 +90,7 @@ class NotifyServices
     const MAX_URL = 2000;
     const MAX_TOKEN = 500;
     const MAX_FIELD = 255;
+    const ZULIP_NAME_MAX = 60; // Zulip's own limit for a channel name or a topic, in characters
 
     // A type's name, which isn't translated, apart from the webhook's and Email to me
     public static function label($type)
@@ -645,11 +646,15 @@ class NotifyServices
                 if (isset($secrets['api_key']) && !preg_match('/^[A-Za-z0-9]{32}$/', $secrets['api_key'])) {
                     $bad('api_key', _('Enter the 32-character API key.'));
                 }
-                if (isset($config['channel']) && (mb_strlen($config['channel']) < 1 || mb_strlen($config['channel']) > 60)) {
-                    $bad('channel', _('Enter a channel name of up to 60 characters.'));
+                if (isset($config['channel']) && (mb_strlen($config['channel']) < 1 || mb_strlen($config['channel']) > self::ZULIP_NAME_MAX)) {
+                    // TRANSLATORS: %s is a number of characters
+                    $bad('channel', sprintf(ngettext('Enter a channel name of up to %s character.', 'Enter a channel name of up to %s characters.',
+                        self::ZULIP_NAME_MAX), self::ZULIP_NAME_MAX));
                 }
-                if (isset($config['topic']) && (mb_strlen($config['topic']) < 1 || mb_strlen($config['topic']) > 60 || $config['topic'] === '0')) {
-                    $bad('topic', _('Enter a topic of up to 60 characters.'));
+                if (isset($config['topic']) && (mb_strlen($config['topic']) < 1 || mb_strlen($config['topic']) > self::ZULIP_NAME_MAX || $config['topic'] === '0')) {
+                    // TRANSLATORS: %s is a number of characters
+                    $bad('topic', sprintf(ngettext('Enter a topic of up to %s character.', 'Enter a topic of up to %s characters.', self::ZULIP_NAME_MAX),
+                        self::ZULIP_NAME_MAX));
                 }
                 break;
             case 'ntfy':

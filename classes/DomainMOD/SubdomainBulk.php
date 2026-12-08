@@ -116,7 +116,9 @@ class SubdomainBulk
             return sprintf(_('The list is longer than %s. Please split it and add each part on its own.'), '100 KB');
         }
         if ($error === 'lines') {
-            return sprintf(_('The list has more than %s lines. Please split it and add each part on its own.'),
+            // TRANSLATORS: %s is a number of lines
+            return sprintf(ngettext('The list has more than %s line. Please split it and add each part on its own.',
+                'The list has more than %s lines. Please split it and add each part on its own.', self::MAX_LINES),
                 number_format(self::MAX_LINES));
         }
         if ($error === 'length') return SslBulk::listMessage('length');

@@ -537,8 +537,9 @@ if (!$pl_available) {
             // the estimate as its own bars. By Month spans every month from the first with data to the last, up to 120.
             $span = DomainMOD\ProfitLossReport::chartPeriods($pl_result['periods'], $pl_view);
             if ($span === null) {
-                // TRANSLATORS: %s is the most months the chart can show, 120
-                echo '<p class="small text-body-secondary mt-4">' . $esc(sprintf(_('The chart covers at most %s months. Choose By Year or a shorter date range to see it.'),
+                // TRANSLATORS: %s is the most months the chart can show, a number of months (120)
+                echo '<p class="small text-body-secondary mt-4">' . $esc(sprintf(ngettext('The chart covers at most %s month. Choose By Year or a shorter date range to see it.',
+                    'The chart covers at most %s months. Choose By Year or a shorter date range to see it.', DomainMOD\ProfitLossReport::MAX_CHART_MONTHS),
                     DomainMOD\ProfitLossReport::MAX_CHART_MONTHS)) . '</p>';
             } else {
                 $series_in = $series_out = $series_estimate = $series_net = array('values' => array(), 'texts' => array());

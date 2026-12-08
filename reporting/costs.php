@@ -75,7 +75,12 @@ if ($is_month) {
     $range_is_default = array($new_start_date, $new_end_date) === DomainMOD\HostingReport::defaultMonthRange($today);
 
     if ($month_problem === 'too_long' && !$export_data) {
-        $_SESSION['s_message_danger'] .= sprintf(_('The date range can be at most %s months, so the report shows the 12 months starting this month.'), DomainMOD\HostingReport::MAX_RANGE_MONTHS) . '<BR>';
+        // TRANSLATORS: %s is the most months the date range can cover. The next sentence says what the report shows instead.
+        $_SESSION['s_message_danger'] .= sprintf(ngettext('The date range can be at most %s month.', 'The date range can be at most %s months.',
+            DomainMOD\HostingReport::MAX_RANGE_MONTHS), DomainMOD\HostingReport::MAX_RANGE_MONTHS) . ' '
+            // TRANSLATORS: %s is the number of months the report shows when the date range asked for is too long
+            . sprintf(ngettext('The report shows the %s month starting this month instead.', 'The report shows the %s months starting this month instead.',
+            DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS), DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS) . '<BR>';
     }
 
 }
@@ -292,7 +297,12 @@ if ($is_month) {
     if ($hosting_available) {
         $intro[] = _('Hosting shows projected renewals: every renewal of each hosting service in the date range, one billing term\'s cost at a time, in the month it falls in.');
     }
-    $intro[] = _('The range is at most 36 months and opens at the 12 months starting this month.');
+    // TRANSLATORS: %s is the most months the report's range can cover. The next sentence says which months it shows by default.
+    $intro[] = sprintf(ngettext('The range is at most %s month.', 'The range is at most %s months.', DomainMOD\HostingReport::MAX_RANGE_MONTHS),
+        DomainMOD\HostingReport::MAX_RANGE_MONTHS);
+    // TRANSLATORS: %s is the number of months the report shows when no date range is chosen
+    $intro[] = sprintf(ngettext('The report shows the %s month starting this month by default.', 'The report shows the %s months starting this month by default.',
+        DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS), DomainMOD\HostingReport::DEFAULT_RANGE_MONTHS);
 } else {
     $intro[] = _('Each domain and SSL certificate counts its yearly renewal cost.');
     if ($hosting_available) {

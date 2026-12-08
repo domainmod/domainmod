@@ -435,7 +435,9 @@ class RedirectCheck
             case 'credentials': return _("The address can't contain a username or password.");
             case 'fragment': return _("The address can't contain a # fragment.");
             case 'spaces': return _("The address can't contain spaces or control characters.");
-            case 'too_long': return sprintf(_('The address is longer than %s characters.'), number_format(self::MAX_URL));
+            // TRANSLATORS: %s is a number of characters
+            case 'too_long': return sprintf(ngettext('The address is longer than %s character.', 'The address is longer than %s characters.', self::MAX_URL),
+                number_format(self::MAX_URL));
             case 'self': return _("A domain can't redirect to itself or its www. name.");
             case 'empty': return _('Enter the address this domain redirects to.');
             default: return _("This address can't be saved.");
@@ -1691,7 +1693,9 @@ class RedirectCheck
             case 'wrong_type': return _('It redirects to the right address, but with the wrong kind of redirect.');
             case 'wrong_target': return _('It redirects somewhere other than the expected address.');
             case 'no_redirect': return _('The site answered without redirecting.') . ' ' . _("If this site redirects in its page rather than its headers, DomainMOD can't check it.");
-            case 'too_many': return sprintf(_('The site redirected %s times without leaving its own names.'), number_format(self::MAX_REQUESTS));
+            // TRANSLATORS: %s is a number of redirects
+            case 'too_many': return sprintf(ngettext('The site redirected %s time without leaving its own names.',
+                'The site redirected %s times without leaving its own names.', self::MAX_REQUESTS), number_format(self::MAX_REQUESTS));
             case 'bad_location': return _("The site's redirect address was missing, repeated, or couldn't be read.");
             case 'downgrade': return _("This site sent a redirect from HTTPS to HTTP with extra details in the address, so DomainMOD didn't follow it.");
             case 'bad_response': return _("This site's response couldn't be read, or its headers were too large.");

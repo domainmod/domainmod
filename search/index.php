@@ -107,8 +107,9 @@ if ($term_state['problem'] === 'empty') { ?>
 } elseif ($term_state['problem'] === 'long') { ?>
 
     <p><?php
-    // TRANSLATORS: %s is the longest search allowed, in characters (200).
-    echo sprintf(_('Search for %s characters or fewer.'), number_format(DomainMOD\ListQuery::MAX_SEARCH_LENGTH)); ?></p><?php
+    // TRANSLATORS: %s is the longest search allowed, a number of characters (200).
+    echo sprintf(ngettext('Search for %s character or fewer.', 'Search for %s characters or fewer.', DomainMOD\ListQuery::MAX_SEARCH_LENGTH),
+        number_format(DomainMOD\ListQuery::MAX_SEARCH_LENGTH)); ?></p><?php
 
 } else { ?>
 

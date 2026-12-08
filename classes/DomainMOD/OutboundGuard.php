@@ -657,7 +657,9 @@ class OutboundGuard
         }
 
         if (strlen($destination->host) > $max_length) {
-            $result['host_error'] = sprintf(_('Enter a host name of at most %d characters.'), $max_length);
+            // TRANSLATORS: %d is a number of characters
+            $result['host_error'] = sprintf(ngettext('Enter a host name of at most %d character.', 'Enter a host name of at most %d characters.', $max_length),
+                $max_length);
             return $result;
         }
 

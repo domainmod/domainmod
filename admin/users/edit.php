@@ -423,8 +423,8 @@ $invalid_email_address = '';
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && $new_first_name != '' && $new_last_name != '' && $new_username != '' && $new_email_address != '') {
 
-    if ($too_long($new_username, 30)) $invalid_username = '1';
-    if ($too_long($new_email_address, 100)) $invalid_email_address = '1';
+    if ($too_long($new_username, DomainMOD\User::MAX_USERNAME)) $invalid_username = '1';
+    if ($too_long($new_email_address, DomainMOD\User::MAX_EMAIL)) $invalid_email_address = '1';
 
 }
 
@@ -845,11 +845,11 @@ if ($new_username == 'admin' || $new_username == 'administrator') { ?>
 
 } else {
 
-    echo $form->showInputText('new_username', _('Username') . ' (30)', '', $unsanitize->text($new_username), '30', '', '1', '', '');
+    echo $form->showInputText('new_username', _('Username') . ' (' . DomainMOD\User::MAX_USERNAME . ')', '', $unsanitize->text($new_username), (string) DomainMOD\User::MAX_USERNAME, '', '1', '', '');
 
 }
 
-echo $form->showInputText('new_email_address', _('Email Address') . ' (100)', '', $unsanitize->text($new_email_address), '100', '', '1', '', '');
+echo $form->showInputText('new_email_address', _('Email Address') . ' (' . DomainMOD\User::MAX_EMAIL . ')', '', $unsanitize->text($new_email_address), (string) DomainMOD\User::MAX_EMAIL, '', '1', '', '');
 
 // An SSO session changing its own account's email address needs its current password, when the account has one
 if ($uid == ($_SESSION['s_user_id'] ?? 0) && DomainMOD\Sso::isSsoSession($_SESSION) && $sso_columns && (int) $base_password_sign_in === 1) {

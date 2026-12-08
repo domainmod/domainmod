@@ -138,11 +138,19 @@ class Email
         $name = html_entity_decode((string) $channel['name'], ENT_QUOTES, 'UTF-8');
         // TRANSLATORS: An email's subject. %s is the notification channel's name.
         $subject = sprintf(_('Notifications to %s are paused'), $name);
-        $why = (string) $channel['paused_reason'] === 'backlog'
-            ? _('The service kept asking DomainMOD to slow down for 7 days, so alerts to it are paused.')
-            : _('Sending to it failed several times in a row for more than 24 hours, so alerts to it are paused.');
+        if ((string) $channel['paused_reason'] === 'backlog') {
+            // TRANSLATORS: %s is a number of days
+            $why = sprintf(ngettext('The service kept asking DomainMOD to slow down for %s day, so alerts to it are paused.',
+                'The service kept asking DomainMOD to slow down for %s days, so alerts to it are paused.', Notify::BACKLOG_DAYS), Notify::BACKLOG_DAYS);
+        } else {
+            // TRANSLATORS: %s is a number of hours
+            $why = sprintf(ngettext('Sending to it failed several times in a row for more than %s hour, so alerts to it are paused.',
+                'Sending to it failed several times in a row for more than %s hours, so alerts to it are paused.', Notify::PAUSE_HOURS), Notify::PAUSE_HOURS);
+        }
         $last = (string) $channel['last_result'] !== '' ? NotifyHttp::resultText((string) $channel['last_result']) : '';
-        $fix = _('Check the channel, fix what stopped it, and then click Resume on its Notifications page. Alerts from the last 7 days that are still waiting are sent once you click Resume.');
+        // TRANSLATORS: %s is a number of days
+        $fix = sprintf(ngettext('Check the channel, fix what stopped it, and then click Resume on its Notifications page. Alerts from the last %s day that are still waiting go out on the next runs after you click Resume.',
+            'Check the channel, fix what stopped it, and then click Resume on its Notifications page. Alerts from the last %s days that are still waiting go out on the next runs after you click Resume.', Notify::RESUME_DAYS), Notify::RESUME_DAYS);
         $page = (int) $channel['user_id'] === 0 ? '/admin/notifications/' : '/settings/notifications/';
         $url = ((string) $full_url === '' || (string) $full_url === 'http://') ? '' : rtrim((string) $full_url, '/') . $page;
         $html = '<p>' . $esc($why) . '</p>' . ($last !== '' ? '<p>' . $esc($last) . '</p>' : '') . '<p>' . $esc($fix) . '</p>'

@@ -81,6 +81,10 @@ class User
     // with a shorter one is locked out.
     const MIN_PASSWORD_LENGTH = 8;
 
+    // The longest username and email address a user can have, in characters (the users columns' lengths)
+    const MAX_USERNAME = 30;
+    const MAX_EMAIL = 100;
+
     // Whether a password someone has typed (as typed, before any escaping) is shorter than the minimum, in characters
     public function passwordTooShort($password)
     {

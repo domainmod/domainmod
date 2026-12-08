@@ -1161,7 +1161,10 @@ class WatchCheck
             case 'baseline':
                 return array('success', _('Checked. The details below are up to date.'));
             case 'provisional':
-                return array('info', _('A change was found. It will be checked again in 15 minutes before it\'s recorded.'));
+                $gap_minutes = intdiv(self::CONFIRM_GAP, 60);
+                // TRANSLATORS: %s is a number of minutes
+                return array('info', sprintf(ngettext('A change was found. It will be checked again in %s minute before it\'s recorded.',
+                    'A change was found. It will be checked again in %s minutes before it\'s recorded.', $gap_minutes), $gap_minutes));
             case 'confirming':
                 return array('warning', _("The confirming check didn't get an answer. It will be tried again."));
             case 'given_up':

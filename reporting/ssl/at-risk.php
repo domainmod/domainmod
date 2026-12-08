@@ -111,9 +111,12 @@ $days_left_text = function ($row) use ($days_left) {
 $reasons = array(
     'overdue' => array(_('Overdue'), _('Past its expiry date'), 'danger'),
     'soon' => array($soon_label, $soon_tooltip, 'danger'),
-    'expiring' => array(_('Expiring Soon'), sprintf(_('Expires in the next %s days'), $risk_days), 'warning'),
-    // TRANSLATORS: %s is a number of days (30)
-    'order' => array(_('Order Ending or Ended'), sprintf(_('Its order has ended or ends within %s days'), $risk_days), 'warning'),
+    'expiring' => array(_('Expiring Soon'),
+        // TRANSLATORS: %s is a number of days (30)
+        sprintf(ngettext('Expires in the next %s day', 'Expires in the next %s days', $risk_days), $risk_days), 'warning'),
+    'order' => array(_('Order Ending or Ended'),
+        // TRANSLATORS: %s is a number of days (30)
+        sprintf(ngettext('Its order has ended or ends within %s day', 'Its order has ended or ends within %s days', $risk_days), $risk_days), 'warning'),
     'domain' => array(_('Domain Problem'), '', 'warning'),
     'nofee' => array(_('No Fee or Rate'), _('No fee, or no conversion rate for its currency'), 'secondary'));
 $domain_problems = array(
@@ -131,9 +134,14 @@ $reason_names = function ($row) use ($reason_label) {
 };
 
 if ($order_dates) {
-    $intro = sprintf(_('SSL certificates whose installed certificate expires, or whose order ends, in the next %1$s days, plus any past either date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.'), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
+    // TRANSLATORS: %1$s is a number of days (30), and %2$s is the Expiration Days setting, such as "60 days"
+    $intro = sprintf(ngettext('SSL certificates whose installed certificate expires, or whose order ends, in the next %1$s day, plus any past either date. This report always looks %1$s day ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.',
+        'SSL certificates whose installed certificate expires, or whose order ends, in the next %1$s days, plus any past either date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.', $risk_days),
+        $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
 } else {
-    $intro = sprintf(_('SSL certificates expiring in the next %1$s days, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.'), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
+    // TRANSLATORS: %1$s is a number of days (30), and %2$s is the Expiration Days setting, such as "60 days"
+    $intro = sprintf(ngettext('SSL certificates expiring in the next %1$s day, plus any past their expiry date. This report always looks %1$s day ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.',
+        'SSL certificates expiring in the next %1$s days, plus any past their expiry date. This report always looks %1$s days ahead, separately from the Expiration Days setting (currently %2$s) that the Dashboard and the reminder emails use. DomainMOD doesn\'t record whether a certificate renews itself, so every certificate in the window is listed.', $risk_days), $risk_days, sprintf(ngettext('%s day', '%s days', $expiration_days), $expiration_days));
 }
 
 if ($export_data === 1 && $list) {
