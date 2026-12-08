@@ -127,14 +127,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($action, array('save', 'te
     if ($new_issuer !== '') {
         if (strlen($new_issuer) > DomainMOD\Sso::ISSUER_MAX || $four_byte($new_issuer) || !DomainMOD\Sso::isHttpsUrl($new_issuer)
             || strpos($new_issuer, '?') !== false || strpos($new_issuer, '#') !== false) {
-            $form->addFieldError('new_issuer', _('Enter the issuer as an https:// address of at most 255 characters.'));
+            // TRANSLATORS: %s is a number of characters
+            $form->addFieldError('new_issuer', sprintf(ngettext('Enter the issuer as an https:// address of at most %s character.',
+                'Enter the issuer as an https:// address of at most %s characters.', DomainMOD\Sso::ISSUER_MAX), DomainMOD\Sso::ISSUER_MAX));
         } elseif (preg_match('~^https://login\.microsoftonline\.com/(common|organizations|consumers)/~i', $new_issuer)) {
             $form->addFieldError('new_issuer', _("Microsoft Entra ID's multi-tenant issuers aren't accepted. Use your own tenant's issuer, with its tenant ID."));
         }
     }
     if ($new_client_secret !== '' && (strlen($new_client_secret) > DomainMOD\Sso::SECRET_MAX || $four_byte($new_client_secret)
         || strpos($new_client_secret, DomainMOD\SecretBox::PREFIX) === 0)) {
-        $form->addFieldError('new_client_secret', sprintf(_("The client secret can be at most 1,000 characters, without emoji, and can't start with %s."), '&lt;enc1&gt;'));
+        // TRANSLATORS: %1$s is a number of characters, and %2$s is the text the client secret can't start with
+        $form->addFieldError('new_client_secret', sprintf(ngettext("The client secret can be at most %1\$s character, without emoji, and can't start with %2\$s.",
+            "The client secret can be at most %1\$s characters, without emoji, and can't start with %2\$s.", DomainMOD\Sso::SECRET_MAX),
+            number_format(DomainMOD\Sso::SECRET_MAX), '&lt;enc1&gt;'));
     }
     if ($new_active === 1) {
         if ($new_name === '') $form->addFieldError('new_name', _('Enter a name for the provider, for the sign-in button.'));
@@ -349,7 +354,11 @@ if ($available && $provider) {
         $problems[] = array(_("Single sign-on can't start"), sprintf(_("%s's temp folder isn't writable, so single sign-on can't be used. Make the temp folder writable by the web server."), SOFTWARE_TITLE));
     }
     if ((int) $provider['active'] === 1 && DomainMOD\Sso::isStale($provider)) {
-        $problems[] = array(_("Single sign-on's keys are out of date"), _("The provider's signing keys are more than 24 hours old or can't be used, so sign-ins through it are refused until they're refreshed. Check that the provider can be reached, then save this page."));
+        $stale_hours = intdiv(DomainMOD\Sso::CACHE_MAX_AGE, 3600);
+        $problems[] = array(_("Single sign-on's keys are out of date"),
+            // TRANSLATORS: %s is a number of hours
+            sprintf(ngettext("The provider's signing keys are more than %s hour old or can't be used, so sign-ins through it are refused until they're refreshed. Check that the provider can be reached, then save this page.",
+                "The provider's signing keys are more than %s hours old or can't be used, so sign-ins through it are refused until they're refreshed. Check that the provider can be reached, then save this page.", $stale_hours), $stale_hours));
     }
     if ((int) $provider['active'] === 1 && DomainMOD\Sso::httpsProblem($settings['full_url'] ?? '') !== '') {
         $problems[] = array(_('Single sign-on needs HTTPS'), _('Single sign-on only works while the Full DomainMOD URL is an https:// address for this installation and HTTPS is forced (see the User Guide).'));

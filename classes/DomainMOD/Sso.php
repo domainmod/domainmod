@@ -1107,8 +1107,11 @@ class Sso
         } catch (\Throwable $e) {
             return '';
         }
+        $stale_hours = intdiv(self::CACHE_MAX_AGE, 3600);
         return $system->showProblem(_("Single sign-on's keys are out of date"),
-            _("The provider's signing keys are more than 24 hours old or can't be used, so sign-ins through it are refused until they're refreshed. Users who have password sign-in can still sign in with a password."),
+            // TRANSLATORS: %s is a number of hours
+            sprintf(ngettext("The provider's signing keys are more than %s hour old or can't be used, so sign-ins through it are refused until they're refreshed. Users who have password sign-in can still sign in with a password.",
+                "The provider's signing keys are more than %s hours old or can't be used, so sign-ins through it are refused until they're refreshed. Users who have password sign-in can still sign in with a password.", $stale_hours), $stale_hours),
             array(array(WEB_ROOT . '/admin/sso/', _('Single Sign-On'), false)));
     }
 

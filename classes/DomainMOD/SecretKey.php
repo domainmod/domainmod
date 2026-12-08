@@ -271,7 +271,10 @@ class SecretKey
                 "Not set, but %s users' MFA secrets are encrypted. Put the original key back.", $counts['encrypted']), number_format($counts['encrypted']));
         }
         if ($state === 'none') return _('Not set');
-        return sprintf(self::isWeak($key) ? _('Set (key ID %s), shorter than 32 characters') : _('Set (key ID %s)'), self::idOf($key));
+        if (!self::isWeak($key)) return sprintf(_('Set (key ID %s)'), self::idOf($key));
+        // TRANSLATORS: %1$s is the key's ID, and %2$s is a number of characters
+        return sprintf(ngettext('Set (key ID %1$s), shorter than %2$s character', 'Set (key ID %1$s), shorter than %2$s characters', self::MIN_LENGTH),
+            self::idOf($key), self::MIN_LENGTH);
     }
 
     // statusText() as HTML, with the id isolated left to right (see Layout::ltr())
@@ -280,8 +283,10 @@ class SecretKey
         $key = $key ?? self::configured();
         $esc = function ($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); };
         if (self::state($counts, $key) !== 'set') return $esc(self::statusText($counts, $key));
-        $text = self::isWeak($key) ? _('Set (key ID %s), shorter than 32 characters') : _('Set (key ID %s)');
-        return sprintf($esc($text), (new Layout())->ltr(self::idOf($key)));
+        if (!self::isWeak($key)) return sprintf($esc(_('Set (key ID %s)')), (new Layout())->ltr(self::idOf($key)));
+        // TRANSLATORS: %1$s is the key's ID, and %2$s is a number of characters
+        return sprintf($esc(ngettext('Set (key ID %1$s), shorter than %2$s character', 'Set (key ID %1$s), shorter than %2$s characters', self::MIN_LENGTH)),
+            (new Layout())->ltr(self::idOf($key)), self::MIN_LENGTH);
     }
 
     /*

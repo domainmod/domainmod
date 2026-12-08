@@ -450,7 +450,10 @@ class ForSalePublish
 
         if ($values['password'] !== '' && (mb_strlen($values['password'], 'UTF-8') > self::MAX_PASSWORD || self::fourByte($values['password'])
             || preg_match('/[\x00-\x1f\x7f]/', $values['password']) || strpos($values['password'], SecretBox::PREFIX) === 0)) {
-            $errors['new_password'] = sprintf(_("The password can be at most 1,000 characters, without emoji or line breaks, and can't start with %s."), '&lt;enc1&gt;');
+            // TRANSLATORS: %1$s is a number of characters, and %2$s is the text the password can't start with
+            $errors['new_password'] = sprintf(ngettext("The password can be at most %1\$s character, without emoji or line breaks, and can't start with %2\$s.",
+                "The password can be at most %1\$s characters, without emoji or line breaks, and can't start with %2\$s.", self::MAX_PASSWORD),
+                number_format(self::MAX_PASSWORD), '&lt;enc1&gt;');
         }
 
         if ($values['private_key'] !== '') {

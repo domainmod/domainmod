@@ -1077,8 +1077,16 @@ if ($sso_available && DEMO_INSTALLATION == false) {
         array('label' => _('Last Used'), 'value' => $sso_link && !DomainMOD\Time::isUnset($sso_link['last_used_time'])
             ? $time->toUserTimezone($sso_link['last_used_time'], 'Y-m-d H:i') : '', 'ltr' => true))) . '</div>';
     if ($link_code_address !== '') {
-        echo '<div class="domainmod-span-all"><p>' . ($sso_name !== '' ? sprintf(htmlspecialchars(_('Give this address to the user yourself, such as by email or chat. It works once, for 24 hours, and links the %s account they sign in with. It won\'t be shown again.'), ENT_QUOTES, 'UTF-8'), $layout->ltr($sso_name))
-            : htmlspecialchars(_('Give this address to the user yourself, such as by email or chat. It works once, for 24 hours, and links the provider account they sign in with. It won\'t be shown again.'), ENT_QUOTES, 'UTF-8')) . '</p>'
+        $link_code_hours = intdiv(DomainMOD\Sso::LINK_CODE_SECONDS, 3600);
+        // TRANSLATORS: %1$s is a number of hours, and %2$s is the single sign-on provider's name
+        $link_code_text = $sso_name !== '' ? sprintf(htmlspecialchars(ngettext('Give this address to the user yourself, such as by email or chat. It works once, for %1$s hour, and links the %2$s account they sign in with. It won\'t be shown again.',
+                'Give this address to the user yourself, such as by email or chat. It works once, for %1$s hours, and links the %2$s account they sign in with. It won\'t be shown again.', $link_code_hours), ENT_QUOTES, 'UTF-8'),
+                $link_code_hours, $layout->ltr($sso_name))
+            // TRANSLATORS: %s is a number of hours
+            : sprintf(htmlspecialchars(ngettext('Give this address to the user yourself, such as by email or chat. It works once, for %s hour, and links the provider account they sign in with. It won\'t be shown again.',
+                'Give this address to the user yourself, such as by email or chat. It works once, for %s hours, and links the provider account they sign in with. It won\'t be shown again.', $link_code_hours), ENT_QUOTES, 'UTF-8'),
+                $link_code_hours);
+        echo '<div class="domainmod-span-all"><p>' . $link_code_text . '</p>'
             . '<p><code class="domainmod-copy-text" dir="ltr">' . htmlspecialchars($link_code_address, ENT_QUOTES, 'UTF-8') . '</code></p></div>';
     }
     // Make Link Code is offered (for an active user) only while a code's address could be shown and used, otherwise the

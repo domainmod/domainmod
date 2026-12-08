@@ -21,6 +21,8 @@
 //@formatter:off
 namespace DomainMOD\Tests\Unit;
 
+use DomainMOD\SecretKey;
+use DomainMOD\Sso;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -58,7 +60,122 @@ class TranslationTidyTest extends TestCase
             array('admin/sso/index.php', 'Choose between %1$s and %2$s hours.'),
             array('admin/sso/index.php', 'This can be at most %s characters, without emoji.'),
             array('classes/DomainMOD/ForSalePublish.php', 'This can be at most %s characters, without emoji.'),
+            // The limits written into messages (5.01.0 small fixes 5), now placeholders filled from the code's constants
+            array('admin/sso/index.php', 'Enter the issuer as an https:// address of at most %s characters.'),
+            array('admin/sso/index.php', "The client secret can be at most %1\\\$s characters, without emoji, and can't start with %2\\\$s."),
+            array('admin/sso/index.php', "The provider's signing keys are more than %s hours old or can't be used, so sign-ins through it are refused until they're refreshed. Check that the provider can be reached, then save this page."),
+            array('classes/DomainMOD/Sso.php', "The provider's signing keys are more than %s hours old or can't be used, so sign-ins through it are refused until they're refreshed. Users who have password sign-in can still sign in with a password."),
+            array('admin/users/edit.php', "Give this address to the user yourself, such as by email or chat. It works once, for %1\$s hours, and links the %2\$s account they sign in with. It won\\'t be shown again."),
+            array('admin/users/edit.php', "Give this address to the user yourself, such as by email or chat. It works once, for %s hours, and links the provider account they sign in with. It won\\'t be shown again."),
+            array('classes/DomainMOD/SecretKey.php', 'Set (key ID %1$s), shorter than %2$s characters'),
+            array('classes/DomainMOD/ForSalePublish.php', "The password can be at most %1\\\$s characters, without emoji or line breaks, and can't start with %2\\\$s."),
         );
+    }
+
+    // The old messages, with their numbers written in, are gone from every file that had them
+    public static function writtenInNumbers()
+    {
+        return array(
+            array('admin/sso/index.php', 'at most 255 characters'),
+            array('admin/sso/index.php', 'at most 1,000 characters'),
+            array('admin/sso/index.php', 'more than 24 hours old'),
+            array('classes/DomainMOD/Sso.php', 'more than 24 hours old'),
+            array('admin/users/edit.php', 'for 24 hours'),
+            array('classes/DomainMOD/SecretKey.php', 'shorter than 32 characters'),
+            array('classes/DomainMOD/ForSalePublish.php', 'at most 1,000 characters'),
+        );
+    }
+
+    #[DataProvider('writtenInNumbers')]
+    public function testNoLimitIsWrittenIntoTheMessage($file, $text)
+    {
+        $this->assertStringNotContainsString($text, $this->source($file));
+    }
+
+    /*
+     * In a double-quoted string, PHP reads %1$s's "$s" as a variable, so the message loses its placeholder (and sprintf
+     * can stop with an error): a positional placeholder there is written %1\$s. Checked in every PHP file, by PHP's own
+     * tokenizer, which gives the text before such a variable as its own token.
+     */
+    public function testNoPositionalPlaceholderIsReadAsAVariable()
+    {
+        $root = dirname(__DIR__, 2);
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+        $checked = 0;
+        foreach ($iterator as $file) {
+            $path = substr($file->getPathname(), strlen($root) + 1);
+            if (substr($path, -4) !== '.php' || preg_match('#^(vendor|\.data|\.git|temp|node_modules)/#', $path)
+                || in_array($path, array('test.php', 'modules/test.php'), true)) continue;
+            $tokens = token_get_all(file_get_contents($file->getPathname()));
+            foreach ($tokens as $i => $token) {
+                if (!is_array($token) || $token[0] !== T_VARIABLE || !isset($tokens[$i - 1]) || !is_array($tokens[$i - 1])) continue;
+                if ($tokens[$i - 1][0] !== T_ENCAPSED_AND_WHITESPACE) continue;
+                $this->assertDoesNotMatchRegularExpression('/%\d+$/', $tokens[$i - 1][1], $path . ' line ' . $token[2]);
+            }
+            $checked++;
+        }
+        $this->assertGreaterThan(500, $checked);
+    }
+
+    // Each of these plural messages has its translator note on the line just above the call, with no other gettext call
+    // between them, as xgettext needs to attach a TRANSLATORS comment (another call between takes the comment)
+    public function testEachNumberMessageHasItsTranslatorNote()
+    {
+        $messages = array(
+            array('admin/sso/index.php', 'Enter the issuer as an https:// address of at most %s character.'),
+            array('admin/sso/index.php', 'The client secret can be at most %1\\$s character'),
+            array('admin/sso/index.php', "The provider's signing keys are more than %s hour old"),
+            array('classes/DomainMOD/Sso.php', "The provider's signing keys are more than %s hour old"),
+            array('admin/users/edit.php', 'It works once, for %1$s hour, and links the %2$s account'),
+            array('admin/users/edit.php', 'It works once, for %s hour, and links the provider account'),
+            // As text and as HTML
+            array('classes/DomainMOD/SecretKey.php', 'Set (key ID %1$s), shorter than %2$s character', 2),
+            array('classes/DomainMOD/ForSalePublish.php', 'The password can be at most %1\\$s character'),
+        );
+        foreach ($messages as $message) {
+            list($file, $text) = $message;
+            $count = $message[2] ?? 1;
+            $tokens = token_get_all($this->source($file));
+            $found = 0;
+            foreach ($tokens as $i => $token) {
+                if (!is_array($token) || $token[0] !== T_STRING || $token[1] !== 'ngettext') continue;
+                $k = $i + 1;
+                while (isset($tokens[$k]) && ($tokens[$k] === '(' || (is_array($tokens[$k]) && $tokens[$k][0] === T_WHITESPACE))) $k++;
+                $first = $tokens[$k] ?? null;
+                if (!is_array($first) || $first[0] !== T_CONSTANT_ENCAPSED_STRING || strpos($first[1], $text) === false) continue;
+                $found++;
+                $j = $i - 1;
+                while ($j > 0 && !(is_array($tokens[$j]) && $tokens[$j][0] === T_COMMENT)) {
+                    $this->assertFalse(is_array($tokens[$j]) && $tokens[$j][0] === T_STRING
+                        && in_array($tokens[$j][1], array('_', 'gettext', 'ngettext'), true), $file . ': another call first, ' . $text);
+                    $j--;
+                }
+                $this->assertStringStartsWith('// TRANSLATORS:', $tokens[$j][1], $file . ': ' . $text);
+                $this->assertSame($token[2] - 1, $tokens[$j][2], $file . ': the note is on the line above, ' . $text);
+            }
+            $this->assertSame($count, $found, $file . ': ' . $text);
+        }
+    }
+
+    // The numbers come from the constants the checks themselves use
+    public function testTheLimitsComeFromTheConstants()
+    {
+        $sso = $this->source('admin/sso/index.php');
+        $this->assertStringContainsString("'Enter the issuer as an https:// address of at most %s characters.', DomainMOD\\Sso::ISSUER_MAX), DomainMOD\\Sso::ISSUER_MAX));", $sso);
+        $this->assertStringContainsString("number_format(DomainMOD\\Sso::SECRET_MAX), '&lt;enc1&gt;'));", $sso);
+        $this->assertStringContainsString('$stale_hours = intdiv(DomainMOD\\Sso::CACHE_MAX_AGE, 3600);', $sso);
+        $this->assertStringContainsString('$stale_hours = intdiv(self::CACHE_MAX_AGE, 3600);', $this->source('classes/DomainMOD/Sso.php'));
+        $this->assertStringContainsString('$link_code_hours = intdiv(DomainMOD\\Sso::LINK_CODE_SECONDS, 3600);', $this->source('admin/users/edit.php'));
+        $this->assertStringContainsString("number_format(self::MAX_PASSWORD), '&lt;enc1&gt;');", $this->source('classes/DomainMOD/ForSalePublish.php'));
+        $this->assertSame(24, intdiv(Sso::CACHE_MAX_AGE, 3600));
+        $this->assertSame(24, intdiv(Sso::LINK_CODE_SECONDS, 3600));
+        // The MFA key's status, as text and as HTML, still reads as it did, with the id isolated in the HTML
+        $counts = array('encrypted' => 0, 'raw' => 0, 'unreadable' => 0, 'damaged' => 0, 'fine' => 1);
+        $this->assertSame('Set (key ID ' . SecretKey::idOf('short') . '), shorter than ' . SecretKey::MIN_LENGTH . ' characters',
+            SecretKey::statusText($counts, 'short'));
+        $this->assertSame('Set (key ID <bdi dir="ltr">' . SecretKey::idOf('short') . '</bdi>), shorter than ' . SecretKey::MIN_LENGTH . ' characters',
+            SecretKey::statusHtml($counts, 'short'));
+        $this->assertSame(0, substr_count(SecretKey::statusHtml($counts, str_repeat('k', SecretKey::MIN_LENGTH)), 'shorter than'));
     }
 
     #[DataProvider('plurals')]

@@ -436,7 +436,7 @@ class SsoIdentityRulesTest extends TestCase
         $page = file_get_contents(dirname(__DIR__, 2) . '/admin/sso/index.php');
         $this->assertStringContainsString("sprintf(_('Also Sign Out of %s'), htmlspecialchars(DomainMOD\\Sso::displayName(\$provider), ENT_QUOTES, 'UTF-8')) : _('Also Sign Out of the Provider'))", $page);
         // A field mistake's tags are stripped (Form::errorFeedback()), so the secret's prefix is given as entities
-        $this->assertStringContainsString("can't start with %s.\"), '&lt;enc1&gt;')", $page);
+        $this->assertStringContainsString("can't start with %2\\\$s.\", DomainMOD\\Sso::SECRET_MAX),\n            number_format(DomainMOD\\Sso::SECRET_MAX), '&lt;enc1&gt;'));", $page);
         $this->assertStringNotContainsString("can't start with <enc1>", $page);
     }
 
@@ -504,8 +504,10 @@ class SsoIdentityRulesTest extends TestCase
                 array("_('%s will ask you to sign in, so you can check which account you link.')", "_('The provider will ask you to sign in, so you can check which account you link.')"),
                 array("_('Link your %s account, so you can sign in with it. Enter your current password first.')", "_('Link your provider account, so you can sign in with it. Enter your current password first.')"),
                 array("_('Link Your %s Account')", "_('Link Your Provider Account')")),
+            // Each side is a singular and a plural (ngettext), so the unnamed one starts further on
             'admin/users/edit.php' => array(
-                array("links the %s account they sign in with. It won\\'t be shown again.')", "links the provider account they sign in with. It won\\'t be shown again.')")),
+                array("for %1\$s hour, and links the %2\$s account they sign in with. It won\\'t be shown again.'",
+                    "for %s hour, and links the provider account they sign in with. It won\\'t be shown again.'", 600)),
             'admin/sso/index.php' => array(array("_('Also Sign Out of %s')", "_('Also Sign Out of the Provider')")));
         foreach ($pairs as $file => $strings) {
             $page = file_get_contents($root . '/' . $file);
@@ -521,7 +523,7 @@ class SsoIdentityRulesTest extends TestCase
                 $this->assertMatchesRegularExpression('/(\?php echo |= |\()(\$sso_name|\$name|DomainMOD\\\\Sso::displayName\(\$provider\)) $/', substr($page, 0, $check), $file . ': ' . $pair[0]);
                 $unnamed = strpos($page, $pair[1], $named);
                 $this->assertNotFalse($unnamed, $file . ': ' . $pair[1]);
-                $this->assertLessThan(400, $unnamed - $named, $file . ': ' . $pair[1]);
+                $this->assertLessThan($pair[2] ?? 400, $unnamed - $named, $file . ': ' . $pair[1]);
                 $this->assertStringContainsString(' : ', substr($page, $named, $unnamed - $named), $file . ': ' . $pair[1]);
             }
         }
