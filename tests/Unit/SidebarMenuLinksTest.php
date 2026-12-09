@@ -296,6 +296,29 @@ class SidebarMenuLinksTest extends TestCase
         $this->assertStringContainsString(".domainmod-menu-toggle:focus-visible {\n    outline: 2px solid currentColor;", $css);
     }
 
+    // Help's Get Updates opens the newsletter signup on domainmod.org, after News, built like Support and News, for every
+    // user (read-only users included)
+    #[RunInSeparateProcess]
+    public function testHelpLinksToTheNewsletterSignup()
+    {
+        foreach (array(array(0, '1'), array(0, '0'), array(1, '0')) as list($is_admin, $read_only)) {
+            $xpath = self::xpath(self::menu('dashboard', 'dashboard', $is_admin, $read_only));
+            $links = array();
+            foreach (self::item($xpath, 'Help')->getElementsByTagName('ul')->item(0)->getElementsByTagName('a') as $link) {
+                $links[$link->getAttribute('aria-label')] = $link;
+            }
+            $this->assertSame(array('Documentation', 'Support', 'News', 'Get Updates'), array_keys($links));
+            $get_updates = $links['Get Updates'];
+            $this->assertSame('https://domainmod.org/subscribe/', $get_updates->getAttribute('href'));
+            $this->assertSame('Get Updates', trim($get_updates->textContent));
+            $this->assertSame('nav-icon bi bi-envelope-fill', $get_updates->getElementsByTagName('i')->item(0)->getAttribute('class'));
+            foreach (array('class', 'target', 'rel') as $attribute) {
+                $this->assertSame($links['News']->getAttribute($attribute), $get_updates->getAttribute($attribute), $attribute);
+            }
+        }
+        $this->assertStringContainsString("aria-label=\"<?php echo _('Get Updates'); ?>\"", file_get_contents(DIR_ROOT . '/_includes/layout/menu-main.inc.php'));
+    }
+
     // The menu as a page in $software_section with $slug shows it, for an administrator or not, read-only or not.
     private static function menu($slug, $software_section, $is_admin, $read_only = '0')
     {

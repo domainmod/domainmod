@@ -576,6 +576,14 @@
                         </p>
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a href="https://domainmod.org/subscribe/" class="nav-link" aria-label="<?php echo _('Get Updates'); ?>">
+                        <i class="nav-icon bi bi-envelope-fill"></i>
+                        <p>
+                            <?php echo _('Get Updates'); ?>
+                        </p>
+                    </a>
+                </li>
 <?php /* ?>
                 <li class="nav-item">
                     <a href="https://domainmod.org/contribute/" class="nav-link" aria-label="<?php echo _('Contribute'); ?>">
