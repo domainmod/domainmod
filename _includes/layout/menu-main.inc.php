@@ -561,7 +561,7 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="https://domainmod.org/support/" class="nav-link" aria-label="<?php echo _('Support'); ?>">
+                    <a href="https://domainmod.org/support/" referrerpolicy="no-referrer" class="nav-link" aria-label="<?php echo _('Support'); ?>">
                         <i class="nav-icon bi bi-life-preserver"></i>
                         <p>
                             <?php echo _('Support'); ?>
@@ -569,7 +569,7 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="https://domainmod.org/news/" class="nav-link" aria-label="<?php echo _('News'); ?>">
+                    <a href="https://domainmod.org/news/" referrerpolicy="no-referrer" class="nav-link" aria-label="<?php echo _('News'); ?>">
                         <i class="nav-icon bi bi-newspaper"></i>
                         <p>
                             <?php echo _('News'); ?>
@@ -577,7 +577,7 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="https://domainmod.org/subscribe/" class="nav-link" aria-label="<?php echo _('Get Updates'); ?>">
+                    <a href="https://domainmod.org/subscribe/" referrerpolicy="no-referrer" class="nav-link" aria-label="<?php echo _('Get Updates'); ?>">
                         <i class="nav-icon bi bi-envelope-fill"></i>
                         <p>
                             <?php echo _('Get Updates'); ?>
@@ -586,7 +586,7 @@
                 </li>
 <?php /* ?>
                 <li class="nav-item">
-                    <a href="https://domainmod.org/contribute/" class="nav-link" aria-label="<?php echo _('Contribute'); ?>">
+                    <a href="https://domainmod.org/contribute/" referrerpolicy="no-referrer" class="nav-link" aria-label="<?php echo _('Contribute'); ?>">
                         <i class="nav-icon bi bi-hand-thumbs-up-fill"></i>
                         <p>
                             <?php echo _('Contribute'); ?>

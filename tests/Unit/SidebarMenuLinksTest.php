@@ -319,6 +319,28 @@ class SidebarMenuLinksTest extends TestCase
         $this->assertStringContainsString("aria-label=\"<?php echo _('Get Updates'); ?>\"", file_get_contents(DIR_ROOT . '/_includes/layout/menu-main.inc.php'));
     }
 
+    // Links that leave the installation (Help's Support, News, and Get Updates) don't tell the other site the
+    // installation's address, for every user (read-only users included). Links within the installation, such as
+    // Documentation, keep the browser's default.
+    #[RunInSeparateProcess]
+    public function testOutsideLinksSendNoReferrer()
+    {
+        foreach (array(array(0, '1'), array(0, '0'), array(1, '0')) as list($is_admin, $read_only)) {
+            $xpath = self::xpath(self::menu('dashboard', 'dashboard', $is_admin, $read_only));
+            $outside = array();
+            foreach ($xpath->query('//a') as $link) {
+                $href = $link->getAttribute('href');
+                if (preg_match('#^([a-z][a-z0-9+.-]*:|//)#i', $href)) {
+                    $outside[] = $link->getAttribute('aria-label');
+                    $this->assertSame('no-referrer', $link->getAttribute('referrerpolicy'), $href);
+                } else {
+                    $this->assertFalse($link->hasAttribute('referrerpolicy'), $href);
+                }
+            }
+            $this->assertSame(array('Support', 'News', 'Get Updates'), $outside);
+        }
+    }
+
     // The menu as a page in $software_section with $slug shows it, for an administrator or not, read-only or not.
     private static function menu($slug, $software_section, $is_admin, $read_only = '0')
     {
