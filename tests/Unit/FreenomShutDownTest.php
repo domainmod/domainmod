@@ -160,6 +160,21 @@ class FreenomShutDownTest extends TestCase
         $this->assertStringContainsString("('Freenom', '1', '1', '0', '0', '0', '0', '0', '0', '1', '1', '1', '1', '1', ", self::source('install/go.php'));
     }
 
+    // A fresh install's Freenom row says its API has shut down, in the registrar pages' words, not that Freenom gives API
+    // access to reseller accounts only, and the System Cleanup task's stored description no longer says it deletes all
+    // unused fees, which it stopped doing in 5.01.0 (both found by the 5.01.0 docs audit)
+    public function testTheInstallSeedsTodaysFreenomNoteAndCleanupText()
+    {
+        $install = self::source('install/go.php');
+        $this->assertSame(1, preg_match("/^        \\('Freenom', .*$/m", $install, $freenom));
+        $this->assertStringNotContainsString('reseller accounts', $freenom[0]);
+        $this->assertSame(1, preg_match("/^        \\(:temp_task_scheduler_four, .*$/m", $install, $cleanup));
+        $this->assertStringNotContainsString('unused fees', $cleanup[0]);
+        $this->assertSame("Freenom's API has shut down, so Freenom domains can't be imported through it, and their details are updated from public RDAP and WHOIS data only.", Freenom::shutDownNote());
+        $this->assertStringContainsString("('Freenom', '1', '1', '0', '0', '0', '0', '0', '0', '1', '1', '1', '1', '1', '" . str_replace("'", "\\'", Freenom::shutDownNote()) . "', '\" . \$timestamp . \"'),", $install);
+        $this->assertStringContainsString("making sure that everything is accurate.', 'Daily', '0 0 * * *', 'cleanup',", $install);
+    }
+
     private static function source($path)
     {
         return (string) file_get_contents(DIR_ROOT . '/' . $path);

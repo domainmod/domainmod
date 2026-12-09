@@ -165,4 +165,43 @@ class MfaKeyPageTest extends TestCase
             $_SESSION = $session;
         }
     }
+
+    // config.SAMPLE.inc.php's MFA Key comment names every kind of credential the key encrypts: each column in
+    // SecretBox::COLUMNS has its words there (5.0.0's single sign-on secret and 5.01.0's notification and publishing
+    // secrets were missing, found by the 5.01.0 docs audit)
+    public function testTheSampleConfigNamesEveryEncryptedCredential()
+    {
+        $lines = array();
+        $in_comment = false;
+        foreach (explode("\n", $this->source('_includes/config.SAMPLE.inc.php')) as $line) {
+            if (strpos($line, '// MFA Key (optional') === 0) $in_comment = true;
+            elseif ($in_comment && strpos($line, '// $secret_key') === 0) break;
+            elseif ($in_comment) $lines[] = substr($line, 3);
+        }
+        $comment = implode(' ', $lines);
+        // Each encrypted column, by table, and the words that name it in the comment
+        $words = array(
+            'registrar_accounts' => array('password' => 'registrar and SSL provider account passwords', 'api_key' => 'API keys',
+                'api_secret' => 'API secrets', 'account_id' => 'and Account IDs'),
+            'ssl_accounts' => array('password' => 'registrar and SSL provider account passwords'),
+            'dw_servers' => array('api_token' => "the Data Warehouse servers' API tokens", 'hash' => 'and remote access keys'),
+            'settings' => array('smtp_password' => 'the SMTP password'),
+            'sso_providers' => array('client_secret' => 'the single sign-on client secret'),
+            'notification_channels' => array('secrets' => "each notification channel's secrets"),
+            'for_sale_publish' => array('password' => 'the For Sale publishing password', 'private_key' => 'and private key'));
+        $columns = array_map(function ($table_words) { return array_keys($table_words); }, $words);
+        $expected = \DomainMOD\SecretBox::COLUMNS;
+        ksort($columns);
+        ksort($expected);
+        foreach ($expected as &$table_columns) sort($table_columns);
+        unset($table_columns);
+        foreach ($columns as &$table_columns) sort($table_columns);
+        unset($table_columns);
+        $this->assertSame($expected, $columns);
+        foreach ($words as $table => $table_words) {
+            foreach ($table_words as $column => $phrase) $this->assertStringContainsString($phrase, $comment, $table . '.' . $column);
+        }
+        $this->assertStringContainsString("each user's MFA secret", $comment);
+    }
+
 } //@formatter:on

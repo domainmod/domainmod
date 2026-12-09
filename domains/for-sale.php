@@ -222,6 +222,13 @@ if (!$available) {
 
     echo '<p>' . htmlspecialchars(_('Download a page or a CSV of your domains for sale, then upload it wherever you like. Both show each domain, its asking price (or "Make an offer"), and links to its listings. The page also shows the title and introduction above the list and the contact line below it. Nothing else about your domains or this installation is included.'), ENT_QUOTES, 'UTF-8') . '</p>';
 
+    // Publishing the page is set up in Administration, which only administrators can open
+    if ($is_admin) {
+        // TRANSLATORS: The two %s wrap the link to Administration -> For Sale Publishing and must stay.
+        echo '<p>' . sprintf(htmlspecialchars(_('Set up %sAdministration -> For Sale Publishing%s to upload the page to your website automatically whenever it changes.'), ENT_QUOTES, 'UTF-8'),
+            '<a href="' . WEB_ROOT . '/admin/for-sale-publish/">', '</a>') . '</p>';
+    }
+
     // The page's own table, for signed-in users only, with the minimum offer
     if (!$rows) {
 

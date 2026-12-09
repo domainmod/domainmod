@@ -1119,4 +1119,37 @@ class ForSalePublishTest extends TestCase
         }
     }
 
+    // Domains for Sale links administrators to For Sale Publishing, in its introduction, and only administrators, since
+    // only they can open the page (the 5.01.0 docs audit found no way there from Domains for Sale)
+    public function testDomainsForSaleLinksAdministratorsToPublishing()
+    {
+        $source = self::source('domains/for-sale.php');
+        $link = "    if (\$is_admin) {\n        // TRANSLATORS: The two %s wrap the link to Administration -> For Sale Publishing and must stay.\n        echo '<p>' . sprintf(htmlspecialchars(_('Set up %sAdministration -> For Sale Publishing%s to upload the page to your website automatically whenever it changes.'), ENT_QUOTES, 'UTF-8'),\n"
+            . "            '<a href=\"' . WEB_ROOT . '/admin/for-sale-publish/\">', '</a>') . '</p>';\n    }\n";
+        $this->assertSame(1, substr_count($source, $link));
+        $this->assertSame(1, substr_count($source, '/admin/for-sale-publish/'));
+        $this->assertStringContainsString("\$is_admin = (int) (\$_SESSION['s_is_admin'] ?? 0) === 1;", $source);
+        // It follows the introduction, inside the part shown when domain investing is available
+        $intro = strpos($source, "Nothing else about your domains or this installation is included.'), ENT_QUOTES, 'UTF-8') . '</p>';");
+        $this->assertNotFalse($intro);
+        $this->assertGreaterThan($intro, strpos($source, $link));
+        $this->assertLessThan(strpos($source, "if (!\$rows) {"), strpos($source, $link));
+        // The page it links to is still for administrators only
+        $this->assertStringContainsString("\$system->checkAdminUser(\$auth_flags['admin']);", self::source('admin/for-sale-publish/index.php'));
+    }
+
+    // Publish Automatically's help gives the task's real schedule: every 10 minutes, which can't be changed, since the
+    // Task Scheduler only changes a daily task's run time (it said "every 10 minutes unless you change it")
+    public function testPublishAutomaticallySaysTheTaskRunsEvery10Minutes()
+    {
+        $source = self::source('admin/for-sale-publish/index.php');
+        $this->assertSame(1, substr_count($source, "echo \$form->showSwitch(_('Publish Automatically'), _('The Publish the For Sale Page task in the Task Scheduler checks every 10 minutes and uploads the page after any change. Publish Now always uploads it.'), 'new_enabled', \$new_enabled, "));
+        $this->assertStringNotContainsString('unless you change it', $source);
+        // Both ways the task is added (a fresh install, and the row put back when it's missing) run it every 10 minutes
+        $this->assertStringContainsString("'Every 10 Minutes', '*/10 * * * *', 'publish-for-sale'", self::source('install/go.php'));
+        $this->assertStringContainsString("('Publish the For Sale Page', :description, 'Every 10 Minutes', '*/10 * * * *', '\" . self::TASK_SLUG . \"', '145',", self::source('classes/DomainMOD/ForSalePublish.php'));
+        $this->assertStringContainsString("(new Scheduler())->getNextRun('*/10 * * * *', 'UTC')", self::source('classes/DomainMOD/ForSalePublish.php'));
+        $this->assertStringContainsString("if (!\$task || \$task->interval !== 'Daily') {", self::source('admin/scheduler/update.php'));
+    }
+
 } //@formatter:on

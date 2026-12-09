@@ -309,7 +309,7 @@ if (!$available) {
     echo $layout->formSection(_('Remote File'), 'remote-file', ob_get_clean());
 
     ob_start();
-    echo $form->showSwitch(_('Publish Automatically'), _('The Publish the For Sale Page task uploads the page after any change, on its schedule in the Task Scheduler (every 10 minutes unless you change it). Publish Now always uploads it.'), 'new_enabled', $new_enabled, '<div class="domainmod-span-all mb-3">', '</div>');
+    echo $form->showSwitch(_('Publish Automatically'), _('The Publish the For Sale Page task in the Task Scheduler checks every 10 minutes and uploads the page after any change. Publish Now always uploads it.'), 'new_enabled', $new_enabled, '<div class="domainmod-span-all mb-3">', '</div>');
     echo $layout->formSection(_('Publishing'), 'publishing', ob_get_clean());
 
     if ($can_change) { ?>
