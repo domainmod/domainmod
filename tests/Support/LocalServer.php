@@ -28,7 +28,8 @@ namespace DomainMOD\Tests\Support;
  * after the headers when that's set), after an interim 103 block when $options['interim'] is set, and with
  * $options['padding'] bytes of extra header lines. 'smtp' speaks just enough SMTP to take
  * one message, with $options['tls'] set to 'starttls' (offered after EHLO) or 'smtps' (TLS from the start), using the
- * certificate and key in $options['cert']. Each request's head (HTTP) or each command (SMTP) is written to log(), so a
+ * certificate and key in $options['cert']. When $options['inject'] is set, its value is sent in the same write as the
+ * reply to STARTTLS, before TLS starts. Each request's head (HTTP) or each command (SMTP) is written to log(), so a
  * test can see what arrived, and 'delivered' once a message is taken.
  */
 class LocalServer
@@ -135,7 +136,8 @@ class LocalServer
                 if ($command === 'EHLO' || $command === 'HELO') {
                     fwrite($connection, $tls === 'starttls' ? "250-local\r\n250 STARTTLS\r\n" : "250 local\r\n");
                 } elseif ($command === 'STAR') {
-                    fwrite($connection, "220 Go ahead\r\n");
+                    // $options['inject'] is sent straight after the reply, in the same write, before TLS starts
+                    fwrite($connection, "220 Go ahead\r\n" . ($options['inject'] ?? ''));
                     if (!@stream_socket_enable_crypto($connection, true, STREAM_CRYPTO_METHOD_TLS_SERVER)) {
                         $log('tls failed');
                         break;

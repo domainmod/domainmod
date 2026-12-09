@@ -128,6 +128,16 @@ class SmtpDeadline extends SMTP
     {
         if ($this->deadline === null) return parent::startTLS();
         if (!$this->sendCommand('STARTTLS', 'STARTTLS', 220)) return false;
+        // Bytes already read in with the reply to STARTTLS were sent before encryption started, so the connection is
+        // closed instead of reading them later as if they came through TLS (the check PHPMailer's own startTLS() has
+        // made since 7.4.0)
+        $info = stream_get_meta_data($this->smtp_conn);
+        if ($info['unread_bytes'] > 0) {
+            $this->setError('STARTTLS command failed', 'Unexpected data received before TLS negotiation');
+            $this->edebug('SMTP ERROR: ' . $this->error['error'] . ': ' . $this->error['detail'], self::DEBUG_CLIENT);
+            $this->close();
+            return false;
+        }
         $crypto_method = STREAM_CRYPTO_METHOD_TLS_CLIENT;
         if (defined('STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT')) {
             $crypto_method |= STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT;

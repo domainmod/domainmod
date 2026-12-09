@@ -361,6 +361,38 @@ class OutboundRequestsTest extends TestCase
         }
     }
 
+    // A line a server sends in the same write as its reply to STARTTLS, before encryption starts, closes the connection,
+    // so it's never read as if it came through TLS: with a deadline (notifications, through SmtpDeadline's own STARTTLS)
+    // and without one. The same server without the extra line still takes the message both ways.
+    public function testSmtpRefusesDataSentBeforeTlsStarts()
+    {
+        $files = $this->certificates();
+        $this->resolve(array('mail.test' => array('127.0.0.1')));
+
+        foreach (array('with a deadline' => 10, 'without one' => null) as $label => $timeout) {
+            $good = $this->server('smtp', array('tls' => 'starttls', 'cert' => $files['mail']));
+            list($smtp) = $this->smtp('mail.test', $good->port, 'tls', $files['ca']);
+            $this->assertTrue($smtp->send('Test', 'to@example.invalid', 'reply@example.invalid', 'Subject', '<p>Hi</p>', 'Hi', $timeout), $label);
+            $this->assertStringContainsString('delivered', $good->log(), $label);
+
+            $injecting = $this->server('smtp', array('tls' => 'starttls', 'cert' => $files['mail'], 'inject' => "250 Injected\r\n"));
+            list($smtp, $mail) = $this->smtp('mail.test', $injecting->port, 'tls', $files['ca']);
+            $logged = null;
+            $smtp->log->method('error')->willReturnCallback(function ($message, $extra) use (&$logged) {
+                $logged = $extra['Error'] ?? '';
+            });
+            $this->assertFalse($smtp->send('Test', 'to@example.invalid', 'reply@example.invalid', 'Subject', '<p>Hi</p>', 'Hi', $timeout), $label);
+            // Refused by the check itself, not by a TLS handshake that failed for some other reason
+            $this->assertStringContainsString('STARTTLS command failed', (string) $logged, $label);
+            $this->assertSame('Unexpected data received before TLS negotiation', $mail->getSMTPInstance()->getError()['detail'], $label);
+            // Nothing more is said once the extra line has arrived: no EHLO over TLS, no message
+            $after = strstr($injecting->log(), 'STARTTLS');
+            $this->assertNotFalse($after, $label);
+            $this->assertStringNotContainsString('EHLO', $after, $label);
+            $this->assertStringNotContainsString('delivered', $after, $label);
+        }
+    }
+
     // A relay entered as localhost is pinned to 127.0.0.1 with opportunistic STARTTLS off, as PHPMailer decides for
     // localhost, so a local relay that sends today still sends
     public function testALocalhostRelayStillSendsWithoutStartTls()
