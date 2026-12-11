@@ -2317,11 +2317,6 @@ if ($current_db_version === '4.27.0') {
         DomainMOD\Sso::seedProvider($pdo, $time->stamp());
         // ===== END: Single sign-on, provider row =====
 
-        /*
-         * This needs to be MOVED from the last version to the newest version with every release
-         */
-        $goal->upgrade($previous_version);
-
         $upgrade->database($new_version);
 
         if ($pdo->InTransaction()) $pdo->commit();
@@ -2354,6 +2349,691 @@ if ($current_db_version === '4.27.0') {
         // ===== BEGIN: Single sign-on, availability (SSO-PLAN.local.md, sso build) =====
         DomainMOD\Sso::forgetAvailability();
         // ===== END: Single sign-on, availability =====
+
+    } catch (Exception $e) {
+
+        if ($pdo->InTransaction()) $pdo->rollback();
+        $upgrade->logFailedUpgrade($old_version, $new_version, $e);
+        throw $e;
+
+    }
+
+}
+
+// upgrade database from 5.0.0 to 5.01.0
+if ($current_db_version === '5.0.0') {
+
+    $old_version = '5.0.0';
+    $new_version = '5.01.0';
+
+    try {
+
+        // ===== BEGIN: Domain health, schema (DOMAIN-HEALTH-PLAN.local.md, domain-health build) =====
+        /*
+         * ALTER TABLE and CREATE TABLE commit immediately, so the schema step comes first, outside the transaction, and is
+         * safe to run again. A new column that's already there is a leftover holding nothing a user set (the feature only
+         * works from 5.01.0), so it's dropped and added again in its expected shape. This block only runs on a 5.0.0
+         * database, which never has real redirect check rows, so a domain_redirect_check table already there is a
+         * leftover (a stopped upgrade, or a newer database's table that a restored older dump didn't drop). It's dropped
+         * and created empty, so its rows can't come back describing the restored domains.
+         */
+        $health_columns = array(
+            array('domains', 'redirect_url', "VARCHAR(2048) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '' AFTER `privacy`"),
+            array('domains', 'redirect_type', "TINYINT(1) UNSIGNED NOT NULL DEFAULT '0' AFTER `redirect_url`"),
+            array('domains', 'redirect_revision', "INT(10) UNSIGNED NOT NULL DEFAULT '0' AFTER `redirect_type`"),
+            array('settings', 'health_checks', "VARCHAR(100) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT 'renewal,lock,registry,dns,ssl,refresh,redirect'"),
+            array('user_settings', 'display_domain_health', "TINYINT(1) NOT NULL DEFAULT '0' AFTER `display_domain_live_dns`"));
+        foreach ($health_columns as $health_column) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name
+                  AND COLUMN_NAME = :column_name");
+            $stmt->bindValue('table_name', $health_column[0], PDO::PARAM_STR);
+            $stmt->bindValue('column_name', $health_column[1], PDO::PARAM_STR);
+            $stmt->execute();
+            $health_column_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if ($health_column_exists) {
+                $pdo->query("ALTER TABLE `" . $health_column[0] . "` DROP `" . $health_column[1] . "`");
+            }
+            $pdo->query("ALTER TABLE `" . $health_column[0] . "` ADD `" . $health_column[1] . "` " . $health_column[2]);
+        }
+
+        $pdo->query("DROP TABLE IF EXISTS `domain_redirect_check`");
+        $pdo->query(DomainMOD\RedirectCheck::tableSql());
+        // ===== END: Domain health, schema =====
+
+        // ===== BEGIN: SSL order dates, schema (SSL-ORDER-DATES-PLAN.local.md, SSL order dates build) =====
+        /*
+         * The certificate's optional Order Expiry Date and its SSL list column's Display Setting, added the same way as
+         * Domain Health's columns above: outside the transaction, and safe to run again. This block only runs on a 5.0.0
+         * database, where no user can have set either, so a column that's already there is a leftover. It's dropped and
+         * added again in its expected shape (empty for every certificate, and the column off for every user).
+         */
+        $ssl_order_columns = array(
+            array('ssl_certs', 'order_expiry_date', "DATE NOT NULL DEFAULT '1970-01-01' AFTER `expiry_date`"),
+            array('user_settings', 'display_ssl_order_expiry_date', "TINYINT(1) NOT NULL DEFAULT '0' AFTER `display_ssl_expiry_date`"));
+        foreach ($ssl_order_columns as $ssl_order_column) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name
+                  AND COLUMN_NAME = :column_name");
+            $stmt->bindValue('table_name', $ssl_order_column[0], PDO::PARAM_STR);
+            $stmt->bindValue('column_name', $ssl_order_column[1], PDO::PARAM_STR);
+            $stmt->execute();
+            $ssl_order_column_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if ($ssl_order_column_exists) {
+                $pdo->query("ALTER TABLE `" . $ssl_order_column[0] . "` DROP `" . $ssl_order_column[1] . "`");
+            }
+            $pdo->query("ALTER TABLE `" . $ssl_order_column[0] . "` ADD `" . $ssl_order_column[1] . "` " . $ssl_order_column[2]);
+        }
+        // ===== END: SSL order dates, schema =====
+
+        // ===== BEGIN: Sign-in Log, schema (SIGNIN-LOG-PLAN.local.md, signin build) =====
+        /*
+         * The Sign-in Log and the sign-in limits, outside the transaction, and safe to run again. This block only runs on
+         * a 5.0.0 database, which can't hold valid rows in either table, so a table already there is a leftover (a
+         * stopped upgrade, or a newer database's table that a restored older dump didn't drop). Each is dropped and
+         * created empty. The two settings are added only when they're missing (a leftover column keeps its value, as the
+         * 4.27.0 block does for history_retention_months), after dynadot_secret_suggestion, as install/go.php has them, and the limits' keying secret is filled when it's empty.
+         */
+        $pdo->query("DROP TABLE IF EXISTS `sign_in_log`");
+        $pdo->query(DomainMOD\SignInLog::tableSql());
+        $pdo->query("DROP TABLE IF EXISTS `sign_in_limits`");
+        $pdo->query(DomainMOD\SignInLimit::tableSql());
+
+        $sign_in_columns = array(
+            array('sign_in_log_days', "INT(10) UNSIGNED NOT NULL DEFAULT '90' AFTER `dynadot_secret_suggestion`"),
+            array('sign_in_limit_key', "CHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL DEFAULT '' AFTER `sign_in_log_days`"));
+        foreach ($sign_in_columns as $sign_in_column) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'settings'
+                  AND COLUMN_NAME = :column_name");
+            $stmt->bindValue('column_name', $sign_in_column[0], PDO::PARAM_STR);
+            $stmt->execute();
+            $sign_in_column_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if (!$sign_in_column_exists) {
+                $pdo->query("ALTER TABLE `settings` ADD `" . $sign_in_column[0] . "` " . $sign_in_column[1]);
+            }
+        }
+
+        $stmt = $pdo->prepare("
+            UPDATE settings
+            SET sign_in_limit_key = :sign_in_limit_key
+            WHERE sign_in_limit_key = ''");
+        $stmt->bindValue('sign_in_limit_key', bin2hex(random_bytes(32)), PDO::PARAM_STR);
+        $stmt->execute();
+        // ===== END: Sign-in Log, schema =====
+
+        // ===== BEGIN: Domain investing, for-sale schema (PROFIT-LOSS-PLAN.local.md, for-sale build) =====
+        /*
+         * The for-sale columns, the For Sale List's settings, the Domains list's four Display Settings, the Marketplaces
+         * list, and the listings, added the same way as Domain Health's columns above: outside the transaction, and safe
+         * to run again. This block only runs on a 5.0.0 database, where no user can have set any of them, so a column or
+         * table that's already there is a leftover (a stopped upgrade, or a newer database's column or table that a
+         * restored older dump didn't drop). Each column is dropped and added again in its expected shape, with the
+         * for_sale key dropped first so it's rebuilt on the new column, and both tables are dropped and created empty,
+         * with the marketplaces seeded again.
+         */
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'domains'
+              AND INDEX_NAME = 'for_sale'");
+        $stmt->execute();
+        $for_sale_key_exists = (int) $stmt->fetchColumn() > 0;
+        $stmt->closeCursor();
+        if ($for_sale_key_exists) $pdo->query("ALTER TABLE `domains` DROP INDEX `for_sale`");
+
+        foreach (DomainMOD\DomainInvesting::COLUMN_DEFINITIONS[DomainMOD\DomainInvesting::FOR_SALE] as $for_sale_table => $for_sale_columns) {
+            foreach ($for_sale_columns as $for_sale_column => $for_sale_definition) {
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = :table_name
+                      AND COLUMN_NAME = :column_name");
+                $stmt->bindValue('table_name', $for_sale_table, PDO::PARAM_STR);
+                $stmt->bindValue('column_name', $for_sale_column, PDO::PARAM_STR);
+                $stmt->execute();
+                $for_sale_column_exists = (int) $stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+                if ($for_sale_column_exists) {
+                    $pdo->query("ALTER TABLE `" . $for_sale_table . "` DROP `" . $for_sale_column . "`");
+                }
+                $pdo->query("ALTER TABLE `" . $for_sale_table . "` ADD `" . $for_sale_column . "` " . $for_sale_definition[0]
+                    . " NOT NULL DEFAULT " . $for_sale_definition[1] . " AFTER `" . $for_sale_definition[2] . "`");
+            }
+        }
+        $pdo->query("ALTER TABLE `domains` ADD KEY `for_sale` (`for_sale`, `domain`)");
+
+        $pdo->query("DROP TABLE IF EXISTS `domain_listings`");
+        $pdo->query("DROP TABLE IF EXISTS `marketplaces`");
+        $pdo->query(DomainMOD\DomainInvesting::tableSql('marketplaces'));
+        DomainMOD\DomainInvesting::seedMarketplaces($pdo, $time->stamp());
+        $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_listings'));
+        // ===== END: Domain investing, for-sale schema =====
+
+        // ===== BEGIN: Domain Queue reasons, schema (Frill #150 and #145, queuereason build) =====
+        /*
+         * Why a pending Domain Queue list or domain is waiting (the registrar's own message, or the queue's own reason),
+         * outside the transaction, and safe to run again. Each column is added after last_attempt, as install/go.php has
+         * it. One that's already there is a leftover (a stopped upgrade, or an earlier preview's column in another
+         * shape), holding only reasons the next queue run saves again, so it's dropped and added again in its expected
+         * shape, as Domain Health's columns are.
+         */
+        $queue_reason_tables = array('domain_queue_list', 'domain_queue');
+        foreach ($queue_reason_tables as $queue_reason_table) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name
+                  AND COLUMN_NAME = 'last_error'");
+            $stmt->bindValue('table_name', $queue_reason_table, PDO::PARAM_STR);
+            $stmt->execute();
+            $queue_reason_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if ($queue_reason_exists) {
+                $pdo->query("ALTER TABLE `" . $queue_reason_table . "` DROP `last_error`");
+            }
+            $pdo->query("ALTER TABLE `" . $queue_reason_table . "` ADD `last_error` VARCHAR(255) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '' AFTER `last_attempt`");
+        }
+        // ===== END: Domain Queue reasons, schema =====
+
+        // ===== BEGIN: Calendar feed, schema (ICAL-EXPIRY-FEED-PLAN.local.md, ical build) =====
+        /*
+         * Whether users can have calendar feeds, and the feeds themselves, outside the transaction, and safe to run again.
+         * This block only runs on a 5.0.0 database, where no administrator can have allowed feeds and no feed can exist,
+         * so a setting that's already there is a leftover from a stopped upgrade. It's dropped and added again off, as
+         * the SSL order dates' columns are. A table that's already there is a leftover too, and its rows mustn't come
+         * back, so it's dropped and created empty.
+         */
+        $stmt = $pdo->query("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'settings'
+              AND COLUMN_NAME = 'allow_calendar_feeds'");
+        $calendar_column_exists = (int) $stmt->fetchColumn() > 0;
+        $stmt->closeCursor();
+        if ($calendar_column_exists) {
+            $pdo->query("ALTER TABLE `settings` DROP `allow_calendar_feeds`");
+        }
+        $pdo->query("ALTER TABLE `settings` ADD `allow_calendar_feeds` TINYINT(1) NOT NULL DEFAULT '0'");
+
+        $pdo->query("DROP TABLE IF EXISTS `calendar_feeds`");
+        $pdo->query(DomainMOD\CalendarFeed::tableSql());
+        // ===== END: Calendar feed, schema =====
+
+        // ===== BEGIN: Domain investing, offers schema (PROFIT-LOSS-PLAN.local.md, offers build) =====
+        /*
+         * The offers log and the Domains list's three offer Display Settings, added the same way as the for-sale columns
+         * above: outside the transaction, and safe to run again. This block only runs on a 5.0.0 database, where no user
+         * can have set any of them, so a column or table that's already there is a leftover. Each column is dropped and
+         * added again in its expected shape, after the for-sale part's Display Settings, and domain_offers is dropped and
+         * created empty.
+         */
+        foreach (DomainMOD\DomainInvesting::COLUMN_DEFINITIONS[DomainMOD\DomainInvesting::OFFERS] as $offers_table => $offers_columns) {
+            foreach ($offers_columns as $offers_column => $offers_definition) {
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = :table_name
+                      AND COLUMN_NAME = :column_name");
+                $stmt->bindValue('table_name', $offers_table, PDO::PARAM_STR);
+                $stmt->bindValue('column_name', $offers_column, PDO::PARAM_STR);
+                $stmt->execute();
+                $offers_column_exists = (int) $stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+                if ($offers_column_exists) {
+                    $pdo->query("ALTER TABLE `" . $offers_table . "` DROP `" . $offers_column . "`");
+                }
+                $pdo->query("ALTER TABLE `" . $offers_table . "` ADD `" . $offers_column . "` " . $offers_definition[0]
+                    . " NOT NULL DEFAULT " . $offers_definition[1] . " AFTER `" . $offers_definition[2] . "`");
+            }
+        }
+
+        $pdo->query("DROP TABLE IF EXISTS `domain_offers`");
+        $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_offers'));
+        // ===== END: Domain investing, offers schema =====
+
+
+        // ===== BEGIN: Domain investing, Profit and Loss schema (PROFIT-LOSS-PLAN.local.md, Profit and Loss build) =====
+        /*
+         * Profit and Loss's ledger, each domain's status date and status revision, and the "Record Renewals" default,
+         * added the same way as the offers log above: outside the transaction, and safe to run again. This block only runs
+         * on a 5.0.0 database, where none of them can hold anything yet, so a column or table that's already there is a
+         * leftover. Each column is dropped and added again in its expected shape (status_date and status_revision after
+         * for_sale_date, record_renewals after for_sale_language), and domain_transactions is dropped and created empty.
+         */
+        foreach (DomainMOD\DomainInvesting::COLUMN_DEFINITIONS[DomainMOD\DomainInvesting::LEDGER] as $ledger_table => $ledger_columns) {
+            foreach ($ledger_columns as $ledger_column => $ledger_definition) {
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = :table_name
+                      AND COLUMN_NAME = :column_name");
+                $stmt->bindValue('table_name', $ledger_table, PDO::PARAM_STR);
+                $stmt->bindValue('column_name', $ledger_column, PDO::PARAM_STR);
+                $stmt->execute();
+                $ledger_column_exists = (int) $stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+                if ($ledger_column_exists) {
+                    $pdo->query("ALTER TABLE `" . $ledger_table . "` DROP `" . $ledger_column . "`");
+                }
+                $pdo->query("ALTER TABLE `" . $ledger_table . "` ADD `" . $ledger_column . "` " . $ledger_definition[0]
+                    . " NOT NULL DEFAULT " . $ledger_definition[1] . " AFTER `" . $ledger_definition[2] . "`");
+            }
+        }
+
+        $pdo->query("DROP TABLE IF EXISTS `domain_transactions`");
+        $pdo->query(DomainMOD\DomainInvesting::tableSql('domain_transactions'));
+        // ===== END: Domain investing, Profit and Loss schema =====
+
+
+        // ===== BEGIN: Domain investing, Renew or Drop schema (RENEW-OR-DROP-PLAN.local.md, Renew or Drop build) =====
+        /*
+         * Each domain's renewal decision, the expiry date it was made for, and the day it was set, with the key the Domains
+         * list's Renewal Decision filter uses, and the Renewal Decision column's Display Setting, added the same way as
+         * Profit and Loss's columns above: outside the transaction, and safe to run again. This block only runs on a 5.0.0
+         * database, where none of them can hold anything yet, so a column that's already there is a leftover. The key is
+         * dropped first, then each column is dropped and added again in its expected shape (after status_revision on
+         * domains, and after display_domain_latest_offer on user_settings), and the key is added again.
+         */
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'domains'
+              AND INDEX_NAME = 'renewal_decision'");
+        $stmt->execute();
+        $decision_key_exists = (int) $stmt->fetchColumn() > 0;
+        $stmt->closeCursor();
+        if ($decision_key_exists) $pdo->query("ALTER TABLE `domains` DROP INDEX `renewal_decision`");
+
+        foreach (DomainMOD\DomainInvesting::COLUMN_DEFINITIONS[DomainMOD\DomainInvesting::DECISION] as $decision_table => $decision_columns) {
+            foreach ($decision_columns as $decision_column => $decision_definition) {
+                $stmt = $pdo->prepare("
+                    SELECT COUNT(*)
+                    FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = :table_name
+                      AND COLUMN_NAME = :column_name");
+                $stmt->bindValue('table_name', $decision_table, PDO::PARAM_STR);
+                $stmt->bindValue('column_name', $decision_column, PDO::PARAM_STR);
+                $stmt->execute();
+                $decision_column_exists = (int) $stmt->fetchColumn() > 0;
+                $stmt->closeCursor();
+                if ($decision_column_exists) {
+                    $pdo->query("ALTER TABLE `" . $decision_table . "` DROP `" . $decision_column . "`");
+                }
+                $pdo->query("ALTER TABLE `" . $decision_table . "` ADD `" . $decision_column . "` " . $decision_definition[0]
+                    . " NOT NULL DEFAULT " . $decision_definition[1] . " AFTER `" . $decision_definition[2] . "`");
+            }
+        }
+        $pdo->query("ALTER TABLE `domains` ADD " . DomainMOD\DomainInvesting::DECISION_KEY_SQL);
+        // ===== END: Domain investing, Renew or Drop schema =====
+
+        // ===== BEGIN: Task Scheduler results, schema (TASK-SCHEDULER-REGISTRY-PLAN.local.md, scheduler build) =====
+        /*
+         * Each task's last result, its failure streak, its retries, and its current attempt, the day each user's expiry
+         * email was last sent for, and when the raised time limit for web runs is paused until, outside the transaction,
+         * and safe to run again. Each column is added after the one before it, as install/go.php has it. One that's
+         * already there is a leftover (a stopped upgrade, or an earlier preview's column in another shape), holding only
+         * bookkeeping the next run writes again, so it's dropped and added again in its expected shape, as Domain
+         * Health's columns are.
+         */
+        $task_result_columns = array(
+            array('scheduler', 'last_result', "VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '' AFTER `last_duration`"),
+            array('scheduler', 'last_error', "TEXT CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL AFTER `last_result`"),
+            array('scheduler', 'failures', "INT(10) UNSIGNED NOT NULL DEFAULT '0' AFTER `last_error`"),
+            array('scheduler', 'failing_since', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER `failures`"),
+            array('scheduler', 'last_success', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER `failing_since`"),
+            array('scheduler', 'scheduled_for', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER `last_success`"),
+            array('scheduler', 'retries', "TINYINT(3) UNSIGNED NOT NULL DEFAULT '0' AFTER `scheduled_for`"),
+            array('scheduler', 'attempt', "VARCHAR(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NOT NULL DEFAULT '' AFTER `retries`"),
+            array('scheduler', 'attempt_started', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER `attempt`"),
+            array('user_settings', 'expiration_email_day', "DATE NOT NULL DEFAULT '1970-01-01' AFTER `expiration_emails`"),
+            array('settings', 'cron_raise_paused_until', "DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00' AFTER `cron_last_run`"));
+        foreach ($task_result_columns as $task_result_column) {
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*)
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = :table_name
+                  AND COLUMN_NAME = :column_name");
+            $stmt->bindValue('table_name', $task_result_column[0], PDO::PARAM_STR);
+            $stmt->bindValue('column_name', $task_result_column[1], PDO::PARAM_STR);
+            $stmt->execute();
+            $task_result_exists = (int) $stmt->fetchColumn() > 0;
+            $stmt->closeCursor();
+            if ($task_result_exists) {
+                $pdo->query("ALTER TABLE `" . $task_result_column[0] . "` DROP `" . $task_result_column[1] . "`");
+            }
+            $pdo->query("ALTER TABLE `" . $task_result_column[0] . "` ADD `" . $task_result_column[1] . "` " . $task_result_column[2]);
+        }
+        // ===== END: Task Scheduler results, schema =====
+
+        // ===== BEGIN: Notifications, schema (NOTIFICATIONS-PLAN.local.md, notifications build) =====
+        /*
+         * The notification tables, outside the transaction, and safe to run again. This block only runs on a 5.0.0
+         * database, where no channel can exist, so a table that's already there is a leftover whose rows mustn't come
+         * back: it's dropped and created empty. The history column with its index and the five settings columns are each
+         * added only when missing, so a retried upgrade never copies a large change_history twice. Then every history
+         * row recorded before notifications existed is marked as handled, in batches of 5,000 (each its own short
+         * statement, touching only rows still unset), so none of it ever alerts.
+         */
+        foreach (DomainMOD\Notify::TABLES as $notify_table) {
+            $pdo->query("DROP TABLE IF EXISTS `" . $notify_table . "`");
+        }
+        foreach (DomainMOD\Notify::tableSql() as $notify_table_sql) {
+            $pdo->query($notify_table_sql);
+        }
+        DomainMOD\Notify::addColumns($pdo);
+        DomainMOD\Notify::backfillHistory($pdo, $time->stamp());
+        // ===== END: Notifications, schema =====
+
+        // ===== BEGIN: For Sale publishing, schema (PROFIT-LOSS-PLAN.local.md, section 18, for-sale-publish build) =====
+        /*
+         * For Sale publishing's one-row settings table, outside the transaction, and safe to run again. This block only
+         * runs on a 5.0.0 database, where publishing can't be set up yet, so a table that's already there is a leftover
+         * whose row (another server's sign-in details) mustn't come back: it's dropped and created empty.
+         */
+        $pdo->query("DROP TABLE IF EXISTS `for_sale_publish`");
+        $pdo->query(DomainMOD\ForSalePublish::tableSql());
+        // ===== END: For Sale publishing, schema =====
+
+        // ===== BEGIN: User settings key, schema (small fixes batch 7, SMALLFIXES7-BUILD-STATUS.local.md) =====
+        // A key on user_settings.user_id, so the locking reads of a user's settings row (fee saves, and the Profile,
+        // Display, and Defaults saves) lock only that user's row, not every row they scan. A key left by an upgrade that
+        // stopped partway is dropped first, so the upgrade can run again.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM INFORMATION_SCHEMA.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'user_settings'
+              AND INDEX_NAME = 'user_id'");
+        $stmt->execute();
+        $user_settings_key_exists = (int) $stmt->fetchColumn() > 0;
+        $stmt->closeCursor();
+        if ($user_settings_key_exists) $pdo->query("ALTER TABLE `user_settings` DROP INDEX `user_id`");
+        $pdo->query("ALTER TABLE `user_settings` ADD KEY `user_id` (`user_id`)");
+        // ===== END: User settings key, schema =====
+
+        $pdo->beginTransaction();
+
+        // ===== BEGIN: Domain health, task (DOMAIN-HEALTH-PLAN.local.md, domain-health build) =====
+        // The Check Redirects task, on (it only contacts the sites of domains set up as redirects, and does nothing until
+        // one is). A row with its slug that's already there can only have come from a restore of an older backup over a
+        // newer install, so it's set back to the task's default schedule, name, and description, and turned on.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM scheduler
+            WHERE slug = 'redirect-check'");
+        $stmt->execute();
+        $redirect_task_exists = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        $schedule = new DomainMOD\Scheduler();
+
+        if ($redirect_task_exists === 0) {
+
+            $stmt = $pdo->prepare("
+                INSERT INTO scheduler
+                (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                 insert_time)
+                 VALUES
+                ('Check Redirects', :description, 'Every 10 Minutes', '*/10 * * * *', 'redirect-check', '135', '0',
+                 '1', 'UTC', :next_run, :insert_time)");
+            $stmt->bindValue('description', DomainMOD\RedirectCheck::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+
+        } else {
+
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET `name` = 'Check Redirects',
+                    description = :description,
+                    `interval` = 'Every 10 Minutes',
+                    expression = '*/10 * * * *',
+                    `timezone` = 'UTC',
+                    sort_order = '135',
+                    active = '1',
+                    next_run = :next_run
+                WHERE slug = 'redirect-check'");
+            $stmt->bindValue('description', DomainMOD\RedirectCheck::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->execute();
+
+        }
+        // ===== END: Domain health, task =====
+
+        // ===== BEGIN: Notifications, task (NOTIFICATIONS-PLAN.local.md, notifications build) =====
+        // The Send Notifications task, on (it sends nothing until someone adds a channel). A row with its slug that's
+        // already there can only have come from a restore of an older backup over a newer install, so it's set back to
+        // the task's default schedule, name, and description, and turned on.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM scheduler
+            WHERE slug = 'notifications'");
+        $stmt->execute();
+        $notify_task_exists = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        $schedule = new DomainMOD\Scheduler();
+
+        if ($notify_task_exists === 0) {
+
+            $stmt = $pdo->prepare("
+                INSERT INTO scheduler
+                (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                 insert_time)
+                 VALUES
+                ('Send Notifications', :description, 'Every 10 Minutes', '*/10 * * * *', 'notifications', '140', '0',
+                 '1', 'UTC', :next_run, :insert_time)");
+            $stmt->bindValue('description', DomainMOD\Notify::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+
+        } else {
+
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET `name` = 'Send Notifications',
+                    description = :description,
+                    `interval` = 'Every 10 Minutes',
+                    expression = '*/10 * * * *',
+                    `timezone` = 'UTC',
+                    sort_order = '140',
+                    active = '1',
+                    next_run = :next_run
+                WHERE slug = 'notifications'");
+            $stmt->bindValue('description', DomainMOD\Notify::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->execute();
+
+        }
+        // ===== END: Notifications, task =====
+
+        // ===== BEGIN: For Sale publishing, task (PROFIT-LOSS-PLAN.local.md, section 18, for-sale-publish build) =====
+        // The Publish the For Sale Page task, on (it uploads nothing until an administrator switches publishing on in
+        // Administration -> For Sale Publishing), sorted last. A row with its slug that's already there can only have
+        // come from a restore of an older backup over a newer install, so it's set back to the task's default schedule,
+        // name, and description, and turned on.
+        $stmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM scheduler
+            WHERE slug = 'publish-for-sale'");
+        $stmt->execute();
+        $publish_task_exists = (int) $stmt->fetchColumn();
+        $stmt->closeCursor();
+
+        $schedule = new DomainMOD\Scheduler();
+
+        if ($publish_task_exists === 0) {
+
+            $stmt = $pdo->prepare("
+                INSERT INTO scheduler
+                (`name`, description, `interval`, expression, slug, sort_order, is_running, active, `timezone`, next_run,
+                 insert_time)
+                 VALUES
+                ('Publish the For Sale Page', :description, 'Every 10 Minutes', '*/10 * * * *', 'publish-for-sale', '145',
+                 '0', '1', 'UTC', :next_run, :insert_time)");
+            $stmt->bindValue('description', DomainMOD\ForSalePublish::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->bindValue('insert_time', $time->stamp(), PDO::PARAM_STR);
+            $stmt->execute();
+
+        } else {
+
+            $stmt = $pdo->prepare("
+                UPDATE scheduler
+                SET `name` = 'Publish the For Sale Page',
+                    description = :description,
+                    `interval` = 'Every 10 Minutes',
+                    expression = '*/10 * * * *',
+                    `timezone` = 'UTC',
+                    sort_order = '145',
+                    active = '1',
+                    next_run = :next_run
+                WHERE slug = 'publish-for-sale'");
+            $stmt->bindValue('description', DomainMOD\ForSalePublish::TASK_DESCRIPTION, PDO::PARAM_STR);
+            $stmt->bindValue('next_run', $schedule->getNextRun('*/10 * * * *', 'UTC'), PDO::PARAM_STR);
+            $stmt->execute();
+
+        }
+        // ===== END: For Sale publishing, task =====
+
+        // ===== BEGIN: Porkbun paging, notes (small fixes batch 6) =====
+        // Porkbun's domain list is now read page by page, so the Porkbun row's API notes (set when the row was added) no
+        // longer say the list stops at 1,000 domains. The sentence is removed wherever it still appears word for word, and
+        // notes that no longer hold it are left as they are.
+        $stmt = $pdo->prepare("
+            UPDATE api_registrars
+            SET notes = TRIM(REPLACE(notes, :old_limit, '')),
+                update_time = :update_time
+            WHERE `name` = 'Porkbun'
+              AND INSTR(BINARY notes, :old_limit_again) > 0");
+        $porkbun_old_limit = 'When retrieving your list of domains from Porkbun, the current limit is 1,000 domains. If you have more than this you should export the full list of domains from Porkbun and paste it into the <strong>Domains to add</strong> field when adding domains via the Domain Queue.';
+        $stmt->bindValue('old_limit', $porkbun_old_limit, PDO::PARAM_STR);
+        $stmt->bindValue('old_limit_again', $porkbun_old_limit, PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+        $stmt->execute();
+        // ===== END: Porkbun paging, notes =====
+
+        // ===== BEGIN: Freenom note and System Cleanup text (small fixes batch 8) =====
+        // The Freenom row's API notes still say Freenom gives API access to reseller accounts only, but its API has
+        // shut down (see DomainMOD\Freenom), and the System Cleanup task's stored description still says it deletes
+        // all unused fees, which it no longer does. New installs get the same text from install/go.php. Only the text
+        // as it was seeded is changed (compared exactly, with its case): the whole Freenom note, and the Fees line
+        // wherever it still appears in the description. Notes or a description that no longer hold that text are left
+        // as they are.
+        $stmt = $pdo->prepare("
+            UPDATE api_registrars
+            SET notes = :new_notes,
+                update_time = :update_time
+            WHERE `name` = 'Freenom'
+              AND BINARY notes = :old_notes");
+        $stmt->bindValue('new_notes', "Freenom's API has shut down, so Freenom domains can't be imported through it, and their details are updated from public RDAP and WHOIS data only.", PDO::PARAM_STR);
+        $stmt->bindValue('old_notes', 'Freenom currently only gives API access to reseller accounts.', PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+        $stmt->execute();
+
+        $stmt = $pdo->prepare("
+            UPDATE scheduler
+            SET description = REPLACE(description, :old_fees, :new_fees),
+                update_time = :update_time
+            WHERE slug = 'cleanup'
+              AND INSTR(BINARY description, :old_fees_again) > 0");
+        // The seeded Fees line. It ends one of the two descriptions installs have had and sits in the middle of the
+        // other.
+        $cleanup_old_fees = '<em>Fees:</em> Cross-references the Domain, SSL Certificate, and fee tables, making sure that everything is accurate. It also deletes all unused fees.';
+        $stmt->bindValue('old_fees', $cleanup_old_fees, PDO::PARAM_STR);
+        $stmt->bindValue('new_fees', '<em>Fees:</em> Cross-references the Domain, SSL Certificate, and fee tables, making sure that everything is accurate.', PDO::PARAM_STR);
+        $stmt->bindValue('old_fees_again', $cleanup_old_fees, PDO::PARAM_STR);
+        $stmt->bindValue('update_time', $time->stamp(), PDO::PARAM_STR);
+        $stmt->execute();
+        // ===== END: Freenom note and System Cleanup text =====
+
+        /*
+         * This needs to be MOVED from the last version to the newest version with every release
+         */
+        $goal->upgrade($previous_version);
+
+        $upgrade->database($new_version);
+
+        if ($pdo->InTransaction()) $pdo->commit();
+        $current_db_version = $new_version;
+
+        // ===== BEGIN: Domain health, availability (DOMAIN-HEALTH-PLAN.local.md, domain-health build) =====
+        DomainMOD\DomainHealth::resetAvailable();
+        DomainMOD\RedirectCheck::resetAvailable();
+        // ===== END: Domain health, availability =====
+
+        // ===== BEGIN: SSL order dates, availability (SSL-ORDER-DATES-PLAN.local.md, SSL order dates build) =====
+        DomainMOD\SslOrderDate::resetAvailable();
+        // ===== END: SSL order dates, availability =====
+
+        // ===== BEGIN: Sign-in Log, availability (SIGNIN-LOG-PLAN.local.md, signin build) =====
+        DomainMOD\SignInLog::resetAvailable();
+        DomainMOD\SignInLimit::resetAvailable();
+        // ===== END: Sign-in Log, availability =====
+
+        // ===== BEGIN: Domain investing, availability (PROFIT-LOSS-PLAN.local.md, for-sale build) =====
+        DomainMOD\DomainInvesting::resetAvailable();
+        // ===== END: Domain investing, availability =====
+
+        // ===== BEGIN: Domain Queue reasons, availability (Frill #150 and #145, queuereason build) =====
+        DomainMOD\DomainQueue::resetLastErrorAvailable();
+        // ===== END: Domain Queue reasons, availability =====
+
+        // ===== BEGIN: Calendar feed, availability (ICAL-EXPIRY-FEED-PLAN.local.md, ical build) =====
+        DomainMOD\CalendarFeed::resetAvailable();
+        // ===== END: Calendar feed, availability =====
+
+        // ===== BEGIN: Domain investing, offers availability (PROFIT-LOSS-PLAN.local.md, offers build) =====
+        DomainMOD\DomainInvesting::resetAvailable();
+        // ===== END: Domain investing, offers availability =====
+
+
+        // ===== BEGIN: Domain investing, Profit and Loss availability (PROFIT-LOSS-PLAN.local.md, Profit and Loss build) =====
+        DomainMOD\DomainInvesting::resetAvailable();
+        DomainMOD\DomainLedger::resetAvailable();
+        // ===== END: Domain investing, Profit and Loss availability =====
+
+
+        // ===== BEGIN: Domain investing, Renew or Drop availability (RENEW-OR-DROP-PLAN.local.md, Renew or Drop build) =====
+        DomainMOD\DomainInvesting::resetAvailable();
+        // ===== END: Domain investing, Renew or Drop availability =====
+
+        // ===== BEGIN: Task Scheduler results, availability (TASK-SCHEDULER-REGISTRY-PLAN.local.md, scheduler build) =====
+        // Nothing to reset: Scheduler::hasTaskResults() is worked out once per Scheduler object, from the database
+        // version, and the upgrade's own objects never use the new columns.
+        // ===== END: Task Scheduler results, availability =====
+
+        // ===== BEGIN: Notifications, availability (NOTIFICATIONS-PLAN.local.md, notifications build) =====
+        DomainMOD\Notify::resetAvailable();
+        // ===== END: Notifications, availability =====
+
+        // ===== BEGIN: For Sale publishing, availability (PROFIT-LOSS-PLAN.local.md, section 18, for-sale-publish build) =====
+        DomainMOD\ForSalePublish::resetAvailable();
+        // ===== END: For Sale publishing, availability =====
 
     } catch (Exception $e) {
 
