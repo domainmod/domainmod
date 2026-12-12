@@ -1,5 +1,63 @@
 DomainMOD CHANGELOG
 ===================
+v5.01.0     2026-12-11
+- Added notifications through chat services, webhooks, and email
+- Added Profit and Loss tracking for domain investing
+- Added for-sale details and marketplaces to domains
+- Added a Domains for Sale page
+- Added For Sale publishing over SFTP and FTPS
+- Added an offers log for each domain
+- Added Renew or Drop for upcoming domain renewals
+- Added domain health and redirect checks
+- Added a combined search across all asset types
+- Added an All Renewals report
+- Added private calendar feeds of renewal dates
+- Added separate order expiry dates for SSL certificates
+- Added bulk subdomain creation to the Bulk Updater
+- Added a Sign-In Log
+- Added limits on incorrect password attempts and password reset requests
+- Added settings to restrict outbound requests
+- Added the reason a Domain Queue item is still pending
+- Added a way to delete unused registrar and SSL provider fees
+- Added Get Updates to the Help menu
+- Updated the Task Scheduler to show each task's latest result and retry failed tasks
+- Updated cron.php to report the outcome of each run
+- Updated every action, including deletes and Logout, to be a form submission instead of a link
+- Updated System Cleanup to keep unused registrar and SSL provider fees
+- Updated the missing fee and conversion rate counts to say when they cover filtered results
+- Updated the Import Queue page to point registrar requests to the Support Portal
+- Updated the README's install and security advice
+- Updated the Help menu's links to domainmod.org so they don't send your installation's address
+- Updated PHPMailer (7.2.0 -> 7.5.0)
+- Updated php-jwt (7.2.2 -> 7.3.0)
+- Fixed outbound requests being able to reach cloud metadata and other special-use addresses (security fix)
+- Fixed sign-ins skipping the MFA code if the device was forgotten during the sign-in
+- Fixed Remember This Device forgetting users who share a browser
+- Fixed Above.com, DNSimple, eNom, Gandi, Name.com, NameBright, OpenSRS, and Porkbun imports stopping after the first page of domains
+- Fixed SiteHost imports failing for accounts with more than 10,000 domains
+- Fixed Porkbun imports recording privacy and auto-renewal as on when they were off
+- Fixed Porkbun lookups missing domains beyond the first 1,000
+- Fixed Namecheap domains sometimes being imported with auto-renewal off
+- Fixed OpenSRS imports asking for the wrong date range on 32-bit PHP
+- Fixed the CSV Importer giving a new currency a conversion rate of 1
+- Fixed conversion rates being saved for the old default currency after a user changed it
+- Fixed CSV-imported registrar credentials with special characters not reaching the registrar as entered
+- Fixed renewal totals being a cent or two off the rows listed under them
+- Fixed Hosting Renewals running out of memory with many monthly services
+- Fixed the Dashboard's renewal chart counting hosting renewals that had already passed this month
+- Fixed subdomains being newly linked to Cancelled hosting services
+- Fixed edit pages opened with an unknown ID showing an empty form
+- Fixed some edit pages reporting a save for a record deleted while its form was open
+- Fixed Run Now failing for Find Missing SSL Certificates under a 30-second time limit
+- Fixed list, export, and paging links breaking under some PHP settings
+- Fixed the last refresh failure being hidden when automatic checks are off
+- Fixed refused Import Queue actions going to the Dashboard instead of the queue
+- Fixed Hide Inactive and Show Inactive going back to the wrong page
+- Fixed two different passwords being generated when an administrator double-clicked to reset a user's password
+- Fixed low contrast on green and red outline buttons in light mode
+- Fixed the Debug Log recording the length of a tried password
+- Removed Freenom API support
+
 v5.0.0      2026-11-29
 - Added single sign-on (OpenID Connect)
 - Added subdomains
