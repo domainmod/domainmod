@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">CSV Importer</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="./" aria-current="page">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -143,6 +149,7 @@
             <li><a href="#domain-registrar-fields">Domain Registrar Fields</a></li>
             <li><a href="#domain-registrar-account-fields">Domain Registrar Account Fields</a></li>
             <li><a href="#dns-fields">DNS Fields</a></li>
+            <li><a href="#domain-investing-fields">Domain Investing Fields</a></li>
         </ul>
     </li>
 </ul>
@@ -174,7 +181,7 @@ The domain's expiry date.<br />
 <p><strong>function</strong><br />
 The function/purpose of the domain.  </p>
 <p><strong>auto_renewal</strong><br />
-Is auto renew enabled?<br />
+Is auto-renewal enabled?<br />
 <em>Options (Numeric): 0, 1</em><br />
 <em>Options (Text): NO, YES (text options are case-insensitive)</em></p>
 <p><strong>privacy</strong><br />
@@ -269,6 +276,43 @@ The (2-10) DNS servers used by this domain.</p>
 The (2-10) IP addresses used by this domain's DNS servers.  </p>
 <p><strong>dns_notes</strong><br />
 Any notes you have for the set of DNS servers.</p>
+<h3 id="domain-investing-fields">Domain Investing Fields</h3>
+<p>As of v5.01.0, the template ends with fifteen more columns for a domain's <a href="../domains-for-sale/">sale details</a> and the purchase and sale in its <a href="../profit-and-loss/">Profit and Loss</a>. A file can have these 79 columns, or the template's earlier 64 without them. They're only saved for the domains the import adds, and a purchase or sale in another currency needs a conversion rate into yours. When sale_listing_currency, purchase_currency, or sale_currency is blank, the row's fee_currency is used, or USD when that's blank too. If DomainMOD can't save a price, purchase, or sale, it still imports the domain and lists what it skipped and why.</p>
+<p><strong>for_sale</strong><br />
+Is the domain for sale? Blank means no, and a Sold or Expired domain is never saved as for sale.<br />
+<em>Options (Numeric): 0, 1</em><br />
+<em>Options (Text): NO, YES, Y, TRUE (text options are case-insensitive)</em></p>
+<p><strong>asking_price</strong><br />
+The domain's asking price. Leave it blank to show <strong>Make an offer</strong>.</p>
+<p><strong>min_offer</strong><br />
+The lowest offer you would consider. If the asking price is above zero, the minimum offer can't be more than it.</p>
+<p><strong>sale_listing_currency</strong><br />
+The currency of the asking price and minimum offer. If it's blank, the fee_currency is used.</p>
+<p><strong>listed_on</strong><br />
+The marketplaces the domain is listed on, separated by <code>|</code>, such as <code>Afternic|Sedo</code>. Each marketplace must already be in DomainMOD.</p>
+<p><strong>purchase_price</strong><br />
+What you paid for the domain. A purchase is only recorded when this is filled in.</p>
+<p><strong>purchase_currency</strong><br />
+The currency of the purchase price. If it's blank, the fee_currency is used.</p>
+<p><strong>purchase_date</strong><br />
+The day you bought the domain. If it's blank, the day of the import is used.<br />
+<em>Format: YYYY-MM-DD</em></p>
+<p><strong>acquisition_method</strong><br />
+How you got the domain. If it's blank, Other is used.<br />
+<em>Options (Text): HAND, AFTERMARKET, AUCTION, BACKORDER, OTHER (text options are case-insensitive)</em></p>
+<p><strong>purchase_years</strong><br />
+Leave this blank unless the domain was hand-registered. For a hand-registered domain, you can enter the registry years you paid for, from 1 to 10.</p>
+<p><strong>purchase_marketplace</strong><br />
+The marketplace you bought the domain from, if any. A hand-registered domain has none.</p>
+<p><strong>sale_price</strong><br />
+What you sold the domain for. A sale is only recorded when this is filled in. It's skipped when it's dated before the purchase recorded in the same import.</p>
+<p><strong>sale_currency</strong><br />
+The currency of the sale price. If it's blank, the fee_currency is used.</p>
+<p><strong>sale_date</strong><br />
+The day you were paid. If it's blank, the day of the import is used. For a domain imported as Sold, once the sale is recorded, it's also the day the domain was sold.<br />
+<em>Format: YYYY-MM-DD</em></p>
+<p><strong>sale_marketplace</strong><br />
+The marketplace you sold the domain through, if any.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/csv-importer.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../adding-domains/" rel="prev">
@@ -296,6 +340,7 @@ Any notes you have for the set of DNS servers.</p>
             <li><a href="#domain-registrar-fields">Domain Registrar Fields</a></li>
             <li><a href="#domain-registrar-account-fields">Domain Registrar Account Fields</a></li>
             <li><a href="#dns-fields">DNS Fields</a></li>
+            <li><a href="#domain-investing-fields">Domain Investing Fields</a></li>
         </ul>
     </li>
 </ul>
@@ -352,10 +397,10 @@ Any notes you have for the set of DNS servers.</p>
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

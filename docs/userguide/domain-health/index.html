@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light" data-base-url="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain Health - DomainMOD User Guide</title>
+<link rel="canonical" href="https://domainmod.org/docs/userguide/domain-health/">
+<script src="../js/colour-mode.js"></script>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../vendor/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="../vendor/bootstrap-icons/1.13.2/bootstrap-icons.min.css">
+<link rel="stylesheet" href="../fonts/source-sans-3/source-sans-3.css">
+<link rel="stylesheet" href="../css/domainmod-tokens.css">
+<link rel="stylesheet" href="../css/guide.css">
+<link rel="shortcut icon" href="../img/favicon.ico">
+</head>
+<body class="dm-body dm-guide"><a class="dm-skip" href="#dm-guide-main">Skip to main content</a>
+
+<header class="dm-header sticky-lg-top">
+    <nav class="navbar navbar-expand-lg" aria-label="Main">
+        <div class="container-xl">
+            <a class="navbar-brand" href="https://domainmod.org/">
+                <span class="dm-logo dm-logo--filter"><img class="dm-logo-image" src="../img/logo.png" width="264" height="40" alt="DomainMOD home"><img class="dm-logo-icon" src="../img/logo.png" width="264" height="40" alt=""></span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dm-menu" aria-controls="dm-menu" aria-expanded="false">
+                <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
+            </button>
+            <div class="collapse navbar-collapse" id="dm-menu">
+                <ul class="navbar-nav mx-lg-auto">
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/download/">Download</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/docs/" aria-current="true">Docs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/support/">Support</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/news/">News</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/about/">About</a></li>
+                </ul>
+                <div class="d-flex align-items-center gap-2 py-2 py-lg-0">
+                    <div class="dropdown">
+                        <button class="btn btn-link dm-mode dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                            <i class="bi bi-circle-half" aria-hidden="true"></i><span class="visually-hidden">Color Mode</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-start dropdown-menu-lg-end">
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="light" aria-pressed="false"><i class="bi bi-sun-fill" aria-hidden="true"></i>Light<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="dark" aria-pressed="false"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i>Dark<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="auto" aria-pressed="false"><i class="bi bi-circle-half" aria-hidden="true"></i>Auto<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                        </ul>
+                    </div>
+                    <a class="btn btn-outline-primary dm-pill" href="https://demo.domainmod.org">Try the Demo</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>
+<main id="main">
+    <div class="dm-page-header">
+        <div class="container-xl">
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
+            <h1 class="dm-page-title">Domain Health</h1>
+        </div>
+    </div>
+
+    <div class="container-xl dm-page">
+        <div class="dm-guide-layout dm-guide-layout--toc">
+            <nav class="dm-guide-side" aria-label="User Guide">
+                <form class="dm-guide-search" action="../search.html" method="get" role="search">
+    <label class="visually-hidden" for="dm-guide-search-input">Search the User Guide</label>
+    <input class="form-control" type="search" name="q" id="dm-guide-search-input" placeholder="Search the guide" autocomplete="off">
+    <button class="btn dm-guide-search-button" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Search</span></button>
+</form>
+                <button class="btn dm-guide-pages-toggle d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#dm-guide-pages" aria-controls="dm-guide-pages" aria-expanded="false">
+                    <span><i class="bi bi-journal-text" aria-hidden="true"></i> Pages in This Guide</span><i class="bi bi-chevron-down dm-guide-pages-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="collapse d-lg-block" id="dm-guide-pages">
+                    <ul class="dm-guide-nav" role="list">
+    <li><a href="..">Home</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="./" aria-current="page">Domain Health</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
+</ul>
+                </div>
+            </nav>
+
+            <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
+                    <summary>On This Page</summary>
+                    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#where-health-is-shown">Where Health Is Shown</a>
+    </li>
+    <li><a href="#redirects">Redirects</a>
+    </li>
+</ul>
+                </details>
+                <div class="dm-prose dm-guide-content">
+                    <p>As of v5.01.0, DomainMOD shows the health of each live domain (every domain that isn't Expired or Sold), so you can see at a glance which ones need attention. It's worked out from these checks:</p>
+<ul>
+<li><strong>Renewal</strong>: a <strong>Problem</strong> once the expiry date has passed (or when it isn't set), and a <strong>Warning</strong> when the domain expires within 30 days and auto-renewal is off. A domain marked <strong>Drop</strong> on <a href="../renew-or-drop/">Renew or Drop</a> is meant to lapse, so this check is <strong>OK</strong> for it, or a <strong>Warning</strong> while auto-renewal is on, since its registrar may renew it.</li>
+<li><strong>Transfer Lock</strong>: a <strong>Warning</strong> when the transfer lock is off. Some country-code registries don't use transfer locks.</li>
+<li><strong>Registry Status</strong>: a <strong>Problem</strong> when the registry reports the domain on hold, or being deleted or restored.</li>
+<li><strong>DNS</strong>: a <strong>Problem</strong> when the domain has no live name servers or IP addresses, and a <strong>Warning</strong> when its <a href="../refreshing-domains/#live-dns">live DNS</a> differs from its DNS Profile or IP Address.</li>
+<li><strong>SSL Certificate</strong>: worked out from the live SSL certificates linked to the domain and their last <a href="../ssl-queue/#refreshing-an-ssl-certificate">refresh</a>. It's a <strong>Problem</strong> when one has expired, or its last refresh found a certificate for the wrong name, one not yet valid, or one that can't be read. It's also a <strong>Problem</strong> when no live linked certificate is in date and the last check of a linked certificate marked Expired found its site serving a certificate that expired within the past 30 days. It's a <strong>Warning</strong> when one expires within 30 days or isn't trusted, and <strong>Not Checked</strong> when none of them is counted, such as when the domain has none.</li>
+<li><strong>Refresh</strong>: a <strong>Warning</strong> when the domain's last <a href="../refreshing-domains/">refresh</a> failed, since the other checks may then be out of date.</li>
+<li><strong>Redirect</strong>: for a domain set up as a redirect (see <a href="#redirects">Redirects</a>), a <strong>Warning</strong> when its last completed check didn't pass or found the wrong redirect type, and a <strong>Problem</strong> when a check at least an hour later still doesn't reach the expected address.</li>
+</ul>
+<p>Each check is <strong>OK</strong>, <strong>Warning</strong>, <strong>Problem</strong>, or <strong>Not Checked</strong> (such as when the domain hasn't been refreshed yet), and the domain's overall health is the worst of them.</p>
+<h2 id="where-health-is-shown">Where Health Is Shown</h2>
+<p>A live domain's edit page has a <strong>Health</strong> section with its overall health and a line for each check saying what was found, and each check's name links to the details behind it. On the Domains list, the <strong>Health</strong> filter finds the domains whose overall health is a <strong>Problem</strong>, a <strong>Warning</strong>, or either (<strong>Needs Attention</strong>), or the ones that are <strong>OK</strong>, and <strong>Settings</strong> -&gt; <strong>Display Settings</strong> can add a <strong>Health</strong> column, whose tooltip lists the checks that are a <strong>Warning</strong> or a <strong>Problem</strong> (not ones that are <strong>Not Checked</strong>).</p>
+<p>An administrator who isn't read-only can turn each check on or off in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Domain Health</strong>, and click <strong>Update Domain Health Settings</strong>. They're all on by default, and a check that's turned off doesn't count toward any domain's health. While the <strong>Redirect</strong> check is off, the Domains list has no <strong>Redirect</strong> filter.</p>
+<h2 id="redirects">Redirects</h2>
+<p>If a domain only redirects to another address, such as an old name that sends visitors to your main site, you can have DomainMOD check that it still does.</p>
+<ol>
+<li>
+<p>On the domain's add or edit page, turn on <strong>This domain redirects to another address</strong> in the <strong>Redirect</strong> section.</p>
+</li>
+<li>
+<p>In <strong>Redirects To</strong>, enter a full address, such as https://www.example.net/landing, to match it exactly, or a host name on its own, such as example.net, to match any address on that host. It can't be the domain itself or its www name.</p>
+</li>
+<li>
+<p>Choose the <strong>Redirect Type</strong>: <strong>Any Redirect</strong>, <strong>Permanent (301 or 308)</strong>, or <strong>Temporary (302, 303, or 307)</strong>. It's checked on the redirect that leads to the expected address, such as the one from www.example.com when example.com redirects to its www name first.</p>
+</li>
+<li>
+<p>Save the domain.</p>
+</li>
+</ol>
+<p>The <strong>Check Redirects</strong> task checks each live domain set up as a redirect about once a day, a few domains at a time. Once a redirect is saved and the <strong>Redirect</strong> check is on, users who can change data can also click <strong>Check Now</strong> in the domain's <strong>Redirect</strong> section to check its saved address right away, so save any changes first. Each check starts at both http:// and https:// for the domain, and a failure from either one, such as an HTTPS certificate error, counts against the redirect. It follows redirects only while they stay on the domain and its www name, on the usual ports (80 and 443), so the address it redirects to is never contacted itself. It reads only the response headers, never the page, and contacts only public addresses. A site that redirects in its page rather than its headers shows as <strong>No Redirect</strong>, since only redirects in the headers are recognized.</p>
+<p>When a check doesn't reach the expected address, the domain is checked again after an hour, and if it still doesn't, it's a <strong>Problem</strong>. A redirect whose only fault is the wrong redirect type stays a <strong>Warning</strong>, and is checked again the next day. A check that only timed out, or couldn't be made because of a problem on the server DomainMOD runs on, doesn't count, and is tried again. An error page from the site itself counts as <strong>No Redirect</strong>. The <strong>Redirect</strong> section shows the result of the last completed check for each start (<strong>From HTTP</strong> and <strong>From HTTPS</strong>), with a hint when it isn't OK, such as <strong>Wrong Address</strong> or <strong>No Redirect</strong>. The Dashboard's <strong>Needs Attention</strong> card counts the redirects that aren't working (the ones with a <strong>Problem</strong>), and the Domains list's <strong>Redirect</strong> filter finds the live domains that are or aren't redirects, or the ones with a problem or warning.</p>
+<p>Changes to a redirect's state are recorded in the <a href="../change-history/">Change History</a> with the source Redirect Check. Turning off the <strong>Redirect</strong> check in System Settings stops the task and <strong>Check Now</strong> from contacting any site.</p>
+                </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/domain-health.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
+                <nav class="dm-guide-pager" aria-label="Previous and next pages">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../refreshing-domains/" rel="prev">
+                        <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
+                        <span class="dm-guide-pager-title">Refreshing Domains</span>
+                    </a>
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../subdomains/" rel="next">
+                        <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                        <span class="dm-guide-pager-title">Subdomains</span>
+                    </a>
+                </nav>
+            </div>
+            <aside class="dm-guide-toc" aria-label="On this page">
+    <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
+    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#where-health-is-shown">Where Health Is Shown</a>
+    </li>
+    <li><a href="#redirects">Redirects</a>
+    </li>
+</ul>
+</aside>
+        </div>
+    </div>
+</main>
+
+<footer class="dm-footer">
+    <div class="container-xl">
+        <div class="row g-4">
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Product</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/download/">Download</a></li>
+                    <li><a href="https://domainmod.org/docker/">Install with Docker</a></li>
+                    <li><a href="https://domainmod.org/upgrade/">Upgrade</a></li>
+                    <li><a href="https://demo.domainmod.org">Live Demo</a></li>
+                    <li><a href="https://domainmod.org/changelog/">Changelog</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Docs</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/docs/userguide/">User Guide</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/getting-started/">Getting Started</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/upgrading/">Upgrading</a></li>
+                    <li><a href="https://domainmod.org/readme/">README</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/faq/">FAQ</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Community</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/support/">Support Portal</a></li>
+                    <li><a href="https://github.com/domainmod/domainmod">GitHub</a></li>
+                    <li><a href="https://domainmod.org/subscribe/">Subscribe</a></li>
+                    <li><a href="https://domainmod.org/rss/">RSS</a></li>
+                    <li><a href="https://domainmod.org/contribute/">Contribute</a></li>
+                    <li><a href="https://domainmod.org/contributing/">Contributing</a></li>
+                    <li><a href="https://domainmod.org/conduct/">Code of Conduct</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Legal</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/privacy/">Privacy</a></li>
+                    <li><a href="https://domainmod.org/terms/">Terms</a></li>
+                    <li><a href="https://domainmod.org/LICENSE">License</a></li>
+                    <li><a href="https://domainmod.org/security.txt">Security</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
+            <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
+                <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
+                <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
+                <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+<script src="../vendor/bootstrap/5.3.8/js/bootstrap.bundle.min.js"></script>
+<script src="../js/guide.js"></script>
+</body>
+</html>

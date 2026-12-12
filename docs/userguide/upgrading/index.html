@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Upgrading</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -136,10 +142,37 @@
 <p>The Backup &amp; Restore instructions can be found <a href="../backup-restore/">here</a>.</p>
 </div>
 <div class="admonition note">
+<p class="admonition-title">Upgrading to v5.01.0</p>
+<p>As of v5.01.0, DomainMOD checks where each outbound request goes (see <a href="../security/#outbound-requests">Outbound Requests</a>). With the default settings, these are the only changes to setups that work today (the one about <code>$blocked_ranges</code> applies only once you set it):</p>
+<ul>
+<li>Data Warehouse servers, SMTP servers, and single sign-on providers on cloud metadata, or on another link-local, multicast, or special-use address, stop working.</li>
+<li>RDAP, WHOIS, and SSL lookups refuse a few more special-use address ranges than before, so a registry or WHOIS server reachable only on one of them isn't looked up.</li>
+<li>RDAP lookups, Data Warehouse builds, and single sign-on no longer use a proxy set in the server's environment, so an installation that can only reach its identity provider through a proxy loses single sign-on.</li>
+<li>A Data Warehouse server's protocol has to be <code>https</code> (in any case) or <code>http</code> (in lowercase). A server with any other protocol, such as <code>HTTP</code> from a restored backup (which never sent anything), is skipped during the build. To use it over HTTP, edit it, choose <strong>Unsecured (http)</strong>, and save it again, which shows the HTTP warning.</li>
+<li>Setting <code>$blocked_ranges</code> also makes registrar API calls, the version check, currency rates, and DomainMOD's other requests to the hosts in its code connect directly, so a server that only reaches the internet through a proxy loses them while it's set.</li>
+<li>A Data Warehouse, SMTP, or single sign-on host that's only in <code>/etc/hosts</code> with an IPv6 address needs PHP's sockets extension.</li>
+<li>On a server whose libcurl is older than version 7.59 (from 2018), the checked requests (RDAP lookups, Data Warehouse builds, and single sign-on, and with <code>'block'</code> or <code>$blocked_ranges</code> set, the requests to the hosts in DomainMOD's code) stop working until libcurl is updated, and System Information says so.</li>
+<li>On a server where PHP's <code>stream_socket_client()</code> is disabled, sending through an SMTP server set to TLS or SSL stops working (plain SMTP still works).</li>
+<li>The version check, the installation and upgrade notices, and the Remote IP Address lookup no longer follow redirects.</li>
+<li>An installation whose currency converter was set to one of the older sources (from a restored backup or an edit) gets its rates from the Free Currency Rates API instead. Those sources gave no rates without an API key, so nothing that works today stops.</li>
+<li>An SMTP server saved as a list, or with a port in it, keeps working, but has to be changed to a single host the next time it's edited.</li>
+</ul>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Also New in v5.01.0</p>
+<ul>
+<li>The upgrade adds the <strong>Check Redirects</strong>, <strong>Send Notifications</strong>, and <strong>Publish the For Sale Page</strong> tasks, turned on. Check Redirects only checks domains you set up as redirects. Send Notifications sends nothing until a notification channel exists. Publish the For Sale Page does nothing until publishing is set up (see <a href="../administration/#task-scheduler">Task Scheduler</a>).</li>
+<li>The <strong>System Cleanup</strong> task no longer deletes fees that nothing uses. To delete one that nothing uses, open it, click <strong>Delete</strong> in its <strong>Danger Zone</strong>, and then click <strong>Yes, Delete</strong> (see <a href="../first-run/">First Run</a>).</li>
+<li>Repeated wrong passwords now lock a username or an address for a while (see <a href="../security/#wrong-password-limits">Wrong-Password Limits</a>). Behind a reverse proxy, set <code>$trusted_proxies</code> so the limits and the <a href="../administration/#sign-in-log">Sign-In Log</a> see each visitor's own address (see <a href="../security/#for-administrators">For Administrators</a>).</li>
+<li>Freenom's API has shut down, so the Domain Queue no longer imports domains through Freenom's API, and Refresh updates them from public RDAP and WHOIS data only (see <a href="../domain-queue/#apinotes">API Notes</a>).</li>
+<li>The Docker <code>5.0</code> tag stays on v5.0.0, so if you use it, change it to <code>5.01.0</code>, or to <code>5</code>, <code>5.01</code>, or <code>latest</code> (see <a href="../docker/#upgrading">Running With Docker</a>).</li>
+</ul>
+</div>
+<div class="admonition note">
 <p class="admonition-title">Upgrading From v4 to v5.0.0</p>
 <p>v5.0.0 is a bigger release, not a harder upgrade. You upgrade to it the same way as any other release: back up, put the new files in place using your install method below, then sign in as an administrator who isn't read-only and click <strong>Upgrade Database</strong>. Your data, settings, and users carry over, and the server requirements are the same as v4.27.0's. A few things are new:</p>
 <ul>
-<li>The Docker <code>4</code> and <code>4.27</code> tags stay on v4.27.0, so if you use either, change it to <code>5.0.0</code>, or to <code>5</code>, <code>5.0</code>, or <code>latest</code> to pick up later releases too (see <a href="../docker/#upgrading">Running With Docker</a>).</li>
+<li>The Docker <code>4</code> and <code>4.27</code> tags stay on v4.27.0, so if you use either, change it to <code>5.0.0</code>, or to <code>5</code> or <code>latest</code> to pick up later releases too (see <a href="../docker/#upgrading">Running With Docker</a>).</li>
 <li>The upgrade adds the <strong>Refresh SSL Certificates</strong> task, turned on. It checks your live and recently expired SSL certificates against the certificates their sites serve and updates their expiry dates (see <a href="../administration/#task-scheduler">Task Scheduler</a>). You can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</li>
 <li>If <code>$secret_key</code> is set, the upgrade also encrypts your saved credentials (see After Upgrading, below).</li>
 <li>Single sign-on is new and optional. Nothing changes for your users until an administrator sets it up, and it needs HTTPS (see <a href="../single-sign-on/">Single Sign-On</a> for what to set up).</li>
@@ -233,10 +266,10 @@ If you installed DomainMOD using Softaculous you're just a few clicks away from 
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Getting Started</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -156,7 +162,7 @@ Documentation: <a href="https://domainmod.org/docs/">https://domainmod.org/docs/
 Support: <a href="https://domainmod.org/support/">https://domainmod.org/support/</a><br />
 Source Code: <a href="https://domainmod.org/source/">https://domainmod.org/source/</a></p>
 <h2 id="about">About</h2>
-<p>DomainMOD is a free, open source, self-hosted application for managing your domains, hosting services, SSL certificates, and other internet assets in one place. DomainMOD also includes a Data Warehouse framework that allows you to import your web server data so that you can view, export, and report on your live data. Currently the Data Warehouse only supports web servers running WHM/cPanel.</p>
+<p>DomainMOD is a free, open source, self-hosted manager for your domains, hosting, and SSL certificates, with renewal reminders and cost reports. DomainMOD also includes a Data Warehouse framework that allows you to import your web server data so that you can view, export, and report on your live data. Currently the Data Warehouse only supports web servers running WHM/cPanel.</p>
 <p>As of v5.0.0, people can also sign in through your organization's identity provider with single sign-on (OpenID Connect), such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, alongside DomainMOD's own passwords and MFA. See <a href="../single-sign-on/">Single Sign-On</a>.</p>
 <h2 id="live-demo">Live Demo</h2>
 <p>Not sure if DomainMOD is what you're looking for? Don't want to take the time to install it only to find out that it's not? We hate when that happens ourselves, which is why we've set up a live demo so you don't waste your time.</p>
@@ -224,6 +230,7 @@ The installer has seven steps: <strong>Language</strong>, <strong>Software Requi
 <pre><code>$cron_key = 'YourKeyHere';
 </code></pre>
 <p>Once a key is set, cron.php only runs from the command line (<code>php cron.php</code>) or from a URL that includes the key, such as <code>https://example.com/cron.php?key=YourKeyHere</code>, so update your cron job to match. If cron.php is opened without the right key, it displays "This script needs its key" and doesn't run any tasks.</p>
+<p>As of v5.01.0, cron.php reports how each run went. From the command line, it exits with 0 when the run worked, 1 when the run or a task failed, and 2 when the run was skipped, such as while a restore is running or before the database is upgraded. When a key is set, a web run with the right key returns HTTP 200, 500, or 503 in the same cases, and when no key is set, a web run always returns 200. A web run with the key also tries to raise a PHP time limit below 300 seconds to 300 (an unlimited one stays unlimited), and to keep going if the cron service stops waiting for it, where your host's PHP allows it. If DomainMOD finds that a task was cut off part-way during a run whose time limit it raised, web runs keep your host's time limit for the next 24 hours.</p>
 <h2 id="security">Security</h2>
 <p>Although we've done our best to secure DomainMOD, unfortunately there are many factors that could cause security holes, such as the software being run on insecure hardware, software like PHP and MySQL having out-of-date versions with known vulnerabilities, easy-to-guess passwords being used, and so on. Due to these factors we recommend the following steps to help secure your DomainMOD installation.</p>
 <ol>
@@ -243,7 +250,7 @@ The installer has seven steps: <strong>Language</strong>, <strong>Software Requi
 <p>Do not store your account passwords or API keys in DomainMOD. Although the ability to save this information exists, <strong>use it at your own risk</strong>. This information is fairly secure if you run DomainMOD on your local computer, but there's a much higher risk of someone gaining access to it if you host the site on a server that is accessible to the outside world.</p>
 <div class="admonition danger">
 <p class="admonition-title">Warning</p>
-<p>Saving your API keys (and other relevant API connection information) in DomainMOD is necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto renewal. If you don't need those, we recommend that you only save this information while you're using the Domain Queue, and that you remove it as soon as you're done.</p>
+<p>Saving your API keys (and other relevant API connection information) in DomainMOD is necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto-renewal. If you don't need those, we recommend that you only save this information while you're using the Domain Queue, and that you remove it as soon as you're done.</p>
 </div>
 </li>
 <li>
@@ -347,10 +354,10 @@ The installer has seven steps: <strong>Language</strong>, <strong>Software Requi
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

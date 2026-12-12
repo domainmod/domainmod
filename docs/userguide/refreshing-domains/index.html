@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Refreshing Domains</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="./" aria-current="page">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -149,7 +155,7 @@
 <p>To avoid overloading your registrar and the RDAP and WHOIS servers, there's a short wait between refreshes. If you've changed the expiry date, DNS servers, WHOIS privacy, auto-renewal, or notes without saving, DomainMOD asks before a refresh replaces your changes. Read-only users don't see the <strong>Refresh</strong> button.</p>
 <h2 id="automatic-refreshes">Automatic Refreshes</h2>
 <p>The <strong>Refresh Domains</strong> task refreshes your live domains (every domain that isn't Expired or Sold) a few at a time, the same way <strong>Refresh</strong> does, and records its changes in the Change History as Scheduled Refresh. As of v5.0.0, it's on by default, and an administrator can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>. An installation upgraded from an earlier version keeps the setting it had, and if the task was off at the upgrade, administrators who aren't read-only see a suggestion on the <a href="../dashboard/#suggestions">Dashboard</a> to turn it on. Either way, the <a href="../getting-started/#cron-job">cron job</a> must be set up (Docker installs already run it). See <a href="../administration/#task-scheduler">Task Scheduler</a> for how it checks each domain.</p>
-<p>Each live domain's <strong>Change History</strong> section shows its automatic check status, such as when it was last checked and when its next check is due.</p>
+<p>Each live domain's <strong>Change History</strong> section shows its automatic check status, such as when it was last checked and when its next check is due. As of v5.01.0, while the task is off, if the last check failed, it gives the reason before saying that automatic checks are off.</p>
 <h2 id="registry-status-and-transfer-lock">Registry Status and Transfer Lock</h2>
 <p>As of v4.27.0, Refresh reads each domain's registry status codes from RDAP, along with its transfer lock: <strong>Locked</strong>, <strong>Not Locked</strong>, <strong>Unknown</strong> (the registry didn't report a clear status, or RDAP isn't available for the TLD), <strong>Couldn't Check</strong> (no status could be read yet), or <strong>Not Checked</strong>. Domains added with the Domain Queue's RDAP import get them too. Some country-code registries don't use transfer locks.</p>
 <p>The domain's edit page has a <strong>Registry Status</strong> section, the Domains list has a <strong>Registry Status</strong> filter, and you can add a <strong>Transfer Lock</strong> column in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>. A domain that the registry has on hold, or is deleting or restoring, gets an <strong>On Hold</strong>, <strong>Being Deleted</strong>, or <strong>Being Restored</strong> badge. For live domains expiring in the next 30 days, or already past their expiry date, the At-Risk Domains report (and the Dashboard's at-risk count) also covers ones with the transfer lock off (<strong>Transfer Lock Off</strong>, for domains not yet expired) and ones on hold or being deleted or restored (<strong>Registry Hold or Deletion</strong>).</p>
@@ -164,9 +170,9 @@
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
                         <span class="dm-guide-pager-title">Bulk Updater</span>
                     </a>
-                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../subdomains/" rel="next">
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../domain-health/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                        <span class="dm-guide-pager-title">Subdomains</span>
+                        <span class="dm-guide-pager-title">Domain Health</span>
                     </a>
                 </nav>
             </div>
@@ -235,10 +241,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

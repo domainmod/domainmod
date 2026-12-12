@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">User Settings</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="./" aria-current="page">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -139,6 +145,10 @@
     </li>
     <li><a href="#security">Security</a>
     </li>
+    <li><a href="#calendar-feed">Calendar Feed</a>
+    </li>
+    <li><a href="#notifications">Notifications</a>
+    </li>
     <li><a href="#installing-domainmod-as-an-app">Installing DomainMOD as an App</a>
     </li>
 </ul>
@@ -156,6 +166,26 @@
 <p>The assets that are chosen for you when you add a domain, hosting service, or SSL certificate, such as the registrar account, hosting account, or category.</p>
 <h2 id="security">Security</h2>
 <p>Your password and multi-factor authentication. See <a href="../security/">Security and MFA</a>.</p>
+<h2 id="calendar-feed">Calendar Feed</h2>
+<p>As of v5.01.0, you can subscribe your calendar app to a private feed of the renewal dates of your domains, hosting services, and SSL certificates, so they show up in the calendar you already use, without signing in. An administrator has to allow calendar feeds first (see <a href="../administration/#calendar-feeds">Administration</a>), and the feed can only be set up over HTTPS at the <strong>Full DomainMOD URL</strong> set in <strong>Administration</strong> -&gt; <strong>System Settings</strong>.</p>
+<ol>
+<li>
+<p>Navigate to <strong>Settings</strong> -&gt; <strong>Calendar Feed</strong>. You can also open it with <strong>Add to Calendar App</strong> on the Renewal Calendar.</p>
+</li>
+<li>
+<p>Click <strong>Turn On Calendar Feed</strong>.</p>
+</li>
+<li>
+<p>The feed starts with all three types and <strong>Every item</strong>, without costs. To change that, tick at least one of the types it shows (<strong>Domains</strong>, <strong>Hosting Services</strong>, and <strong>SSL Certificates</strong>), choose <strong>Every item</strong> or a segment in the <strong>Segment</strong> menu, tick <strong>Include renewal costs</strong> if you want them, and click <strong>Save</strong>. A feed for a segment shows the segment's domains and the hosting services and SSL certificates linked to those domains (not ones linked only to a subdomain). It follows the segment, so editing the segment in <strong>Segments</strong> changes what the feed shows. If the segment is deleted, the feed shows nothing until you choose another one or <strong>Every item</strong> and click <strong>Save</strong>, which gives it a new address to add to your calendar app.</p>
+</li>
+<li>
+<p>Click <strong>Copy</strong> to copy the feed's address, and add it to your calendar app as a subscription, as the page describes for Google Calendar, Apple Calendar, and Outlook. Then click <strong>Done</strong>. The address isn't shown again once you click <strong>Done</strong>.</p>
+</li>
+</ol>
+<p>The feed covers renewals from 90 days ago to 2 years ahead, with the same items on the same dates as the Renewal Calendar, so domains marked Expired or Sold, cancelled hosting services, and SSL certificates marked Expired are left out. Each renewal is an all-day event that links to the item's page in DomainMOD. When an SSL certificate expires before its order ends, the feed also has a reissue event on the certificate's expiry date. Calendar apps check for changes on their own schedule, from every few hours to once a day, and your reminders are set in your calendar app.</p>
+<p>Anyone with the address can read your renewals, so keep it private. Calendar services such as Google, Apple, and Microsoft keep a copy of every calendar you subscribe to on their servers, including each item's name, registrar or provider, account, type, owner, and costs if you include them. A web server may also record the address in its logs. If the address is ever shared or exposed, click <strong>Reset Address</strong> to get a new one, and the old one stops working. Changing the segment, or adding a type or the costs, also gives the feed a new address, which the page shows for you to copy into your calendar app in place of the old one. <strong>Turn Off Calendar Feed</strong> turns it off for good, and the address stops working.</p>
+<h2 id="notifications">Notifications</h2>
+<p>As of v5.01.0, you can get expiry reminders and change alerts in a chat service such as Telegram, Slack, or Microsoft Teams, through a webhook, or by email. Set them up in <strong>Settings</strong> -&gt; <strong>Notifications</strong> (see <a href="../notifications/">Notifications</a>).</p>
 <h2 id="installing-domainmod-as-an-app">Installing DomainMOD as an App</h2>
 <p>As of v4.26.0, when you reach DomainMOD over HTTPS, you can install it as an app from your web browser (for example, with <strong>Install</strong> in the address bar or the browser's menu). It then opens in its own window, and shows an offline page when it can't reach your server.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/user-settings.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
@@ -164,9 +194,9 @@
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
                         <span class="dm-guide-pager-title">Reporting</span>
                     </a>
-                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../administration/" rel="next">
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../notifications/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-                        <span class="dm-guide-pager-title">Administration</span>
+                        <span class="dm-guide-pager-title">Notifications</span>
                     </a>
                 </nav>
             </div>
@@ -180,6 +210,10 @@
     <li><a href="#user-defaults">User Defaults</a>
     </li>
     <li><a href="#security">Security</a>
+    </li>
+    <li><a href="#calendar-feed">Calendar Feed</a>
+    </li>
+    <li><a href="#notifications">Notifications</a>
     </li>
     <li><a href="#installing-domainmod-as-an-app">Installing DomainMOD as an App</a>
     </li>
@@ -237,10 +271,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

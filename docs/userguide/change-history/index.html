@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Change History</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="./" aria-current="page">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -163,9 +169,10 @@
 <li><strong>Assets</strong>: adding, changing, and deleting a registrar, registrar account, hosting provider, hosting account, SSL provider, SSL provider account, owner, category, DNS profile, IP address, domain fee, hosting fee, SSL fee, SSL type, or hosting service type, including the assets the Domain Queue, SSL Queue, CSV Importer, and Refresh add for you. When a change to an asset also changes your domains, hosting services, or SSL certificates (such as a fee change that moves their costs), both are listed under the same action.</li>
 <li><strong>Segments</strong>: adding, changing, and deleting a segment. A change to a segment's domains is one row that says how many domains were removed and added, and names up to 50 of each.</li>
 <li><strong>For administrators only</strong>: custom field definitions, System Settings and System Defaults (including the debugging switch), users and their roles, each user's profile, defaults, and display settings, password changes and MFA changes (MFA turned on or off, an authenticator replaced, recovery codes regenerated, and remembered devices forgotten), the Task Scheduler's tasks (including <strong>Enable All</strong> and <strong>Disable All</strong>), each database upgrade's version, and <strong>Clear Debug Log</strong>, <strong>Clear Queues</strong>, <strong>Clear Queue Processing</strong>, a completed backup, and <a href="#clearing-the-change-history">Clear Change History</a>.</li>
-<li><strong>Scheduled tasks</strong>: the changes a task makes to anything above, such as the domains Refresh Domains updates, the certificates the SSL Queue adds, and the unused fees the daily System Cleanup deletes.</li>
+<li><strong>Domain investing</strong>: as of v5.01.0, each domain's <a href="../domains-for-sale/#offers-and-inquiries">offers</a>, <a href="../profit-and-loss/">Profit and Loss</a> entries, and <a href="../renew-or-drop/">Renew or Drop</a> decisions, recorded with the domain.</li>
+<li><strong>Scheduled tasks</strong>: the changes a task makes to anything above, such as the domains Refresh Domains updates, the certificates the SSL Queue adds, and the redirect checks the <strong>Check Redirects</strong> task records (as of v5.01.0).</li>
 </ul>
-<p>Some things aren't recorded: a task's own bookkeeping (when it last ran, how long it took, and when it runs next), the <a href="../data-warehouse/">Data Warehouse</a>, currency conversion rate updates, the entries in the Domain Queue and SSL Queue (each queue keeps its own history, and what it adds is recorded when it's added), the <strong>Color Mode</strong> menu in the header and <strong>Hide this checklist</strong> on the Dashboard (Display Settings, which saves the same preferences, is recorded), and sign-ins and sign-outs.</p>
+<p>Some things aren't recorded: a task's own bookkeeping (when it last ran, how long it took, and when it runs next), the <a href="../data-warehouse/">Data Warehouse</a>, currency conversion rate updates, the entries in the Domain Queue and SSL Queue (each queue keeps its own history, and what it adds is recorded when it's added), the <strong>Color Mode</strong> menu in the header and <strong>Hide this checklist</strong> on the Dashboard (Display Settings, which saves the same preferences, is recorded), sign-ins and sign-outs (as of v5.01.0, the <a href="../administration/#sign-in-log">Sign-In Log</a> lists those), and the <a href="../domains-for-sale/#publishing-the-page-to-your-website">For Sale publishing</a> settings.</p>
 <h3 id="passwords-and-other-secrets">Passwords and Other Secrets</h3>
 <p>Passwords, API keys, API secrets, API app names, reseller IDs, an OVH account's consumer key, the SMTP password, and the notes on registrar, hosting, and SSL provider accounts are never recorded. When one changes, the history only says it changed, with "(changed)" in place of its values, and a snapshot of an added or deleted account leaves them out. Other notes and URLs are recorded as they're written, so keep credentials in an account's own password and API fields, never in notes or URLs. Usernames and email addresses are recorded, as the lists already show them.</p>
 <h3 id="administrators-only">Administrators Only</h3>
@@ -286,10 +293,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

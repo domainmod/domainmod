@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Frequently Asked Questions</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -141,49 +147,49 @@
                 </details>
                 <div class="dm-prose dm-guide-content">
                     <h2 id="installation">Installation</h2>
-<h4>Which PHP database extensions does DomainMOD need?</h4>
+<h3>Which PHP database extensions does DomainMOD need?</h3>
 
 <p>DomainMOD needs both the PDO extension with its MariaDB/MySQL driver (<code>pdo_mysql</code>), which it uses for everyday work, and the MySQLi extension (<code>mysqli</code>), which it uses to restore a database backup. The old MySQL extension isn't supported. If the installer or the System Information page says either one is disabled, install and enable that module on your server.</p>
 <h2 id="configuration"><BR>Configuration</h2>
-<h4>Can I import my domains into DomainMOD using a CSV file?</h4>
+<h3>Can I import my domains into DomainMOD using a CSV file?</h3>
 
 <p>Yes. As of v4.19, you can use the <a href="../csv-importer/">CSV Importer</a> to import all of your domain data using a CSV template. You can also use the <a href="../domain-queue/">Domain Queue</a> to import your domains automatically, either using your registrar's API (if it's <a href="../domain-queue/#supported-registrars">supported by DomainMOD</a>) or by <a href="../domain-queue/#rdap">adding them without an API</a>.</p>
-<h4>Does DomainMOD support multiple languages?</h4>
+<h3>Does DomainMOD support multiple languages?</h3>
 
 <p>Yes! As of v4.16.0 DomainMOD supports Arabic, Bengali, Chinese (Simplified), Chinese (Traditional), Dutch, English (CA), English (US), French, German, Hindi, Indonesian, Italian, Japanese, Korean, Marathi, Persian, Polish, Portuguese, Portuguese (BR), Russian, Spanish, Tamil, Telugu, Turkish, Urdu, and Vietnamese. If you speak one of these languages, you will probably be horrified at the quality of the current translations. This is because an automated translation service was used for this, but I hope the quality of the translations will improve greatly over time.</p>
 <p>If you would like to help improve the translations, feel free to head over to our <a href="https://github.com/domainmod/translations">translations page on GitHub</a>.</p>
-<h4>Which domain registrar APIs does DomainMOD currently support?</h4>
+<h3>Which domain registrar APIs does DomainMOD currently support?</h3>
 
-<p>DomainMOD currently supports Above.com, Cloudflare, DNSimple, DreamHost, Dynadot, eNom, Fabulous, Freenom (Reseller Accounts Only), Gandi, GoDaddy, Hostinger, Internet.bs, Name.com, NameBright, Namecheap, NameSilo, OpenSRS, OVH, Porkbun, ResellerClub, and SiteHost.</p>
+<p>DomainMOD currently supports Above.com, Cloudflare, DNSimple, DreamHost, Dynadot, eNom, Fabulous, Gandi, GoDaddy, Hostinger, Internet.bs, Name.com, NameBright, Namecheap, NameSilo, OpenSRS, OVH, Porkbun, ResellerClub, and SiteHost. As of v5.01.0, DomainMOD no longer supports Freenom's API, since it has shut down.</p>
 <p>If your registrar isn't supported, you can still import your domains with the Domain Queue by <a href="../domain-queue/#rdap">adding them without an API</a>, which looks up their details using RDAP or WHOIS.</p>
 <h2 id="usage"><BR>Usage</h2>
-<h4>How many domains can I manage with DomainMOD?</h4>
+<h3>How many domains can I manage with DomainMOD?</h3>
 
 <p>There's no set limit on the number of domains you can manage. It depends on your server hardware. As of v4.26.0, the Domains and SSL Certificates lists (and, as of v4.27.0, the Hosting list) load from the server one page at a time (up to 500 rows a page), and sort and search on the server too, so they stay quick even with tens of thousands of domains.</p>
-<h4>Can I use DomainMOD to sell domains?</h4>
+<h3>Can I use DomainMOD to sell domains?</h3>
 
 <p>The primary use for DomainMOD is to manage a large portfolio of domains, and it currently doesn't have any sales features, such as being able to host sales letter landing pages. This is something we're looking at implementing in a future version of DomainMOD.</p>
 <p>If all you want to do is track the amount you sold a domain for, you can create a Custom Field, which will allow you to record the sales amount for your domains.</p>
-<h4>I don't need to keep track of the fees associated with my domains. Can I disable this feature?</h4>
+<h3>I don't need to keep track of the fees associated with my domains. Can I disable this feature?</h3>
 
 <p>As of v5.0.0, fees are optional. A domain or SSL certificate without a fee stays in its list with <strong>No fee</strong> in the <strong>Fee</strong> column, and it's left out of cost totals. You can turn the <strong>Fee</strong> column off in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>, and an administrator who isn't read-only can fill in the missing fees with <strong>Set All Missing Fees to 0</strong>, in the <strong>Missing Fees</strong> section of each <strong>Registrar and Provider Fees</strong> report, which covers that report's type (domains, SSL certificates, or hosting services). It gives each item without a fee the fee that already exists for its registrar and TLD (its provider and type for an SSL certificate, and its provider, service type, and billing term for a hosting service) when there is one, and adds a fee of 0 only where none exists. A hosting service whose billing term needs fixing is left as it is.</p>
-<h4>I noticed you can set the registration, transfer, and renewal prices for domains via their domain registrars, but can you set a purchase price for a specific domain? For example, if I purchase a domain from a 3rd party marketplace can I record this information in DomainMOD?</h4>
+<h3>I noticed you can set the registration, transfer, and renewal prices for domains via their domain registrars, but can you set a purchase price for a specific domain? For example, if I purchase a domain from a third-party marketplace, can I record this information in DomainMOD?</h3>
 
-<p>Although this is not a standard field, you can use <a href="../administration/#custom-fields">Custom Fields</a> to keep track of the purchase price of your domains.</p>
-<h4>Is it possible to display the custom fields I've created on the main domain page as a column?</h4>
+<p>Yes. As of v5.01.0, you can record what you paid and where you bought the domain in its <strong>Profit and Loss</strong> section (see <a href="../profit-and-loss/">Profit and Loss</a>). When you put it up for sale, you can also record its asking price, minimum offer, and marketplace listings (see <a href="../domains-for-sale/">Domains for Sale</a>). In earlier versions, you can use <a href="../administration/#custom-fields">Custom Fields</a> to keep track of the purchase price of your domains.</p>
+<h3>Is it possible to display the custom fields I've created on the main domain page as a column?</h3>
 
 <p>Yes. As of v4.13, you can choose which custom fields to show as columns in <strong>Settings</strong> -&gt; <strong>Display Settings</strong>, and the same goes for the SSL Certificates page (and, as of v4.27.0, the Hosting page).</p>
-<p><a name="refresh"></a><h4>Are the domain expiration dates updated automatically?</h4> </p>
+<p><a name="refresh"></a><h3>Are the domain expiration dates updated automatically?</h3></p>
 <p>Yes. As of v5.0.0, the <strong>Refresh Domains</strong> task is on by default, so DomainMOD checks your live domains in the background once your <a href="../getting-started/#cron-job">cron job</a> is running (an installation upgraded from an earlier version keeps the setting it had). You can also refresh a single domain whenever you like by clicking the <strong>Refresh</strong> button on its edit page. See <a href="../refreshing-domains/">Refreshing Domains</a> for details. SSL certificates are kept up to date the same way, by the <strong>Refresh SSL Certificates</strong> task, which is on by default as of v5.0.0 (see <a href="../ssl-queue/#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>).</p>
 <p>Expiration dates can also be updated one-by-one by editing the domain, or by using the <a href="../bulk-updater/">Bulk Updater</a>.</p>
-<p><a name="idn"></a><h4>Does DomainMOD support internationalized domain names (IDNs)?</h4></p>
+<p><a name="idn"></a><h3>Does DomainMOD support internationalized domain names (IDNs)?</h3></p>
 <p>Yes. As of v4.25.0, you can enter an internationalized domain name such as münchen.de in either its Unicode form or its punycode form (xn--mnchen-3ya.de), and DomainMOD stores it in its lowercase Unicode form, so searches match it whichever form you use. The one exception is a name with a character that the database can't store, such as an emoji, which is kept in punycode. This works everywhere you add domains, including the CSV Importer, the Bulk Updater, and the Domain Queue, and DomainMOD converts the domain back to punycode when it talks to registrar APIs and other servers.</p>
 <p>When you upgrade to v4.25.0, any domains you've already stored in punycode are converted to Unicode (apart from the exception above). If this leaves two domains with the same name (for example, münchen.de and xn--mnchen-3ya.de), both are kept so that you can decide which one to keep.</p>
-<p><a name="registryapis"></a><h4>Do you plan to add API support for domain registries?</h4></p>
+<p><a name="registryapis"></a><h3>Do you plan to add API support for domain registries?</h3></p>
 <p>For API imports we've been trying to focus on actual registrars, since unlike registries they cover more than just one (or a few) domain extensions, and actual registrars are what most domainers use, which is who DomainMOD is primarily for. There are always exceptions to this of course, but in general this is the case.</p>
 <p>Also, if we were to start adding API import support for registries this would open up a pretty big can of worms, since there are literally hundreds of registries that could be added. If we add one registrar we add support for all of the extensions that registrar has, whereas if we add support for a registry we only add support for a single extension (or in some cases a few extensions).</p>
 <p>So although registry support may happen at <em>some</em> point, it's not currently very high on the priority list.</p>
-<h4>Is it possible to encrypt the data stored in DomainMOD?</h4>
+<h3>Is it possible to encrypt the data stored in DomainMOD?</h3>
 
 <p>Not all of it. As of v4.27.0, DomainMOD can encrypt each user's MFA secret if you set a secret key, and as of v5.0.0, the same key also encrypts every saved credential, such as registrar API keys and passwords (see <a href="../security/#encrypting-saved-credentials">Encrypting Saved Credentials</a>). If your database is on another server, the connection to it can be encrypted too (see <a href="../database-encryption/">Encrypted Database Connections</a>). The rest of the data in the database isn't encrypted, so keep the database and its backups safe.</p>
 <p>For more information regarding the security of DomainMOD, please see <a href="../getting-started/#security">Security</a> in the Getting Started section.</p>
@@ -262,10 +268,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Adding Domains</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="./" aria-current="page">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -180,6 +186,7 @@
 </li>
 </ol>
 <p>That's it, your domain has been added to DomainMOD!</p>
+<p>As of v5.01.0, the Add Domain page also has a <strong>For Sale</strong> section (see <a href="../domains-for-sale/">Domains for Sale</a>) and a <strong>Purchase</strong> section for recording what the domain cost (see <a href="../profit-and-loss/#recording-a-purchase">Profit and Loss</a>).</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>As of v5.0.0, if this registrar has no fee yet for the domain's TLD, the domain is added without one, and the notice after you add it links to adding the fee. Until the fee is added, the domain stays in the Domains list, saved without a cost, with <strong>No fee</strong> in the <strong>Fee</strong> column, and it's left out of cost totals. You can find the fees still to add in the <strong>Missing Fees</strong> section of <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>Domains</strong> (or <strong>SSL Certificates</strong>, for SSL certificates).</p>
@@ -187,6 +194,7 @@
 </div>
 <h2 id="the-domains-list">The Domains List</h2>
 <p>Click <strong>Domains</strong> on the main menu to see your domains. As of v5.0.0, besides filters such as <strong>Registrar</strong>, <strong>TLD</strong>, and <strong>Status</strong>, you can filter it by <strong>Auto-Renewal</strong>, <strong>WHOIS Privacy</strong>, <strong>SSL Certificate</strong> (whether the domain has a live certificate), and <strong>Refresh Status</strong> (<strong>OK</strong>, <strong>Failing</strong>, or <strong>Never Refreshed</strong>). The list shows the <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong> of the domains your filters match, and the <strong>Icons</strong> legend under it says what each status icon means. <strong>Raw List</strong> opens their names as a plain list you can copy, and <strong>Changes</strong> opens the domains' <a href="../change-history/">Change History</a>.</p>
+<p>As of v5.01.0, the list can also be filtered by <strong>Health</strong> and <strong>Redirect</strong> (see <a href="../domain-health/">Domain Health</a>), by <strong>For Sale</strong>, <strong>Listed On</strong>, and <strong>Offers</strong> (see <a href="../domains-for-sale/">Domains for Sale</a>), and by <strong>Renewal Decision</strong> (see <a href="../renew-or-drop/">Renew or Drop</a>). The <a href="../search/">Search</a> box at the top of the sidebar searches your domains along with your other assets.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/adding-domains.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../creating-assets/" rel="prev">
@@ -266,10 +274,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

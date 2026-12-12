@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Data Warehouse</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -177,13 +183,17 @@ TTL, Class, Type, IP Address, CNAME, Mail Server, Mail Server Priority, TXT Data
 </ol>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
+<p>As of v5.01.0, a server's <strong>Host Name</strong> is a host name or an IP address on its own, with no port, path, or username in it, and its destination is checked when you save the server and again at every request (see <a href="../security/#outbound-requests">Outbound Requests</a>). A server at cloud metadata, or at another address DomainMOD never contacts, isn't saved. With <code>$private_hosts</code> set to <code>'block'</code>, a private address isn't saved either, and the port has to be 2087, 2086, or 443, unless the server's operator lists that host and port as a Data Warehouse exception. With <code>'allow'</code>, a host name that doesn't resolve is saved, with a warning, and with <code>'block'</code>, it isn't saved.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
 <p>The <strong>Verify SSL Certificate?</strong> setting is on by default, and was switched on for existing servers when you upgraded to v4.24.02. Leave it on unless your server uses a self-signed certificate and you connect over a network you trust. When it's on, the server's SSL certificate must be valid for the host name you entered. If your server's certificate can't be verified, see <a href="../troubleshooting/#sslverify">Troubleshooting</a> before switching it off.</p>
 </div>
 <p><strong>Retrieving Your Remote Access Key/Hash</strong></p>
 <p>If your WHM server supports it, you should be using an API Token instead of the Remote Access Key/Hash. Skip to the next section to retrieve your API Token.</p>
 <ol>
 <li>
-<p>Login to your WHM.</p>
+<p>Log in to your WHM.</p>
 </li>
 <li>
 <p>Using the search box on the left-hand side of the screen, search for <strong>Remote Access Key</strong>.</p>
@@ -195,7 +205,7 @@ TTL, Class, Type, IP Address, CNAME, Mail Server, Mail Server Priority, TXT Data
 <p><strong>Retrieving Your API Token</strong></p>
 <ol>
 <li>
-<p>Login to your WHM.</p>
+<p>Log in to your WHM.</p>
 </li>
 <li>
 <p>Using the search box on the left-hand side of the screen, search for <strong>Manage API Tokens</strong>.</p>
@@ -223,6 +233,7 @@ TTL, Class, Type, IP Address, CNAME, Mail Server, Mail Server Priority, TXT Data
 <p>Click the <strong>Rebuild DW</strong> button.</p>
 </li>
 </ol>
+<p>As of v5.01.0, a build checks every server's destination before it starts. A server whose destination isn't allowed gets no request and shows as <strong>Skipped</strong>, and one whose name starts resolving to an address that isn't allowed partway through stops there, keeping what it imported, and shows as <strong>Stopped</strong> (or <strong>Skipped</strong>, when no request had been tried for it yet, whether or not it would have connected). The other servers are built as usual, the full build shows as <strong>Incomplete</strong> once anything was imported, and the build's result names the servers. If every server's destination is refused, nothing is rebuilt, and the last import stays. With <code>'allow'</code>, a host name that doesn't resolve is treated as a server that can't be reached, as before, rather than as a refused destination.</p>
 <p>Once you confirm, DomainMOD will build the Data Warehouse, which may take some time. Depending on how much data you have stored on your web server, this process may time out. Instead of building the Data Warehouse manually like this, we recommend that you set up the <a href="../getting-started/#cron-job">cron job</a> that comes with DomainMOD, which will completely automate your Data Warehouse builds.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/data-warehouse.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
@@ -299,10 +310,10 @@ TTL, Class, Type, IP Address, CNAME, Mail Server, Mail Server Priority, TXT Data
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

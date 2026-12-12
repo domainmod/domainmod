@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light" data-base-url="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domains for Sale - DomainMOD User Guide</title>
+<link rel="canonical" href="https://domainmod.org/docs/userguide/domains-for-sale/">
+<script src="../js/colour-mode.js"></script>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../vendor/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="../vendor/bootstrap-icons/1.13.2/bootstrap-icons.min.css">
+<link rel="stylesheet" href="../fonts/source-sans-3/source-sans-3.css">
+<link rel="stylesheet" href="../css/domainmod-tokens.css">
+<link rel="stylesheet" href="../css/guide.css">
+<link rel="shortcut icon" href="../img/favicon.ico">
+</head>
+<body class="dm-body dm-guide"><a class="dm-skip" href="#dm-guide-main">Skip to main content</a>
+
+<header class="dm-header sticky-lg-top">
+    <nav class="navbar navbar-expand-lg" aria-label="Main">
+        <div class="container-xl">
+            <a class="navbar-brand" href="https://domainmod.org/">
+                <span class="dm-logo dm-logo--filter"><img class="dm-logo-image" src="../img/logo.png" width="264" height="40" alt="DomainMOD home"><img class="dm-logo-icon" src="../img/logo.png" width="264" height="40" alt=""></span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dm-menu" aria-controls="dm-menu" aria-expanded="false">
+                <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
+            </button>
+            <div class="collapse navbar-collapse" id="dm-menu">
+                <ul class="navbar-nav mx-lg-auto">
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/download/">Download</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/docs/" aria-current="true">Docs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/support/">Support</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/news/">News</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/about/">About</a></li>
+                </ul>
+                <div class="d-flex align-items-center gap-2 py-2 py-lg-0">
+                    <div class="dropdown">
+                        <button class="btn btn-link dm-mode dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                            <i class="bi bi-circle-half" aria-hidden="true"></i><span class="visually-hidden">Color Mode</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-start dropdown-menu-lg-end">
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="light" aria-pressed="false"><i class="bi bi-sun-fill" aria-hidden="true"></i>Light<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="dark" aria-pressed="false"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i>Dark<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="auto" aria-pressed="false"><i class="bi bi-circle-half" aria-hidden="true"></i>Auto<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                        </ul>
+                    </div>
+                    <a class="btn btn-outline-primary dm-pill" href="https://demo.domainmod.org">Try the Demo</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>
+<main id="main">
+    <div class="dm-page-header">
+        <div class="container-xl">
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
+            <h1 class="dm-page-title">Domains for Sale</h1>
+        </div>
+    </div>
+
+    <div class="container-xl dm-page">
+        <div class="dm-guide-layout dm-guide-layout--toc">
+            <nav class="dm-guide-side" aria-label="User Guide">
+                <form class="dm-guide-search" action="../search.html" method="get" role="search">
+    <label class="visually-hidden" for="dm-guide-search-input">Search the User Guide</label>
+    <input class="form-control" type="search" name="q" id="dm-guide-search-input" placeholder="Search the guide" autocomplete="off">
+    <button class="btn dm-guide-search-button" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Search</span></button>
+</form>
+                <button class="btn dm-guide-pages-toggle d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#dm-guide-pages" aria-controls="dm-guide-pages" aria-expanded="false">
+                    <span><i class="bi bi-journal-text" aria-hidden="true"></i> Pages in This Guide</span><i class="bi bi-chevron-down dm-guide-pages-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="collapse d-lg-block" id="dm-guide-pages">
+                    <ul class="dm-guide-nav" role="list">
+    <li><a href="..">Home</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="./" aria-current="page">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
+</ul>
+                </div>
+            </nav>
+
+            <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
+                    <summary>On This Page</summary>
+                    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#marketplaces">Marketplaces</a>
+    </li>
+    <li><a href="#putting-a-domain-up-for-sale">Putting a Domain Up for Sale</a>
+    </li>
+    <li><a href="#offers-and-inquiries">Offers and Inquiries</a>
+    </li>
+    <li><a href="#the-domains-for-sale-page">The Domains for Sale Page</a>
+    </li>
+    <li><a href="#publishing-the-page-to-your-website">Publishing the Page to Your Website</a>
+    </li>
+    <li><a href="#the-domains-list">The Domains List</a>
+    </li>
+</ul>
+                </details>
+                <div class="dm-prose dm-guide-content">
+                    <p>As of v5.01.0, DomainMOD keeps track of the domains you're selling: whether each one is for sale, its asking price and minimum offer, the marketplaces it's listed on, and the offers and inquiries you get. From the <strong>Domains for Sale</strong> page, you can then download a web page or CSV file listing your domains for sale and upload it wherever you like, or have DomainMOD <a href="#publishing-the-page-to-your-website">publish the page to your website</a>. To track what each domain cost and earned, see <a href="../profit-and-loss/">Profit and Loss</a>.</p>
+<h2 id="marketplaces">Marketplaces</h2>
+<p>A marketplace is somewhere you list domains for sale. DomainMOD comes with Afternic and Sedo, and you can add your own.</p>
+<ol>
+<li>
+<p>Click on <strong>Assets</strong> on the main menu.</p>
+</li>
+<li>
+<p>Under <strong>Domains</strong>, click <strong>Marketplaces</strong>.</p>
+</li>
+<li>
+<p>Click the <strong>Add Marketplace</strong> button.</p>
+</li>
+<li>
+<p>Enter the <strong>Marketplace Name</strong>. The <strong>Marketplace's URL</strong> and <strong>Notes</strong> are optional.</p>
+</li>
+<li>
+<p>Click the <strong>Add Marketplace</strong> button.</p>
+</li>
+</ol>
+<p>The Marketplaces list shows how many domains are listed on each marketplace, whatever their status, and the count opens those domains in the Domains list. Its <strong>Offers</strong> column counts the offers and inquiries that came through each marketplace. A marketplace can only be deleted once no domains are listed on it, no offers or inquiries came from it, and no <a href="../profit-and-loss/">Profit and Loss</a> entries use it.</p>
+<h2 id="putting-a-domain-up-for-sale">Putting a Domain Up for Sale</h2>
+<p>On the Add Domain and Edit Domain pages, the <strong>For Sale</strong> section has these fields:</p>
+<ul>
+<li><strong>This domain is for sale</strong>: turns the domain's sale on or off. Turning it off keeps its prices and listings, so it can go back on sale in one step.</li>
+<li><strong>Asking Price</strong>: optional. Leave it blank for "Make an offer".</li>
+<li><strong>Minimum Offer</strong>: optional. The lowest offer you would consider. When the <strong>Asking Price</strong> is above zero, it can't be more than the <strong>Asking Price</strong>.</li>
+<li><strong>Currency</strong>: the currency of both prices, needed when either one is above zero. The prices are saved in this currency, and the Domains list shows them converted to your own, or <strong>No rate</strong> until DomainMOD has a conversion rate for it.</li>
+<li><strong>Listed On</strong>: tick each marketplace the domain is listed on, and optionally enter its listing's address in <strong>Listing URL (optional)</strong>.</li>
+</ul>
+<p>A domain that's Sold or Expired is saved as not for sale.</p>
+<p>To put many domains up for sale at once, use the <a href="../bulk-updater/">Bulk Updater</a>'s <strong>Mark as For Sale</strong> action, which can set their prices and add listings. Its <strong>Remove from Sale</strong> action takes many domains off sale at once, and keeps their prices and listings.</p>
+<h2 id="offers-and-inquiries">Offers and Inquiries</h2>
+<p>Each domain's edit page has an <strong>Offers</strong> section, a log of the offers and inquiries you get for it, whether or not it's for sale. It lists them newest first. Above the list, it shows how many there are and, under <strong>Latest Offer</strong>, the date of the latest offer or inquiry. When any offers have amounts, <strong>Highest Offer</strong> shows the highest one DomainMOD can convert to your currency, or <strong>No rate</strong> when none of them can be converted.</p>
+<ol>
+<li>
+<p>On the domain's edit page, click <strong>Add an Offer</strong> in the <strong>Offers</strong> section.</p>
+</li>
+<li>
+<p>Choose the <strong>Kind</strong>: <strong>Offer</strong>, which has an amount, or <strong>Inquiry</strong>, which doesn't.</p>
+</li>
+<li>
+<p>Enter the <strong>Date</strong>. For an offer, also enter the <strong>Amount</strong> and <strong>Currency</strong>.</p>
+</li>
+<li>
+<p>Choose the <strong>Marketplace</strong> it came through, or <strong>Direct</strong>.</p>
+</li>
+<li>
+<p>Choose the <strong>Outcome</strong>: <strong>Open</strong>, <strong>Countered</strong>, <strong>Declined</strong>, <strong>No Reply</strong>, <strong>Accepted</strong>, or <strong>Withdrawn</strong>. For any outcome but <strong>Open</strong>, check the <strong>Outcome Date</strong>, the day it reached that outcome, which starts as today.</p>
+</li>
+<li>
+<p>Add any <strong>Notes</strong>, leaving out the buyer's contact details, and click <strong>Add Offer</strong>.</p>
+</li>
+</ol>
+<p>To change or delete an offer, click its date in the list. Read-only users can see the log, but can't change it. If you can edit the domain and it isn't Sold, an <strong>Accepted</strong> offer that can still be recorded as its sale has a <strong>Record the Sale</strong> link on its edit page, which opens the domain's edit page with <strong>Sold</strong> chosen and the sale filled in from the offer (see <a href="../profit-and-loss/#recording-a-sale">Recording a Sale</a>). A domain's offers are deleted with it, and changes to them are recorded in the <a href="../change-history/">Change History</a>.</p>
+<h2 id="the-domains-for-sale-page">The Domains for Sale Page</h2>
+<p>To open it, click <strong>Domains for Sale</strong> under <strong>Domain Investing</strong> on the Reporting page, or, while any domain is for sale, <strong>For Sale</strong> on the Domains page or the <strong>Domains for Sale</strong> total on the Dashboard (<strong>Domain for Sale</strong> when there's just one). It lists each domain for sale with its <strong>Asking Price</strong>, <strong>Minimum Offer</strong>, <strong>Listed On</strong> marketplaces, number of <strong>Offers</strong> (inquiries included), and <strong>Highest Offer</strong>. The <strong>Highest Offer</strong> is in your currency, and asking prices and minimum offers are shown in the currency they were entered in. You can sort the list by any column, search it, and choose how many domains each page shows. The money columns sort by their value in your currency, with prices that have no conversion rate last.</p>
+<ul>
+<li><strong>Download Page</strong> downloads a web page of your domains for sale, and <strong>Preview</strong> opens it in a new tab.</li>
+<li><strong>Download CSV</strong> downloads the same domains as a CSV file. Both downloads, and <strong>Preview</strong>, include every domain for sale, whatever you've searched for in the list.</li>
+</ul>
+<p>Both files show each domain, its asking price (or "Make an offer"), and links to its listings. A listing is linked only when it has a <strong>Listing URL (optional)</strong>, which you enter on the domain's edit page, since the Bulk Updater adds listings without one. Nothing else about your domains or your installation is included, so the minimum offer stays private. The listing links are published as you entered them, so check that none of them holds anything private before you publish the files.</p>
+<p>The web page also shows a title above the list, and it can show an introduction above the list and a contact line below it. An administrator who isn't read-only can set them under <strong>The Page's Text</strong>, with the <strong>Title</strong>, <strong>Introduction</strong>, <strong>Contact Line</strong>, and <strong>Page Language</strong> fields, then click <strong>Save</strong> before downloading or publishing the page. <strong>Page Language</strong> also sets the language of the CSV file's column headings and of "Make an offer".</p>
+<p>A listing link is left out of both files when its host is your installation's, or a private or internal address or name (the host name isn't looked up), and the <strong>Listing links left out of the public files</strong> section says which links were left out and why. If the <strong>Full DomainMOD URL</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong> isn't set or can't be read, no listing links are included, and a warning says so in place of that section.</p>
+<h2 id="publishing-the-page-to-your-website">Publishing the Page to Your Website</h2>
+<p>As of v5.01.0, DomainMOD can upload the For Sale page to your own website over SFTP or FTPS, so you don't have to download and upload it yourself after each change. It's the same page <strong>Download Page</strong> gives, and only the one file you name is ever written. Setting it up needs an administrator who isn't read-only.</p>
+<ol>
+<li>
+<p>Navigate to <strong>Administration</strong> -&gt; <strong>For Sale Publishing</strong>.</p>
+</li>
+<li>
+<p>Under <strong>Server</strong>, choose the <strong>Protocol</strong> (<strong>SFTP</strong>, <strong>FTPS, Explicit TLS</strong>, or <strong>FTPS, Implicit TLS</strong>), and enter the <strong>Host</strong> and your <strong>Username</strong>. Leave <strong>Port</strong> empty for the usual port. For FTPS, the server's certificate has to be from a trusted certificate authority, so enter the name on its certificate as the <strong>Host</strong>, such as your web host's server name.</p>
+</li>
+<li>
+<p>Under <strong>Sign-In</strong>, choose <strong>Password</strong> or <strong>Private Key</strong> (SFTP only), and enter it. A private key can't have a passphrase.</p>
+</li>
+<li>
+<p>Under <strong>Remote File</strong>, enter the full path of the page as this sign-in sees it on the server, such as <code>/home/me/public_html/domains.html</code>. It has to start with <code>/</code> and end in <code>.html</code> or <code>.htm</code>, and its folder must already exist.</p>
+</li>
+<li>
+<p>To upload the page automatically after each change, turn on <strong>Publish Automatically</strong>. Then click <strong>Save</strong>.</p>
+</li>
+<li>
+<p>Click <strong>Test Connection</strong>, which checks the connection, the sign-in, and the remote file without writing anything to the server. For SFTP, until the server's host key is confirmed, the test shows the key's fingerprint and stops before signing in. Compare it with the one your host gives you, and if they match, click <strong>Confirm This Key</strong>, and then click <strong>Test Connection</strong> again.</p>
+</li>
+<li>
+<p>Click <strong>Publish Now</strong> to upload the page.</p>
+</li>
+</ol>
+<p><strong>Test Connection</strong> and <strong>Publish Now</strong> use the saved settings, so save any changes first. With <strong>Publish Automatically</strong> on, the <strong>Publish the For Sale Page</strong> task uploads the page when it has changed, on its schedule in the <a href="../administration/#task-scheduler">Task Scheduler</a> (every 10 minutes), and <strong>Publish Now</strong> uploads it even when it hasn't changed. The page shows when publishing last ran, how it went, and when the page was last published, and it says when something needs fixing, such as a host key waiting to be confirmed, or the task being turned off while <strong>Publish Automatically</strong> is on.</p>
+<p>For safety, use a sign-in that can only write to the page's folder, such as an SFTP or FTP account limited to that folder. By default, DomainMOD only replaces a file at that path when it's a For Sale page, including one you downloaded, that still starts with its original first line. If DomainMOD started writing to that path and didn't finish, it can also replace an empty file there, or one holding only the start of the page's first line. To replace any other ordinary file that's already there, such as another web page, save the server, sign-in, and remote file first, then tick <strong>Replace the Existing File</strong> and click <strong>Save</strong> again. It clears itself after the next successful upload, or when you save a different server, sign-in, or remote file, or confirm a host key that replaces one you'd already confirmed. If an SFTP server's host key changes, publishing stops until you confirm the new key the same way. Only confirm it if you expected the change, such as after your host moved your site to a new server.</p>
+<p>The password and private key are encrypted with the <a href="../security/#encrypting-saved-credentials">MFA key</a> when one is set. Backups don't include the publishing settings, and a restore removes them, so set publishing up again after a restore.</p>
+<h2 id="the-domains-list">The Domains List</h2>
+<p>The Domains list has <strong>For Sale</strong>, <strong>Listed On</strong>, and <strong>Offers</strong> filters, and <strong>Settings</strong> -&gt; <strong>Display Settings</strong> can add <strong>For Sale</strong>, <strong>Asking Price</strong>, <strong>Minimum Offer</strong>, <strong>Listed On</strong>, <strong>Offers</strong>, <strong>Highest Offer</strong>, and <strong>Latest Offer</strong> columns to it. The <strong>Offers</strong> filter shows domains with <strong>Any Offers or Inquiries</strong>, <strong>Open Offers or Inquiries</strong> (those still <strong>Open</strong> or <strong>Countered</strong>), or <strong>No Offers or Inquiries</strong>. The Domains list's <strong>Export</strong> downloads each domain's sale details and offer summary too, and changes to them are recorded in the <a href="../change-history/">Change History</a>.</p>
+                </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/domains-for-sale.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
+                <nav class="dm-guide-pager" aria-label="Previous and next pages">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../watch-list/" rel="prev">
+                        <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
+                        <span class="dm-guide-pager-title">Watch List</span>
+                    </a>
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../profit-and-loss/" rel="next">
+                        <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                        <span class="dm-guide-pager-title">Profit and Loss</span>
+                    </a>
+                </nav>
+            </div>
+            <aside class="dm-guide-toc" aria-label="On this page">
+    <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
+    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#marketplaces">Marketplaces</a>
+    </li>
+    <li><a href="#putting-a-domain-up-for-sale">Putting a Domain Up for Sale</a>
+    </li>
+    <li><a href="#offers-and-inquiries">Offers and Inquiries</a>
+    </li>
+    <li><a href="#the-domains-for-sale-page">The Domains for Sale Page</a>
+    </li>
+    <li><a href="#publishing-the-page-to-your-website">Publishing the Page to Your Website</a>
+    </li>
+    <li><a href="#the-domains-list">The Domains List</a>
+    </li>
+</ul>
+</aside>
+        </div>
+    </div>
+</main>
+
+<footer class="dm-footer">
+    <div class="container-xl">
+        <div class="row g-4">
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Product</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/download/">Download</a></li>
+                    <li><a href="https://domainmod.org/docker/">Install with Docker</a></li>
+                    <li><a href="https://domainmod.org/upgrade/">Upgrade</a></li>
+                    <li><a href="https://demo.domainmod.org">Live Demo</a></li>
+                    <li><a href="https://domainmod.org/changelog/">Changelog</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Docs</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/docs/userguide/">User Guide</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/getting-started/">Getting Started</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/upgrading/">Upgrading</a></li>
+                    <li><a href="https://domainmod.org/readme/">README</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/faq/">FAQ</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Community</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/support/">Support Portal</a></li>
+                    <li><a href="https://github.com/domainmod/domainmod">GitHub</a></li>
+                    <li><a href="https://domainmod.org/subscribe/">Subscribe</a></li>
+                    <li><a href="https://domainmod.org/rss/">RSS</a></li>
+                    <li><a href="https://domainmod.org/contribute/">Contribute</a></li>
+                    <li><a href="https://domainmod.org/contributing/">Contributing</a></li>
+                    <li><a href="https://domainmod.org/conduct/">Code of Conduct</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Legal</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/privacy/">Privacy</a></li>
+                    <li><a href="https://domainmod.org/terms/">Terms</a></li>
+                    <li><a href="https://domainmod.org/LICENSE">License</a></li>
+                    <li><a href="https://domainmod.org/security.txt">Security</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
+            <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
+                <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
+                <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
+                <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+<script src="../vendor/bootstrap/5.3.8/js/bootstrap.bundle.min.js"></script>
+<script src="../js/guide.js"></script>
+</body>
+</html>

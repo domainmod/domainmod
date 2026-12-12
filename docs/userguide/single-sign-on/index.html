@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Single Sign-On</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -161,13 +167,14 @@
                 </details>
                 <div class="dm-prose dm-guide-content">
                     <p>As of v5.0.0, people can sign in to DomainMOD through your organization's identity provider, such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, using OpenID Connect. Signing in with a password keeps working alongside it, so nothing changes for anyone until you turn single sign-on on.</p>
-<p>DomainMOD works with one provider at a time. Everything is set on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, so there's nothing to add to <code>config.inc.php</code>, and nothing extra to set for Docker.</p>
+<p>DomainMOD works with one provider at a time. Everything is set on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong>, so there's nothing to add to <code>config.inc.php</code>, and nothing extra to set for Docker, unless the server's operator limits outbound requests (see <strong>An allowed address</strong>, below).</p>
 <h2 id="what-you-need-first">What You Need First</h2>
 <ul>
 <li><strong>HTTPS.</strong> Single sign-on only works while the <strong>Full DomainMOD URL</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong> is this installation's <code>https://</code> address, including its folder when DomainMOD isn't at the top of the site (such as <code>https://example.com/domains</code>), with no query or <code>#</code> part, and HTTPS is forced with <code>$force_https = 1;</code> in <code>helpers/top.php</code>, so the session cookie is always marked Secure. If either stops being true, single sign-on stops working, and users with password sign-in sign in with a password.</li>
 <li><strong>One address.</strong> The browser has to reach DomainMOD at the Full DomainMOD URL's own host and port, since that's where your provider sends it back. Keep every DomainMOD address off plain HTTP (redirect it to HTTPS).</li>
 <li><strong>A writable temp folder.</strong> DomainMOD's <code>temp</code> folder has to be writable by the web server.</li>
 <li><strong>MFA at the provider.</strong> A single sign-on sign-in skips DomainMOD's own MFA, since the provider handles the second step, so make sure your provider requires MFA.</li>
+<li><strong>An allowed address.</strong> As of v5.01.0, DomainMOD checks the Issuer URL's host, and the hosts the provider's discovery document names for its signing keys and token endpoint, before each request, and connects to them directly, ignoring a proxy set in the server's environment (see <a href="../security/#outbound-requests">Outbound Requests</a>). A provider on your LAN works by default. With <code>$private_hosts</code> set to <code>'block'</code>, each of those hosts has to be on a public address and use port 443, unless the server's operator lists it as a single sign-on exception. <strong>Test</strong> and <strong>Save</strong> say which address isn't allowed.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
@@ -361,10 +368,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

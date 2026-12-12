@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Running With Docker</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -209,7 +215,7 @@ docker compose up --wait
 <p><strong>Never run <code>docker compose down -v</code>.</strong> The <code>-v</code> removes the volumes as well, including the database volume with all your data.</p>
 </div>
 <h2 id="upgrading"><a name="upgrading"></a>Upgrading</h2>
-<p>Back up your database first, in <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong>. The Compose file uses the <code>latest</code> image, so if you've changed it to a version tag, change that tag to the new version, or back to <code>latest</code>. The <code>4</code> and <code>4.27</code> tags stay on 4.27.0, so if your Compose file or <code>docker run</code> command names either of them, change it to <code>5.0.0</code> for this release, or to <code>5</code>, <code>5.0</code>, or <code>latest</code>, which also pick up later releases.</p>
+<p>Back up your database first, in <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong>. The Compose file uses the <code>latest</code> image, so if you've changed it to a version tag, change that tag to the new version, or back to <code>latest</code>. Each minor release has its own tag, so the <code>4</code> and <code>4.27</code> tags stay on 4.27.0, and the <code>5.0</code> tag stays on 5.0.0. If your Compose file or <code>docker run</code> command names one of them, change it to <code>5.01.0</code> for this release, or to <code>5</code> or <code>latest</code>, which also pick up later releases. The <code>5.01</code> tag picks up 5.01.0's fixes while they're the newest release.</p>
 <p>Then, in the folder with your Compose file, pull the new image and create the DomainMOD container again from it. These commands update only the <code>app</code> service, so the database keeps running as it is:</p>
 <pre><code>docker compose pull app &amp;&amp; docker compose up -d --no-deps app
 </code></pre>
@@ -231,8 +237,17 @@ Recommended. A long random value that encrypts each user's MFA secret and every 
 Only while changing the key: the old key, so values encrypted with it can still be read until they're encrypted again with the new one (see <a href="../security/#changing-the-key">Changing the Key</a>). Remove it once <strong>Administration</strong> -&gt; <strong>MFA Key</strong> says it can come out. If your <code>docker-compose.yml</code> is from before v5.0.0, add <code>DOMAINMOD_PREVIOUS_SECRET_KEY: ${DOMAINMOD_PREVIOUS_SECRET_KEY:-}</code> under its <code>environment:</code> first, or the container won't get the old key. Like <code>DOMAINMOD_SECRET_KEY</code>, it's kept out of the Task Scheduler's environment file and out of the web server's and the Task Scheduler's processes once the configuration is written, but Docker itself still keeps it in the container's settings.</p>
 <p><strong><code>DOMAINMOD_WEB_ROOT</code></strong><br />
 Set this only if DomainMOD runs in a subfolder behind a reverse proxy, such as <code>/domainmod</code>. Behind a proxy that handles HTTPS, the proxy has to set <code>X-Forwarded-Proto</code> itself, replacing any value it's sent (see <a href="../security/#for-administrators">Security and MFA</a>).</p>
+<p><strong><code>DOMAINMOD_TRUSTED_PROXIES</code></strong><br />
+As of v5.01.0, only behind a reverse proxy: the proxy's own address as the container sees it, so the <a href="../administration/#sign-in-log">Sign-In Log</a> and the <a href="../security/#wrong-password-limits">wrong-password limits</a> see each visitor's address instead of the proxy's. The address the Sign-In Log shows for your own sign-ins before you set it is the one to use. CIDR ranges such as <code>172.18.0.0/24</code> are allowed, and more than one entry is separated by commas. A container's address can change when it's created again, so give the proxy container a fixed address on its network (<code>ipv4_address</code> in Compose, which needs a <code>subnet</code> set for that network), or update the variable and create the DomainMOD container again whenever the address changes. List only the proxies that forward requests to DomainMOD, never a range your visitors also use, and make sure each one adds the address it received the request from to the end of <code>X-Forwarded-For</code> (see <a href="../security/#for-administrators">For Administrators</a>). Only the proxy should be able to reach the container's port, since Docker can relay a request that reaches the published port directly (over IPv6, for example) from the same gateway address. For a proxy on the host, publish the port on the loopback address only, such as <code>DOMAINMOD_PORT=127.0.0.1:8080</code>, and for a proxy container on the same Docker network, remove the <code>ports:</code> lines from the Compose file. If your <code>docker-compose.yml</code> is from before v5.01.0, add <code>DOMAINMOD_TRUSTED_PROXIES: ${DOMAINMOD_TRUSTED_PROXIES:-}</code> under its <code>environment:</code> first.</p>
 <p><strong><code>DOMAINMOD_DATABASE</code> and <code>DOMAINMOD_USER</code></strong><br />
 The database's name and user (both <code>domainmod</code> unless you change them). The database container creates both the first time it starts, so set them before then. Use letters, numbers, and underscores only, and don't use <code>root</code> as the user.</p>
+<p><strong><code>DOMAINMOD_PRIVATE_HOSTS</code></strong><br />
+As of v5.01.0, <code>allow</code> (the default when it isn't set) or <code>block</code>, which, apart from the exceptions below, limits every outbound request to public addresses (see <a href="../security/#outbound-requests">Outbound Requests</a>).</p>
+<p><strong><code>DOMAINMOD_SMTP_HOST_EXCEPTIONS</code>, <code>DOMAINMOD_DW_HOST_EXCEPTIONS</code>, <code>DOMAINMOD_SSO_HOST_EXCEPTIONS</code>, and <code>DOMAINMOD_PUBLISH_HOST_EXCEPTIONS</code></strong><br />
+With <code>block</code>, the <code>host:port</code> pairs SMTP, the Data Warehouse, single sign-on, and For Sale publishing may still reach, separated by commas, such as <code>relay.internal:587</code>.</p>
+<p><strong><code>DOMAINMOD_BLOCKED_RANGES</code></strong><br />
+Address ranges, separated by commas, such as <code>203.0.113.0/24</code>, that no request DomainMOD makes itself may reach, in either mode. If one can't be read, every request DomainMOD makes itself fails until it's fixed, and <strong>Administration</strong> -&gt; <strong>System Information</strong> says why.</p>
+<p>If your <code>docker-compose.yml</code> is from before v5.01.0, add the ones you use under its <code>environment:</code> first, in the same form as the others, such as <code>DOMAINMOD_PRIVATE_HOSTS: ${DOMAINMOD_PRIVATE_HOSTS:-}</code>.</p>
 <h3 id="encrypted-database-connections">Encrypted Database Connections</h3>
 <p>DomainMOD can encrypt the connection to its database and check the database server's certificate. To set it up, add these to the app service's <code>environment</code> section in the Compose file:</p>
 <p><strong><code>DOMAINMOD_DB_SSL_MODE</code></strong><br />
@@ -336,10 +351,10 @@ For <code>verify</code>, the path inside the container to the CA certificate tha
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

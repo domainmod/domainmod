@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Bulk Updater</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="./" aria-current="page">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -138,6 +144,14 @@
     <li><a href="#changing-hosting-services">Changing Hosting Services</a>
     </li>
     <li><a href="#deleting-domains">Deleting Domains</a>
+    </li>
+    <li><a href="#adding-subdomains">Adding Subdomains</a>
+    </li>
+    <li><a href="#domains-for-sale">Domains for Sale</a>
+    </li>
+    <li><a href="#profit-and-loss">Profit and Loss</a>
+    </li>
+    <li><a href="#renewal-decisions">Renewal Decisions</a>
     </li>
     <li><a href="#ssl-certificates">SSL Certificates</a>
     </li>
@@ -178,6 +192,38 @@
 <p>Cancelled services can't be added. <strong>Change Hosting Services</strong> lists them, but nothing is changed if you choose one that a domain on the list doesn't already have. Nothing is changed if adding a service would leave a domain with more than 10. <strong>Add Domains</strong> also has an optional <strong>Hosting Services</strong> menu.</p>
 <h2 id="deleting-domains">Deleting Domains</h2>
 <p>As of v5.0.0, <strong>Delete Domains</strong> asks you to confirm first. After you click <strong>Delete Domains</strong>, nothing is deleted yet: a confirmation lists the domains and says how many will be deleted, and, when there are any, how many subdomains will be deleted with them and how many linked SSL certificates will be kept without a domain. Click the red <strong>Delete</strong> button (such as <strong>Delete 3 Domains</strong>) to delete them, or <strong>Cancel</strong> to go back with your list. If those counts change before you confirm, such as when a subdomain is added, nothing is deleted and a fresh confirmation shows, for you to check again. If a domain on the list has been deleted meanwhile, the form shows again, saying which one.</p>
+<h2 id="adding-subdomains">Adding Subdomains</h2>
+<p>As of v5.01.0, the Bulk Updater can add many <a href="../subdomains/">subdomains</a> at once.</p>
+<ol>
+<li>
+<p>Click on <strong>Bulk Updater</strong> on the main menu.</p>
+</li>
+<li>
+<p>On the dropdown menu, choose <strong>Add Subdomains</strong>, then click <strong>Next Step</strong>.</p>
+</li>
+<li>
+<p>In <strong>Subdomains to add (one per line)</strong>, paste the full hostnames, such as blog.example.com. Each one is added under the most specific domain in DomainMOD that it belongs to.</p>
+</li>
+<li>
+<p>Choose the <strong>IP Address</strong>, any <strong>Hosting Services</strong>, and the <strong>Status</strong> that every new subdomain gets, and add any <strong>Notes</strong>.</p>
+</li>
+<li>
+<p>Click <strong>Preview</strong>. Nothing is added yet. The preview lists the subdomains that will be added, with their domains, and the lines that can't be added, with the reason, such as a hostname that's already a subdomain or a domain, or one that isn't under any of your domains.</p>
+</li>
+<li>
+<p>If a hostname's domain is in DomainMOD more than once, choose which one it goes under, or choose <strong>Don't add them</strong>. The choice covers every hostname the preview shows under that domain, so add hostnames that belong under different copies of it in separate batches.</p>
+</li>
+<li>
+<p>Click the <strong>Add Subdomains</strong> button, or <strong>Go Back</strong> to change the list (when nothing on the list can be added, only <strong>Go Back</strong> is offered).</p>
+</li>
+</ol>
+<p>The list follows the same limits as the SSL Certificates Bulk Updater: up to 1,000 different lines and 100 KB of text, with each line up to 255 characters. A list that needs more domain choices than one preview can show is refused, so split it. A preview can be applied once, within 30 minutes. If the domains, subdomains, or settings it uses have changed since the preview, nothing is added. A fresh preview shows, for you to check and apply again, or, when a setting it used is no longer available (such as a deleted IP address), the form shows what to change.</p>
+<h2 id="domains-for-sale">Domains for Sale</h2>
+<p>As of v5.01.0, <strong>Mark as For Sale</strong> puts the domains on the list up for sale and adds any marketplace listings you tick, and it skips domains that are Sold or Expired. With <strong>Set prices</strong> ticked, it replaces both prices and the currency on every domain on the list that isn't skipped, including ones already for sale, and a blank price clears that price. <strong>Currency</strong> is required when <strong>Set prices</strong> is ticked. Without <strong>Set prices</strong>, each domain keeps its prices. <strong>Remove from Sale</strong> takes the domains off sale and keeps their prices and listings (see <a href="../domains-for-sale/">Domains for Sale</a>).</p>
+<h2 id="profit-and-loss">Profit and Loss</h2>
+<p>As of v5.01.0, the two renewal actions, <strong>Renew Domains (Update Expiry Date Only)</strong> and <strong>Renew Domains (Update Expiry Date, Mark as Active, Add Note)</strong>, have a <strong>Record These Renewals in Profit and Loss</strong> check box, which records a renewal at each domain's fee for the years you renew it for, dated today. Every domain is renewed unless its new expiry date would be after 9999-12-31, but DomainMOD doesn't record a renewal for Sold domains, domains without a set expiry date or a usable fee or conversion rate, or domains whose entries suggest the renewal is already recorded, and it lists the domains it skipped. <strong>Mark as Sold</strong> has an optional <strong>Sale Date</strong>, the closing date for the domains it marks as sold (today when it's blank). Domains that are already Sold keep their closing dates. If you enter a <strong>Sale Date</strong> before a domain's latest purchase, DomainMOD leaves that domain unchanged and lists it. <strong>Delete Domains</strong> also deletes the domains' offers and Profit and Loss entries. See <a href="../profit-and-loss/">Profit and Loss</a>.</p>
+<h2 id="renewal-decisions">Renewal Decisions</h2>
+<p>As of v5.01.0, <strong>Set Renewal Decision</strong> sets the <a href="../renew-or-drop/">Renew or Drop</a> decision (<strong>Undecided</strong>, <strong>Renew</strong>, or <strong>Drop</strong>) of every domain on the list, for the renewal each one is due for now, at its current expiry date. Sold domains, Expired domains, and domains with no expiry date are skipped.</p>
 <h2 id="ssl-certificates">SSL Certificates</h2>
 <p>As of v5.0.0, the <strong>Domains</strong> / <strong>SSL Certificates</strong> switch at the top of the Bulk Updater page opens the SSL Certificates Bulk Updater, which changes many SSL certificates at the same time.</p>
 <ol>
@@ -206,6 +252,8 @@
 <li><strong>Renew SSL Certificates:</strong> sets the new expiry date, marks the certificates Active, and adds a dated renewal line to their notes.</li>
 <li><strong>Mark as Active</strong>, <strong>Mark as Pending (Registration)</strong>, <strong>Mark as Pending (Renewal)</strong>, <strong>Mark as Pending (Other)</strong>, and <strong>Mark as Expired:</strong> change the status.</li>
 <li><strong>Change Category</strong>, <strong>Change IP Address</strong>, and <strong>Change Expiry Date</strong>.</li>
+<li><strong>Change Order Expiry Date:</strong> as of v5.01.0, sets the certificates' <strong>Order Expiry Date</strong> (see <a href="../ssl-queue/#order-expiry-dates">Order Expiry Dates</a>), or clears it when you leave the date empty.</li>
+<li><strong>Copy Order Expiry Date from a Custom Field:</strong> as of v5.01.0, copies each certificate's date in the Date custom SSL field you choose (added in <strong>Administration</strong> -&gt; <strong>Custom SSL Fields</strong>) into its <strong>Order Expiry Date</strong>. Certificates without a valid date in that field are skipped.</li>
 <li><strong>Change SSL Provider Account:</strong> changes the account, and with it the SSL provider and owner, and works out each certificate's fee again from the new provider and its type.</li>
 <li><strong>Change Certificate Type:</strong> changes the type, and works out each certificate's fee again from its provider and the new type. When an account or type change leaves any certificates without a fee, DomainMOD says how many, since a certificate without a fee is saved without a cost and left out of cost totals until its fee is added. A certificate that keeps its provider and type keeps its fee.</li>
 <li><strong>Update Custom SSL Field:</strong> choose the field, then enter its new value.</li>
@@ -236,6 +284,14 @@
     <li><a href="#changing-hosting-services">Changing Hosting Services</a>
     </li>
     <li><a href="#deleting-domains">Deleting Domains</a>
+    </li>
+    <li><a href="#adding-subdomains">Adding Subdomains</a>
+    </li>
+    <li><a href="#domains-for-sale">Domains for Sale</a>
+    </li>
+    <li><a href="#profit-and-loss">Profit and Loss</a>
+    </li>
+    <li><a href="#renewal-decisions">Renewal Decisions</a>
     </li>
     <li><a href="#ssl-certificates">SSL Certificates</a>
     </li>
@@ -293,10 +349,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

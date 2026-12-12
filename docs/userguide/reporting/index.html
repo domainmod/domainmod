@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Reporting</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="./" aria-current="page">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -133,6 +139,10 @@
                     <ul class="dm-guide-toc-list" role="list">
     <li><a href="#the-reports">The Reports</a>
     </li>
+    <li><a href="#all-renewals">All Renewals</a>
+    </li>
+    <li><a href="#profit-and-loss">Profit and Loss</a>
+    </li>
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
@@ -148,14 +158,30 @@
 <li><strong>Price Comparisons</strong>: the cheapest registrar for each TLD and the cheapest provider for each SSL certificate type, with potential savings, from the fees you've entered. Only registrars with at least one of your live domains and SSL providers with at least one of your live SSL certificates are compared.</li>
 </ul>
 </li>
+<li><strong>Domain Investing</strong>: as of v5.01.0, <strong>Domains for Sale</strong>, which lists your <a href="../domains-for-sale/">domains for sale</a>, with a page and a CSV file to upload anywhere, the <a href="#profit-and-loss">Profit and Loss</a> report, whose card shows this year's profit or loss, and <a href="../renew-or-drop/">Renew or Drop</a>, whose card counts the live domains overdue or due in the next 30 days that are still undecided.</li>
 </ul>
 <p>As of v5.0.0, the Renewal Calendar, Upcoming Renewals, Total Costs, Registrar and Provider Fees, and At-Risk Renewals cards each list <strong>Domains</strong>, <strong>Hosting Services</strong>, and <strong>SSL Certificates</strong>, with <strong>All</strong> first on the Renewal Calendar and Total Costs, which can show every type together. Each of these reports has a switch at the top for moving to another type (on the fees reports, it keeps the <strong>In Use</strong> or <strong>All Fees</strong> view), and on the cost reports, the <strong>Group By</strong> menu and the date range apply as soon as you change them.</p>
 <p>As of v5.0.0, the cards also show figures, so you can see whether a report needs opening: how many items each At-Risk report lists, how many missing fees each Registrar and Provider Fees report lists, what renews in the next 30 days and what it will cost, each cost report's yearly total, and each price comparison's potential yearly saving. A figure matches the report it opens, and <strong>None</strong> means its count or total is zero. When nothing is at risk, <strong>Needs Attention</strong> says so.</p>
 <p>As of v5.0.0, SSL Price Comparison also has a <strong>Potential Savings</strong> table, as TLD Price Comparison does, listing each SSL certificate that would cost less a year at the cheapest other provider you have a fee for with its certificate type, and how much it would save. It compares renewal fees plus any other fees, and leaves out the initial fee for a new certificate at another provider.</p>
-<p>Each At-Risk report also says how its tiles overlap, since one item can have more than one reason, and an <strong>Expiring in 3 Days</strong> tile and badge mark what's due within 3 days. The At-Risk Renewals card shows that count too, such as "3 at risk, 1 within 3 days". The Domains and Hosting Services reports also count the items that renew as normal in the same 30 days, with a link to Upcoming Renewals.</p>
+<p>Each At-Risk report also says how its tiles overlap, since one item can have more than one reason, and an <strong>Expiring in 3 Days</strong> tile and badge mark what's due within 3 days. The At-Risk Renewals card shows that count too, such as "3 at risk, 1 within 3 days". The Domains and Hosting Services reports also count the items that renew as normal in the same 30 days, with a link to Upcoming Renewals. As of v5.01.0, At-Risk Domains only lists a domain marked <strong>Drop</strong> on <a href="../renew-or-drop/">Renew or Drop</a> when it's overdue or due in the next 30 days, and then only when auto-renewal is on (the <strong>Marked to Drop, Auto-Renewal On</strong> tile, which it's counted under in place of <strong>Overdue</strong>, <strong>Expiring in 3 Days</strong>, or <strong>Auto-Renewal Off (30 days)</strong>), it has a registry problem, or its transfer lock is off while its expiry date hasn't passed. The <strong>Domain Renewals Report</strong> links to Renew or Drop with <strong>Decide What to Renew or Drop</strong>.</p>
 <p>As of v5.0.0, the cost reports also show each group's share of the total, in a <strong>% of Total</strong> column and in the chart, except when they're grouped by month, or when Domain Costs is grouped by hosting service, since a domain can count under more than one service. The shares count only costs with a fee and a conversion rate, and since each one is rounded to one decimal place, they can add up to slightly more or less than 100%. If the total isn't above zero, or any group's cost is negative (such as a credit), the <strong>% of Total</strong> column shows <code>-</code>. In the All Costs chart, a group's tooltip can also show each type's share of that group, and, except when grouped by month, a <strong>Share of Total</strong> line with the group's share of the whole report. The TLD and SSL Price Comparisons' <strong>Potential Savings</strong> tables show each saving's <strong>% Saved</strong>.</p>
 <p>As of v5.0.0, the cost reports say how many of the items they would include are left out because they have no fee, or because their fee's currency has no conversion rate, with a link to the missing fees. Users who can change data also get a link to <strong>Update Conversion Rates</strong> when the fee's currency still exists, and if it no longer exists, the report says to edit the fee. Except when a cost report is grouped by month, the counts in its table open lists that also show those items.</p>
 <p>As of v4.27.0, the Reporting page includes the <a href="../hosting/">hosting</a> reports. Hosting costs grouped by category, owner, provider, or service type are yearly figures, with each service's cost per billing term scaled to 12 months. Hosting costs grouped by month, Hosting Renewals, and the Renewal Calendar count each renewal's full cost when it's due instead. Cancelled services are left out.</p>
+<h2 id="all-renewals"><a name="all-renewals"></a>All Renewals</h2>
+<p>As of v5.01.0, the <strong>All Renewals Report</strong> (<strong>All</strong> on the <strong>Upcoming Renewals</strong> card) shows what your domains, hosting services, and SSL certificates will cost to renew over the next year, month by month, with each type counted the way its own renewals report counts it. Its tiles count the renewals due in the next 30, 60, and 90 days, and its table by type counts the renewals that are overdue or due in the window you choose (<strong>30 Days</strong>, <strong>60 Days</strong>, or <strong>90 Days</strong>), with links to each type's own report, which lists them. The <strong>Domains</strong> row also counts live domains with no expiry date set. The renewal reports have a switch at the top (<strong>All</strong>, <strong>Domains</strong>, <strong>Hosting Services</strong>, and <strong>SSL Certificates</strong>) for moving between them. A "no fee or rate" note in the month table, or a count in the <strong>No Fee or Rate</strong> column, links to that type's missing fees when the renewals it covers include one with no fee (rather than only no conversion rate).</p>
+<p>As of v5.01.0, an SSL certificate with an <strong>Order Expiry Date</strong> renews on that date, and a certificate that has to be reissued before its order ends also shows on the Renewal Calendar on its expiry date, with no cost (see <a href="../ssl-queue/#order-expiry-dates">Order Expiry Dates</a>). While calendar feeds are allowed, <strong>Add to Calendar App</strong> on the Renewal Calendar opens your <a href="../user-settings/#calendar-feed">Calendar Feed</a>.</p>
+<h2 id="profit-and-loss"><a name="profit-and-loss"></a>Profit and Loss</h2>
+<p>As of v5.01.0, the <strong>Profit and Loss</strong> report (under <strong>Domain Investing</strong>) adds up what your domains cost and earned, from the entries recorded on each domain's edit page. It only lists domains with at least one entry. Once any entry has been recorded, <strong>Domains Sold</strong> in <strong>By Month</strong> and <strong>By Year</strong> also counts sold domains without any, when their closing date is known. To get started, record each domain's purchase, renewals, and sale (see <a href="../profit-and-loss/">Profit and Loss</a>).</p>
+<p>Its <strong>View</strong> menu has:</p>
+<ul>
+<li><strong>By Domain</strong> (the default): each domain's lifetime figures, from its entries (leaving out any amount DomainMOD can't convert to your currency, which marks the domain incomplete). It shows when the domain was acquired (or added, when there's no purchase entry) and closed, its costs, income, profit or loss, return on investment (<strong>ROI</strong>, a dash for a held domain with no income yet), and <strong>Days Held</strong>. With a date range, it lists the closed domains (Sold or Expired) whose closing date is in it, and the held domains with an entry in it.</li>
+<li><strong>By Month</strong> and <strong>By Year</strong>: cash flow, the money in and out from the entries dated in each period, with a chart.</li>
+<li><strong>By Registrar</strong>, <strong>By Category</strong>, <strong>By Owner</strong>, <strong>By TLD</strong>, <strong>By Acquisition Method</strong>, and <strong>By Marketplace</strong>: the By Domain figures added up for each group, with a chart. <strong>By Marketplace</strong> groups domains by the marketplace of their earliest dated sale.</li>
+</ul>
+<p>You can also filter it by <strong>Status</strong> (<strong>All</strong>, <strong>Held</strong>, <strong>Closed</strong>, <strong>Sold</strong>, or <strong>Expired</strong>) and date range, and by <strong>Segment</strong> if you have segments. The cards above the table show the totals, such as <strong>Income</strong>, <strong>Costs</strong>, <strong>Profit or Loss</strong>, <strong>Domains Sold</strong>, <strong>Average ROI</strong>, and <strong>Cost of Held Domains</strong>, or, in <strong>By Month</strong> and <strong>By Year</strong>, <strong>Money In</strong>, <strong>Money Out</strong>, and <strong>Net</strong> for the whole report. Amounts are in your currency.</p>
+<p>In <strong>By Domain</strong>, a domain's figures are marked <strong>Incomplete</strong>, with no ROI, when something they need is missing, such as its purchase, its sale (for a Sold domain), a conversion rate, or its closing date. <strong>Average ROI</strong> covers only complete closed domains with costs. Depending on the view, the notes under the table show counts such as the domains with a missing purchase, sale, or closing date, or the entries worked out from a fee. Click a note to narrow the report to what it counts.</p>
+<p>For domains with a recorded purchase, a fee, and an expiry date, <strong>Include Estimated Renewals</strong> uses each domain's expiry date to work out the registration years since it was last bought that no recorded purchase, renewal, or transfer covers. It estimates those years, up to today or the domain's closing date, at the domain's fee as it is today, and shows the estimate apart from what was recorded. A domain with estimated years is incomplete.</p>
+<p><strong>Export Report</strong> downloads the view as a CSV file, and <strong>Export Entries</strong> downloads the entries behind it. Except in <strong>By Month</strong> and <strong>By Year</strong>, <strong>Export Offers</strong> downloads the <a href="../domains-for-sale/#offers-and-inquiries">offers</a> of the domains it lists. For renewals still to come, see All Renewals and the Renewal Calendar.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/reporting.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../segments/" rel="prev">
@@ -172,6 +198,10 @@
     <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
     <ul class="dm-guide-toc-list" role="list">
     <li><a href="#the-reports">The Reports</a>
+    </li>
+    <li><a href="#all-renewals">All Renewals</a>
+    </li>
+    <li><a href="#profit-and-loss">Profit and Loss</a>
     </li>
 </ul>
 </aside>
@@ -227,10 +257,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

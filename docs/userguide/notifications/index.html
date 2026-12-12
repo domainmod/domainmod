@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light" data-base-url="..">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notifications - DomainMOD User Guide</title>
+<link rel="canonical" href="https://domainmod.org/docs/userguide/notifications/">
+<script src="../js/colour-mode.js"></script>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../fonts/source-sans-3/files/source-sans-3-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../vendor/bootstrap/5.3.8/css/bootstrap.min.css">
+<link rel="stylesheet" href="../vendor/bootstrap-icons/1.13.2/bootstrap-icons.min.css">
+<link rel="stylesheet" href="../fonts/source-sans-3/source-sans-3.css">
+<link rel="stylesheet" href="../css/domainmod-tokens.css">
+<link rel="stylesheet" href="../css/guide.css">
+<link rel="shortcut icon" href="../img/favicon.ico">
+</head>
+<body class="dm-body dm-guide"><a class="dm-skip" href="#dm-guide-main">Skip to main content</a>
+
+<header class="dm-header sticky-lg-top">
+    <nav class="navbar navbar-expand-lg" aria-label="Main">
+        <div class="container-xl">
+            <a class="navbar-brand" href="https://domainmod.org/">
+                <span class="dm-logo dm-logo--filter"><img class="dm-logo-image" src="../img/logo.png" width="264" height="40" alt="DomainMOD home"><img class="dm-logo-icon" src="../img/logo.png" width="264" height="40" alt=""></span>
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#dm-menu" aria-controls="dm-menu" aria-expanded="false">
+                <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Menu</span>
+            </button>
+            <div class="collapse navbar-collapse" id="dm-menu">
+                <ul class="navbar-nav mx-lg-auto">
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/download/">Download</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/docs/" aria-current="true">Docs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/support/">Support</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/news/">News</a></li>
+                    <li class="nav-item"><a class="nav-link" href="https://domainmod.org/about/">About</a></li>
+                </ul>
+                <div class="d-flex align-items-center gap-2 py-2 py-lg-0">
+                    <div class="dropdown">
+                        <button class="btn btn-link dm-mode dropdown-toggle d-flex align-items-center gap-1" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
+                            <i class="bi bi-circle-half" aria-hidden="true"></i><span class="visually-hidden">Color Mode</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-start dropdown-menu-lg-end">
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="light" aria-pressed="false"><i class="bi bi-sun-fill" aria-hidden="true"></i>Light<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="dark" aria-pressed="false"><i class="bi bi-moon-stars-fill" aria-hidden="true"></i>Dark<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                            <li><button type="button" class="dropdown-item d-flex align-items-center gap-2" data-dm-mode="auto" aria-pressed="false"><i class="bi bi-circle-half" aria-hidden="true"></i>Auto<i class="bi bi-check2 ms-auto dm-mode-check" aria-hidden="true"></i></button></li>
+                        </ul>
+                    </div>
+                    <a class="btn btn-outline-primary dm-pill" href="https://demo.domainmod.org">Try the Demo</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+</header>
+<main id="main">
+    <div class="dm-page-header">
+        <div class="container-xl">
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
+            <h1 class="dm-page-title">Notifications</h1>
+        </div>
+    </div>
+
+    <div class="container-xl dm-page">
+        <div class="dm-guide-layout dm-guide-layout--toc">
+            <nav class="dm-guide-side" aria-label="User Guide">
+                <form class="dm-guide-search" action="../search.html" method="get" role="search">
+    <label class="visually-hidden" for="dm-guide-search-input">Search the User Guide</label>
+    <input class="form-control" type="search" name="q" id="dm-guide-search-input" placeholder="Search the guide" autocomplete="off">
+    <button class="btn dm-guide-search-button" type="submit"><i class="bi bi-search" aria-hidden="true"></i><span class="visually-hidden">Search</span></button>
+</form>
+                <button class="btn dm-guide-pages-toggle d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#dm-guide-pages" aria-controls="dm-guide-pages" aria-expanded="false">
+                    <span><i class="bi bi-journal-text" aria-hidden="true"></i> Pages in This Guide</span><i class="bi bi-chevron-down dm-guide-pages-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="collapse d-lg-block" id="dm-guide-pages">
+                    <ul class="dm-guide-nav" role="list">
+    <li><a href="..">Home</a></li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Setting Up</span>
+        <ul role="list">
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../docker/">Running With Docker</a></li>
+            <li><a href="../first-run/">First Run</a></li>
+            <li><a href="../upgrading/">Upgrading</a></li>
+            <li><a href="../migrating/">Migrating</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Using DomainMOD</span>
+        <ul role="list">
+            <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
+            <li><a href="../creating-assets/">Creating Assets</a></li>
+            <li><a href="../adding-domains/">Adding Domains</a></li>
+            <li><a href="../csv-importer/">CSV Importer</a></li>
+            <li><a href="../domain-queue/">Domain Queue</a></li>
+            <li><a href="../bulk-updater/">Bulk Updater</a></li>
+            <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
+            <li><a href="../subdomains/">Subdomains</a></li>
+            <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
+            <li><a href="../hosting/">Hosting</a></li>
+            <li><a href="../ssl-queue/">SSL Queue</a></li>
+            <li><a href="../change-history/">Change History</a></li>
+            <li><a href="../segments/">Segments</a></li>
+            <li><a href="../reporting/">Reporting</a></li>
+            <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="./" aria-current="page">Notifications</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Administering DomainMOD</span>
+        <ul role="list">
+            <li><a href="../administration/">Administration</a></li>
+            <li><a href="../security/">Security and MFA</a></li>
+            <li><a href="../single-sign-on/">Single Sign-On</a></li>
+            <li><a href="../database-encryption/">Encrypted Database Connections</a></li>
+            <li><a href="../backup-restore/">Backup &amp; Restore</a></li>
+            <li><a href="../data-warehouse/">Data Warehouse</a></li>
+        </ul>
+    </li>
+    <li class="dm-guide-nav-section">
+        <span class="dm-guide-nav-heading">Help</span>
+        <ul role="list">
+            <li><a href="../faq/">Frequently Asked Questions</a></li>
+            <li><a href="../troubleshooting/">Troubleshooting</a></li>
+            <li><a href="../support/">Support</a></li>
+            <li><a href="../contributing/">Contributing</a></li>
+            <li><a href="../conduct/">Code of Conduct</a></li>
+        </ul>
+    </li>
+</ul>
+                </div>
+            </nav>
+
+            <div class="dm-guide-main" id="dm-guide-main" tabindex="-1"><details class="dm-guide-toc-compact">
+                    <summary>On This Page</summary>
+                    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#adding-a-channel">Adding a Channel</a>
+    </li>
+    <li><a href="#what-a-channel-sends">What a Channel Sends</a>
+    </li>
+    <li><a href="#sending-and-pausing">Sending and Pausing</a>
+    </li>
+    <li><a href="#system-channels">System Channels</a>
+    </li>
+    <li><a href="#webhooks">Webhooks</a>
+    </li>
+    <li><a href="#backups">Backups</a>
+    </li>
+</ul>
+                </details>
+                <div class="dm-prose dm-guide-content">
+                    <p>As of v5.01.0, DomainMOD can send expiry reminders for your domains, hosting services, and SSL certificates, and change alerts for your domains and SSL certificates. Each channel sends them to one place: Telegram, Slack, Microsoft Teams, Discord, Google Chat, Mattermost, Rocket.Chat, Matrix, Zulip, ntfy, Pushover, a webhook, or email. Everyone can add their own channels in <strong>Settings</strong> -&gt; <strong>Notifications</strong>, and administrators who aren't read-only can add shared ones in <strong>Administration</strong> -&gt; <strong>Notifications</strong>. DomainMOD includes everything it needs to talk to these services, so there's nothing else to install on your server.</p>
+<div class="admonition warning">
+<p class="admonition-title">Requirement</p>
+<p>Notifications are sent by the <strong>Send Notifications</strong> task, so you must set up the <a href="../getting-started/#cron-job">cron job</a> that comes with DomainMOD (Docker installs already run it), and keep the task enabled in the <a href="../administration/#task-scheduler">Task Scheduler</a>.</p>
+</div>
+<h2 id="adding-a-channel">Adding a Channel</h2>
+<ol>
+<li>
+<p>Navigate to <strong>Settings</strong> -&gt; <strong>Notifications</strong>.</p>
+</li>
+<li>
+<p>Click the <strong>Add Channel</strong> button and choose the service to send to.</p>
+</li>
+<li>
+<p>Enter a <strong>Name</strong> for the channel, such as Team Slack, and fill in the service's fields. Their hints say where to find each value, such as the bot token BotFather gives you in Telegram or the <strong>Workflows Webhook URL</strong> in Microsoft Teams.</p>
+</li>
+<li>
+<p>Choose what the channel sends (see below), and click <strong>Add Channel</strong>.</p>
+</li>
+<li>
+<p>Click <strong>Send Test</strong> in the channel's row to check that it works. You can send one test every 10 seconds across all your channels, and adding a channel other than <strong>Email to me</strong> counts as one, so wait 10 seconds first. <strong>Email to me</strong> can also only be tested once an hour.</p>
+</li>
+</ol>
+<p>Each user can have up to 10 channels, including one <strong>Email to me</strong> channel, which sends to the email address in your User Profile, as the expiration emails do. Your channels are only shown to you, use the language and time zone in your User Profile, stop while your account is inactive, and are deleted with it. Read-only users can add their own channels too.</p>
+<p>A channel sends the names of your domains, hosting services, and SSL certificates, and the changes to your domains and SSL certificates, to the service, webhook, or email address you set up. It never sends costs. Service addresses have to start with https://, apart from some system channels (see <a href="#system-channels">System Channels</a>). On ntfy.sh, anyone who knows a topic's name can read it unless it's reserved, so use a long random name. Slack needs an app with the chat:write scope, installed in your workspace and invited to the channel, since Slack's incoming webhook URLs aren't supported.</p>
+<h2 id="what-a-channel-sends">What a Channel Sends</h2>
+<p><strong>Expiry Reminders</strong>: with <strong>Send expiry reminders</strong> ticked, the channel sends a daily summary, from 9:00 in its time zone, of the domains, hosting services, and SSL certificates that are due. <strong>Days Before Expiry</strong> takes up to five numbers of days from 0 to 180, separated by commas (30,7,1 by default), where 0 means the day it expires. For an SSL certificate, that's its next due date, which can be its order expiry date. Each item gets one reminder per number, using the smallest number that covers the days left, so a domain that expires in 5 days when you add the channel gets the 7-day reminder (saying 5 days), but never a 30-day one. With <strong>Remind me once an item has expired</strong> ticked, an item whose date passes while it's still live gets a message after its date, whether or not it got reminders before. For a hosting service that isn't Cancelled, the message follows the Hosting list: using the hosting time zone for its dates, an Active service with auto-renew on and a valid billing term can get one asking you to confirm the renewal during the 14 days after its date, and if the date still hasn't changed after that, another saying it's overdue. Other hosting services that aren't Cancelled get the overdue one.</p>
+<p><strong>Change Alerts</strong>: the channel alerts on the changes you tick, for <strong>Domains</strong> (<strong>Expiry Date</strong>, <strong>DNS Servers</strong>, <strong>Privacy</strong>, <strong>Auto Renew</strong>, and <strong>Redirect Status</strong>) and <strong>SSL Certificates</strong> (<strong>Expiry Date</strong>, <strong>Status</strong>, and <strong>Issuer</strong>), every one ticked by default. <strong>Only when an expiry date moves earlier</strong> leaves out renewals, which move it later. <strong>Redirect Status</strong> alerts only when a <a href="../domain-health/#redirects">redirect</a> has a problem, and when it works again. Under <strong>Sources</strong>, tick what made the changes: <strong>Refresh</strong>, <strong>Scheduled Refresh</strong>, and <strong>Redirect Check</strong> are ticked by default, and <strong>Edits by People</strong> and <strong>Imports</strong> aren't. Under <strong>Send Changes</strong>, choose <strong>As they happen</strong> (the default) or <strong>In a daily summary at 9:00</strong>.</p>
+<p>Chat services, push services, and <strong>Email to me</strong> get a summary that lists up to 25 items, while a webhook gets every item. Changes to an item that's deleted before its alert is sent are dropped, and so are changes removed with <a href="../change-history/#clearing-the-change-history">Clear Change History</a>.</p>
+<h2 id="sending-and-pausing">Sending and Pausing</h2>
+<p>The <strong>Send Notifications</strong> task runs every 10 minutes. An alert that can't be sent because of a temporary problem is tried again after 10 minutes, then less often, up to seven tries over about two days. When a service asks DomainMOD to slow down, it waits the time asked for, up to an hour (or 10 minutes when no time is given), and that doesn't count as a try. Very rarely, an alert can arrive twice.</p>
+<p>After at least 3 failures in a row over at least 24 hours, or when the service has kept asking DomainMOD to slow down for 7 days, the channel is paused, and its <strong>State</strong> shows <strong>Paused</strong>, with the reason under it. The Dashboard warns the channel's owner, or for a system channel, administrators who aren't read-only, and an email goes to the channel's owner, or for a system channel, to up to 10 active administrators who get the expiration emails. DomainMOD sends these emails after a successful scheduled run of the <strong>Send Expiration Email</strong> task, so some may wait for a later run. Fix the problem, then click <strong>Resume</strong>. Alerts from the last 7 days that are still waiting and still apply go out on the next runs, apart from those for an old address or credentials you changed, which are dropped.</p>
+<h2 id="system-channels"><a name="system-channels"></a>System Channels</h2>
+<p>System channels send expiry reminders and change alerts to a shared place, such as a team's Slack or Microsoft Teams channel. They keep working when the administrator who added them leaves. An installation can have up to 25 of them. Administrators who aren't read-only add them in <strong>Administration</strong> -&gt; <strong>Notifications</strong> the same way as personal channels, apart from <strong>Email to me</strong>, which is only for personal channels, and choose each one's <strong>Language</strong> and <strong>Time Zone</strong>.</p>
+<p>For a system channel that uses a self-hosted service, such as a chat server on your LAN, tick <strong>This server is on a private network</strong> to allow a private address. A Webhook, ntfy, or Matrix channel with it ticked can also use http:// to a private address. With <code>$private_hosts</code> set to <code>'block'</code> (see <a href="../security/#outbound-requests">Outbound Requests</a>), private addresses aren't allowed even then.</p>
+<h2 id="webhooks">Webhooks</h2>
+<p>A <strong>Webhook</strong> channel posts JSON to the <strong>URL</strong> you enter. Each request has an <code>X-DomainMOD-Event</code> header (<code>expiry.reminder</code>, <code>expiry.expired</code>, <code>expiry.confirm</code>, <code>domain.changed</code>, <code>ssl.changed</code>, or <code>test</code>), an <code>X-DomainMOD-Delivery</code> header, and an <code>X-DomainMOD-Timestamp</code> header. The body has the <code>version</code> (1), <code>event</code>, <code>delivery_id</code>, <code>part</code>, <code>parts</code>, <code>sent_at</code>, <code>install_url</code>, <code>summary</code>, and <code>items</code>, with up to 100 items in each part. Each item has its <code>type</code>, <code>id</code>, <code>name</code>, and <code>url</code>, with its <code>expiry_date</code> and <code>days_left</code> for any <code>expiry.*</code> event, or its <code>field</code>, <code>old</code>, <code>new</code>, <code>source</code>, <code>via</code>, and <code>changed_at</code> for a change. A retry keeps its delivery ID, so your receiver can use it to drop duplicates.</p>
+<p>With a <strong>Signing Secret</strong>, each request also has an <code>X-DomainMOD-Signature</code> header: <code>sha256=</code> and the HMAC-SHA256 of the timestamp, a period, and the body, keyed with the secret. <strong>Header Name</strong> and <strong>Header Value</strong> add a header of your own: <code>Authorization</code>, or <code>X-</code> followed by 1 to 60 letters, digits, or hyphens, but not starting with <code>X-DomainMOD-</code>.</p>
+<h2 id="backups">Backups</h2>
+<p>Backups don't include notification channels, and a restore removes every channel, so add them again afterward.</p>
+                </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/notifications.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
+                <nav class="dm-guide-pager" aria-label="Previous and next pages">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../user-settings/" rel="prev">
+                        <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
+                        <span class="dm-guide-pager-title">User Settings</span>
+                    </a>
+                    <a class="dm-guide-pager-link dm-guide-pager-next" href="../administration/" rel="next">
+                        <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                        <span class="dm-guide-pager-title">Administration</span>
+                    </a>
+                </nav>
+            </div>
+            <aside class="dm-guide-toc" aria-label="On this page">
+    <p class="dm-guide-toc-heading" aria-hidden="true">On This Page</p>
+    <ul class="dm-guide-toc-list" role="list">
+    <li><a href="#adding-a-channel">Adding a Channel</a>
+    </li>
+    <li><a href="#what-a-channel-sends">What a Channel Sends</a>
+    </li>
+    <li><a href="#sending-and-pausing">Sending and Pausing</a>
+    </li>
+    <li><a href="#system-channels">System Channels</a>
+    </li>
+    <li><a href="#webhooks">Webhooks</a>
+    </li>
+    <li><a href="#backups">Backups</a>
+    </li>
+</ul>
+</aside>
+        </div>
+    </div>
+</main>
+
+<footer class="dm-footer">
+    <div class="container-xl">
+        <div class="row g-4">
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Product</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/download/">Download</a></li>
+                    <li><a href="https://domainmod.org/docker/">Install with Docker</a></li>
+                    <li><a href="https://domainmod.org/upgrade/">Upgrade</a></li>
+                    <li><a href="https://demo.domainmod.org">Live Demo</a></li>
+                    <li><a href="https://domainmod.org/changelog/">Changelog</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Docs</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/docs/userguide/">User Guide</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/getting-started/">Getting Started</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/upgrading/">Upgrading</a></li>
+                    <li><a href="https://domainmod.org/readme/">README</a></li>
+                    <li><a href="https://domainmod.org/docs/userguide/faq/">FAQ</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Community</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/support/">Support Portal</a></li>
+                    <li><a href="https://github.com/domainmod/domainmod">GitHub</a></li>
+                    <li><a href="https://domainmod.org/subscribe/">Subscribe</a></li>
+                    <li><a href="https://domainmod.org/rss/">RSS</a></li>
+                    <li><a href="https://domainmod.org/contribute/">Contribute</a></li>
+                    <li><a href="https://domainmod.org/contributing/">Contributing</a></li>
+                    <li><a href="https://domainmod.org/conduct/">Code of Conduct</a></li>
+                </ul>
+            </div>
+            <div class="col-6 col-md-3">
+                <h2 class="dm-footer-heading">Legal</h2>
+                <ul class="list-unstyled dm-footer-list" role="list">
+                    <li><a href="https://domainmod.org/privacy/">Privacy</a></li>
+                    <li><a href="https://domainmod.org/terms/">Terms</a></li>
+                    <li><a href="https://domainmod.org/LICENSE">License</a></li>
+                    <li><a href="https://domainmod.org/security.txt">Security</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+            <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
+            <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
+                <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
+                <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
+                <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+<script src="../vendor/bootstrap/5.3.8/js/bootstrap.bundle.min.js"></script>
+<script src="../js/guide.js"></script>
+</body>
+</html>

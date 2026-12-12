@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">First Run</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -241,6 +247,7 @@
 </ol>
 <h2 id="domain-fees">Domain Fees</h2>
 <p>Each domain's cost comes from its registrar's fee for its TLD. Fees are optional: a domain whose TLD has no fee at its registrar stays in the Domains list, shows <strong>No fee</strong> in the <strong>Fee</strong> column, and is left out of cost totals until you add one. The line under the list's totals says how many domains have no fee, and the fees still to add are listed in the <strong>Missing Fees</strong> section of <strong>Reporting</strong> -&gt; <strong>Registrar and Provider Fees</strong> -&gt; <strong>Domains</strong>. If you don't want to track costs, an administrator who isn't read-only can use <strong>Set All Missing Fees to 0</strong> there, under the table. It gives each domain without a fee its registrar's existing fee for the TLD when there is one, and adds a fee of 0 only where none exists.</p>
+<p>As of v5.01.0, a fee you add is kept even while no domain uses it. To delete one that nothing uses, open it from the registrar's <strong>Fees</strong> page, click <strong>Delete</strong> in its <strong>Danger Zone</strong>, then click <strong>Yes, Delete</strong>. SSL provider fees work the same way.</p>
 <h2 id="start-adding-domains">Start Adding Domains</h2>
 <p>Congratulations, once you've added these Assets (or chosen to let the Domain Queue add them), you're ready to <a href="../adding-domains/">start adding your domains</a>!</p>
 <p>If your registrar has an API that DomainMOD supports, the <a href="../domain-queue/">Domain Queue</a> is usually the fastest way to add them, since it looks up each domain's details for you. It can also <a href="../domain-queue/#rdap">add domains without an API</a>, using public RDAP data (or WHOIS where there's no RDAP), and add their registrars and registrar accounts for you. The Domain Queue is processed by the Task Scheduler, so make sure your <a href="../getting-started/#cron-job">cron job</a> is running first (if you installed DomainMOD using Docker, it already is). To track your hosting services as well, add their providers and accounts as described in <a href="../creating-assets/">Creating Assets</a>, then see <a href="../hosting/">Hosting</a>. For SSL certificates, the <a href="../ssl-queue/">SSL Queue</a> reads each site's certificate and can add its provider and account for you.</p>
@@ -329,10 +336,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

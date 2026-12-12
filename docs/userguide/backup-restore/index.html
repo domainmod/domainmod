@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Backup &amp; Restore</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -154,7 +160,7 @@
 <p>To back up your DomainMOD database:</p>
 <ol>
 <li>
-<p>Login to DomainMOD as an administrator</p>
+<p>Sign in to DomainMOD as an administrator</p>
 </li>
 <li>
 <p>Navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
@@ -179,7 +185,7 @@
 <p>To restore your DomainMOD database:</p>
 <ol>
 <li>
-<p>Login to DomainMOD as an administrator</p>
+<p>Sign in to DomainMOD as an administrator</p>
 </li>
 <li>
 <p>Navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
@@ -194,7 +200,7 @@
 <p>Once the restore is complete, you're signed out of DomainMOD, and can then sign in with the accounts in the restored data.</p>
 </li>
 </ol>
-<p>As of v4.27.0, restores need DomainMOD's temp folder to be writable by the web server. When you restore a backup, the <a href="../change-history/#restores">Change History</a> becomes the backup's own.</p>
+<p>As of v4.27.0, restores need DomainMOD's temp folder to be writable by the web server. When you restore a backup, the <a href="../change-history/#restores">Change History</a> becomes the backup's own. As of v5.01.0, backups don't include <a href="../notifications/">notification channels</a>, and a restore removes every channel, so add them again afterward. Backups don't include the settings for <a href="../domains-for-sale/#publishing-the-page-to-your-website">For Sale publishing</a> either, and a restore removes them, so set up publishing again afterward.</p>
 <p><strong>If a Restore Doesn't Finish</strong><br />
 If a restore stops part-way (for example, if the server times out), DomainMOD stays closed until it's finished. An administrator can open <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong> and click <strong>Finish Restore</strong>, or run <code>php restore.php --recover</code> in DomainMOD's folder on the server, as the web server's user (use this if you can't sign in). The cron job can also finish it when it runs cron.php from the command line or with a <a href="../getting-started/#task-scheduler-key">Task Scheduler Key</a>, and then logs any warning in the server's error log. Finishing a restore doesn't redo the import, so if DomainMOD or the error log says the database may be partly restored, restore a complete backup before going on.</p>
 <p><strong>Restoring a Large Backup</strong><br />
@@ -219,7 +225,7 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
 <p>[New Server] <a href="https://domainmod.org/docs/userguide/getting-started/#downloading">Download and install the newest version of DomainMOD</a>, with the same MFA key (and the same previous key, if you noted one), so the saved credentials and MFA secrets in the backup can be read</p>
 </li>
 <li>
-<p>[New Server] Login to DomainMOD and navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
+<p>[New Server] Sign in to DomainMOD and navigate to <strong>Administration</strong> -&gt; <strong>Backup &amp; Restore</strong></p>
 </li>
 <li>
 <p>[New Server] In the <strong>Restore</strong> section, click the <strong>Choose File</strong> button and then select the domainmod-backup.sql file that you want to restore</p>
@@ -228,7 +234,7 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
 <p>[New Server] Click the <strong>Restore Entire Database</strong> button</p>
 </li>
 <li>
-<p>[New Server] Once the restore is complete you will automatically be logged out of DomainMOD. You should now be able to login using the accounts that you just restored.</p>
+<p>[New Server] Once the restore is complete, you will automatically be signed out of DomainMOD. You should now be able to sign in using the accounts that you just restored.</p>
 </li>
 <li>
 <p>That's it! DomainMOD has now been migrated to your new server.</p>
@@ -309,10 +315,10 @@ If a backup is too large to upload, you can restore it on the server instead. Ke
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

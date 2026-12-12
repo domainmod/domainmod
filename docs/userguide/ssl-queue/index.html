@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">SSL Queue</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="./" aria-current="page">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -138,6 +144,8 @@
     <li><a href="#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>
     </li>
     <li><a href="#adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</a>
+    </li>
+    <li><a href="#order-expiry-dates">Order Expiry Dates</a>
     </li>
     <li><a href="#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>
     </li>
@@ -183,11 +191,15 @@
 <p>A row isn't imported if, by the time the SSL Queue gets to it, its domain has been deleted (<strong>The domain no longer exists.</strong>), is no longer live (<strong>The domain is no longer live.</strong>), or has a live SSL certificate (<strong>The domain already has a live SSL certificate.</strong>), or if the certificate has expired (<strong>The certificate wasn't imported because it has expired.</strong>). If every certificate in DomainMOD with that hostname is Expired, and none of them holds the certificate the site serves now, the new certificate is added as a new record, and the expired ones are kept as they are. A certificate whose fingerprint is saved on a record in DomainMOD, even an Expired one, is never added again, and a live record with the same hostname, linked to another domain or to none, counts as already in DomainMOD, so the row finishes as <strong>Already in DomainMOD</strong> and that record is left as it is.</p>
 <h2 id="adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</h2>
 <p>First <a href="../creating-assets/#add-an-ssl-provider">add an SSL provider and an SSL provider account</a>, if you haven't already. Then click <strong>SSL Certificates</strong> on the main menu, and click the <strong>Add SSL Certificate</strong> button. Enter the certificate's <strong>Host / Label</strong>, such as example.com, and fill in its details. As of v4.27.0, a certificate doesn't need a domain: set <strong>Domain</strong> to <strong>None</strong> for one that isn't for a domain in DomainMOD. When you delete a domain, its SSL certificates are kept without a domain.</p>
+<h2 id="order-expiry-dates">Order Expiry Dates</h2>
+<p>As of v5.01.0, an SSL certificate can have an <strong>Order Expiry Date</strong> as well as its <strong>Expiry Date</strong>, for an order or subscription that runs longer than the certificate installed under it, such as a multi-year order whose certificate has to be reissued each year. Enter it on the certificate's add or edit page, or leave it empty if the certificate and its order end on the same date. A certificate marked Expired is left out of reminders and renewal reports, so mark it Active if its order still runs. To set it for many certificates at once, use the Bulk Updater's <strong>Change Order Expiry Date</strong> or <strong>Copy Order Expiry Date from a Custom Field</strong> actions (see <a href="../bulk-updater/#ssl-certificates">SSL Certificates</a>).</p>
+<p>A certificate with an <strong>Order Expiry Date</strong> renews on that date, so the Upcoming Renewals reports, the cost reports, and the Dashboard's renewal chart use it. When the installed certificate expires before its order ends, the Renewal Calendar also shows it on its <strong>Expiry Date</strong> as a <strong>Reissue</strong>, with no cost, and while the order runs, the expiration email says to reissue and install a new certificate (once the order has ended, it says to renew the order). The <strong>At-Risk SSL Certificates Report</strong> shows both dates, with an <strong>Order Ending or Ended</strong> tile, and the Dashboard's <strong>Coming Up</strong> counts a certificate when either date is in range.</p>
+<p>The SSL Certificates list has an <strong>Order Date</strong> filter (<strong>Set</strong> or <strong>Not Set</strong>), and turning on <strong>Order Expiry Date</strong> in <strong>Settings</strong> -&gt; <strong>Display Settings</strong> adds an <strong>Order Expiry</strong> column to it. <strong>Refresh</strong> never changes the <strong>Order Expiry Date</strong>. When the site's certificate has expired and its order still runs, <strong>Refresh</strong> leaves the certificate's status as it is.</p>
 <h2 id="refreshing-an-ssl-certificate">Refreshing an SSL Certificate</h2>
 <p>As of v4.27.0, an SSL certificate's edit page has a <strong>Refresh</strong> button near the top. It reads the certificate the site serves now, and updates the expiry date and status when they've changed, with a note saying what changed. A pending status is kept, and the SSL provider, account, type, and fee aren't changed. Refresh needs the certificate's <strong>Host / Label</strong> to be the hostname it's installed on, such as example.com, and part of the certificate's domain, if it has one.</p>
 <p>As of v5.0.0, the <strong>Refresh SSL Certificates</strong> task does the same in the background, a few certificates at a time, and records its changes in the <a href="../change-history/">Change History</a> as Scheduled Refresh. It reads every live certificate, and each one marked Expired whose expiry date is no more than 30 days ago, or still to come. Each is checked about once a week, and daily from 30 days before its expiry date. It's on by default, and an administrator can turn it off in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong> (see <a href="../administration/#task-scheduler">Task Scheduler</a>). For it to run on its own, the <a href="../getting-started/#cron-job">cron job</a> must be set up (Docker installs already run it).</p>
 <p>To have the task check certain certificates soon, use the Bulk Updater's <strong>Refresh from Each Site</strong> action (see <a href="../bulk-updater/#ssl-certificates">SSL Certificates</a>). The action doesn't check them itself. It makes them due, so the task reads them at its next runs, a few at a time, as long as they still qualify then, rather than waiting for their next scheduled check. It can queue the certificates the task reads: live ones, and Expired ones whose stored expiry date is on or after the date 30 days ago (in UTC). Each one's <strong>Host / Label</strong> has to be a hostname, and for a certificate linked to a domain, that domain or one of its subdomains. The preview says which certificates won't be checked, and why. It's offered while <strong>Refresh SSL Certificates</strong> is on. The task reads them when the cron job runs it, or when an administrator uses <strong>Run Now</strong> in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</p>
-<p>Each certificate's <strong>Change History</strong> section starts with its automatic check status, such as when it was last checked (by the task or by <strong>Refresh</strong>) and when its next check is due, or why the last check failed and when it'll be tried again. Before its first check, the status says it hasn't been checked automatically yet, and while the task is off, it says automatic checks are off. A certificate the task doesn't check, such as one that expired more than 30 days ago, has no status.</p>
+<p>Each certificate's <strong>Change History</strong> section starts with its automatic check status, such as when it was last checked (by the task or by <strong>Refresh</strong>) and when its next check is due, or why the last check failed and when it'll be tried again. Before its first check, the status says it hasn't been checked automatically yet, and while the task is off, it says automatic checks are off instead. As of v5.01.0, if the task is off and the last check failed, the status gives the reason before saying that automatic checks are off. A certificate the task doesn't check, such as one marked Expired whose expiry date (or <strong>Order Expiry Date</strong>, if that's later) passed more than 30 days ago, has no status.</p>
 <p>On the SSL Certificates list, the <strong>Refresh Status</strong> filter finds the certificates whose last check (automatic, or a <strong>Refresh</strong>) worked (<strong>OK</strong>) or failed (<strong>Failing</strong>), and the ones that haven't been checked yet (<strong>Never Refreshed</strong>). From v5.0.0 on, a certificate the SSL Queue adds counts as checked when it's added. As of v5.0.0, its <strong>Site Lookup</strong> filter finds them by what the last successful read of the site's certificate found (<strong>Trusted</strong>, <strong>Not Trusted</strong>, or <strong>Expired</strong>), and the ones with no saved result (<strong>No Result</strong>).</p>
 <p>The SSL Certificates list shows the <strong>Total Yearly Cost</strong> and <strong>Average Monthly Cost</strong> of the certificates your filters match. <strong>Raw List</strong> opens their names as a plain list you can copy, and <strong>Changes</strong> opens the certificates' <a href="../change-history/">Change History</a>.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/ssl-queue.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
@@ -212,6 +224,8 @@
     <li><a href="#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>
     </li>
     <li><a href="#adding-an-ssl-certificate-manually">Adding an SSL Certificate Manually</a>
+    </li>
+    <li><a href="#order-expiry-dates">Order Expiry Dates</a>
     </li>
     <li><a href="#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>
     </li>
@@ -269,10 +283,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

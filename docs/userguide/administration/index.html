@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Administration</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -135,15 +141,25 @@
     </li>
     <li><a href="#task-scheduler">Task Scheduler</a>
     </li>
+    <li><a href="#smtp-server">SMTP Server</a>
+    </li>
     <li><a href="#tools">Tools</a>
     </li>
     <li><a href="#cleanup">Cleanup</a>
+    </li>
+    <li><a href="#sign-in-log">Sign-In Log</a>
+    </li>
+    <li><a href="#calendar-feeds">Calendar Feeds</a>
+    </li>
+    <li><a href="#notifications">Notifications</a>
+    </li>
+    <li><a href="#for-sale-publishing">For Sale Publishing</a>
     </li>
 </ul>
                 </details>
                 <div class="dm-prose dm-guide-content">
                     <h2 id="custom-fields">Custom Fields</h2>
-<p>Custom Fields help extend the functionality of DomainMOD by allowing the user to create their own data fields. For example, if you wanted to keep track of which domains are currently setup in your Analytics software, you could create a new Analytics check box field and start tracking this information for each of your domains. Combine Custom Fields with the ability to update them with the <a href="../bulk-updater/">Bulk Updater</a>*, and the sky's the limit in regards to what data you can easily track!</p>
+<p>Custom Fields help extend the functionality of DomainMOD by allowing the user to create their own data fields. For example, if you wanted to keep track of which domains are currently set up in your Analytics software, you could create a new Analytics check box field and start tracking this information for each of your domains. Combine Custom Fields with the ability to update them with the <a href="../bulk-updater/">Bulk Updater</a>*, and the sky's the limit in regard to what data you can easily track!</p>
 <p>As of v4.27.0, there are custom fields for hosting services too, in <strong>Administration</strong> -&gt; <strong>Custom Hosting Fields</strong>, alongside <strong>Custom Domain Fields</strong> and <strong>Custom SSL Fields</strong>.</p>
 <p>When you export your domain, hosting, or SSL certificate data, the information contained in your custom fields will automatically be included in the exported data.</p>
 <p>As of v4.27.0, you can also filter the Domains, Hosting, and SSL Certificates lists by custom field, in the <strong>Custom Fields</strong> section of the filter panel. A check box field has a <strong>Value</strong> menu (<strong>Yes</strong> or <strong>No</strong>). Text fields, text areas, and URLs have a <strong>Contains</strong> box, and dates and time stamps have a <strong>Between</strong> range. Every type except check boxes also has a <strong>Filled In</strong> menu (<strong>Filled in</strong> or <strong>Empty</strong>).</p>
@@ -163,27 +179,44 @@
 <ul>
 <li><strong>Domain Queue Processing</strong> (every 5 minutes): looks up the domains in the <a href="../domain-queue/">Domain Queue</a> and adds them to DomainMOD.</li>
 <li><strong>SSL Queue Processing</strong> (every 5 minutes): reads the certificates of the sites in the SSL Queue and adds them to DomainMOD.</li>
-<li><strong>Send Expiration Email</strong> (daily): emails everyone who's subscribed about upcoming domain, hosting service, and SSL certificate renewals. Users can subscribe in their User Profile, and administrators can set the From address and the number of days the email covers in System Settings.</li>
+<li><strong>Send Expiration Email</strong> (daily): emails everyone who's subscribed about upcoming domain, hosting service, and SSL certificate renewals. Users can subscribe in their User Profile, and administrators can set the From address and the number of days the email covers in System Settings. As of v5.01.0, it also sends the emails that say a <a href="../notifications/#sending-and-pausing">notification channel</a> was paused. A domain marked <strong>Drop</strong> on <a href="../renew-or-drop/">Renew or Drop</a> is marked *DROPPING* in the email.</li>
 <li><strong>Update Conversion Rates</strong> (daily): gets the current currency conversion rates and updates every user's costs. Users can set their currency in their User Profile.</li>
-<li><strong>System Cleanup</strong> (daily): converts domains to lowercase, checks that every TLD is correct, and records the status of each domain in your segments, which keeps segment filtering up to date. It also checks the domain, SSL certificate, and fee data against each other, deletes unused domain and SSL fees, updates the hosting services' costs from their fees, and removes <a href="../change-history/">change history</a> older than the time set in System Settings.</li>
+<li><strong>System Cleanup</strong> (daily): converts domains to lowercase, checks that every TLD is correct, and records the status of each domain in your segments, which keeps segment filtering up to date. It also checks the domain, SSL certificate, and fee data against each other, updates the hosting services' costs from their fees, encrypts any saved credentials and MFA secrets that aren't encrypted with the current key yet while an <a href="../security/#encrypting-saved-credentials">MFA key</a> is in use, and removes <a href="../change-history/">change history</a> and (as of v5.01.0) <a href="#sign-in-log">Sign-In Log</a> entries older than the times set in System Settings. As of v5.01.0, it no longer deletes domain and SSL fees that nothing uses, so a fee you enter before your first domain or certificate is kept.</li>
 <li><strong>Check For New Version</strong> (daily): checks whether a newer version of DomainMOD is available to download.</li>
 <li><strong>Data Warehouse Build</strong> (daily): rebuilds the <a href="../data-warehouse/">Data Warehouse</a>, so it has the latest information from your servers.</li>
 <li><strong>Refresh Domains</strong> (every 10 minutes, on by default as of v5.0.0): as of v4.27.0, checks the expiry date and DNS servers of each live domain (every domain that isn't Expired or Sold), a few domains at a time, and records any changes in the <a href="../change-history/">Change History</a> as Scheduled Refresh. When DomainMOD supports the registrar's API and the domain's registrar account has its API details filled in, the registrar's API is used, and it can also update WHOIS privacy and auto-renewal. Otherwise, or if the API can't be used, public RDAP data is used, or WHOIS for TLDs without RDAP, and an RDAP server can pass the lookup on to another server, such as the registrar's. The transfer lock is checked using RDAP. When there's time, the domain's <a href="../refreshing-domains/#live-dns">live DNS</a> (its name servers, IP addresses, and mail servers) is also looked up through your server's own DNS resolver, whose operator can see the names being checked. Domains are checked about once a week, and daily in the last 60 days before they expire. A failed check is tried again after a day, then less often each time, up to 30 days, and a domain whose RDAP or WHOIS server is busy waits an hour. See <a href="../refreshing-domains/">Refreshing Domains</a>.</li>
 <li><strong>Refresh SSL Certificates</strong> (every 10 minutes, on by default): as of v5.0.0, checks each SSL certificate against the certificate its site serves now, a few certificates at a time, and updates the expiry date and status the same way the <strong>Refresh</strong> button does, recording its changes in the <a href="../change-history/">Change History</a> as Scheduled Refresh. It reads every live certificate, and each one marked Expired whose expiry date is no more than 30 days ago, or still to come. Each is checked about once a week, and daily from 30 days before its expiry date. It never changes the SSL provider, account, type, or fee. A failed check is tried again after a day, then less often each time, up to 30 days, and a certificate whose <strong>Host / Label</strong> can't be used as its site's hostname waits 30 days. See <a href="../ssl-queue/#refreshing-an-ssl-certificate">Refreshing an SSL Certificate</a>.</li>
-<li><strong>Find Missing SSL Certificates</strong> (every 10 minutes, off by default): as of v5.0.0, reads the site of each live domain that has no live SSL certificate in DomainMOD, and of each live subdomain of a live domain that has no live SSL certificate linked to it, a few at a time, and adds any certificate it finds through the SSL Queue, which reads the site again before saving it. It needs <strong>SSL Queue Processing</strong> to be on, and at least one SSL certificate type, owner, category, and IP address in DomainMOD. Without them, it can't be turned on and doesn't run, its row on the Task Scheduler page says what's missing, <strong>Enable All</strong> leaves it off and says why (it turns <strong>SSL Queue Processing</strong> on first, so it turns this task on too when nothing else is missing), and <strong>Run Now</strong> shows the reason instead of running it. If PHP's time limit is too short for it, its row says so. See <a href="../ssl-queue/#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>.</li>
+<li><strong>Find Missing SSL Certificates</strong> (every 10 minutes, off by default): as of v5.0.0, reads the site of each live domain that has no live SSL certificate in DomainMOD, and of each live subdomain of a live domain that has no live SSL certificate linked to it, a few at a time, and adds any certificate it finds through the SSL Queue, which reads the site again before saving it. It needs <strong>SSL Queue Processing</strong> to be on, and at least one SSL certificate type, owner, category, and IP address in DomainMOD. Without them, it can't be turned on and doesn't run. Its row on the Task Scheduler page says what's missing, <strong>Enable All</strong> leaves it off and says why (it turns <strong>SSL Queue Processing</strong> on first, so it turns this task on too when nothing else is missing), and <strong>Run Now</strong> shows the reason instead of running it. If PHP's time limit is too short for it, its row says so. As of v5.01.0, the row says how high to raise PHP's time limit (<code>max_execution_time</code>) when cron.php's last run left the task out, turning the task on warns you when cron.php's last run had a limit too short for it, and <strong>Run Now</strong> works under PHP's usual 30-second limit. See <a href="../ssl-queue/#finding-missing-ssl-certificates">Finding Missing SSL Certificates</a>.</li>
 <li><strong>Check Watch List</strong> (every 10 minutes): as of v4.27.0, checks the domains on the <a href="../watch-list/">Watch List</a> with public RDAP and WHOIS servers, a few at a time: weekly while a registered domain is far from expiry, daily in its last 60 days before expiry and in most other stages, and every few hours once it's close to dropping.</li>
+<li><strong>Check Redirects</strong> (every 10 minutes, on by default): as of v5.01.0, checks that each live domain set up as a redirect still redirects to its expected address, a few domains at a time. See <a href="../domain-health/#redirects">Redirects</a>.</li>
+<li><strong>Send Notifications</strong> (every 10 minutes, on by default): as of v5.01.0, sends the expiry reminders and change alerts of the <a href="../notifications/">notification channels</a> that users and administrators set up. It sends nothing until a channel exists. Its row says whether the run worked, not whether every alert was delivered, so check a channel's <strong>State</strong> on its Notifications page.</li>
+<li><strong>Publish the For Sale Page</strong> (every 10 minutes, on by default): as of v5.01.0, uploads the <a href="../domains-for-sale/#publishing-the-page-to-your-website">For Sale page</a> to your own website whenever it changes, once publishing is set up and <strong>Publish Automatically</strong> is on in <strong>Administration</strong> -&gt; <strong>For Sale Publishing</strong>. Until then, its scheduled runs do nothing.</li>
 </ul>
+<p>As of v5.01.0, a task that fails no longer stops the tasks after it (unless the database connection is lost), and each task's <strong>Last Run</strong> says how its last run went, such as <strong>Done</strong>, <strong>Nothing to do</strong>, or <strong>Skipped, since DomainMOD was busy.</strong> A run that went wrong shows <strong>Failed</strong> or <strong>Stopped part-way</strong>, with the error. A skipped run leaves that result in place. From the second failure in a row, it also says how many there have been and when the task last ran successfully, or that it hasn't run successfully since the upgrade. A daily task that fails is usually tried again 30 minutes later, up to 3 times before its next run, and a task that runs more often keeps to its schedule until it has failed 3 times in a row, then waits at least an hour after each failure. A failed <strong>Run Now</strong> leaves the schedule as it was.</p>
+<p>When an enabled task has failed 3 times in a row, or an enabled <strong>Send Expiration Email</strong> task has failed once, administrators see a warning on the Dashboard. Closing it hides it until they next sign in, unless the tasks it warns about change or a task starts failing again. <strong>Send Expiration Email</strong> records who its scheduled run has emailed each day, so a retry only emails the users it missed.</p>
 <p>As of v4.26.0, <strong>Last run of cron.php</strong> on the Task Scheduler page shows when cron.php last ran, or <strong>Never</strong>. When you upgrade to v4.26.0, <strong>Last run of cron.php</strong> is set to the time of the upgrade if the Task Scheduler had run before, so a working cron job isn't reported as stopped before its next run. If any tasks are enabled and cron.php last ran more than two hours ago, administrators see a warning on the Dashboard and the Task Scheduler page, with a link to the <a href="../getting-started/#cron-job">cron job</a> instructions. Until it runs again, expiration emails and the Import Queue only run when you use <strong>Run Now</strong>. If tasks are enabled and cron.php has never run, the Task Scheduler page shows a note explaining how to set it up, and administrators see it on the Dashboard too whenever the Getting Started checklist isn't shown. If every task is disabled, neither page warns you.</p>
 <p>As of v4.25.0, each daily task runs at the same local time all year, including across daylight saving time changes. When you set a daily task's run time, it's saved in your own time zone (from your user settings), and the Task Scheduler page shows each daily task's run time along with its time zone (as of v5.0.0, in your own time zone, with the task's own time zone under it when that's a different one). Changing your time zone later doesn't move tasks that are already set, so set their run times again if you want them to follow your new time zone. When you upgrade to v4.25.0, existing daily tasks keep running at the same moment, using the time zone of the user who installed DomainMOD (or of the first administrator).</p>
+<h2 id="smtp-server">SMTP Server</h2>
+<p>As of v5.01.0, <strong>SMTP Server</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong> takes a single host name or IP address, with the protocol and port in their own fields. When you turn on <strong>Use SMTP Server?</strong>, or change the server or its port while it's on, DomainMOD checks the destination before saving (see <a href="../security/#outbound-requests">Outbound Requests</a>). A server at cloud metadata, or at another address DomainMOD never contacts, isn't saved. With <code>$private_hosts</code> set to <code>'block'</code>, a private address isn't saved either, and the port has to be 25, 465, 587, or 2525. Neither rule applies when the server's operator lists that host and port as an SMTP exception. With <code>'allow'</code>, a host name that doesn't resolve is saved, with a warning, and with <code>'block'</code>, it isn't saved. A server saved before v5.01.0 as a list, or with a protocol or port in it, keeps working with <code>'allow'</code> for each entry that passes those checks, and System Information says to change it to a single host. Each email checks the destination again before anything is sent.</p>
 <h2 id="tools">Tools</h2>
-<p>As of v4.23.0, to check that DomainMOD can send email, open <strong>Administration</strong> -&gt; <strong>Tools</strong> and click <strong>Send Test Email</strong>. A test email is sent to your own email address.</p>
+<p>As of v4.23.0, to check that DomainMOD can send email, open <strong>Administration</strong> -&gt; <strong>Tools</strong> and click <strong>Send Test Email</strong>. A test email is sent to your own email address. As of v5.01.0, if the SMTP server's address or port isn't allowed, nothing is sent, and the message says so.</p>
 <h2 id="cleanup">Cleanup</h2>
 <p><strong>Administration</strong> -&gt; <strong>Cleanup</strong> has <strong>Clear Queue Processing</strong>, <strong>Clear Queues</strong>, and <strong>Clear Debug Log</strong>. As of v5.0.0, it also has <strong>Clear Change History</strong>, which permanently deletes the <a href="../change-history/#clearing-the-change-history">Change History</a> you choose (everything, or everything before a date) for every user. It can't be undone, so make a <a href="../backup-restore/#backup">backup</a> first. Cleanup also has the MFA key's actions: <strong>Encrypt Saved Credentials</strong> and, depending on the key's state, <strong>Use This Key Again</strong> and <strong>Stop Encrypting</strong> (see <a href="../security/#encrypting-saved-credentials">Encrypting Saved Credentials</a>).</p>
+<h2 id="sign-in-log">Sign-In Log</h2>
+<p>As of v5.01.0, <strong>Administration</strong> -&gt; <strong>Sign-In Log</strong> lists sign-ins, failed sign-ins, sign-outs, ended sessions, password reset requests, and used reset links (<strong>Link Used, Password Changed</strong>), with the time, the user, the IP address, the method (<strong>Password</strong> or <strong>Single Sign-On</strong>), and details such as <strong>Wrong Password</strong> or <strong>Password and Authenticator Code</strong>. Every administrator can see it, including read-only administrators. You can filter it by event, user, and date, and download it with <strong>Export</strong>. Matching failures and reset requests within 10 minutes of the first one are folded into one row, which says how many attempts there were and when.</p>
+<p>Administrators who aren't read-only can set how long entries are kept in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Sign-In Log</strong>: choose <strong>30 Days</strong>, <strong>90 Days</strong> (the default), <strong>180 Days</strong>, or <strong>1 Year</strong> in <strong>Keep the sign-in log for</strong>, and click <strong>Update Sign-In Log Setting</strong>. Older entries are removed by the daily System Cleanup task. The log is included in backups. Each user can also see their own recent sign-ins on the <a href="../security/#recent-sign-in-activity">Security</a> page.</p>
+<h2 id="calendar-feeds"><a name="calendar-feeds"></a>Calendar Feeds</h2>
+<p>As of v5.01.0, users can subscribe their calendar apps to a private feed of their renewal dates (see <a href="../user-settings/#calendar-feed">Calendar Feed</a>). Feeds are off by default. To allow them, turn on <strong>Allow calendar feeds</strong> in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Calendar Feeds</strong>, and click <strong>Update Calendar Feeds Setting</strong>. Turning it off turns every user's feed off for good, so after it's turned on again, each user has to turn their feed on again to get a new address.</p>
+<p><strong>Administration</strong> -&gt; <strong>Users</strong> shows whether each user's feed is on and when it was last used, and an administrator who isn't read-only can turn a user's feed off on their edit page with <strong>Turn Off Calendar Feed</strong> (only the account with the username admin can edit that account). Making a user inactive turns their feed off too. A user removed in your single sign-on provider keeps their feed until you make them inactive or turn it off. Feeds aren't in backups, so a restore turns every feed off.</p>
+<h2 id="notifications">Notifications</h2>
+<p>As of v5.01.0, administrators who aren't read-only can add shared notification channels in <strong>Administration</strong> -&gt; <strong>Notifications</strong>, which send the whole installation's expiry reminders and change alerts to a place such as a team's Slack or Microsoft Teams channel (see <a href="../notifications/#system-channels">System Channels</a>).</p>
+<h2 id="for-sale-publishing">For Sale Publishing</h2>
+<p>As of v5.01.0, administrators who aren't read-only can have DomainMOD upload the For Sale page to their own website over SFTP or FTPS in <strong>Administration</strong> -&gt; <strong>For Sale Publishing</strong> (see <a href="../domains-for-sale/#publishing-the-page-to-your-website">Publishing the Page to Your Website</a>).</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/administration.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
-                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../user-settings/" rel="prev">
+                    <a class="dm-guide-pager-link dm-guide-pager-prev" href="../notifications/" rel="prev">
                         <span class="dm-guide-pager-label"><i class="bi bi-arrow-left" aria-hidden="true"></i> Previous</span>
-                        <span class="dm-guide-pager-title">User Settings</span>
+                        <span class="dm-guide-pager-title">Notifications</span>
                     </a>
                     <a class="dm-guide-pager-link dm-guide-pager-next" href="../security/" rel="next">
                         <span class="dm-guide-pager-label">Next <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
@@ -198,9 +231,19 @@
     </li>
     <li><a href="#task-scheduler">Task Scheduler</a>
     </li>
+    <li><a href="#smtp-server">SMTP Server</a>
+    </li>
     <li><a href="#tools">Tools</a>
     </li>
     <li><a href="#cleanup">Cleanup</a>
+    </li>
+    <li><a href="#sign-in-log">Sign-In Log</a>
+    </li>
+    <li><a href="#calendar-feeds">Calendar Feeds</a>
+    </li>
+    <li><a href="#notifications">Notifications</a>
+    </li>
+    <li><a href="#for-sale-publishing">For Sale Publishing</a>
     </li>
 </ul>
 </aside>
@@ -256,10 +299,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>

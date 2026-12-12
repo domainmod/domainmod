@@ -54,7 +54,7 @@
 <main id="main">
     <div class="dm-page-header">
         <div class="container-xl">
-            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.0.0</span></p>
+            <p class="dm-guide-eyebrow"><a href="..">User Guide</a><span class="dm-guide-version"> · for DomainMOD 5.01.0</span></p>
             <h1 class="dm-page-title">Security and MFA</h1>
         </div>
     </div>
@@ -87,20 +87,26 @@
         <span class="dm-guide-nav-heading">Using DomainMOD</span>
         <ul role="list">
             <li><a href="../dashboard/">Dashboard</a></li>
+            <li><a href="../search/">Search</a></li>
             <li><a href="../creating-assets/">Creating Assets</a></li>
             <li><a href="../adding-domains/">Adding Domains</a></li>
             <li><a href="../csv-importer/">CSV Importer</a></li>
             <li><a href="../domain-queue/">Domain Queue</a></li>
             <li><a href="../bulk-updater/">Bulk Updater</a></li>
             <li><a href="../refreshing-domains/">Refreshing Domains</a></li>
+            <li><a href="../domain-health/">Domain Health</a></li>
             <li><a href="../subdomains/">Subdomains</a></li>
             <li><a href="../watch-list/">Watch List</a></li>
+            <li><a href="../domains-for-sale/">Domains for Sale</a></li>
+            <li><a href="../profit-and-loss/">Profit and Loss</a></li>
+            <li><a href="../renew-or-drop/">Renew or Drop</a></li>
             <li><a href="../hosting/">Hosting</a></li>
             <li><a href="../ssl-queue/">SSL Queue</a></li>
             <li><a href="../change-history/">Change History</a></li>
             <li><a href="../segments/">Segments</a></li>
             <li><a href="../reporting/">Reporting</a></li>
             <li><a href="../user-settings/">User Settings</a></li>
+            <li><a href="../notifications/">Notifications</a></li>
         </ul>
     </li>
     <li class="dm-guide-nav-section">
@@ -137,11 +143,17 @@
     </li>
     <li><a href="#forgotten-passwords">Forgotten Passwords</a>
     </li>
+    <li><a href="#wrong-password-limits">Wrong-Password Limits</a>
+    </li>
+    <li><a href="#recent-sign-in-activity">Recent Sign-In Activity</a>
+    </li>
     <li><a href="#for-administrators">For Administrators</a>
     </li>
     <li><a href="#encrypting-saved-credentials">Encrypting Saved Credentials</a>
     </li>
     <li><a href="#what-domainmod-sends">What DomainMOD Sends</a>
+    </li>
+    <li><a href="#outbound-requests">Outbound Requests</a>
     </li>
 </ul>
                 </details>
@@ -154,6 +166,7 @@
 <li>turn MFA on or off</li>
 <li>see how many recovery codes you have left, and regenerate them</li>
 <li>forget the devices you chose to remember</li>
+<li>see your recent sign-ins (as of v5.01.0, see <a href="#recent-sign-in-activity">Recent Sign-In Activity</a>)</li>
 </ul>
 <h2 id="turning-on-mfa">Turning On MFA</h2>
 <ol>
@@ -170,7 +183,7 @@
 <p>Click <strong>I've Saved These Codes</strong>.</p>
 </li>
 </ol>
-<p>From then on, DomainMOD asks for a code each time you sign in. When you reach DomainMOD over HTTPS, you can tick <strong>Remember This Device for 30 Days</strong> to skip the code on that device for 30 days. If you don't have your phone, click <strong>Use a Recovery Code</strong>. Each recovery code works once, and after signing in with one you can set up a new authenticator on the Security page.</p>
+<p>From then on, DomainMOD asks for a code each time you sign in. When you reach DomainMOD over HTTPS, you can tick <strong>Remember This Device for 30 Days</strong> to skip the code on that device for 30 days. As of v5.01.0, each user who signs in on a shared browser has their own remembered device, and <strong>Forget All Devices</strong> on the Security page forgets only your own. If you don't have your phone, click <strong>Use a Recovery Code</strong>. Each recovery code works once, and after signing in with one you can set up a new authenticator on the Security page.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>The codes depend on the time, so your server's clock needs to be correct. If a code is refused during setup because the clock is a few minutes off, DomainMOD may say so.</p>
@@ -181,14 +194,20 @@
 </div>
 <h2 id="forgotten-passwords">Forgotten Passwords</h2>
 <p>On the sign-in page, click <strong>Forgot your password?</strong>, enter your username or email address, and click <strong>Reset Password</strong>. As of v4.24.0, DomainMOD emails you a link that works once and expires after an hour. Open it and click <strong>Reset Password</strong>, and a new password is emailed to you. As of v5.0.0, no link is sent to a user who can't sign in with a password, and a link already sent stops working if they can't by the time they use it (see <a href="../single-sign-on/">Single Sign-On</a>).</p>
+<p>As of v5.01.0, a password reset link is sent at most 3 times an hour for one account, and DomainMOD takes at most 10 requests an hour from one public address (or one IPv6 /64 network). A request over either limit sends nothing, so if a link doesn't arrive, wait an hour before trying again.</p>
+<h2 id="wrong-password-limits">Wrong-Password Limits</h2>
+<p>As of v5.01.0, after 10 wrong passwords for one username within a 15-minute window, that username can't sign in with a password for 15 minutes, even with the right password, and the sign-in page says how many minutes are left. After 30 wrong passwords from one address (or one IPv6 /64 network) within a 15-minute window, that address is locked out for 15 minutes too, except for accounts that signed in with a password from it in the last 30 days. A lock that comes back within 24 hours lasts twice as long as the one before, up to 1 hour for a username and 24 hours for an address. Private addresses, such as a reverse proxy's or a Docker network's gateway, have no address limit, since every visitor may share them. A device you chose to remember can still sign in with the right password during a lock, and single sign-on isn't limited.</p>
+<p>When a username is locked, the user with that username is emailed. The lock ends by itself. Using a password reset link also ends the username's lock (but not an address's lock) and forgets the account's remembered devices. An administrator who isn't read-only can end it sooner by editing the user in <strong>Administration</strong> -&gt; <strong>Users</strong> and clicking <strong>Unlock</strong>, which also ends an MFA code lock. It can't end a lock on your own account, or on the account with the username admin, so a password lock there ends by itself or with a password reset link, and an MFA code lock ends by itself. Sign-in attempts are recorded in the <a href="../administration/#sign-in-log">Sign-In Log</a>.</p>
+<h2 id="recent-sign-in-activity"><a name="recent-sign-in-activity"></a>Recent Sign-In Activity</h2>
+<p>As of v5.01.0, the <strong>Recent Sign-In Activity</strong> section of the Security page lists your own last 10 entries in the Sign-In Log, such as sign-ins, failed sign-ins, and sign-outs, with the time, IP address, method, and details. If you don't recognize one of them, tell an administrator, and if you sign in with a password, change it too.</p>
 <h2 id="for-administrators">For Administrators</h2>
 <p><strong>Requiring MFA:</strong> In <strong>Administration</strong> -&gt; <strong>System Settings</strong>, under <strong>Set Up MFA</strong>, turn on <strong>Require MFA for All Users</strong>, then click <strong>Update MFA Setting</strong>. You need MFA on for your own account first. As of v5.0.0, it applies to password sign-ins only. Users with password sign-in who don't have MFA on are signed out, single sign-on sessions included, and after a password sign-in they can only change their password and set up MFA until they've set it up. A sign-in through the provider skips DomainMOD's MFA, so they can still sign in that way without setting it up, and users without password sign-in aren't affected at all. Make sure your provider requires MFA (see <a href="../single-sign-on/">Single Sign-On</a>).</p>
 <p><strong>Resetting a user's MFA:</strong> If a user loses their authenticator app and their recovery codes, open <strong>Administration</strong> -&gt; <strong>Users</strong>, edit the user, tick <strong>Reset this user's MFA</strong>, and click <strong>Reset MFA</strong>. Their other sessions are signed out, and they set it up again at their next password sign-in (or under <strong>Settings</strong> if MFA isn't required). A user without password sign-in doesn't use DomainMOD's MFA, so if they lose their authenticator, reset it at your identity provider instead. Another administrator can't reset the account with the username admin, so keep its recovery codes especially safe. The Users list shows who has MFA on, and users are emailed when their MFA is turned on, turned off, or reset.</p>
 <p><strong>Encrypting MFA secrets:</strong> By default, each user's MFA secret is stored in the database without encryption, so a database backup includes it. To encrypt them, set an MFA key: <code>$secret_key</code> in <code>/_includes/config.inc.php</code> (Docker installs use the <code>DOMAINMOD_SECRET_KEY</code> variable), set to a long random value. <strong>Administration</strong> -&gt; <strong>MFA Key</strong> shows whether a key is set, its key ID, and how many users' secrets it can't read. While no key is set, it suggests one to administrators who aren't read-only, and so does the installer's last step. The installer suggests one only for a database with no MFA secrets yet, and the MFA Key page only when no secret is encrypted with a key that isn't set. Both show a key only over HTTPS. Otherwise, they give a command that makes one on your server (<code>openssl rand -hex 32</code>). Set the key once, ideally when you install, before anyone turns on MFA or saves a credential. As of v5.0.0, it can be changed without locking anyone out, as long as the old key is kept as the previous key for a while (see <a href="#changing-the-key">Changing the Key</a>). Secrets saved before the key was set are encrypted the next time each user enters a correct code from their authenticator app, at sign-in or on the Security page.</p>
 <p>The key isn't in DomainMOD's backups, so store it safely, apart from them, labelled with its key ID, and note which key each backup you keep needs. Use the same key when you move or restore your installation. If it's lost, users whose MFA secrets it encrypted need a recovery code or an administrator's reset to sign in, and the saved credentials it encrypted have to be entered again. The MFA Key page shows how many users' secrets the key can't read, and the Dashboard warns when values are encrypted and no key is set. DomainMOD reads with the current key and the previous one, so if your data holds secrets from more keys than that, the users whose secrets neither key opens need a recovery code or a reset.</p>
-<p><strong>Behind a reverse proxy:</strong> <strong>Remember This Device</strong> and the suggested MFA key count a request as HTTPS when your proxy sends <code>X-Forwarded-Proto: https</code> and the Full DomainMOD URL in <strong>Administration</strong> -&gt; <strong>System Settings</strong> is an https address. The proxy has to set that header itself, replacing any value it's sent, and DomainMOD's own plain HTTP port should only be reachable by the proxy. The installer has no Full DomainMOD URL yet, so behind a proxy it gives the command instead of a key.</p>
+<p><strong>Behind a reverse proxy:</strong> <strong>Remember This Device for 30 Days</strong> and the suggested MFA key count a request as HTTPS when your proxy sends <code>X-Forwarded-Proto: https</code> and the Full DomainMOD URL in <strong>Administration</strong> -&gt; <strong>System Settings</strong> is an HTTPS address. The proxy has to set that header itself, replacing any value it's sent, and DomainMOD's own plain HTTP port should only be reachable by the proxy. The installer has no Full DomainMOD URL yet, so behind a proxy it gives the command instead of a key. As of v5.01.0, to have the <a href="../administration/#sign-in-log">Sign-In Log</a> and the wrong-password limits use each visitor's own address instead of the proxy's, list your proxy's address in <code>$trusted_proxies</code> in <code>/_includes/config.inc.php</code> (<code>config.SAMPLE.inc.php</code> shows it), such as <code>$trusted_proxies = '192.0.2.10';</code>. Docker installs use the <code>DOMAINMOD_TRUSTED_PROXIES</code> variable (see <a href="../docker/#settings">Running With Docker</a>). List only the proxies that forward to DomainMOD, never a whole private range your visitors also use, and make sure each one adds the address it received the request from to the end of <code>X-Forwarded-For</code>.</p>
 <h2 id="encrypting-saved-credentials">Encrypting Saved Credentials</h2>
-<p>As of v5.0.0, the MFA key also encrypts every credential you save: registrar and SSL provider account passwords, registrar API keys, API secrets, and account IDs, the Data Warehouse servers' API tokens and remote access keys, the SMTP password, and the single sign-on client secret. Usernames, email addresses, reseller IDs, and API app names aren't secrets on their own, so they're stored as they are.</p>
+<p>As of v5.0.0, the MFA key also encrypts every credential you save: registrar and SSL provider account passwords, registrar API keys, API secrets, and account IDs, the Data Warehouse servers' API tokens and remote access keys, the SMTP password, and the single sign-on client secret. As of v5.01.0, it also encrypts each <a href="../notifications/">notification channel</a>'s secrets (such as its webhook address, bot token, access token, or signing secret) and the <a href="../domains-for-sale/#publishing-the-page-to-your-website">For Sale publishing</a> password and private key. Usernames, email addresses, reseller IDs, and API app names aren't secrets on their own, so they're stored as they are.</p>
 <p><strong>Setting a key:</strong> With a key set, each credential is encrypted when it's saved. The upgrade to v5.0.0 encrypts the ones already saved if a key is set at the time. If you set one later, the <strong>System Cleanup</strong> task encrypts them once a day, or you can run <strong>Administration</strong> -&gt; <strong>Cleanup</strong> -&gt; <strong>Encrypt Saved Credentials</strong> right away. Without a key, credentials are stored as before, and the Dashboard suggests setting one. Once anything is encrypted, DomainMOD refuses to save a credential or set up a user's MFA while the key is missing (such as after a Docker redeployment that left out <code>DOMAINMOD_SECRET_KEY</code>), rather than storing it unencrypted, and the Dashboard says to put that key back. Users who have to set up MFA to sign in can't finish until it's back. Don't make a new key then, since it won't open the saved values, unless the original key is lost for good: then set a new one, enter the saved credentials again, and users whose MFA secrets it can't read need a recovery code or an administrator's reset.</p>
 <p><strong>Values that can't be read:</strong> A saved value the key can't read, such as after restoring a backup from an installation with a different key, has a line under its field on its edit page saying it can't be read with this installation's key. Enter it again or remove it. Until then, the Domain Queue marks that account's domains as failed instead of retrying them, a refresh uses public RDAP and WHOIS data, the Data Warehouse isn't rebuilt, and email isn't sent through an SMTP server that needs a password. <strong>Administration</strong> -&gt; <strong>MFA Key</strong> counts the values each key opens, the ones no configured key opens (with the key ID they need), and the ones that aren't encrypted.</p>
 <p><a name="changing-the-key"></a><strong>Changing the key:</strong> Put the old key in <code>$previous_secret_key</code> (<code>DOMAINMOD_PREVIOUS_SECRET_KEY</code> for Docker) and the new one in <code>$secret_key</code>. If a previous key is still set from an earlier change, wait until <strong>Administration</strong> -&gt; <strong>MFA Key</strong> says it can come out (step 2 below) before you replace it, since values that still need it can't be read once it's gone. DomainMOD then reads values with either key, and new values are encrypted with the new one. To retire the old key:</p>
@@ -212,10 +231,31 @@
 <li><strong>Installation and upgrade notices:</strong> after an installation or upgrade, the next sign-in tells domainmod.org, sending only the event, the version (the old and new ones for an upgrade), and the installation type (such as Docker). DomainMOD deletes its own record of each notice just before sending it, and doesn't send it again if domainmod.org can't be reached. The v5.0.0 upgrade also deletes the records earlier versions kept after sending, and removes the IP address, user agent, and language from any still waiting to be sent. For each notice, domainmod.org keeps the event, the versions, the installation type, and when it recorded the notice, but no IP address. To limit floods of fake notices, it also adds a scrambled network tag, made with a key that changes daily, and normally deletes the tag within about three hours (later only if the hourly cleanup fails). Separately, it counts notices per country, worked out from the connection, with nothing else stored alongside the count.</li>
 <li><strong>Email:</strong> expiration emails (which list your upcoming renewals), password resets, and MFA notices go through the SMTP server set in <strong>Administration</strong> -&gt; <strong>System Settings</strong>, or through your server's own mail system when none is set.</li>
 <li><strong>Single sign-on:</strong> as of v5.0.0, while it's set up (see <a href="../single-sign-on/">Single Sign-On</a>), DomainMOD fetches your identity provider's discovery document and signing keys, sends people there to sign in, and sends the provider's token endpoint the sign-in's code, its PKCE verifier, the <strong>Redirect URI</strong>, and DomainMOD's client ID and secret. <strong>Test</strong> on <strong>Administration</strong> -&gt; <strong>Single Sign-On</strong> fetches the discovery document and keys too, even before single sign-on is saved. With <strong>Also Sign Out of Okta</strong> (with your provider's name) on, clicking <strong>Logout</strong> in a single sign-on session sends the user's browser to the provider's sign-out address, when it has one, with their ID token and the sign-out return address.</li>
+<li><strong>Redirect checks:</strong> as of v5.01.0, the <strong>Check Redirects</strong> task requests the home page of each live domain set up as a redirect, and each redirect's <strong>Check Now</strong> button requests its own domain's home page. Both use HTTP and HTTPS, follow redirects only while they stay on the domain and its www name, read only the response headers, and identify themselves as DomainMOD and its version (see <a href="../domain-health/#redirects">Redirects</a>).</li>
+<li><strong>Notifications:</strong> as of v5.01.0, each <a href="../notifications/">notification channel</a> sends its expiry reminders, with the names of the domains, hosting services, and SSL certificates they're about, and its change alerts, with the names of the domains and SSL certificates that changed and what changed, but never costs, to the chat service, push service, or webhook it's set up for. <strong>Email to me</strong> channels go through the same mail server as other email.</li>
+<li><strong>For Sale publishing:</strong> as of v5.01.0, while it's set up (see <a href="../domains-for-sale/#publishing-the-page-to-your-website">Publishing the Page to Your Website</a>), DomainMOD signs in to the SFTP or FTPS server you entered, with the username and password or private key you saved, and uploads the For Sale page, which lists your domains for sale, their asking prices, and their listing links, with the page's title and any introduction and contact line you added. <strong>Test Connection</strong> connects the same way, without writing anything to the server, and over SFTP it only signs in once the server's host key is confirmed.</li>
 <li><strong>Data Warehouse:</strong> each build connects to the WHM servers you've added, using the credentials you saved for them, and reads their accounts, DNS zones, and records.</li>
 <li><strong>Remote IP Address:</strong> on <strong>Administration</strong> -&gt; <strong>System Information</strong>, clicking <strong>Look up</strong> asks ipify (api.ipify.org) for your server's public IP address. It's never looked up otherwise.</li>
 </ul>
 <p>As of v5.0.0, <strong>Refresh Domains</strong> and <strong>Refresh SSL Certificates</strong> are on by default in new installations, and the upgrade to v5.0.0 turns on <strong>Refresh SSL Certificates</strong> as well. <strong>Find Missing SSL Certificates</strong> stays off until you turn it on. You can turn off any task in <strong>Administration</strong> -&gt; <strong>Task Scheduler</strong>.</p>
+<h2 id="outbound-requests"><a name="outbound-requests"></a>Outbound Requests</h2>
+<p>As of v5.01.0, DomainMOD checks where its lookups, and its requests to the hosts an administrator enters, go before it sends them, and connects only to the addresses it checked, so a DNS answer can't swap them afterward. Its requests to the hosts in its own code are checked the same way with <code>'block'</code> or <code>$blocked_ranges</code> set (see below).</p>
+<ul>
+<li><strong>Lookups:</strong> RDAP, WHOIS, and SSL lookups only ever connect to public addresses, since their hosts come from domain names and registries rather than from an administrator.</li>
+<li><strong>Notification channels:</strong> as of v5.01.0, a chat service or webhook is only ever reached at a public address, unless it's a system channel with <strong>This server is on a private network</strong> ticked and <code>$private_hosts</code> isn't <code>'block'</code> (see <a href="../notifications/#system-channels">System Channels</a>).</li>
+<li><strong>Hosts an administrator enters:</strong> Data Warehouse servers, the SMTP server, the single sign-on provider (including the addresses its discovery document names), and the For Sale publishing server may also be on a private or loopback address by default, such as a WHM server on your LAN or a mail relay on the same server.</li>
+<li><strong>Never allowed:</strong> cloud metadata (such as <code>169.254.169.254</code> and its IPv6 forms), the rest of the link-local ranges, and the other special-use addresses are refused for every request DomainMOD checks, whatever the settings below say. It always checks lookups and the hosts an administrator enters, and it checks requests to the hosts in its own code (registrar APIs, the version check, and so on) with <code>'block'</code> or <code>$blocked_ranges</code> set. Without either, those requests go wherever the server's own DNS says, as before.</li>
+</ul>
+<p>These settings are optional lines in <code>/_includes/config.inc.php</code> (<code>config.SAMPLE.inc.php</code> shows them). They aren't in System Settings or the database, so an administrator or a restored backup can't change them. <strong>Administration</strong> -&gt; <strong>System Information</strong> shows which mode is in use.</p>
+<p><strong><code>$private_hosts</code></strong><br />
+<code>'allow'</code> (the default when the line is missing or the value is empty) or <code>'block'</code>. With <code>'block'</code>, every outbound request goes only to public addresses, apart from the exceptions below, and the Data Warehouse uses only ports 2087, 2086, or 443, SMTP only 25, 465, 587, or 2525, single sign-on only 443, and For Sale publishing only 22, 21, or 990. Any other value, a typo included, counts as <code>'block'</code>, and System Information says it wasn't recognized. Docker installs use the <code>DOMAINMOD_PRIVATE_HOSTS</code> variable (see <a href="../docker/#settings">Running With Docker</a>).</p>
+<p><strong><code>$private_host_exceptions</code></strong><br />
+Read only with <code>'block'</code>: the exact <code>host:port</code> pairs each feature may still reach, such as <code>array('smtp' =&gt; array('relay.internal:587'), 'dw' =&gt; array(), 'sso' =&gt; array(), 'publish' =&gt; array())</code>. An exception's host may be on a private address, and its port replaces the feature's usual ports for that pair alone. An exception applies only to the feature it's listed for, and <code>relay.internal.:587</code> (with a trailing dot) is a different pair from <code>relay.internal:587</code>. Use only an IP address, or a name whose DNS (or <code>/etc/hosts</code> entry) only you control, since the name is looked up like any other. A value that isn't in this shape is ignored, so no exception applies, and System Information says so.</p>
+<p><strong><code>$blocked_ranges</code></strong><br />
+More address ranges, IPv4 or IPv6, such as <code>array('203.0.113.0/24')</code>, that no request DomainMOD makes itself may reach, in either mode, exceptions included. A hosted service lists its own public addresses here (load balancers, other customers' instances, and its other services), since a public address can lead back into its network. With <code>'allow'</code>, it also keeps the hosts an administrator enters away from a private address you don't want reached, such as a Kubernetes API service address (often <code>10.96.0.1</code> on kubeadm). If the value can't be read (it isn't a list, or an entry isn't a valid range), every request DomainMOD makes itself fails until it's fixed, and System Information says why. Setting it also makes registrar API calls, the version check, currency rates, and DomainMOD's other requests to the hosts in its code connect directly, with DomainMOD's own DNS lookup.</p>
+<p><strong>Proxies:</strong> a proxy looks a name up itself, so no address check can hold through one. RDAP lookups, the Data Warehouse, SMTP, single sign-on, and For Sale publishing always connect directly, ignoring a proxy set in the server's environment, and so do the requests to the hosts in DomainMOD's code with <code>'block'</code> or <code>$blocked_ranges</code> set. Otherwise, those requests use an environment proxy as before.</p>
+<p><strong>IPv6 names in /etc/hosts:</strong> for the hosts an administrator enters, DomainMOD asks the system's own resolver when PHP's sockets extension is loaded, so a name that's only in <code>/etc/hosts</code> with an IPv6 address needs that extension.</p>
+<p><strong>For a hosted service:</strong> a public address can still lead back into your network through its own routing (such as hairpin NAT), so also limit the server's outbound traffic with a firewall that refuses private addresses and your own public ones. Mail sent through PHP's <code>mail()</code> (when no SMTP server is set) goes to the server's mail program (<code>sendmail_path</code>), or on Windows to the SMTP server named by <code>SMTP</code> in <code>php.ini</code>, which delivers it by its own rules, so these checks and <code>$blocked_ranges</code> don't cover it. Use a relay there whose own rules refuse internal destinations, or leave mail delivery through PHP unset. The server's DNS resolver should answer only with public DNS, since the Domain Queue stores the address a domain resolves to and Live DNS shows what it finds. With <code>'block'</code>, the Domain Queue looks up no reverse DNS for an address that isn't public.</p>
                 </div><p class="dm-guide-edit"><a href="https://github.com/domainmod/userguide/edit/master/docs/security.md"><i class="bi bi-github me-1" aria-hidden="true"></i>Edit this page on GitHub</a></p>
                 <nav class="dm-guide-pager" aria-label="Previous and next pages">
                     <a class="dm-guide-pager-link dm-guide-pager-prev" href="../administration/" rel="prev">
@@ -237,11 +277,17 @@
     </li>
     <li><a href="#forgotten-passwords">Forgotten Passwords</a>
     </li>
+    <li><a href="#wrong-password-limits">Wrong-Password Limits</a>
+    </li>
+    <li><a href="#recent-sign-in-activity">Recent Sign-In Activity</a>
+    </li>
     <li><a href="#for-administrators">For Administrators</a>
     </li>
     <li><a href="#encrypting-saved-credentials">Encrypting Saved Credentials</a>
     </li>
     <li><a href="#what-domainmod-sends">What DomainMOD Sends</a>
+    </li>
+    <li><a href="#outbound-requests">Outbound Requests</a>
     </li>
 </ul>
 </aside>
@@ -297,10 +343,10 @@
         <div class="dm-footer-bottom d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
             <p class="mb-0">Copyright © 2013-2026 <a href="https://greg.ca">Greg Chetcuti</a>. DomainMOD is free software under the GPLv3.</p>
             <ul class="list-unstyled d-flex gap-3 mb-0" role="list">
-                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
                 <li><a href="https://www.facebook.com/DomainMOD" class="dm-social"><i class="bi bi-facebook" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Facebook</span></a></li>
                 <li><a href="https://www.linkedin.com/company/domainmod" class="dm-social"><i class="bi bi-linkedin" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on LinkedIn</span></a></li>
                 <li><a href="https://www.reddit.com/r/DomainMOD" class="dm-social"><i class="bi bi-reddit" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on Reddit</span></a></li>
+                <li><a href="https://x.com/DomainMOD" class="dm-social"><i class="bi bi-twitter-x" aria-hidden="true"></i><span class="visually-hidden">DomainMOD on X</span></a></li>
             </ul>
         </div>
     </div>
