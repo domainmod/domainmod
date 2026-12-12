@@ -14,6 +14,8 @@ DomainMOD is a free, open source, self-hosted manager for your domains, hosting,
 
 As of v5.0.0, people can also sign in through your organization's identity provider with single sign-on (OpenID Connect), such as Okta, Microsoft Entra ID, Google Workspace, Keycloak, or Authentik, alongside DomainMOD's own passwords and MFA. See the User Guide: <https://domainmod.org/docs/userguide/single-sign-on/>
 
+As of v5.01.0, DomainMOD also helps you invest in domains. Track the domains you're selling, with their marketplaces and offers, publish a For Sale page to your own website, record what each domain cost and earned in Profit and Loss, and decide which domains to renew or drop before each renewal. It can also send reminders and change alerts to chat services such as Slack, Microsoft Teams, Discord, and Telegram, and give each user a private calendar feed of their renewals. See the User Guide: <https://domainmod.org/docs/userguide/>
+
 Live Demo
 ---------
 Not sure if DomainMOD is what you're looking for? Don't want to take the time to install it only to find out that it's not? We hate when that happens ourselves, which is why we've set up a live demo so you don't waste your time.
@@ -103,7 +105,7 @@ Although we've done our best to secure DomainMOD, unfortunately there are many f
 
 5. Only save account passwords and API keys in DomainMOD if you need them. When `$secret_key` is set, DomainMOD encrypts them, but anyone who gets both your database and config.inc.php can still read them, and the risk is higher if you host DomainMOD on a server that is accessible to the outside world.
 
-    **NOTE:** Saving your API keys (and other relevant API connection information) in DomainMOD is only necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto renewal. If you don't need those, we recommend that you only save your API keys while you're using the Domain Queue, and remove them as soon as you're done.
+    **NOTE:** Saving your API keys (and other relevant API connection information) in DomainMOD is only necessary if you want to use your registrar's API to import domains through the Domain Queue or to refresh them (the Refresh button and the Refresh Domains task). Imports and refreshes using RDAP and WHOIS don't need them, but they can't read WHOIS privacy or auto-renewal. If you don't need those, we recommend that you only save your API keys while you're using the Domain Queue, and remove them as soon as you're done.
 
 6. Do not host DomainMOD on a public website or on an easy-to-guess URL.
 
